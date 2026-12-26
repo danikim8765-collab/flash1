@@ -154,7 +154,7 @@ const valdren: Design = (P, t) => {
     p.poly(W, [[-.62, -.4], [-.98, -.4], [-1.36, .7], [-1.0, .7]]);
     p.poly(D, [[-1.04, -.4], [-2.2, -.4], [-2.2, .7], [-1.42, .7]]);
     p.poly(O, [[-.98, -.4], [-1.04, -.4], [-1.42, .7], [-1.36, .7]]);
-    p.text('VALDREN', -.52, .20, .10, { color: W, weight: 900, italic: true, maxW: .5 });
+    p.text('VALDREN', -.485, .20, .095, { color: W, weight: 900, italic: true, maxW: .40 });
     p.logo('valdren', -1.10, .15, .22, { primary: B, secondary: W, accent: O });
   });
   P.pod((p) => {
