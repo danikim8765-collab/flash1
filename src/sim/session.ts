@@ -219,7 +219,8 @@ export class RaceSession implements SessionLike {
       if (this.config.damage && k.force > 6) {
         // whoever ran into the back pays with the nose
         const behind = loopDelta(a.s, b.s, this.track.length) < 0 ? a : b;
-        behind.wingDamage = clamp01(behind.wingDamage + (k.force - 5) * 0.05);
+        // a rub in the first corner must not ruin a keyboard driver's race: only real shunts bend a human's wing
+        behind.wingDamage = clamp01(behind.wingDamage + Math.max(0, k.force - (behind.player >= 0 ? 8 : 5)) * 0.05);
       }
       this.events.emit('collision', { a: a.id, b: b.id, force: k.force, x: k.x, y: a.y + 0.4, z: k.z });
     });
