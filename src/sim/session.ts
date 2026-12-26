@@ -59,7 +59,8 @@ export class RaceSession implements SessionLike {
   constructor(track: Track, config: RaceConfig) {
     this.track = track; this.config = config;
     this.rng = new Rng(config.seed);
-    const est = Math.max(60, config.laps * track.refLap * 1.07);
+    // a time trial has no distance (laps = 999): plan the sky for ten minutes
+    const est = config.mode === 'timetrial' ? 600 : Math.max(60, config.laps * track.refLap * 1.07);
     this.weather = new Weather(config.weather, track.def.rainChance, est, config.seed);
     this.weather.onEvent = (e) => this.events.emit('weather', e);
     this.env = {
@@ -119,8 +120,9 @@ export class RaceSession implements SessionLike {
         const w = this.weather.wetLine, r = this.rng.next();
         v.st.compound = w > 0.68 ? 'W' : w > 0.14 ? 'I' : r < 0.42 ? 'S' : r < 0.86 ? 'M' : 'H';
       }
-      v.st.pit.history.push({ lap: 0, compound: v.st.compound });
+      // the AI's pit wall may overrule the starting tyre, so note it afterwards
       this.drivers.push(v.st.player >= 0 ? null : createAiDriver(this, v));
+      v.st.pit.history.push({ lap: 0, compound: v.st.compound });
     });
   }
 
@@ -576,7 +578,8 @@ export class RaceSession implements SessionLike {
       if (c.player < 0 && this.time > 6) {
         const slow = c.speed < 5 && !v.hold && c.pit.phase === 'none';
         this.stuckT[i] = slow || Math.abs(c.relYaw) > 2 ? this.stuckT[i] + dt : 0;
-        if (this.stuckT[i] > 2.6) { this.stuckT[i] = 0; const keep = c.dist; v.place(this.track, c.s, clamp(this.track.line[c.ti], -5, 5), 14); c.dist = keep; v.ghost = 2.5; }
+        // drivers sort out their own spins; the marshals only help when that has clearly failed
+        if (this.stuckT[i] > 4.6) { this.stuckT[i] = 0; const keep = c.dist; v.place(this.track, c.s, clamp(this.track.line[c.ti], -5, 5), 14); c.dist = keep; v.ghost = 2.5; }
       }
     }
   }

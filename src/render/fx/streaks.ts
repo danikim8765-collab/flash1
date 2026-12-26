@@ -42,7 +42,7 @@ void main(){
   vec3 d = b.xyz - a.xyz; float l = length(d);
   vec3 m = mix(a.xyz, b.xyz, position.x * 0.5 + 0.5);
   vec3 dir = l > 1e-4 ? d / l : vec3(1.0, 0.0, 0.0);
-  vec3 side = normalize(cross(dir, m) + vec3(0.0, 1e-5, 0.0));
+  vec3 side = fxDir(cross(dir, m));
   float px = -m.z / (projectionMatrix[1][1] * uViewport.y * 0.5); // metres per pixel
   float w = max(iD.x, px * 0.75);
   vA = iD.x / w; vA = mix(vA, 1.0, 0.45);
@@ -57,10 +57,11 @@ precision highp float;
 varying vec2 vQ; varying float vHeat, vA;
 ${OUT_GLSL}
 void main(){
-  float c = 1.0 - vQ.y * vQ.y, head = 0.25 + 0.75 * smoothstep(-1.0, 0.9, vQ.x);
+  // MSAA evaluates thin quads outside their edges: anything unclamped here goes negative and burns dark holes
+  float c = max(0.12, 1.0 - vQ.y * vQ.y), head = 0.25 + 0.75 * smoothstep(-1.0, 0.9, vQ.x);
   float ends = 1.0 - smoothstep(0.82, 1.0, abs(vQ.x));
   // white hot to orange to dull red
-  float h = vHeat * head;
+  float h = clamp(vHeat * head, 0.0, 8.0);
   vec3 col = vec3(1.0, 0.16, 0.02) * h + vec3(0.9, 0.62, 0.13) * h * h * 0.42 + vec3(0.6, 0.6, 0.7) * h * h * h * 0.03;
   fxOut(col, c * ends * vA, 1.0);
 }`;

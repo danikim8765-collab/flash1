@@ -13,6 +13,9 @@ export interface ReflectedLight { x: number; y: number; z: number; color: readon
 export const POOL_D = 96, NEON_H = 32;
 const PW = 1024, PH = 48, NW = 2048, NH = 32;
 
+/** factor that rolls a sum of many lights off toward 1 without shifting its hue */
+const knee = (v: number) => (v <= 0.45 ? 1 : (0.45 + 0.55 * (1 - Math.exp(-(v - 0.45) / 0.55))) / v);
+
 export class TrackLights {
   readonly pool: THREE.DataTexture;
   readonly neon: THREE.DataArrayTexture;
@@ -26,22 +29,28 @@ export class TrackLights {
     this.pool.minFilter = THREE.LinearFilter; this.pool.generateMipmaps = false;
     this.upload();
   }
-  /** evenly spaced masts, alternating sides: the default until real light positions arrive */
+  /** evenly spaced masts, alternating sides: the default until real light positions cover the lap */
+  private masts: ReflectedLight[] = [];
   setMasts(spacing: number, height: number, intensity: number, color: readonly [number, number, number]): void {
     const L = this.track.length, n = Math.round(L / spacing), out: ReflectedLight[] = [];
     for (let i = 0; i < n; i++) {
       const s = (i * L) / n, sg = i % 2 ? 1 : -1, k = this.track.idx(s), wall = sg > 0 ? this.track.wallL[k] : this.track.wallR[k], p = this.track.at(s, sg * (wall + 1.5));
       out.push({ x: p.x, y: p.y + height, z: p.z, color, intensity, radius: 1 });
     }
-    this.set(out);
+    this.masts = out;
+    this.set([]);
   }
-  set(lights: readonly ReflectedLight[]): void {
+  set(list: readonly ReflectedLight[]): void {
+    // a mast stays unless a reported street lamp or floodlight stands within reach of it
+    const lamps = list.filter((l) => l.kind === 'lamp' || l.kind === 'flood');
+    const lights = [...list, ...this.masts.filter((m) => !lamps.some((l) => Math.hypot(l.x - m.x, l.z - m.z) < 34))];
     const { track, poolF: P, neonF: N } = this, L = track.length;
     P.fill(0); N.fill(0);
     for (const l of lights) {
       const p = track.project(l.x, l.z), h = Math.max(1.5, l.y - p.y);
       if (Math.abs(p.d) > 70) continue;
-      const inten = Math.min(l.intensity, 12), [r, g, b] = l.color;
+      // garage lights stand shoulder to shoulder: each one counts for less or the pit straight burns out
+      const inten = Math.min(l.intensity, 12) * (l.kind === 'pit' ? 0.3 : 1), [r, g, b] = l.color;
       // ---- pool: inverse square with a cosine, shaped by the lamp height
       const reach = 14 + h * 2.2, c0 = Math.floor(((p.s - reach) / L) * PW), c1 = Math.ceil(((p.s + reach) / L) * PW), gain = 0.055 * inten;
       for (let c = c0; c <= c1; c++) {
@@ -52,11 +61,11 @@ export class TrackLights {
         }
       }
       // ---- neon wall
-      const lay = p.d >= 0 ? 0 : 1, hw = Math.max(0.9, l.radius * 0.6), n0 = Math.floor(((p.s - hw * 3) / L) * NW), n1 = Math.ceil(((p.s + hw * 3) / L) * NW), far = 1 / (1 + Math.max(0, Math.abs(p.d) - 14) * 0.06);
+      const lay = p.d >= 0 ? 0 : 1, hw = Math.min(l.kind === 'pit' ? 1.5 : 3.5, Math.max(0.9, l.radius * 0.6)), n0 = Math.floor(((p.s - hw * 3) / L) * NW), n1 = Math.ceil(((p.s + hw * 3) / L) * NW), far = 1 / (1 + Math.max(0, Math.abs(p.d) - 14) * 0.06);
       for (let c = n0; c <= n1; c++) {
         const ds = (((c + 0.5) / NW) * L - p.s) / hw;
         for (let y = 0; y < NH; y++) {
-          const dy = (((y + 0.5) / NH) * NEON_H - h) / Math.max(1.0, hw), e = Math.exp(-ds * ds - dy * dy) * Math.sqrt(inten) * 0.55 * far;
+          const dy = (((y + 0.5) / NH) * NEON_H - h) / Math.max(0.9, hw * 0.5), e = Math.exp(-ds * ds - dy * dy) * Math.sqrt(inten) * 0.55 * far;
           if (e < 0.004) continue;
           const o = ((lay * NH + y) * NW + mod(c, NW)) * 3; N[o] += e * r; N[o + 1] += e * g; N[o + 2] += e * b;
         }
@@ -66,9 +75,10 @@ export class TrackLights {
   }
   private upload(): void {
     const a = this.pool.image.data as Uint8Array, b = this.neon.image.data as Uint8Array;
-    for (let i = 0; i < PW * PH; i++) { for (let k = 0; k < 3; k++) a[i * 4 + k] = Math.min(255, this.poolF[i * 3 + k] * 170); a[i * 4 + 3] = 255; }
+    const { poolF: P, neonF: N } = this;
+    for (let i = 0; i < PW * PH; i++) { const g = knee(Math.max(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]) / 1.5) * 255; for (let k = 0; k < 3; k++) a[i * 4 + k] = (P[i * 3 + k] / 1.5) * g; a[i * 4 + 3] = 255; }
     // stored as a square root: more precision for faint light, the shader squares it
-    for (let i = 0; i < NW * NH * 2; i++) { for (let k = 0; k < 3; k++) b[i * 4 + k] = Math.min(255, Math.sqrt(this.neonF[i * 3 + k]) * 200); b[i * 4 + 3] = 255; }
+    for (let i = 0; i < NW * NH * 2; i++) { const g = knee(Math.max(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) / 1.6); for (let k = 0; k < 3; k++) b[i * 4 + k] = Math.sqrt((N[i * 3 + k] / 1.6) * g) * 255; b[i * 4 + 3] = 255; }
     this.pool.needsUpdate = true; this.neon.needsUpdate = true;
   }
   dispose(): void { this.pool.dispose(); this.neon.dispose(); }

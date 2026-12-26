@@ -68,7 +68,7 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
       zenith: [0.04, 0.075, 0.19], haze: [0.235, 0.2, 0.27], hazeSun: [1.45, 0.62, 0.25],
       sun: [5.0, 2.85, 1.5], cloudLit: [1.35, 0.6, 0.36], cloudShade: [0.15, 0.13, 0.21],
       ground: [0.17, 0.1, 0.07], fogDensity: 0.00036, fogFalloff: 0.007, fogBase: 0,
-      exposure: 1.22, shadowTint: [0.95, 0.98, 1.08], lightTint: [1.02, 1.0, 0.96], saturation: 1.0, contrast: 1.05, bloom: 0.075, flood: 0.5,
+      exposure: 1.36, shadowTint: [0.97, 0.98, 1.05], lightTint: [1.02, 1.0, 0.96], saturation: 1.0, contrast: 1.04, bloom: 0.075, flood: 0.85,
     },
     rain: {
       zenith: [0.085, 0.09, 0.13], haze: [0.19, 0.17, 0.2], hazeSun: [0.33, 0.23, 0.2],
@@ -81,14 +81,14 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
   city: {
     minCover: 0.42, stars: 0, night: 1, lightElevation: 62,
     clear: {
-      zenith: [0.006, 0.011, 0.021], haze: [0.058, 0.064, 0.078], hazeSun: [0.115, 0.088, 0.076],
-      sun: [2.3, 2.38, 2.5], cloudLit: [0.085, 0.07, 0.064], cloudShade: [0.018, 0.022, 0.03],
+      zenith: [0.006, 0.011, 0.021], haze: [0.036, 0.046, 0.066], hazeSun: [0.082, 0.066, 0.064],
+      sun: [2.75, 2.82, 2.95], cloudLit: [0.085, 0.07, 0.064], cloudShade: [0.018, 0.022, 0.03],
       ground: [0.06, 0.058, 0.062], fogDensity: 0.00055, fogFalloff: 0.008, fogBase: 0,
       exposure: 1.42, shadowTint: [0.95, 1.0, 1.07], lightTint: [1.0, 1.0, 1.0], saturation: 1.08, contrast: 1.06, bloom: 0.095, flood: 1,
     },
     rain: {
-      zenith: [0.018, 0.02, 0.033], haze: [0.085, 0.082, 0.108], hazeSun: [0.115, 0.095, 0.112],
-      sun: [1.75, 1.85, 2.0], cloudLit: [0.1, 0.082, 0.088], cloudShade: [0.035, 0.034, 0.048],
+      zenith: [0.016, 0.02, 0.029], haze: [0.05, 0.058, 0.073], hazeSun: [0.08, 0.073, 0.074],
+      sun: [1.95, 2.05, 2.2], cloudLit: [0.078, 0.072, 0.072], cloudShade: [0.03, 0.033, 0.041],
       ground: [0.05, 0.05, 0.056], fogDensity: 0.0014, fogFalloff: 0.005, fogBase: 0,
       exposure: 1.5, shadowTint: [0.94, 0.98, 1.12], lightTint: [0.99, 1.0, 1.02], saturation: 1.16, contrast: 1.07, bloom: 0.11, flood: 1.1,
     },

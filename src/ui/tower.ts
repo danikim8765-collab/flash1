@@ -20,7 +20,7 @@ export class Tower {
     this.el.style.setProperty('--n', String(Math.min(limit, s.cars.length)));
     for (const c of s.cars) {
       const pos = new Txt(span('tw__p')), gap = new Txt(span('tw__g')), pen = new Txt(span('tw__pen')), ty = new Txt(span('tyre tw__t'));
-      const e = teamVar(div('tw__r' + (c.player >= 0 ? ' me' : '') + (c.player === 1 ? ' p2' : ''), pos.el, span('tw__bar'), span('tw__c', c.driver.code), pen.el, gap.el, ty.el), c.team.id);
+      const e = teamVar(div('tw__r' + (c.id === me ? ' me' : c.player >= 0 ? ' riv' : ''), pos.el, span('tw__bar'), span('tw__c', c.driver.code), pen.el, gap.el, ty.el), c.team.id);
       this.body.append(e);
       this.rows.push({ el: e, y: new Sty(e, 'transform'), pos, gap, pen, state: new Cls(e), move: new Cls(e), ty, tyc: new Sty(ty.el, '--c'), fast: new Flag(e, 'fast'), near: new Flag(e, 'near'), vis: new Flag(e, 'hid'), nextGap: 0, lastPos: 0 });
     }
@@ -49,7 +49,7 @@ export class Tower {
       const pit = c.pit.phase !== 'none' && c.pit.phase !== 'requested';
       const mode = c.retired ? 'out' : c.finished ? 'fin' : pit ? 'pit' : '';
       if (mode !== '') r.nextGap = 0;
-      r.state.set(mode);
+      r.state.set(mode && 'st-' + mode);
       r.near.set(!mode && i > 0 && q.lapsDown === 0 && q.gapAhead < 1 && s.phase === 'race' && s.time > 8);
       if (mode === 'out') r.gap.set('OUT');
       else if (mode === 'pit') r.gap.set('PIT');
@@ -61,7 +61,7 @@ export class Tower {
     }
   }
   private gap(q: Standing, i: number, st: Standing[]): string {
-    if (this.s.phase === 'intro' || this.s.phase === 'grid' || this.s.phase === 'lights') { const c = this.s.cars[q.car]; return c.player >= 0 ? '' : ''; }
+    if (this.s.phase !== 'race' && this.s.phase !== 'finished') return '';
     if (i === 0) return this.interval ? '선두' : '리더';
     const f = (t: number) => (t >= 60 ? `+${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}` : `+${Math.max(0, t).toFixed(3)}`);
     if (this.interval) return q.lapsDown > st[i - 1].lapsDown ? '+1랩' : f(q.gapAhead);

@@ -127,5 +127,5 @@ export class AudioEngine {
   }
 
   /** numbers for the dev page and the performance overlay */
-  get debug() { return { state: this.ctx?.state ?? 'none', sources: stats.sources, shots: stats.shots, synthMs: Math.round(this.bank.cpuMs), latencyMs: Math.round((this.ctx?.baseLatency ?? 0) * 1000), weak: this.weak, reduction: this.mix?.reduction ?? 0 }; }
+  get debug() { return { state: this.ctx?.state ?? 'none', sources: stats.sources, shots: stats.shots, nodes: 11 + (this.race?.activeNodes ?? 0) + Math.round(stats.shots * 2.4), synthMs: Math.round(this.bank.cpuMs), latencyMs: Math.round((this.ctx?.baseLatency ?? 0) * 1000), weak: this.weak, reduction: this.mix?.reduction ?? 0 }; }
 }

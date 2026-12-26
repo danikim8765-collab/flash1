@@ -6,8 +6,8 @@ import { airCut, falloff, type Ears } from './listener';
 import type { Mixer } from './mixer';
 import { LOOKAHEAD, LoopLayer, Param, stats, type Shots } from './nodes';
 
-/** loudness of a rival 5 m away compared with the player's own engine */
-const RIVAL_GAIN = { chase: 0.8, far: 0.8, tcam: 0.62, cockpit: 0.6, nose: 0.75, tv: 1.15 } as const;
+/** loudness of a rival 6 m away compared with the player's own engine */
+const RIVAL_GAIN = { chase: 1.1, far: 1.05, tcam: 0.9, cockpit: 0.85, nose: 1, tv: 1.35 } as const;
 
 /** One rival: a load loop and an overrun loop → air → pan. Six nodes, only while audible. */
 class RivalVoice {
@@ -117,6 +117,7 @@ export class Rivals {
     this.pack.set(Math.min(0.75, Math.sqrt(rest) * 1.1), rw > 0 ? clamp(rpm / rw / 10500, 0.4, 1.5) : 1, t, 0.08);
     this.slide.set(slG * 0.55 * dry, 1.04 * slD, t, 0.05);
   }
+  get activeNodes() { let n = 0; for (const v of this.voices) if (v.car >= 0) n += 6; return n + (this.pack.running ? 2 : 0) + (this.slide.running ? 2 : 0); }
   silence(t: number) { for (const v of this.voices) { if (v.car >= 0) v.leave(t); v.tryFree(t, false); } this.pack.set(0, 1, t, 0.1); this.slide.set(0, 1, t, 0.05); }
   dispose() { for (const v of this.voices) v.dispose(); this.pack.dispose(); this.slide.dispose(); }
 }

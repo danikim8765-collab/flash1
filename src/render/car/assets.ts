@@ -22,22 +22,22 @@ export async function loadFonts(): Promise<void> {
   try { await Promise.race([Promise.all([document.fonts.load('900 20px "Flash Latin"'), document.fonts.load('italic 900 20px "Flash Latin"'), document.fonts.load('800 20px "Flash Korean"', '미래단청')]), new Promise((r) => setTimeout(r, 1500))]); } catch { /* system fonts will do */ }
 }
 /** RGBA pixels of one team's atlas. Keeps only the current set in memory. */
-export function livery(slot: TeamSlot, size: number): Uint8Array {
+export function livery(slot: TeamSlot, size: number, keep = true): Uint8Array {
   const k = liveryKey(slot, size, fontsReady()); let d = painted.get(k);
   if (d) return d;
   if (!paintCtx || paintCtx.canvas.width !== size) { const c = document.createElement('canvas'); c.width = c.height = size; paintCtx = c.getContext('2d', { willReadFrequently: true, alpha: false })!; }
   paintTeam(paintCtx, size, slot.team, slot.drivers);
   const im = paintCtx.getImageData(0, 0, size, size).data; d = new Uint8Array(im.buffer, 0, im.length);
-  if (painted.size > 24) painted.clear();
-  painted.set(k, d); return d;
+  if (keep) { if (painted.size > 24) painted.clear(); painted.set(k, d); }
+  return d;
 }
 export function liveryArray(slots: TeamSlot[], size: number, anisotropy = 4): THREE.DataArrayTexture {
   const n = slots.length, layer = size * size * 4, data = new Uint8Array(layer * n);
   slots.forEach((s, i) => data.set(livery(s, size), i * layer));
   const t = new THREE.DataArrayTexture(data, size, size, n);
   t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = anisotropy; t.needsUpdate = true;
-  // the CPU copy is only needed for the first upload
-  t.onUpdate = () => { painted.clear(); };
+  // the CPU copies are only needed for the first upload: hand 25-50 MB back
+  t.onUpdate = () => { painted.clear(); (t.image as { data: Uint8Array | null }).data = null; t.onUpdate = null; };
   return t;
 }
 export const finishOf = (t: TeamDef) => { const f = FINISH[t.finish]; return new THREE.Vector4(f[0], f[1], f[2], 0); };

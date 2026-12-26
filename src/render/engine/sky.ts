@@ -19,12 +19,13 @@ uniform float uCover, uTimeS, uStars, uFloodEnv, uNightK;
 uniform vec2 uWindS;
 ${HAZE_GLSL}
 
-float cloudDensity( vec2 p, float cover, out float raw ) {
+float cloudDensity( vec2 p, float cover, float fine, out float raw ) {
 	vec4 a = texture2D( uNoise, p * 0.11 );
 	vec4 b = texture2D( uNoise, p * 0.37 + a.rb * 0.06 );
+	b = mix( vec4( 0.5 ), b, fine );                    // toward the horizon only the large shapes survive
 	float n = a.g * 0.62 + a.r * 0.2 + b.g * 0.26 + b.b * 0.1 - 0.09;
 	#ifdef RICH
-		n += ( texture2D( uNoise, p * 1.31 ).g - 0.5 ) * 0.13;
+		n += ( texture2D( uNoise, p * 1.31 ).g - 0.5 ) * 0.13 * fine;
 	#endif
 	raw = n;
 	float th = mix( 0.86, 0.16, cover );
@@ -52,7 +53,7 @@ void main() {
 		vec3 sp = dir * 190.0, c = floor( sp ), f = fract( sp ) - 0.5;
 		float r = hash13( c );
 		float tw = 0.75 + 0.25 * sin( uTimeS * ( 2.0 + r * 5.0 ) + r * 90.0 );
-		float s = smoothstep( 0.985, 1.0, r ) * smoothstep( 0.42, 0.05, length( f ) );
+		float s = smoothstep( 0.985, 1.0, r ) * ( 1.0 - smoothstep( 0.05, 0.42, length( f ) ) );
 		col += vec3( 0.85, 0.92, 1.0 ) * s * tw * uStars * 1.4 * smoothstep( 0.18, 0.75, dir.y - 0.35 * pow( mu01, 3.0 ) );
 	}
 	// the disc itself, softened by cloud
@@ -71,13 +72,15 @@ void main() {
 		// main deck on a flattened dome
 		vec2 p = dir.xz / ( dir.y + 0.11 ) * 1.05 + uWindS * uTimeS * 0.0016;
 		float raw, raw2;
-		float d = cloudDensity( p, uCover, raw );
+		float fine = smoothstep( 0.02, 0.32, dir.y );
+		float d = cloudDensity( p, uCover, fine, raw );
 		if ( d > 0.002 ) {
 			vec2 toSun = normalize( uDiscDir.xz + 1e-4 ) * 0.22;
-			float d2 = cloudDensity( p + toSun * ( 1.15 - uCover * 0.5 ), uCover, raw2 );
+			float d2 = cloudDensity( p + toSun * ( 1.15 - uCover * 0.5 ), uCover, fine, raw2 );
 			float thick = clamp( ( raw - mix( 0.86, 0.16, uCover ) ) * 2.4, 0.0, 1.0 );
 			float light = exp( - d2 * 1.5 ) * ( 1.0 - 0.55 * thick ) + clamp( ( raw - raw2 ) * 2.6, -0.25, 0.5 );
 			light = clamp( light + 0.12, 0.0, 1.25 );
+			light = mix( light, 0.46, 0.6 * smoothstep( 0.6, 1.0, uCover ) );      // a closed deck is soft, not brushed
 			vec3 cc = mix( uCloudShade, uCloudLit, light );
 			cc += uSunRad * pow( mu01, 14.0 ) * ( 1.0 - thick ) * 0.10 * clear;       // silver lining
 			cc *= mix( 1.0, 0.72 + 0.56 * texture2D( uNoise, p * 0.05 ).r, uCover );   // large scale variation of an overcast
@@ -89,12 +92,12 @@ void main() {
 	} else col = haze;
 
 	#ifdef ENV
-		if ( dir.y < 0.02 ) col = mix( col, uGroundRad, smoothstep( 0.02, -0.12, dir.y ) );
+		if ( dir.y < 0.02 ) col = mix( col, uGroundRad, ( 1.0 - smoothstep( -0.12, 0.02, dir.y ) ) );
 		// rows of soft boxes: what a car body mirrors under trackside floodlights
 		if ( uFloodEnv > 0.0 && dir.y > 0.0 ) {
-			float az = atan( dir.x, dir.z ) / 6.2831853 * 14.0;
+			float az = atan( dir.x, dir.z + 1e-5 ) / 6.2831853 * 14.0;
 			vec2 q = vec2( ( fract( az ) - 0.5 ) * 0.45, dir.y - ( mod( floor( az ), 2.0 ) < 0.5 ? 0.42 : 0.6 ) );
-			float box = smoothstep( 0.10, 0.06, abs( q.x ) ) * smoothstep( 0.055, 0.03, abs( q.y ) );
+			float box = ( 1.0 - smoothstep( 0.06, 0.10, abs( q.x ) ) ) * ( 1.0 - smoothstep( 0.03, 0.055, abs( q.y ) ) );
 			col += vec3( 0.92, 0.97, 1.05 ) * box * 7.0 * uFloodEnv;
 			col += vec3( 0.9, 0.95, 1.05 ) * uFloodEnv * 0.05 * smoothstep( 0.0, 0.5, dir.y );
 		}

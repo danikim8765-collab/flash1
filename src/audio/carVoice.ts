@@ -15,12 +15,12 @@ const MIX: Record<CameraMode, Mix> = {
   chase: { low: 3.5, mid: 1.5, midF: 1150, cut: 13500, gain: 1, turbo: 0.6, gear: 0.45, mgu: 0.7, wind: 0.62, tyre: 1, body: 1, inside: false },
   far: { low: 2.5, mid: 0.5, midF: 1150, cut: 11000, gain: 0.8, turbo: 0.45, gear: 0.3, mgu: 0.5, wind: 0.5, tyre: 0.85, body: 0.85, inside: false },
   tcam: { low: 0.5, mid: 4, midF: 1650, cut: 10500, gain: 1, turbo: 1, gear: 0.8, mgu: 1, wind: 0.95, tyre: 0.75, body: 0.9, inside: true },
-  cockpit: { low: 4.5, mid: 2.5, midF: 640, cut: 5600, gain: 1.02, turbo: 0.8, gear: 1.15, mgu: 1, wind: 0.8, tyre: 0.8, body: 1.15, inside: true },
+  cockpit: { low: 4.5, mid: 2.5, midF: 640, cut: 5600, gain: 0.9, turbo: 0.8, gear: 1.15, mgu: 1, wind: 0.8, tyre: 0.8, body: 1.15, inside: true },
   nose: { low: 0, mid: 1, midF: 900, cut: 6800, gain: 0.66, turbo: 0.35, gear: 0.6, mgu: 0.6, wind: 1.3, tyre: 1.15, body: 1.1, inside: false },
   tv: { low: 3, mid: 1.5, midF: 1000, cut: 13000, gain: 1.15, turbo: 0.55, gear: 0.25, mgu: 0.4, wind: 0, tyre: 1, body: 1, inside: false },
 };
 /** Loudness of the layers around the engine at full tilt (before the per-camera factors). The engine loops are ≈ 1. */
-export const LAYERS = { turbo: 0.075, gear: 0.085, mguBoost: 0.13, mguHarvest: 0.075, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.2, spray: 0.4, kerb: 0.85, gravel: 0.95, grass: 0.8 };
+export const LAYERS = { turbo: 0.075, gear: 0.085, mguBoost: 0.13, mguHarvest: 0.075, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.42, spray: 0.4, kerb: 0.76, gravel: 0.95, grass: 0.8 };
 
 /** Everything one followed car makes: the engine from crank-locked loops plus whines, tyres, surfaces and air. */
 export class CarVoice {
@@ -174,7 +174,7 @@ export class CarVoice {
     this.lock.set(tyre.lock * lk * gT, (0.8 + 0.28 * Math.min(1, v / 70)) * dop, t, 0.025);
     // at the limit but not over it: the tyre talks before it slides
     const maxA = CAR.mu * Math.max(0.3, c.grip) * (G + (CAR.kDown * v * v) / CAR.mass), use = clamp01(Math.hypot(c.ay, Math.min(0, c.ax) * 0.8) / maxA);
-    const sc = held ? 0 : smoothstep(0.62, 1, use) * grip * move * (0.35 + 0.65 * Math.min(1, v / 70));
+    const sc = held ? 0 : smoothstep(0.68, 1, use) * grip * move * (0.35 + 0.65 * Math.min(1, v / 70));
     this.scrub.set(tyre.scrub * sc * gT * (1 - 0.3 * wet), (0.8 + 0.45 * use * Math.min(1, v / 70)) * dop, t, 0.06);
     this.spray.set(tyre.spray * smoothstep(0.06, 0.6, wet) * Math.pow(q, 1.25) * gT, (0.72 + 0.4 * q) * dop, t, 0.09);
     // surfaces
@@ -208,6 +208,8 @@ export class CarVoice {
     }
   }
 
+  /** nodes the audio thread is really computing for this car */
+  get activeNodes() { let n = 0; for (const l of this.layers()) if (l.running) n += 2; return n + 10 + this.srcs.length * 2; }
   mute(t: number) { this.out.to(0, t, 0.06); for (const l of this.layers()) l.set(0, 1, t, 0.05); }
   private layers() { return [this.turbo, this.gearL, this.mgu, this.wind, this.buffet, this.squeal, this.lock, this.scrub, this.spray, this.kerb, this.gravel, this.grass, this.limRev, this.limPit]; }
   dispose() {
@@ -220,8 +222,8 @@ export class CarVoice {
 
 const PIT_PLAN: { t: number; s: string; g: number; w: number; end?: boolean }[] = [
   { t: 0.02, s: 'jackUp', g: 0.4, w: -1 },
-  { t: 0.1, s: 'gunOff', g: 0.55, w: 0 }, { t: 0.15, s: 'gunOff', g: 0.5, w: 1 }, { t: 0.22, s: 'gunOff', g: 0.42, w: 2 }, { t: 0.29, s: 'gunOff', g: 0.42, w: 3 },
+  { t: 0.08, s: 'gunOff', g: 0.55, w: 0 }, { t: 0.19, s: 'gunOff', g: 0.5, w: 1 }, { t: 0.33, s: 'gunOff', g: 0.45, w: 2 }, { t: 0.47, s: 'gunOff', g: 0.45, w: 3 },
   { t: 0.7, s: 'tyreThump', g: 0.4, w: 0 }, { t: 0.82, s: 'tyreThump', g: 0.36, w: 3 }, { t: 0.95, s: 'tyreThump', g: 0.36, w: 1 }, { t: 1.08, s: 'tyreThump', g: 0.32, w: 2 },
-  { t: 1.2, s: 'gunOn', g: 0.6, w: 0 }, { t: 1.28, s: 'gunOn', g: 0.52, w: 1 }, { t: 1.42, s: 'gunOn', g: 0.45, w: 3 }, { t: 1.55, s: 'gunOn', g: 0.5, w: 2 },
+  { t: 1.14, s: 'gunOn', g: 0.6, w: 0 }, { t: 1.29, s: 'gunOn', g: 0.52, w: 1 }, { t: 1.47, s: 'gunOn', g: 0.47, w: 3 }, { t: 1.66, s: 'gunOn', g: 0.52, w: 2 },
   { t: 0.1, s: 'jackDrop', g: 0.7, w: -1, end: true },
 ];

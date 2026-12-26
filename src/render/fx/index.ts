@@ -14,9 +14,9 @@ export type { FxView, FxWorld } from './env';
 interface TierSpec { parts: number; sparks: number; skids: number; drops: number; cell: number; rate: number; confetti: number; maxSize: number; /** largest expected screen area per sprite, (half-height)² */ cover: number }
 const TIERS: Record<QualityTier, TierSpec> = {
   low: { parts: 500, sparks: 350, skids: 500, drops: 500, cell: 128, rate: 0.5, confetti: 130, maxSize: 0.45, cover: 0.03 },
-  medium: { parts: 1600, sparks: 1000, skids: 1400, drops: 1300, cell: 256, rate: 0.8, confetti: 320, maxSize: 0.62, cover: 0.05 },
-  high: { parts: 3000, sparks: 2000, skids: 3000, drops: 2600, cell: 256, rate: 1, confetti: 520, maxSize: 0.8, cover: 0.085 },
-  ultra: { parts: 5000, sparks: 3200, skids: 5000, drops: 4200, cell: 256, rate: 1.35, confetti: 800, maxSize: 0.95, cover: 0.12 },
+  medium: { parts: 1600, sparks: 1000, skids: 1400, drops: 1300, cell: 256, rate: 0.8, confetti: 320, maxSize: 0.62, cover: 0.042 },
+  high: { parts: 3000, sparks: 2000, skids: 3000, drops: 2600, cell: 256, rate: 1, confetti: 520, maxSize: 0.8, cover: 0.062 },
+  ultra: { parts: 5000, sparks: 3200, skids: 5000, drops: 4200, cell: 256, rate: 1.35, confetti: 800, maxSize: 0.95, cover: 0.085 },
 };
 interface Palette { dust: number[]; gravel: number[]; blade: number[]; soil: number[] }
 const PALETTE: Record<string, Palette> = {
@@ -240,14 +240,14 @@ export class RaceFx {
       const launch = j > 1 && c.throttle > 0.4 && c.gear <= 3 ? clamp01(0.42 + c.spin * 2.6) * smoothstep(0.6, 3, V) * (1 - smoothstep(13, 27, V)) : 0;
       m = Math.max(m, launch) * lerp(0.12, 1, dry);
       if (m < 0.03) continue;
-      const n = this.count(f.smoke, j, (26 + 46 * m) * Math.sqrt(m) * q * (1 - launch * 0.25), dt);
+      const n = this.count(f.smoke, j, (34 + 62 * m) * Math.sqrt(m) * q * (1 - launch * 0.48), dt);
       for (let k = 0; k < n; k++) {
         const e = rnd(), age = e * dt, hard = rr(0.55, 1) * m;
         const x = lerp(f.wx[j], f.px[j], e) - sy * 0.2 + sr(0.12), z = lerp(f.wz[j], f.pz[j], e) - cy * 0.2 + sr(0.12), g = lerp(f.wy[j], f.py[j], e);
         const carry = rr(0.12, 0.34) - launch * 0.45, sp = launch ? rr(2, 6) : 0, life = (rr(0.8, 1.5) + hard * 0.9 + launch * 0.8);
         P.add(this.t, age, x, g + 0.14, z, vx * carry + sr(1.1) - sy * sp, rr(0.5, 1.7) + launch * 0.6, vz * carry + sr(1.1) - cy * sp, life,
-          rr(0.28, 0.42) * big, (rr(1.5, 2.5) + hard * 1.3 + launch * 0.7) * big, rnd() * 6.283, sr(0.7), 1.7, 0.55, g, rnd() * 3 | 0,
-          0.8, 0.81, 0.84, (0.3 + 0.46 * hard) * thick * (1 - 0.4 * wet), 0, c.id + 0.25, 0, 0.7);
+          rr(0.28, 0.42) * big, (rr(1.5, 2.5) + hard * 1.3 + launch * 0.7) * big, rnd() * 6.283, sr(0.7), 1.7, 0.55, g, (rnd() < 0.22 ? CELL.wisp : rnd() * 3 | 0) + 0.12,
+          0.82, 0.83, 0.85, (0.3 + 0.46 * hard) * thick * (1 - 0.4 * wet), 0, c.id + 0.25, 0, 0.7);
       }
     }
     // hot dust shed by the front brakes

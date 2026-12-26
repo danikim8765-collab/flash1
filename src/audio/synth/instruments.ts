@@ -2,6 +2,8 @@
 import { Rng } from '../../core/math';
 import { Biquad, SR, Svf, White, buf, edges, noise, peakTo, secs, seamless, sinT, softClip, type Sample } from './dsp';
 
+/** menu score tempo; the riser lasts exactly one bar of it */
+export const BPM = 112;
 /** semitones relative to D4 → Hz */
 export const hz = (semi: number) => 293.6648 * Math.pow(2, semi / 12);
 /** note each instrument sample was recorded at (semitones from D4) */

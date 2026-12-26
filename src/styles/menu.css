@@ -89,7 +89,7 @@
 @keyframes lampOn { to { background: var(--signal); } }
 
 /* ── race set-up ── */
-.setup, .duel, .hub, .set, .ctl, .res { background: var(--ink); }
+.setup, .duel, .hub, .set, .ctl { background: var(--ink); }
 .setup > .scr__title { position: absolute; left: 4rem; top: 3.1rem; }
 .setup__l { position: absolute; left: 4rem; top: 7.6rem; width: 26rem; display: grid; gap: 1rem; }
 .setup__lead { color: var(--mute); line-height: 1.6 !important; font-size: 1.05rem !important; }
@@ -282,7 +282,7 @@
 
 /* ── loading ── */
 .load { background: var(--field); --bed: rgba(11, 13, 17, .22); }
-.load__map { position: absolute; left: 30rem; right: 4rem; top: 3rem; height: 27rem; } .load__map .map__road { animation: none; stroke-dashoffset: 1; transition: stroke-dashoffset .3s linear; } .load__map .map__dir { display: none; }
+.load__map { position: absolute; left: 30rem; right: 4rem; top: 2rem; height: 19.5rem; } .load__map .map__road { animation: none; stroke-dashoffset: 1; transition: stroke-dashoffset .3s linear; } .load__map .map__dir { display: none; }
 .load__txt { position: absolute; left: 4rem; right: 4rem; bottom: 11.4rem; } .load__name { display: inline-block; font: 900 9rem/.8 var(--lat); font-stretch: 125%; letter-spacing: -.06em; margin-left: -.05em; white-space: nowrap; }
 .load__sub { display: flex; align-items: baseline; gap: 1.3rem; margin-top: 1.4rem; font-weight: 700; font-size: 1.3rem; } .load__sub strong { font-weight: 900; font-size: 1.9rem; letter-spacing: -.045em; }
 .load__foot { position: absolute; left: 0; right: 0; bottom: 0; height: 8.4rem; padding: 0 4rem; background: var(--ink); display: flex; align-items: center; gap: 1.6rem; }
@@ -293,9 +293,9 @@
 .intro__plate { padding: 1.3rem 1.8rem 1.2rem 1.5rem; background: var(--field); max-width: 44rem; } .intro__name { display: inline-block; font: 900 4.6rem/.82 var(--lat); font-stretch: 125%; letter-spacing: -.055em; white-space: nowrap; }
 .intro__sub { display: flex; align-items: baseline; gap: 1rem; margin-top: .9rem; font-weight: 700; font-size: 1.08rem; } .intro__sub strong { font-weight: 900; font-size: 1.35rem; letter-spacing: -.04em; }
 .intro__sky { display: grid; align-content: end; gap: .3rem; padding: 1.2rem 1.4rem; background: var(--ink); min-width: 12rem; } .intro__ico { font-size: 2.6rem; margin-bottom: auto; } .intro__s1 { font-weight: 800; font-size: 1.3rem; letter-spacing: -.04em; } .intro__s2 { color: var(--mute); font-weight: 600; }
-.sgrid { position: absolute; left: 4rem; right: 4rem; bottom: 4.2rem; height: 5.4rem; }
-.sgrid__c { position: absolute; left: calc((var(--cols) - 1 - var(--col) + (1 - var(--row)) * .5) * (100% / (var(--cols) + .5))); top: calc(var(--row) * 2.75rem); width: calc(100% / (var(--cols) + .5) - 2px); height: 2.6rem; display: grid; grid-template-columns: 1.75rem .3rem 1fr auto; align-items: center; gap: .45rem; padding-right: .5rem; background: var(--ink); animation: inr .3s var(--out) calc(.8s + var(--i) * .05s) both; font-family: var(--lat); }
-.sgrid__p { text-align: right; font-weight: 700; color: var(--mute); } .sgrid__bar { height: 1.5rem; background: var(--team); } .sgrid__code { font-weight: 800; font-stretch: 112%; font-size: 1.1rem; } .sgrid .tyre { font-size: .68rem; }
+.sgrid { position: absolute; left: 1.6rem; right: 1.6rem; bottom: 4.2rem; height: 5.4rem; }
+.sgrid__c { position: absolute; left: calc((var(--cols) - 1 - var(--col) + (1 - var(--row)) * .5) * (100% / (var(--cols) + .5))); top: calc(var(--row) * 2.75rem); width: calc(100% / (var(--cols) + .5) - 2px); height: 2.6rem; display: grid; grid-template-columns: 1.5rem .3rem 1fr auto; align-items: center; gap: .36rem; padding-right: .45rem; background: var(--ink); animation: inr .3s var(--out) calc(.8s + var(--i) * .05s) both; font-family: var(--lat); }
+.sgrid__p { text-align: right; font-weight: 700; color: var(--mute); } .sgrid__bar { height: 1.5rem; background: var(--team); } .sgrid__code { font-weight: 800; font-stretch: 108%; font-size: 1.08rem; } .sgrid .tyre { font-size: .62rem; }
 .sgrid__c.me { background: var(--flash); color: var(--ink); } .sgrid__c.me .sgrid__p { color: var(--ink); }
 .intro .hints { bottom: 1.4rem; padding: .2rem .5rem; margin-left: -.5rem; background: var(--ink); }
 
@@ -305,7 +305,9 @@
 .pause__where { font-weight: 700; font-size: 1.15rem; color: var(--mute); margin-bottom: 1rem; }
 .pause__me { display: flex; align-items: center; gap: .9rem; height: 3rem; font: 800 1.3rem/1 var(--lat); } .pause__me .stand__bar { width: .4rem; height: 2rem; } .pause__code { font-stretch: 118%; } .pause__s { margin-left: auto; color: var(--mute); font: 600 1.05rem/1 var(--kor); } .pause__v { font: 800 1.3rem/1 var(--kor); }
 
-/* ── results ── */
+/* ── results ── the race goes on behind the headline; only the tables sit on ink */
+.res { background: linear-gradient(90deg, rgba(11, 13, 17, .5) 32.6rem, var(--ink) 32.6rem); } .res--season { background: linear-gradient(90deg, rgba(11, 13, 17, .62) 26rem, var(--ink) 26rem); } .ttres { background: linear-gradient(90deg, var(--ink) 42rem, rgba(11, 13, 17, .3) 42rem); }
+.res:not(.ttres) .res__where, .res:not(.ttres) .pod__name, .res .hints { color: #dfe3e8; }
 .res__l { position: absolute; left: 4rem; top: 2.9rem; bottom: 5rem; width: 27rem; display: flex; flex-direction: column; }
 .res__where { color: var(--mute); font-weight: 700; font-size: 1.1rem; } .res__h { font: 900 5.2rem/1 var(--kor) !important; letter-spacing: -.065em; margin: .3rem 0 .4rem -.04em !important; white-space: nowrap; } .res__h.win { color: var(--gold); } .res--season .res__h { font-size: 2.7rem !important; margin-top: .5rem !important; }
 .res__line { font-size: 1.15rem !important; font-weight: 600 !important; line-height: 1.5 !important; }
@@ -315,6 +317,7 @@
 .pod__logo { width: 2.3rem; margin-bottom: .7rem; } .pod__code { font: 900 1.8rem/1 var(--lat); font-stretch: 122%; letter-spacing: -.04em; } .pod__name { margin-top: .3rem; font-weight: 600; font-size: .95rem; color: var(--mute); white-space: nowrap; max-width: 8.6rem; overflow: hidden; text-overflow: ellipsis; } .pod__gap { margin: .25rem 0 .7rem; font: 700 1rem/1 var(--lat); }
 .pod__block { position: relative; width: 100%; background: var(--team); color: var(--ink); } .pod--1 .pod__block { height: 11.5rem; } .pod--2 .pod__block { height: 8.4rem; } .pod--3 .pod__block { height: 6.2rem; }
 .pod__no { position: absolute; left: .7rem; top: .8rem; font: 900 4.6rem/.74 var(--lat); font-stretch: 125%; letter-spacing: -.06em; } .pod.me .pod__code { color: var(--gold); }
+.podium--duel { grid-template-columns: 1fr 1fr; } .podium--duel .pod__name { max-width: none; font-size: 1.15rem; } .podium--duel .pod__no { font-size: 5.6rem; }
 .res__acts { display: flex; gap: 2px; margin-top: 1.6rem; } .res__acts .btn--go { width: auto; flex: 1; font-size: 1.35rem; } .res__acts .btn { padding: 0 1.2rem; } .res--season .res__acts { margin-top: auto; } .res--season .res__acts .btn { height: 4rem; }
 .rtab { position: absolute; right: 4rem; top: 2.6rem; width: 42rem; display: grid; gap: 1px; }
 .rtab__r { display: grid; grid-template-columns: 1.9rem 2.6rem .3rem 3.1rem 1fr 5rem 5.8rem 6.2rem 2.6rem; align-items: center; gap: .6rem; height: 1.8rem; padding-right: .8rem; background: var(--ink2); font: 600 1rem/1 var(--lat); animation: inr .26s var(--out) both; }
@@ -328,7 +331,7 @@
 .res__next { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: .7rem; margin-top: 3rem; font-weight: 700; color: var(--mute); } .res__next strong { color: var(--flash); font-weight: 900; font-size: 1.5rem; letter-spacing: -.04em; } .res__nmap { grid-column: 1 / -1; height: 12rem; margin-top: 1rem; } .res__nmap .map__dir { display: none; }
 .ttres__t { font: 900 7rem/.9 var(--lat) !important; font-stretch: 122% !important; letter-spacing: -.055em; margin: 1rem 0 1.2rem -.04em !important; } .ttres .res__l { width: 36rem; gap: 1.6rem; } .ttres .medals { width: 26rem; } .ttres .res__acts { margin-top: auto; } .ttres .res__acts .btn { min-width: 9rem; }
 .ttres__sec { display: flex; gap: 2.4rem; } .ttres__s { display: grid; gap: .3rem; color: var(--mute); font-weight: 600; } .ttres__s strong { color: var(--flash); font: 800 1.5rem/1 var(--lat); }
-.ttres__r { position: absolute; left: 44rem; right: 0; top: 0; bottom: 0; background: var(--team); display: grid; place-items: center; --bed: rgba(11, 13, 17, .25); } .ttres__map { width: 30rem; height: 20rem; } .bigmedal { position: absolute; left: 3rem; bottom: 3rem; display: flex; align-items: center; gap: 1.2rem; color: var(--ink); } .bigmedal__l { width: 5rem; height: 5rem; border-radius: 50%; background: var(--m); box-shadow: 0 0 0 .5rem var(--ink); } .bigmedal__k { font-weight: 900; font-size: 2.6rem; letter-spacing: -.05em; }
+.ttres__r { position: absolute; left: 42rem; right: 0; top: 0; bottom: 0; border-left: .5rem solid var(--team); --bed: rgba(11, 13, 17, .5); } .ttres__map { position: absolute; left: 3rem; top: 3rem; width: 16rem; height: 10rem; } .bigmedal { position: absolute; left: 0; bottom: 5rem; padding: 1.4rem 2.4rem 1.4rem 2.5rem; background: var(--flash); display: flex; align-items: center; gap: 1.2rem; color: var(--ink); } .bigmedal__l { width: 5rem; height: 5rem; border-radius: 50%; background: var(--m); box-shadow: 0 0 0 .5rem var(--ink); } .bigmedal__k { font-weight: 900; font-size: 2.6rem; letter-spacing: -.05em; }
 
 /* ── replay ── */
 .rply__bug { position: absolute; left: 4rem; top: 3rem; display: flex; align-items: center; gap: .8rem; padding: .55rem 1.1rem .55rem .7rem; background: var(--flash); color: var(--ink); font-weight: 900; font-size: 1.35rem; letter-spacing: -.04em; } .rply__em { width: 1.9rem; } .rply__em svg path:last-child { fill: var(--ink); }

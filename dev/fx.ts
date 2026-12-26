@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { devSession, qs } from './harness';
 import { RaceFx, type FxWorld } from '../src/render/fx';
+import { Engine, type ViewSpec } from '../src/render/engine/engine';
+import { CarFleet } from '../src/render/car';
+import type { Settings } from '../src/core/types';
 import { FOG } from '../src/render/engine/shared';
 import type { CarState, QualityTier } from '../src/core/types';
 import { blankSample, type Track } from '../src/track/track';
@@ -18,11 +21,38 @@ if (!qs.get('c') && scene === 'sparks') qs.set('c', 'hanbit');
 const { track, session, skip } = devSession();
 const W = window as unknown as Record<string, unknown>;
 
-const S = new THREE.Scene(), cam = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 4000);
+let S = new THREE.Scene(); const cam = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 4000);
 const night = track.def.night;
 
 // ── stand-ins
-function standIn(): { world: FxWorld; renderer: THREE.WebGLRenderer; draw(): void; cars(): void } {
+interface Stage { world: FxWorld; renderer: THREE.WebGLRenderer; draw(): void; cars(): void }
+/** the real thing; ?split=1 adds a second view that chases another car */
+async function real(focusOf: () => number, hook: { fx: RaceFx | null }): Promise<Stage> {
+  const settings: Settings = {
+    quality: tier, renderScale: 1, dynamicRes: false, targetFps: 60, shadows: true, postfx: true, motionBlur: +(qs.get('blur') ?? 0.4), cameraShake: 0, fov: 70,
+    master: 0, engine: 0, sfx: 0, ambience: 0, music: 0, radioVoice: false, units: 'kmh', racingLine: 'off', hud: 'off', splitDir: 'horizontal',
+    assists: { steer: 1, abs: true, tc: 2, stability: 1, autoGear: true, autoBrake: false, autoDrs: true }, difficulty: 1,
+  };
+  const eng = new Engine(canvas, settings); eng.lockScale = 1; S = eng.scene;
+  const split = qs.has('split'); if (split) eng.setSplit(2);
+  const world = await eng.loadWorld(track); if (split) eng.setSplit(2);
+  const fleet = new CarFleet(S, session.cars, eng.tier), cam2 = new THREE.PerspectiveCamera(66, 1, 0.1, 4000), at = [new THREE.Vector3(), new THREE.Vector3()];
+  const views: ViewSpec[] = [{ camera: cam, rect: { x: 0, y: 0, w: 1, h: split ? 0.5 : 1 }, focusCar: 0, speed: 0, wetLens: 0 }];
+  if (split) views.push({ camera: cam2, rect: { x: 0, y: 0.5, w: 1, h: 0.5 }, focusCar: 0, speed: 0, wetLens: 0 });
+  eng.beforeView.add((c, v, i) => { fleet.prepareView(c, v.focusCar, 'chase'); if (!qs.has('nofx')) hook.fx?.prepareView(c, v, i); });
+  const calls = { with: 0 };
+  return {
+    world, renderer: eng.renderer, cars() {},
+    draw() {
+      views[0].focusCar = focusOf(); views[0].speed = session.cars[focusOf()].speed;
+      if (split) { const o = (focusOf() + 3) % session.cars.length, c = session.cars[o], a = Math.sin(c.yaw), k = Math.cos(c.yaw); cam2.position.set(c.x - a * 6.4, c.y + 2.1, c.z - k * 6.4); cam2.lookAt(c.x + a * 9, c.y + 0.9, c.z + k * 9); views[1].focusCar = o; views[1].speed = c.speed; }
+      views.forEach((v, i) => { const c = session.cars[v.focusCar]; at[i].set(c.x, c.y, c.z); });
+      fleet.update(1 / 60, session.weather, night); world.update(1 / 60, session.time, session.weather, split ? at : at.slice(0, 1));
+      eng.render(views, 1 / 60); calls.with = eng.stats.calls;
+    },
+  };
+}
+function standIn(): Stage {
   const r = new THREE.WebGLRenderer({ canvas, antialias: true });
   r.setSize(innerWidth, innerHeight, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = night ? 1.1 : 0.85;
   const wetK = session.weather.wet, cloudy = session.weather.cloud > 0.6;
@@ -79,9 +109,11 @@ function trackside(s: number, d: number, h: number, c: CarState, fov: number) {
 async function main() {
   const T = (d: number) => +(qs.get('t') ?? d);
   const id = +(qs.get('car') ?? -1);
-  const st = standIn();
-  const fx = new RaceFx(S, track, session.cars, tier, st.world);
-  let focus = 0, aim: () => void = () => {};
+  let focus = 0;
+  const hook: { fx: RaceFx | null } = { fx: null };
+  const st = qs.get('real') === '0' ? standIn() : await real(() => focus, hook);
+  const fx = (hook.fx = new RaceFx(S, track, session.cars, tier, st.world));
+  let aim: () => void = () => {};
   const pick = (score: (c: CarState) => number) => { let b = 0, bs = -1e9; session.cars.forEach((c, i) => { const v = score(c); if (v > bs) { bs = v; b = i; } }); return b; };
   const DT = 1 / 60;
   let each: (k: number) => void = () => {};
@@ -123,6 +155,7 @@ async function main() {
     fx.prepareView(cam, { focusCar: focus, speed: session.cars[focus].speed }, 0);
   };
   const N = Math.round(run / DT); for (let k = 0; k < N; k++) frame(k);
+  const layer = S.getObjectByName('fx')!; layer.visible = false; st.draw(); const callsOff = st.renderer.info.render.calls; layer.visible = true;
   st.draw(); st.draw();
   // average number of particle layers per pixel (coverage meter)
   let over = 0;
@@ -135,7 +168,7 @@ async function main() {
     st.renderer.setRenderTarget(null); g.material = m; par.add(g); st.draw();
   }
   const c = session.cars[focus], q = fx.stats;
-  info.textContent = `${scene} ${tier} car ${focus} ${(c.speed * 3.6).toFixed(0)}km/h wet ${session.weather.wet.toFixed(2)}/${session.weather.wetLine.toFixed(2)} rain ${session.weather.rain.toFixed(2)} | parts ${q.parts} sparks ${q.sparks} skids ${q.skids} rain ${q.rain} scale ${q.scale.toFixed(2)} dem ${q.demand.toFixed(0)}/s | cpu ${(cpu / frames).toFixed(3)}ms | overdraw ${over.toFixed(2)} | calls ${st.renderer.info.render.calls}`;
+  info.textContent = `${scene} ${tier} car ${focus} ${(c.speed * 3.6).toFixed(0)}km/h wet ${session.weather.wet.toFixed(2)}/${session.weather.wetLine.toFixed(2)} rain ${session.weather.rain.toFixed(2)} | parts ${q.parts} sparks ${q.sparks} skids ${q.skids} rain ${q.rain} scale ${q.scale.toFixed(2)} dem ${q.demand.toFixed(0)}/s | cpu ${(cpu / frames).toFixed(3)}ms | overdraw ${over.toFixed(2)} | calls ${st.renderer.info.render.calls} (${callsOff} without fx)`;
   console.log('INFO ' + info.textContent);
   /** long run: CPU cost of update() and pool pressure with every camera chasing one car */
   W.__bench = (sec = 20) => {

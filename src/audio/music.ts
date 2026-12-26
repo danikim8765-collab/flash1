@@ -1,7 +1,6 @@
 import { Rng, clamp, lerp } from '../core/math';
 import type { SampleBank } from './bank';
-import { ROOT, hz } from './synth/instruments';
-import { BPM } from './synth/jobs';
+import { BPM, ROOT, hz } from './synth/instruments';
 
 /** seconds per sixteenth / per bar */
 const S16 = 60 / BPM / 4, BAR = S16 * 16;
@@ -14,7 +13,7 @@ const DM: Chord = { bass: -24, pad: [-12, -5, 0, 3], arp: [0, 3, 7, 12, 14] };
 const BB: Chord = { bass: -28, pad: [-16, -9, 0, 7], arp: [-4, 0, 3, 7, 12] };
 const F: Chord = { bass: -21, pad: [-9, -5, 3, 5], arp: [3, 5, 7, 10, 15] };
 const C: Chord = { bass: -26, pad: [-14, -7, 2, 5], arp: [-2, 2, 5, 10, 14] };
-const GM: Chord = { bass: -31, pad: [-19, -7, 0, 3], arp: [-7, 0, 3, 5, 10] };
+const GM: Chord = { bass: -31, pad: [-19, -12, -4, 3], arp: [-7, -4, 0, 3, 5] };
 const A4: Chord = { bass: -29, pad: [-17, -10, -5, 0], arp: [-5, 0, 2, 7, 12] };
 const A3: Chord = { bass: -29, pad: [-17, -10, -5, -1], arp: [-5, -1, 2, 7, 11] };
 const DD: Chord = { bass: -24, pad: [-12, -5, 0, 4], arp: [0, 4, 7, 12, 16] };
@@ -38,7 +37,7 @@ const LOOP = 1;
 /** melody over the 16-bar cycle: [bar, sixteenth, note, loudness] */
 const TUNE: [number, number, number, number][] = [
   [0, 0, 19, 1], [0, 12, 15, 0.7], [1, 4, 14, 0.8], [2, 0, 12, 1], [2, 12, 14, 0.6], [3, 4, 15, 0.8], [4, 0, 19, 1], [4, 12, 22, 0.8], [5, 4, 19, 0.7], [6, 0, 17, 1], [6, 12, 14, 0.7], [7, 4, 10, 0.7],
-  [8, 0, 15, 1], [8, 12, 17, 0.7], [9, 4, 22, 0.8], [10, 0, 19, 1], [10, 12, 15, 0.7], [11, 4, 12, 0.7], [12, 0, 14, 0.9], [12, 12, 15, 0.7], [13, 4, 19, 0.8], [14, 0, 14, 1], [15, 0, 12, 0.6],
+  [8, 0, 15, 1], [8, 12, 17, 0.7], [9, 4, 22, 0.8], [10, 0, 19, 1], [10, 12, 15, 0.7], [11, 4, 12, 0.7], [12, 0, 17, 0.9], [12, 12, 15, 0.7], [13, 4, 19, 0.8], [14, 0, 14, 1], [15, 0, 11, 0.6],
 ];
 const ARP = [0, 2, 4, 1, 3, 2, 4, 1, 0, 3, 2, 4, 1, 3, 4, 2];
 const ACCENT = [1, 0.45, 0.6, 0.9, 0.45, 0.6, 0.95, 0.5, 0.75, 0.9, 0.45, 0.6, 1, 0.5, 0.8, 0.55];
@@ -129,7 +128,7 @@ export class Music {
       if (bar < 7) this.hit(d, 'm:pluck', d.arp, t, 0.27 * ACCENT[q], note(c.arp[ARP[q]] + 12, ROOT.pluck), Math.sin(step * 0.61) * 0.6);
       const tune = [12, 14, 15, 17, 19, 22, 24, 0][bar];
       if (q === 0 && tune) this.hit(d, 'm:bell', d.arp, t, 0.34, note(tune, ROOT.bell));
-      if (q === 6 && bar < 6) this.hit(d, 'm:bell', d.arp, t, 0.2, note(c.arp[3] + 7 - ((c.arp[3] + 7) % 12 === 1 ? 1 : 0) - 7, ROOT.bell), 0.3);
+      if (q === 6 && bar < 6) this.hit(d, 'm:bell', d.arp, t, 0.2, note(c.arp[3] + 12, ROOT.bell), 0.3);
     } else {
       if (q % 4 === 0) this.hit(d, 'm:pluck', d.arp, t, 0.2 * (q % 8 ? 0.7 : 1), note(chord.arp[ARP[(q + bar) % 16]], ROOT.pluck), Math.sin(step * 0.4) * 0.5);
       if (q === 0 && bar % 2 === 0) this.hit(d, 'm:bass', d.bass, t, 0.34, note(chord.bass, ROOT.bass));

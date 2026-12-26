@@ -122,6 +122,8 @@ export class RaceAudio {
     this.radio.update();
   }
   silence() { this.radio.hush(); }
+  /** live nodes of the race graph, without the 11 of the mixing desk and 2-3 per one-shot */
+  get activeNodes() { let n = this.rivals.activeNodes; for (let k = 0; k < this.live; k++) n += this.voices[k].activeNodes; for (const l of [this.crowd, this.rainOut, this.rainIn]) if (l.running) n += 2; return n; }
 
   /** stop listening to the session (it may already be replaced) */
   unhook() { for (const f of this.off) f(); this.off = []; }

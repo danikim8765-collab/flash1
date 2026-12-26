@@ -51,7 +51,7 @@ export class MiniMap {
       const x = c.x * this.k + this.ox, y = c.z * this.k + this.oy, mine = c.id === this.me, sx = Math.sin(c.yaw), cz = Math.cos(c.yaw), r = mine ? 7.5 : 5.5;
       // an arrow head pointing along the car: +x right, +z down on the map
       g.beginPath(); g.moveTo(x + sx * r * 1.25, y + cz * r * 1.25); g.lineTo(x - sx * r * 0.8 + cz * r * 0.85, y - cz * r * 0.8 - sx * r * 0.85); g.lineTo(x - sx * r * 0.3, y - cz * r * 0.3); g.lineTo(x - sx * r * 0.8 - cz * r * 0.85, y - cz * r * 0.8 + sx * r * 0.85); g.closePath();
-      g.fillStyle = mine ? '#ff3d14' : '#f7f6f2'; g.fill(); g.strokeStyle = mine ? '#f7f6f2' : '#0b0d11'; g.stroke();
+      g.fillStyle = mine ? '#ff3d14' : c.team.ui; g.fill(); g.strokeStyle = mine ? '#f7f6f2' : '#0b0d11'; g.stroke();
     }
   }
 }

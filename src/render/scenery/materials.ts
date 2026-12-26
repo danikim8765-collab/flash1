@@ -84,12 +84,12 @@ export class Mats {
       s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `#include <common>
         attribute vec4 aCol, aRect, aPar; varying vec4 vTint, vRect, vPar; varying vec2 vP; ${sRGB}`)
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n vTint = vec4(sDec(aCol.rgb), aCol.a); vRect = aRect; vPar = aPar; vP = uv;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */ `#include <common>
+      s.fragmentShader = s.fragmentShader.replace('#include <map_pars_fragment>', /* glsl */ `#include <map_pars_fragment>
         varying vec4 vTint, vRect, vPar; varying vec2 vP; uniform float uTime, uFlag, uLights;
         vec3 ledTile(vec2 p){ vec2 q = clamp(p, 0.0, 1.0); vec2 dx = dFdx(vP), dy = dFdy(vP), r = vRect.zw - vRect.xy;
           return textureGrad(map, vRect.xy + q * r, dx * r, dy * r).rgb; }
-        float dots(vec2 p, vec2 n){ vec2 q = p * n, f = fract(q) - 0.5, w = fwidth(q); float k = smoothstep(0.9, 0.35, max(w.x, w.y));
-          return mix(0.62, smoothstep(0.52, 0.30, length(f)) * 1.35, k); }`)
+        float dots(vec2 p, vec2 n){ vec2 q = p * n, f = fract(q) - 0.5, w = fwidth(q); float k = 1.0 - smoothstep(0.35, 0.9, max(w.x, w.y));
+          return mix(0.62, (1.0 - smoothstep(0.30, 0.52, length(f))) * 1.35, k); }`)
         .replace('#include <map_fragment>', /* glsl */ `
         float ty = vPar.x, pr = vPar.y, asp = vPar.z, gain = vPar.w, t = uTime; vec3 c = vTint.rgb; vec2 p = vP;
         if (ty < 0.5) { c = ledTile(p) * dots(p, vec2(48.0 * asp, 48.0)); }                       // still picture
@@ -102,7 +102,7 @@ export class Mats {
         }
         else if (ty < 2.5) {                                                                        // start light: pr = column 1..5
           float r = length(p - 0.5), on = step(pr - 0.5, uLights);
-          c = mix(vec3(0.030, 0.006, 0.005), vec3(1.0, 0.045, 0.02) * (1.0 + 1.2 * smoothstep(0.5, 0.0, r)), on) * smoothstep(0.5, 0.44, r) + vec3(0.004);
+          c = mix(vec3(0.030, 0.006, 0.005), vec3(1.0, 0.045, 0.02) * (1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.5, r))), on) * (1.0 - smoothstep(0.44, 0.5, r)) + vec3(0.004);
         }
         else if (ty < 3.5) {                                                                        // slow colour waves
           float a = sin(p.x * 3.0 * asp + t * 0.35 + pr * 6.0) + sin(p.y * 5.0 - t * 0.5 + pr * 11.0) + sin((p.x * asp + p.y) * 4.0 + t * 0.27);
@@ -126,18 +126,19 @@ export class Mats {
 
     // ── lamp halos and light cones, additive, one draw call for the circuit ──
     this.glow = new THREE.ShaderMaterial({
-      uniforms: { uFogD: u.uFogD, uGlow: { value: 1 }, uWet: u.uWet },
+      uniforms: { uFogD: u.uFogD, uGlow: { value: 1 }, uWet: u.uWet, uTime: u.uTime },
       vertexShader: /* glsl */ `
-        attribute vec4 aPos, aColor; attribute vec3 aCone; varying vec2 vQ; varying vec3 vC; varying float vK; uniform float uFogD, uWet;
+        attribute vec4 aPos, aColor, aMove; attribute vec3 aCone; uniform float uTime; varying vec2 vQ; varying vec3 vC; varying float vK; uniform float uFogD, uWet;
         void main(){ // aPos.w = radius (sprite) or -length (cone), aCone = (top half width, bottom half width, -)
-          vec3 to = cameraPosition - aPos.xyz; float dist = length(to); vec3 wp; vQ = position.xy; vK = 0.0;
+          float mv = length(aMove.xyz); vec3 org = aPos.xyz + aMove.xyz * fract(aMove.w + uTime * 19.0 / max(mv, 1.0));
+          vec3 to = cameraPosition - org + vec3(1e-3, 0.0, 1e-3); float dist = max(length(to), 1e-2); vec3 wp; vQ = position.xy; vK = 0.0;
           if (aPos.w > 0.0) {
             float r = max(aPos.w * (1.0 + uWet * 0.35), dist * 0.0035);
             vec3 f = to / dist, rt = normalize(cross(vec3(0.0,1.0,0.0), f)), up = cross(f, rt);
-            wp = aPos.xyz + f * min(0.6, dist * 0.2) + (rt * position.x + up * position.y) * r;
+            wp = org + f * min(0.6, dist * 0.2) + (rt * position.x + up * position.y) * r;
           } else {
             vK = 1.0; float q = position.y * 0.5 + 0.5; vec3 rt = normalize(cross(vec3(0.0,1.0,0.0), to));
-            wp = aPos.xyz + vec3(0.0, aPos.w * (1.0 - q), 0.0) + rt * position.x * mix(aCone.y, aCone.x, q);
+            wp = org + vec3(0.0, aPos.w * (1.0 - q), 0.0) + rt * position.x * mix(aCone.y, aCone.x, q);
           }
           vC = aColor.rgb * aColor.a * exp(-uFogD * dist * 1.1) * (vK > 0.5 ? smoothstep(2.0, 18.0, dist) : smoothstep(1.0, 5.0, dist));
           gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
@@ -146,7 +147,7 @@ export class Mats {
         varying vec2 vQ; varying vec3 vC; varying float vK; uniform float uGlow;
         #include <common>
         void main(){ float a;
-          if (vK < 0.5) { float r = length(vQ); if (r > 1.0) discard; a = pow(1.0 - r, 3.0) * 0.55 + pow(max(0.0, 1.0 - r * 3.2), 2.0) * 1.4; }
+          if (vK < 0.5) { float r = length(vQ); if (r > 1.0) discard; float g1 = max(0.0, 1.0 - r), g2 = max(0.0, 1.0 - r * 3.2); a = g1 * g1 * g1 * 0.55 + g2 * g2 * 1.4; }
           else { float q = vQ.y * 0.5 + 0.5; a = (1.0 - vQ.x * vQ.x) * (1.0 - vQ.x * vQ.x) * q * q * 0.16; }
           gl_FragColor = vec4(vC * a * uGlow, 1.0);
           #include <tonemapping_fragment>
@@ -196,7 +197,7 @@ export class Mats {
         attribute vec4 aPos, aSpr, aTin; varying vec4 vTint; varying float vFd; uniform float uTime, uNear, uExcite; uniform vec4 uFrame;`)
         .replace('#include <uv_vertex>', /* glsl */ `
         vec2 cuv = vec2(position.x + 0.5, position.y); float jump = 0.0, arms = 0.0;
-        ${crowd ? `{ float ph = aSpr.w * 6.2831, w = sin(uTime * 0.55 + aPos.x * 0.045 + aPos.z * 0.045); float act = smoothstep(0.72 - uExcite, 1.0 - uExcite * 0.5, w * 0.6 + fract(aSpr.w * 7.3) * 0.6);
+        ${crowd ? `{ float ph = aSpr.w * 6.2831, w = sin(uTime * 0.55 + aPos.x * 0.045 + aPos.z * 0.045); float act = smoothstep(0.72 - uExcite, 1.05 - uExcite * 0.5, w * 0.6 + fract(aSpr.w * 7.3) * 0.6);
           float beat = sin(uTime * (4.0 + 2.5 * fract(aSpr.w * 13.7)) + ph); arms = step(0.25, act * (0.6 + 0.4 * beat)); jump = act * max(0.0, beat) * 0.09; }` : ''}
         vMapUv = aSpr.xy + vec2(cuv.x * uFrame.x, cuv.y * uFrame.y + arms * uFrame.w);`)
         .replace('#include <beginnormal_vertex>', /* glsl */ `

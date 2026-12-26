@@ -48,7 +48,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   // order matters: things that claim ground first
   planPads(edges, track);
   buildPit(st, edges, theme);
-  const bridges = planBridges(st, tier === 'low' ? 1 : theme === 'city' ? 3 : 2);
+  const bridges = planBridges(st, tier === 'low' ? 1 : 2);
   bridges.forEach((s, i) => buildBridge(st, s, theme, i));
   await pause(0.3);
   placeStands(st, edges, theme, bridges);

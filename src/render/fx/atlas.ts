@@ -54,7 +54,7 @@ function puff(h: Float32Array, det: Float32Array, N: number, seed: number) {
     }
     const b = L.billow(u * 3.1 + 20, v * 3.1 + 20, 5), rr = Math.hypot(u, v);
     const edge = 1 - smoothstep(0.62, 0.97, rr + (b - 0.5) * 0.14);
-    h[y * N + x] = clamp01(s * (0.62 + 0.62 * b)) * edge;
+    h[y * N + x] = (1 - Math.exp(-1.55 * s * (0.62 + 0.62 * b))) * edge; // soft knee: no flat plateau in the middle
     det[y * N + x] = clamp01(0.25 + (b - 0.35) * 1.25 + (L.fbm(u * 9 + 3, v * 9 + 8, 3) - 0.5) * 0.55);
   }
 }
@@ -66,7 +66,7 @@ function wisp(h: Float32Array, det: Float32Array, N: number) {
     const wv = v + (L.fbm(u * 1.7 + 2, v * 1.7 + 6, 3) - 0.5) * 0.7;
     const f = L.fbm(u * 1.9 + 7, wv * 4.2 + 3, 5), g = L.fbm(u * 1.1 + 40, v * 1.1 + 12, 2);
     const body = Math.pow(Math.max(0, 1 - rr), 0.85);
-    h[y * N + x] = clamp01(body * 1.5 * (0.2 + 1.45 * f * f + 0.35 * g)) * (1 - smoothstep(0.8, 0.98, rr));
+    h[y * N + x] = (1 - Math.exp(-2 * body * (0.2 + 1.45 * f * f + 0.35 * g))) * (1 - smoothstep(0.8, 0.98, rr));
     det[y * N + x] = clamp01(0.5 + (f - 0.5) * 1.9);
   }
 }

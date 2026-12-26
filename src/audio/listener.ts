@@ -56,7 +56,7 @@ export class Ears {
   }
 }
 
-/** loudness against distance: full up to ~5 m, then falling a bit slower than free field so that rivals stay readable */
-export const falloff = (d: number) => (d < 5 ? 1 : Math.pow(5 / d, 0.92));
+/** loudness against distance: full up to ~6 m, then falling a bit slower than free field so that rivals stay readable */
+export const falloff = (d: number) => (d < 6 ? 1 : Math.pow(6 / d, 0.92));
 /** air swallows treble with distance */
 export const airCut = (d: number) => 900 + 15000 * Math.exp(-d / 95);

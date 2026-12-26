@@ -32,6 +32,13 @@ for (const name of want.length ? want : all) {
   spectrogram(`shots/audio-${name}${tag}.png`, M, rate, { fMax: 12000, log: music });
   if (wavDir) wav(`${wavDir}/${name}${tag}.wav`, [L, Rr], rate);
 
+  // clicks: energy above 15 kHz per 5 ms against its neighbourhood (no one-shots play in these scenes)
+  if (name === 'sweep' || name.startsWith('passby')) {
+    const n = Math.floor(rate * 0.005), e: number[] = []; let a = 0, b = 0;
+    for (let i = rate; i + n < M.length; i += n) { let q = 0; for (let k = i; k < i + n; k++) { const d2 = M[k] - 2 * M[k - 1] + M[k - 2], d4 = d2 - 2 * a + b; b = a; a = d2; q = Math.max(q, Math.abs(d4)); } e.push(q); }
+    let worst = 0, at = 0; for (let i = 20; i < e.length - 20; i++) { const w = e.slice(i - 20, i + 21).sort((x, y) => x - y)[20], k = e[i] / (w + 1e-7); if (k > worst) { worst = k; at = 1 + i * 0.005; } }
+    check(worst < 3.2, `no clicks: sharpest 5 ms is ${worst.toFixed(2)}× its surroundings (at ${at.toFixed(2)} s)`);
+  }
   if (name === 'sweep') {
     const lv: number[] = []; for (let t = 0.5; t < 15.6; t += 0.1) lv.push(db(rmsOf(M, Math.round(t * rate), Math.round((t + 0.1) * rate))));
     let worst = 0; for (let i = 6; i < lv.length - 6; i++) { const around = (lv[i - 6] + lv[i + 6]) / 2; worst = Math.max(worst, Math.abs(lv[i] - around)); }
@@ -52,7 +59,7 @@ for (const name of want.length ? want : all) {
   if (name === 'ui') console.log('   ' + ['move', 'select', 'back', 'toggle', 'error', 'start'].map((n, i) => { const a = Math.round((i * 1.1 + 0.05) * rate), b = a + rate; return `${n}: peak ${f1(stats(M.subarray(a, b) as Float32Array).peak)}, loudest 50 ms ${f1(Math.max(...Array.from({ length: 18 }, (_, k) => db(rmsOf(M, a + k * 2400, a + (k + 1) * 2400)))))}`; }).join('\n   '));
   if (r.log.kmh) {
     const g = r.log.gear, n = g.length; let up = 0, dn = 0; for (let i = 1; i < n; i++) { if (g[i] > g[i - 1]) up++; if (g[i] < g[i - 1]) dn++; }
-    console.log(`   drive: top ${Math.max(...r.log.kmh).toFixed(0)} km/h, ${up} upshifts, ${dn} downshifts, sources mean ${(r.log.sources.reduce((a, b) => a + b, 0) / n).toFixed(1)}`);
+    console.log(`   drive: top ${Math.max(...r.log.kmh).toFixed(0)} km/h, ${up} upshifts, ${dn} downshifts, sources mean ${(r.log.sources.reduce((a, b) => a + b, 0) / n).toFixed(1)}, live nodes mean ${(r.log.nodes.reduce((a, b) => a + b, 0) / n).toFixed(0)} max ${Math.max(...r.log.nodes).toFixed(0)}`);
     // follow the simulated crank speed with the loudest pitch
     let hit = 0, tot = 0; for (let i = 60; i < n - 30; i += 12) { const at = Math.round((r.log.t[i] + 0.004) * rate) - 1024; if (Math.abs(r.log.rpm[i] - r.log.rpm[i - 3]) > 260 || r.log.rpm[i] < 5000) continue; const w = r.log.rpm[i] / 20, p = fitPitch(M, at, 4096, rate, w * 0.8, w * 1.25, 5); tot++; if (Math.abs(p / w - 1) < 0.05) hit++; }
     console.log(`   pitch tracking of the crank: ${hit}/${tot} windows within 5 %`);

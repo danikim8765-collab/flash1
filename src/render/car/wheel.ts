@@ -1,6 +1,6 @@
 /** Wheel: slick tyre with coloured sidewall band, bladed 18" rim, brake drum and glowing disc. Axle = local X, outer face = +X. */
 import * as THREE from 'three';
-import { MeshBuilder, curve, range, type MeshData, type UV, type V3 } from './mesh';
+import { MeshBuilder, curve, type MeshData, type UV, type V3 } from './mesh';
 import type { Lod } from './body';
 
 /** half width used while modelling; instances scale X to the real tyre width */
@@ -14,13 +14,13 @@ const rimV = (r: number) => V.rim0 + .004 + ((.236 - r) / .236) * (V.rim1 - V.ri
 const sweep = curve([[0, 0], [.07, .02], [.22, .30]]);
 
 export function buildWheel(lod: Lod): MeshData {
-  const b = new MeshBuilder(), hi = lod === 0, lo = lod === 2, n = hi ? 40 : lod === 1 ? 20 : 11, H = WHEEL_HW;
+  const b = new MeshBuilder(), hi = lod === 0, lo = lod === 2, n = hi ? 48 : lod === 1 ? 22 : 12, H = WHEEL_HW;
   const spin = (x: number, r: number, a: number): V3 => [x, Math.cos(a) * r, Math.sin(a) * r];
   // revolve a profile [x, r, v]
   const lathe = (prof: [number, number, number][], kind: number, rough: number, metal: number, part: number, group: string, crease = 50, seg = n) => {
     b.surf = { rough, metal, kind }; b.part = part;
-    // orient outward using the profile's own winding: profile runs from inner side over the top to the outer face
-    b.grid(prof.length, seg + 1, (i, j) => spin(prof[i][0], prof[i][1], (j / seg) * Math.PI * 2), { group, crease, uv: (i, j) => [j / seg, prof[i][2]] as UV, dir: undefined, from: undefined });
+    // the visible side lies to the left of the profile's direction: inboard → over the tread → outboard faces outwards
+    b.grid(prof.length, seg + 1, (i, j) => spin(prof[i][0], prof[i][1], (j / seg) * Math.PI * 2), { group, crease, flip: true, uv: (i, j) => [1 - j / seg, prof[i][2]] as UV });
   };
   const tr = (k: number) => V.tread0 + .01 + Math.abs(k) * (V.tread1 - V.tread0 - .02);
   // tyre: inner bead → tread → outer bead
@@ -41,14 +41,14 @@ export function buildWheel(lod: Lod): MeshData {
       const w = (r: number) => (.0115 + .012 * (r / .22)) / r, h = curve([[.05, H * .80], [.085, H * .74], [.13, H * .72], [.175, H * .77], [.2165, H * .87]]);
       const P = (i: number, j: number): V3 => { const r = rs[i], a = a0 + sweep(r) + (j < 2 ? -1 : 1) * w(r) * .5; return spin(j === 0 || j === 3 ? h(r) - .020 : h(r), r, a); };
       b.part = 254; // flattened when spinning fast
-      b.grid(rs.length, 4, P, { crease: 30, dir: [1, 0, 0], uv: (i) => [(a0 + sweep(rs[i])) / (Math.PI * 2), rimV(rs[i])] });
+      b.grid(rs.length, 4, P, { crease: 30, dir: [1, 0, 0], uv: (i) => { const u = 1 - (a0 + sweep(rs[i])) / (Math.PI * 2); return [u < 0 ? u + 1 : u, rimV(rs[i])]; } });
     }
   }
   if (!lo) {
     lathe([[H * .70, .034, 0], [H * .97, .030, 0], [H * .98, .012, 0], [H * .90, .010, 0], [H * .90, 0, 0]], WK.Nut, .35, .6, 255, 'nut', 30, hi ? 12 : 6);
     // barrel seen from inboard, disc and carbon drum (do not spin)
-    lathe([[-H * .88, .236, rimV(.23)], [-H * .90, .226, rimV(.23)], [-H * .80, .216, rimV(.23)], [H * .1, .208, rimV(.23)], [H * .3, .15, rimV(.23)]].map((p) => p as [number, number, number]), WK.Barrel, .4, .8, 255, 'barrel', 35);
-    lathe([[-H * .36, .206, 0], [-H * .36, .10, 0]], WK.Disc, .5, .2, 0, 'disc', 30);
+    lathe([[-H * .88, .236, rimV(.23)], [-H * .90, .226, rimV(.23)], [-H * .80, .216, rimV(.23)], [H * .1, .208, rimV(.23)], [H * .3, .15, rimV(.23)]].reverse().map((p) => p as [number, number, number]), WK.Barrel, .4, .8, 255, 'barrel', 35);
+    lathe([[-H * .36, .10, 0], [-H * .36, .206, 0]], WK.Disc, .5, .2, 0, 'disc', 30);
     lathe([[-H * .30, .150, 0], [-H * .90, .150, 0], [-H * .98, .138, 0], [-H * 1.0, .05, 0], [-H * 1.0, 0, 0]].reverse().map((p) => p as [number, number, number]), WK.Fixed, .45, .1, 0, 'drum', 35, hi ? 20 : 10);
     if (hi) {
       // cooling scoop facing forward
@@ -57,11 +57,8 @@ export function buildWheel(lod: Lod): MeshData {
       b.surf = { rough: 1, metal: 0, kind: 7 }; b.grid(2, 2, (i, j) => [-H * 1.06 - .012 + (i - .5) * .048, -.045 + j * .13, .1912], { dir: [0, 0, 1] });
     }
   }
-  const d = b.build();
-  fixWinding(d); return d;
+  return b.build();
 }
-/** lathe grids have no reference point: turn every face so its geometric normal agrees with the intended outside */
-function fixWinding(_d: MeshData) { /* profiles are authored in a consistent order, see `lathe` */ }
 
 /** Packed wheel texture: R albedo, G compound colour, B gap / groove, A team accent. Half a turn wide. */
 export function wheelTexture(size: number): { map: THREE.DataTexture; avg: THREE.DataTexture } {
@@ -84,8 +81,8 @@ export function wheelTexture(size: number): { map: THREE.DataTexture; avg: THREE
   r.fillStyle = 'rgb(46,47,50)'; r.fillRect(0, y(V.rim0), W, y(V.rim1 - V.rim0));
   const rows = Math.ceil(yr(.05) - yr(.218));
   for (let q = 0; q < rows; q++) {
-    const rad = .218 - (.168 * q) / rows, sw = (sweep(rad) / Math.PI) * W, step = W / (BLADES / 2), w = step * (.30 + .16 * (1 - rad / .22));
-    for (let k = -1; k <= BLADES / 2 + 1; k++) { r.fillStyle = 'rgb(104,106,112)'; r.fillRect(sw + k * step - w / 2, yr(.218) + q, w, 1.2); bl.fillStyle = '#fff'; bl.fillRect(sw + k * step + w / 2, yr(.218) + q, step - w, 1.2); }
+    const rad = .218 - (.168 * q) / rows, sw = -(sweep(rad) / Math.PI) * W, step = W / (BLADES / 2), w = step * (.30 + .16 * (1 - rad / .22));
+    for (let k = -1; k <= BLADES / 2 + 2; k++) { r.fillStyle = 'rgb(104,106,112)'; r.fillRect(sw + k * step - w / 2, yr(.218) + q, w, 1.2); bl.fillStyle = '#fff'; bl.fillRect(sw + k * step + w / 2, yr(.218) + q, step - w, 1.2); }
   }
   bl.fillStyle = '#000'; bl.fillRect(0, yr(.068), W, yr(0) - yr(.068)); bl.fillRect(0, yr(.236), W, yr(.212) - yr(.236));
   r.fillStyle = 'rgb(150,152,158)'; r.fillRect(0, yr(.236), W, yr(.222) - yr(.236)); r.fillStyle = 'rgb(80,82,86)'; r.fillRect(0, yr(.066), W, yr(0) - yr(.066));
@@ -107,4 +104,3 @@ export function wheelTexture(size: number): { map: THREE.DataTexture; avg: THREE
   map.anisotropy = 4;
   return { map, avg };
 }
-export { range };

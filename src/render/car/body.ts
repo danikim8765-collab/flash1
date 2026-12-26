@@ -66,7 +66,7 @@ const M = {
 } satisfies Record<string, Surf>;
 
 /** corners of the rear wing flap hinge, used by the DRS animation */
-export const FLAP_PIVOT: [number, number] = [.922, -2.312]; // y, z
+export const FLAP_PIVOT: [number, number] = [.946, -2.302]; // y, z
 export const STEER_PIVOT: V3 = [0, .600, .735];
 /** steering column axis (points at the driver) */
 export const STEER_AXIS: V3 = norm([0, .36, -1]);
@@ -206,7 +206,7 @@ export function buildBody(lod: Lod): MeshData {
       const dz = hi ? [-1.2, -1.45, -1.7, -1.97] : [-1.2, -1.97];
       for (const [x, y0, z0] of lo ? [[.545, .07, -1.2]] : [[.548, .062, -1.2], [.37, .075, -1.42], [.2, .075, -1.42]]) {
         const zz = dz.map((z) => Math.min(z, z0));
-        for (const s of [-1, 1]) b.grid(zz.length, 2, (i, j) => [x + s * .004 + (floorEdge(zz[i]) - .545) * (x > .5 ? 1 : 0), j ? floorY(zz[i]) - .004 : y0 + Math.max(0, -1.6 - zz[i]) * .12, zz[i]], { dir: [s, 0, 0] });
+        for (const s of [-1, 1]) b.grid(zz.length, 2, (i, j) => [x + s * .004 + (floorEdge(zz[i]) - .545) * (x > .5 ? 1 : 0), j ? floorY(zz[i]) - .004 : y0 + Math.max(0, -1.3 - zz[i]) * (x > .5 ? .05 : .17), zz[i]], { dir: [s, 0, 0] });
       }
       if (hi) {
         // trailing lip of the diffuser
@@ -281,9 +281,9 @@ export function buildBody(lod: Lod): MeshData {
   // ── rear wing ──
   {
     const xs = hi ? [0, .1, .2, .3, .38, .43, .468] : mid ? [0, .2, .38, .468] : [0, .468];
-    const y0 = curve([[0, .735], [.2, .742], [.36, .768], [.468, .792]]);
-    const mainS = xs.map((x) => ({ x, le: [x, y0(x), -1.925] as V3, te: [x, .812, -2.165] as V3 }));
-    const flapS = xs.map((x) => ({ x, le: [x, .826, -2.148] as V3, te: [x, .932, -2.318] as V3 }));
+    const y0 = curve([[0, .728], [.2, .735], [.36, .762], [.468, .788]]);
+    const mainS = xs.map((x) => ({ x, le: [x, y0(x), -1.945] as V3, te: [x, .818, -2.182] as V3 }));
+    const flapS = xs.map((x) => ({ x, le: [x, .830, -2.172] as V3, te: [x, .955, -2.306] as V3 }));
     const vMain = (q: number) => .20 + q * .24, vFlap = (q: number) => q * .2;
     both((L) => {
       set(M.paint, 'primary');
@@ -294,9 +294,9 @@ export function buildBody(lod: Lod): MeshData {
       b.part = Part.Body;
       // endplate with a rolled shoulder
       const I = L ? ISL.rwEndL : ISL.rwEndR;
-      const ys = hi ? [.285, .40, .52, .64, .76, .85, .90, .932, .950] : mid ? [.285, .52, .76, .89, .950] : [.285, .80, .945];
-      const xe = curve([[.285, .512], [.42, .488], [.6, .479], [.80, .482], [.88, .478], [.925, .463], [.95, .435]]);
-      const zf = curve([[.285, -1.84], [.45, -1.90], [.6, -1.905], [.8, -1.865], [.9, -1.875], [.95, -1.93]]), zr = curve([[.285, -2.14], [.42, -2.165], [.52, -2.235], [.66, -2.325], [.9, -2.342], [.95, -2.335]]);
+      const ys = hi ? [.285, .40, .52, .64, .76, .85, .91, .945, .965] : mid ? [.285, .52, .76, .90, .965] : [.285, .80, .960];
+      const xe = curve([[.285, .512], [.42, .488], [.6, .479], [.80, .482], [.89, .478], [.94, .463], [.965, .435]]);
+      const zf = curve([[.285, -1.84], [.45, -1.90], [.6, -1.905], [.8, -1.865], [.9, -1.875], [.965, -1.94]]), zr = curve([[.285, -2.14], [.42, -2.165], [.52, -2.235], [.66, -2.322], [.9, -2.335], [.965, -2.328]]);
       const nu = hi ? 6 : mid ? 3 : 2;
       const E = (i: number, j: number, s: number): V3 => { const y = ys[j], z = zf(y) + ((zr(y) - zf(y)) * i) / (nu - 1); return [xe(y) + s * .005, y + (y > .9 ? s * .003 : 0), z]; };
       set(M.paint, 'primary');
@@ -307,7 +307,7 @@ export function buildBody(lod: Lod): MeshData {
         b.grid(2, ys.length, (i, j) => E(0, j, i ? 1 : -1), { dir: [0, 0, 1] }); b.grid(2, ys.length, (i, j) => E(nu - 1, j, i ? 1 : -1), { dir: [0, 0, -1] });
         b.grid(nu, 2, (i, j) => E(i, ys.length - 1, j ? 1 : -1), { dir: [0, 1, 0] });
         // rear light strips on the endplates
-        set(M.light, 'light'); b.box([.4865, .765, -2.341], [.0065, 0, 0], [0, .085, -.003], [0, 0, .004]);
+        set(M.light, 'light'); b.box([.4865, .765, -2.335], [.0065, 0, 0], [0, .085, -.003], [0, 0, .004]);
       }
       if (!lo) {
         // beam wing
@@ -331,11 +331,11 @@ export function buildBody(lod: Lod): MeshData {
   // ── halo ──
   {
     set(M.paint, 'halo');
-    const P: V3[] = [[0, .866, .790], [.085, .868, .765], [.165, .873, .665], [.215, .876, .50], [.243, .870, .30], [.258, .850, .13], [.268, .806, .0], [.275, .740, -.09]];
+    const P: V3[] = [[0, .884, .800], [.088, .886, .772], [.170, .890, .668], [.218, .892, .50], [.245, .884, .30], [.260, .860, .13], [.268, .806, .0], [.275, .740, -.09]];
     const hp = hi ? smooth(P, 2) : lo ? [P[0], P[3], P[7]] : P;
     const n = hi ? 9 : mid ? 6 : 4, H = ISL.halo;
-    both(() => b.tube(hp, n, .030, .024, [0, 1, 0].map((v, k) => (k === 0 ? 1 : v * .15)) as V3, { group: 'halo', crease: 80, uv: (i, j) => uvIn(H, i / (hp.length - 1), Math.abs(1 - (2 * j) / n)) }));
-    const pil: V3[] = [[0, .640, 1.045], [0, .725, .955], [0, .805, .868], [0, .858, .800]];
+    both(() => b.tube(hp, n, .029, .020, [0, 1, 0].map((v, k) => (k === 0 ? 1 : v * .15)) as V3, { group: 'halo', crease: 80, uv: (i, j) => uvIn(H, i / (hp.length - 1), Math.abs(1 - (2 * j) / n)) }));
+    const pil: V3[] = [[0, .640, 1.045], [0, .730, .960], [0, .818, .874], [0, .876, .806]];
     b.tube(hi ? smooth(pil, 2) : pil, hi ? 8 : 5, (t) => .040 + .012 * Math.abs(t - .4), (t) => .013 + .012 * t * t, [0, .6, .7], { uv: (i, j) => uvIn(H, .98, .5) });
   }
 
@@ -446,7 +446,7 @@ function driver(b: MeshBuilder, set: (s: Surf, c: Swatch, part?: number) => void
     set(M.carbon, 'black', Part.Torso); if (hi) b.tube(smooth([[.0, .625, .155], [.07, .625, .175], [.10, .61, .25], [.085, .575, .33]], 2), 5, .024, .010, [0, 1, 0]);
     set(M.soft, 'belt', Part.Torso); if (hi) b.tube([[.085, .612, .20], [.075, .592, .29], [.06, .53, .352]], 4, .022, .003, [1, 0, 0]);
     // cockpit surround / headrest
-    set(M.soft, 'headrest'); b.tube(hi ? smooth([[.196, .672, .62], [.198, .705, .46], [.190, .742, .28], [.168, .765, .13], [.11, .775, .055], [0, .777, .04]], 2) : [[.196, .68, .6], [.19, .742, .28], [.12, .775, .06], [0, .777, .04]], hi ? 7 : 5, .022, (t) => .030 + .012 * t, [1, 0, -.4]);
+    set(M.soft, 'headrest'); b.tube(hi ? smooth([[.200, .672, .66], [.199, .700, .48], [.190, .742, .28], [.168, .765, .13], [.11, .775, .055], [0, .777, .04]], 2) : [[.196, .68, .6], [.19, .742, .28], [.12, .775, .06], [0, .777, .04]], hi ? 7 : 5, (t) => .006 + .017 * Math.min(1, t * 2.4), (t) => .006 + .036 * Math.min(1, t * 1.7), [1, 0, -.4]);
 
     // arms
     set(M.soft, 'suit', Part.Steer);
@@ -468,9 +468,9 @@ function driver(b: MeshBuilder, set: (s: Surf, c: Swatch, part?: number) => void
   set(M.soft, 'black'); b.tube([S(0, 0, -.015), S(0, 0, -.16)], 6, .026, .026, [1, 0, 0]);
   if (hi) {
     set(M.display, 'black', Part.Steer);
-    b.grid(2, 2, (i, j) => S(-.042 + i * .084, -.012 + j * .052, .0132), { dir: N, uv: (i, j) => [i, 1 - j] });
+    b.grid(2, 2, (i, j) => S(-.042 + i * .084, -.012 + j * .052, .0132), { dir: N, uv: (i, j) => [1 - i, 1 - j] });
     set(M.led, 'black', Part.Steer);
-    b.grid(2, 2, (i, j) => S(-.055 + i * .11, .047 + j * .008, .0132), { dir: N, uv: (i, j) => [i, 1 - j] });
+    b.grid(2, 2, (i, j) => S(-.055 + i * .11, .047 + j * .008, .0132), { dir: N, uv: (i, j) => [1 - i, 1 - j] });
     const btn: [number, number, Swatch][] = [[-.066, .034, 'btn1'], [.066, .034, 'btn2'], [-.066, .008, 'btn3'], [.066, .008, 'btn1'], [-.058, -.024, 'btn2'], [.058, -.024, 'btn3'], [-.02, -.038, 'accent'], [.02, -.038, 'white'], [0, -.046, 'btn2']];
     for (const [x, y, c] of btn) { set(M.satin, c, Part.Steer); b.tube([S(x, y, .011), S(x, y, .0185)], 6, .0062, .0062, [1, 0, 0], { cap: true }); }
   }

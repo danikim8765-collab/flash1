@@ -64,7 +64,7 @@ export function introPage(c: Ctx, s: SessionLike): Page {
   if (grid) { grid.style.setProperty('--cols', String(Math.ceil(s.standings.length / 2))); }
   const e = div('scr intro', div('intro__top', plate, sk), grid, hints([[['Space'], 'A', '바로 출발선으로']]));
   fit(name, 4.6);
-  return { id: 'intro', el: e, back: () => c.host.skip(), start: () => c.host.skip(), key: (k) => { if (k.repeat) return false; if (k.code === 'Space' || k.code === 'Enter') { c.host.uiSound('select'); c.host.skip(); return true; } return false; } };
+  return { id: 'intro', el: e, start: () => c.host.skip(), key: (k) => { if (k.repeat) return false; if (k.code === 'Space' || k.code === 'Enter') { c.host.uiSound('select'); c.host.skip(); return true; } return false; } };
 }
 
 // ───────────────────────── pause
@@ -107,10 +107,12 @@ const HINT: Hint[] = [[['←', '→'], '✛', '이동'], H_OK];
 function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
   const { host } = c, st = s.standings, lead = st[0], duel = s.config.mode === 'duel';
   const fast = st.reduce<Standing | null>((b, q) => (q.bestLap > 0 && (!b || q.bestLap < b.bestLap) ? q : b), null);
-  const gap = (q: Standing) => (s.cars[q.car].retired ? '리타이어' : q === lead ? raceTime(q.finishTime) : q.lapsDown > 0 ? `+${q.lapsDown}랩` : gapText(Math.max(0, q.gapLeader)));
-  const podium = div('podium', ...[1, 0, 2].filter((i) => st[i]).map((i) => {
-    const q = st[i], car = s.cars[q.car], t = car.team;
-    return teamVar(div(`pod pod--${i + 1}` + (car.player >= 0 ? ' me' : ''), teamLogo(t, undefined, 'pod__logo'), div('pod__code', car.driver.code), div('pod__name', car.driver.nameKo), div('pod__gap', gap(q)), div('pod__block', span('pod__no', String(i + 1)))), t.id);
+  const gap = (q: Standing) => (s.cars[q.car].retired ? '리타이어' : q === lead ? raceTime(q.finishTime) : q.lapsDown > 0 ? `+${q.lapsDown}랩` : `+${raceTime(Math.max(0.001, q.gapLeader))}`);
+  // a duel puts the two friends on the steps instead of the top three
+  const pair = st.filter((q) => s.cars[q.car].player >= 0), steps = duel && pair.length === 2 ? [...pair].sort((a, b) => s.cars[a.car].player - s.cars[b.car].player) : [1, 0, 2].filter((i) => st[i]).map((i) => st[i]);
+  const podium = div('podium' + (duel ? ' podium--duel' : ''), ...steps.map((q) => {
+    const i = st.indexOf(q), car = s.cars[q.car], t = car.team, step = duel ? (q === pair[0] ? 1 : 3) : i + 1;
+    return teamVar(div(`pod pod--${step}` + (car.player >= 0 && !duel ? ' me' : ''), teamLogo(t, undefined, 'pod__logo'), div('pod__code', car.driver.code), div('pod__name', car.driver.nameKo), div('pod__gap', gap(q)), div('pod__block', span('pod__no', String(i + 1)))), t.id);
   }));
   const anyPts = x.points.some((p) => p > 0);
   const table = div('rtab' + (anyPts ? '' : ' rtab--nopts'), div('rtab__r rtab__h', span('', ''), span('', '변동'), span(''), span('', '드라이버'), span(''), span('', '타이어'), span('', '베스트 랩'), span('', '차이'), anyPts ? span('', '점수') : null),
@@ -154,7 +156,7 @@ function soloHead(s: SessionLike, me: Standing, x: ResultsExtra): HTMLElement {
 }
 function duelHead(s: SessionLike, m: Standing[]): HTMLElement {
   const [a, b] = m[0].pos < m[1].pos ? m : [m[1], m[0]], ca = s.cars[a.car], margin = b.finishTime && a.finishTime ? b.finishTime + b.penalty - a.finishTime - a.penalty : 0;
-  return div('res__hd', el('h1', 'res__h win', `${ca.driver.nameKo} 승`), el('p', 'res__line', margin > 0 ? `${margin.toFixed(3)}초 차이. ${a.pos}위와 ${b.pos}위로 들어왔다.` : `${a.pos}위와 ${b.pos}위로 들어왔다.`));
+  return div('res__hd', el('h1', 'res__h win', `${ca.driver.nameKo} 승리`), el('p', 'res__line', margin > 0 ? `${margin.toFixed(3)}초 차이. ${a.pos}위와 ${b.pos}위로 들어왔다.` : `${a.pos}위와 ${b.pos}위로 들어왔다.`));
 }
 const raceTime = (t: number) => (t >= 3600 ? `${Math.floor(t / 3600)}:${formatTime(t % 3600).padStart(9, '0')}` : formatTime(t));
 

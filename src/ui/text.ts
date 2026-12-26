@@ -21,7 +21,7 @@ export const COMPOUND_NOTE: Record<Compound, string> = {
   S: '가장 빠르고 가장 먼저 닳는다', M: '무난한 속도, 무난한 수명', H: '느리지만 오래 버틴다', I: '젖은 노면, 약한 비', W: '물이 고인 노면, 강한 비',
 };
 export const COMPOUND_LIST: Compound[] = ['S', 'M', 'H', 'I', 'W'];
-export const MEDAL_NAME = { gold: '골드', silver: '실버', bronze: '브론즈' } as const;
+export const MEDAL_NAME = { gold: '금메달', silver: '은메달', bronze: '동메달' } as const;
 
 export function skyName(w: WeatherState, night: boolean): string {
   if (w.rain > 0.72) return '폭우';

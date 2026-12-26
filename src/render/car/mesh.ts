@@ -28,6 +28,8 @@ export interface GridOpt {
   from?: V3;
   /** or: a direction the surface faces on average */
   dir?: V3;
+  /** neither: reverse the natural winding */
+  flip?: boolean;
   crease?: number; // degrees
   /** share smoothing with other grids of the same group name */
   group?: string;
@@ -97,7 +99,7 @@ export class MeshBuilder {
   }
   private finish(start: number, sg: number, cos: number, o: GridOpt) {
     const n = [0, 0, 0], p = this.pos;
-    let flip = false;
+    let flip = !!o.flip;
     if (o.from || o.dir) {
       let s = 0;
       for (let t = start; t < this.tri.length; t += 3) {

@@ -24,7 +24,7 @@ void main(){
     float box = iS.w > 2.5 ? 46.0 : 17.0;
     // centre the patch ahead of the lens
     vec3 fwd = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
-    vec2 cen = cameraPosition.xz + normalize(fwd.xz + 1e-4) * box * 0.48;
+    vec2 cen = cameraPosition.xz + (fwd.xz / max(length(fwd.xz), 1e-4)) * box * 0.48;
     vec2 q = r * box; q += box * floor((cen - q) / box + 0.5);
     vec3 p = vec3(q.x, uGround.y + dot(q - uGround.xz, uGrad), q.y);
     vec4 mv = viewMatrix * vec4(p, 1.0);
@@ -56,7 +56,7 @@ void main(){
   vec3 d = b - a; float l = max(length(d), 1e-4); vec3 dir = d / l;
   vec3 m = mix(a, b, position.x * 0.5 + 0.5);
   float dist = length(m);
-  vec3 side = normalize(cross(dir, m) + vec3(1e-6));
+  vec3 side = fxDir(cross(dir, m));
   float px = dist / (projectionMatrix[1][1] * uViewport.y * 0.5);
   float real = 0.0011 + 0.0006 * iS.x, w = max(real, px * 0.62);
   m += side * position.y * w;
@@ -81,9 +81,9 @@ void main(){
     float jets = 0.35 + 0.65 * pow(abs(cos(ang * 5.0 + vF * 2.0)), 6.0);
     a = jets * (1.0 - smoothstep(0.25 + 0.5 * vF, 0.45 + 0.55 * vF, r)) * smoothstep(0.0, 0.08, q.y) * (0.75 - 0.4 * vF);
     a += (1.0 - smoothstep(0.0, 0.32, length(vec2(q.x, q.y * 2.4)))) * (0.9 - 0.7 * vF);
-  } else a = (1.0 - vQ.y * vQ.y) * (1.0 - vQ.x * vQ.x * vQ.x * vQ.x);
+  } else { vec2 q = min(vQ * vQ, 1.0); a = max(0.12, 1.0 - q.y) * (1.0 - q.x * q.x); } // clamped: MSAA extrapolates on thin quads
   vec3 col = uSky * mix(1.5, 2.1, uNight) + uSunCol * 0.25;
-  fxOut(col, min(a * vA * uRainA, 0.85), 0.3);
+  fxOut(col, clamp(a * vA * uRainA, 0.0, 0.85), 0.3);
 }`;
 
 export class Rain {

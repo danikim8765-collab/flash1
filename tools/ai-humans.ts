@@ -18,13 +18,16 @@ export function humanHooks(kinds: string): Hooks {
 
 export class KeyBot {
   private ks = new KeySteer(); private ctl = emptyControls();
-  private l = false; private r = false; private t = false; private b = false; private acc = 0;
+  private l = false; private r = false; private t = false; private b = false; private acc = 0; private lost = 0;
   constructor(private slot: number, private kind: string) {}
   step(s: RaceSession, dt: number) {
     const v = s.playerCar(this.slot);
     if (!v) return;
     const c = v.st, track = s.track, ctl = this.ctl;
     if (s.phase !== 'race') { ctl.throttle = s.phase === 'lights' ? 0 : 1; ctl.brake = 0; ctl.steer = 0; s.setControls(this.slot, ctl); return; }
+    // a human who is stuck presses R
+    this.lost = c.speed < 4 && s.time > 8 && !(this.kind === 'p' && s.time < 165) ? this.lost + dt : 0;
+    if (this.lost > 2.5) { this.lost = 0; s.resetCar(c.id); }
     const L = raceLines(track), pace = this.kind === 'f' ? 0.96 : this.kind === 's' ? 0.8 : 0.88;
     const g = (v.maxLat(50, s.weather.wetLine) / (1.78 * (9.81 + (2.4 * 2500) / 790))) * pace;
     let want = L.speed(track.idx(c.s + c.u * 0.06), 0, g);

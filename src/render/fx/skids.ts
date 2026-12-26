@@ -53,7 +53,7 @@ void main(){
     alb = vK.y < 1.5 ? vec3(0.085, 0.066, 0.034) : vec3(0.21, 0.175, 0.13);
   }
   vec3 col = alb * (uSky + uSunCol * max(0.15, uSunDir.y));
-  fxOut(col, a, 0.0);
+  fxOut(col, clamp(a, 0.0, 1.0), 0.0);
 }`;
 
 export class Skids {

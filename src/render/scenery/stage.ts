@@ -66,7 +66,7 @@ export class Stage {
   private cells = new Map<string, Geo>();
   private fences: { p: number[]; uv: number[]; idx: number[] }[] = [];
   readonly led = new LedBuf();
-  private glowP: number[] = []; private glowC: number[] = []; private glowK: number[] = [];
+  private glowP: number[] = []; private glowC: number[] = []; private glowK: number[] = []; private glowM: number[] = [];
   private crowds: { pos: number[]; spr: number[]; tin: number[] }[] = [];
   private plants = new Map<string, { kind: PlantKind; cells: Map<string, PlantCell>; far: { pos: number[]; spr: number[]; tin: number[] } }>();
   private cellSize: number;
@@ -93,6 +93,8 @@ export class Stage {
     if (!g) { g = this.geo(4000); this.cells.set(k, g); }
     return g;
   }
+  /** take over a mesh built elsewhere (drawn whenever the group is) */
+  adopt(o: THREE.Mesh) { this.geos.push(o.geometry); this.meshes.push(o); this.group.add(o); }
   /** a hand-made part of the near layer, merged into its chunk */
   addSolid(g: Geo, s: number) { this.nearAt(s).append(g); }
   fence(s: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, h: number, u0: number, u1: number, y0 = 0) {
@@ -107,11 +109,15 @@ export class Stage {
   }
   halo(x: number, y: number, z: number, hex: string, size: number, gain: number) {
     const c = new THREE.Color(hex);
-    this.glowP.push(x, y, z, size); this.glowC.push(c.r, c.g, c.b, gain); this.glowK.push(0, 0, 0);
+    this.glowP.push(x, y, z, size); this.glowC.push(c.r, c.g, c.b, gain); this.glowK.push(0, 0, 0); this.glowM.push(0, 0, 0, 0);
+  }
+  /** a halo that travels from a to b for ever (traffic on a flyover) */
+  mover(a: [number, number, number], b: [number, number, number], hex: string, size: number, gain: number, phase: number) {
+    this.halo(a[0], a[1], a[2], hex, size, gain); this.glowM.splice(-4, 4, b[0] - a[0], b[1] - a[1], b[2] - a[2], phase);
   }
   cone(x: number, y: number, z: number, hex: string, len: number, w0: number, w1: number, gain: number) {
     const c = new THREE.Color(hex);
-    this.glowP.push(x, y, z, -len); this.glowC.push(c.r, c.g, c.b, gain); this.glowK.push(w0, w1, 0);
+    this.glowP.push(x, y, z, -len); this.glowC.push(c.r, c.g, c.b, gain); this.glowK.push(w0, w1, 0); this.glowM.push(0, 0, 0, 0);
   }
   /** LED quad in the local frame of g */
   screen(g: Geo, x: number, y0: number, z: number, w: number, h: number, type: number, param: number, gain: number, hex = '#ffffff', tile = 'white', part?: [number, number, number, number]) {
@@ -193,7 +199,7 @@ export class Stage {
     if (this.glowP.length) {
       const g = new THREE.InstancedBufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-      g.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(this.glowP), 4)); g.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(this.glowC), 4)); g.setAttribute('aCone', new THREE.InstancedBufferAttribute(new Float32Array(this.glowK), 3));
+      g.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(this.glowP), 4)); g.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(this.glowC), 4)); g.setAttribute('aCone', new THREE.InstancedBufferAttribute(new Float32Array(this.glowK), 3)); g.setAttribute('aMove', new THREE.InstancedBufferAttribute(new Float32Array(this.glowM), 4));
       g.instanceCount = this.glowP.length / 4;
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
       const o = this.mesh(g, mats.glow, Infinity); o.frustumCulled = false; o.renderOrder = 6; o.name = 'glow';

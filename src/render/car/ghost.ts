@@ -19,7 +19,7 @@ export class Ghost {
     this.m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color('#7fe3ff') } },
       vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vZ; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -p.xyz; vZ = position.z; gl_Position = projectionMatrix * p; }',
-      fragmentShader: 'uniform float uT; uniform vec3 uC; varying vec3 vN; varying vec3 vV; varying float vZ; void main(){ float d = length(vV), f = pow(1.0 - abs(dot(normalize(vN), vV / d)), 2.2); float scan = smoothstep(0.0, 0.25, fract(vZ * 0.16 - uT * 0.35)) * 0.12; float fade = smoothstep(3.0, 9.0, d) * 0.75 + 0.12; gl_FragColor = vec4(uC * (0.5 + f * 1.6 + scan), (0.10 + f * 0.75 + scan) * fade); }',
+      fragmentShader: 'uniform float uT; uniform vec3 uC; varying vec3 vN; varying vec3 vV; varying float vZ; void main(){ float d = max(length(vV), 1e-3), f = pow(clamp(1.0 - abs(dot(normalize(vN), vV / d)), 1e-4, 1.0), 2.2); float scan = smoothstep(0.0, 0.25, fract(vZ * 0.16 - uT * 0.35)) * 0.12; float fade = smoothstep(3.0, 9.0, d) * 0.75 + 0.12; gl_FragColor = vec4(uC * (0.5 + f * 1.6 + scan), (0.10 + f * 0.75 + scan) * fade); }',
     });
     this.depth = new THREE.Mesh(this.g, this.dm); this.mesh = new THREE.Mesh(this.g, this.m); this.depth.renderOrder = 8; this.mesh.renderOrder = 9;
     // the depth primer must run after opaque geometry but before the shell

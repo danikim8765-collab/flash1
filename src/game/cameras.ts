@@ -56,11 +56,11 @@ export class CameraRig {
       const vel = sp > 6 ? c.yaw + Math.atan2(c.v, Math.max(c.u, 3)) * 0.65 : c.yaw;
       const lead = clamp(c.r * 0.055, -0.1, 0.1);
       const wantYaw = vel + lead;
-      if (!this.init) { this.yaw = wantYaw; this.dist = far ? 8.4 : 6.1; this.height = far ? 3 : 1.95; this.side = 0; this.roll = 0; this.yoff = c.y; }
+      if (!this.init) { this.yaw = wantYaw; this.dist = far ? 8.4 : 6.1; this.height = far ? 3.1 : 2.15; this.side = 0; this.roll = 0; this.yoff = c.y; }
       this.yaw = wrapAngle(this.yaw + wrapAngle(wantYaw - this.yaw) * (1 - Math.exp(-lerp(7, 13, smoothstep(5, 60, sp)) * dt)));
       const pull = clamp(c.ax * 0.014, -0.75, 0.32) + (c.boosting ? 0.22 : 0) + smoothstep(20, 90, sp) * 0.35;
       this.dist = damp(this.dist, (far ? 8.4 : 5.75) + pull, 5.5, dt);
-      this.height = damp(this.height, (far ? 2.95 : 1.92) - smoothstep(30, 90, sp) * 0.34, 3, dt);
+      this.height = damp(this.height, (far ? 3.1 : 2.15) - smoothstep(30, 90, sp) * 0.32, 3, dt);
       this.side = damp(this.side, clamp(-c.ay * 0.0085, -0.4, 0.4), 4, dt);
       this.roll = damp(this.roll, clamp(c.ay * 0.00075, -0.034, 0.034) + c.roadRoll * -0.55, 5, dt);
       const y = lookBack ? this.yaw + Math.PI : this.yaw, sy = Math.sin(y), cy = Math.cos(y);
@@ -70,7 +70,7 @@ export class CameraRig {
       const g = this.track.project(P.x, P.z, c.ti, smp2).y + 0.55;
       if (P.y < g) P.y = g;
       const la = 7.5;
-      T.set(c.x + sy * la, this.yoff + 0.78 + rise * la * 0.85, c.z + cy * la);
+      T.set(c.x + sy * la, this.yoff + 1.12 + rise * la * 0.85, c.z + cy * la);
       P.x += n1 * 0.02 * buzz; P.y += n2 * 0.018 * buzz; T.y += n3 * 0.028 * buzz; T.x += n2 * 0.02 * buzz;
       cam.position.copy(P);
       UP.set(-cy * Math.sin(this.roll), Math.cos(this.roll), sy * Math.sin(this.roll));
@@ -170,8 +170,8 @@ export class IntroCamera {
       const k = clamp01((t - 8.6) / (this.length - 8.6)), e = k * k * (3 - 2 * k), f = this.focus;
       const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw), a = 0.55 - e * 0.62 + Math.PI * (1 - e) * 0.92, r = lerp(7.2, 6.1, e);
       const an = Math.atan2(sy, cy) + Math.PI + a;
-      P.set(f.x + Math.sin(an) * r, f.y + lerp(0.75, 1.95, e), f.z + Math.cos(an) * r);
-      T.set(f.x + sy * lerp(0.4, 7.5, e), f.y + lerp(0.5, 0.78, e), f.z + cy * lerp(0.4, 7.5, e)); cam.fov = lerp(38, 60, e);
+      P.set(f.x + Math.sin(an) * r, f.y + lerp(0.75, 2.15, e), f.z + Math.cos(an) * r);
+      T.set(f.x + sy * lerp(0.4, 7.5, e), f.y + lerp(0.5, 1.12, e), f.z + cy * lerp(0.4, 7.5, e)); cam.fov = lerp(38, 60, e);
     }
     cam.position.copy(P); cam.lookAt(T); cam.updateProjectionMatrix();
     return t >= this.length;

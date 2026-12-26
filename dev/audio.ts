@@ -42,7 +42,7 @@ const drive = (k: Kit, s: RaceSession, ls: Listener[], tv?: (t: number) => { x: 
   return (t: number, dt: number) => {
     s.update(dt); for (const l of ls) place(l, s, tv?.(t)); after?.(t, dt);
     timed(() => { k.mix.keepAlive(); race.update(dt, ls); });
-    const c = s.cars[ls[0].carId]; log('t', t); log('rpm', c.rpm); log('gear', c.gear); log('kmh', c.speed * 3.6); log('thr', c.throttle); log('brk', c.brake); log('slip', Math.max(...c.slip)); log('sources', stats.sources + stats.shots);
+    const c = s.cars[ls[0].carId]; log('t', t); log('rpm', c.rpm); log('gear', c.gear); log('kmh', c.speed * 3.6); log('thr', c.throttle); log('brk', c.brake); log('slip', Math.max(...c.slip)); log('sources', stats.sources + stats.shots); log('nodes', 11 + race.activeNodes + stats.shots * 2.4);
   };
 };
 const solo = (mode: CameraMode, over: Partial<RaceConfig> = {}): Scene => ({ seconds: 26, setup: (k) => { const s = makeSession({ cars: 1, ...over }); s.beginStart(); while (s.lightsLit < 5) s.update(1 / 60); return drive(k, s, [mkListener(0, mode)]); } });
@@ -76,7 +76,7 @@ const scenes: Record<string, Scene> = {
     const s = makeSession({ cars: 1 }), c = s.cars[0], l = mkListener(0, 'chase'), race = new RaceAudio(k.ctx, k.bank, k.mix, k.shots, s, 0);
     return (t, dt) => {
       const p = Math.floor(t / 2), on = t % 2 > 0.5; c.rpm = 9800; c.gear = 5; c.shiftT = 5; c.throttle = 0.6; c.brake = 0; c.u = c.speed = 55; c.slip.fill(0); c.lock[0] = 0; c.surf.fill(0); c.ay = 0; c.ax = 0; c.grip = 1;
-      if (on) { if (p === 1) c.slip[2] = c.slip[3] = 0.7; if (p === 2) { c.lock[0] = 0.8; c.slip[0] = c.slip[1] = 0.9; c.throttle = 0; c.brake = 1; } if (p === 3) c.ay = 27; if (p === 4) c.surf[0] = c.surf[2] = 1; if (p === 5) c.surf.fill(4); if (p === 6) c.surf.fill(3); if (p === 7) c.boosting = true; else c.boosting = false; if (p === 8) { c.u = c.speed = 90; } }
+      if (on) { if (p === 1) c.slip[2] = c.slip[3] = 0.7; if (p === 2) { c.lock[0] = 0.8; c.slip[0] = c.slip[1] = 0.9; c.throttle = 0; c.brake = 1; } if (p === 3) c.ay = 33; if (p === 4) c.surf[0] = c.surf[2] = 1; if (p === 5) c.surf.fill(4); if (p === 6) c.surf.fill(3); if (p === 7) c.boosting = true; else c.boosting = false; if (p === 8) { c.u = c.speed = 90; } }
       place(l, s); k.mix.keepAlive(); race.update(dt, [l]);
     };
   } },
@@ -108,7 +108,7 @@ async function render(name: string, patch: Partial<Settings> = {}) {
   stats.sources = 0; stats.shots = 0;
   return { rate, seconds: sc.seconds, renderMs: ms - simMs, updateMs: cost.ms || simMs, maxSources: max, log: k.log, ch: [enc(b.getChannelData(0)), enc(b.getChannelData(1))] };
 }
-(window as unknown as { lab: unknown }).lab = { render, scenes: Object.keys(scenes), bank };
+(window as unknown as { lab: unknown }).lab = { render, scenes: Object.keys(scenes), bank, settings };
 
 // ───────────────────────── by hand
 const engine = new AudioEngine(settings), ui = document.getElementById('ui')!, out = document.getElementById('out')!;
@@ -134,4 +134,5 @@ const loop = (now: number) => {
 };
 requestAnimationFrame(loop);
 (window as unknown as { engine: unknown; begin: unknown }).engine = engine; (window as unknown as { begin: unknown }).begin = begin;
+(window as unknown as { live_: unknown }).live_ = () => live;
 (window as unknown as { __ready: boolean }).__ready = true;

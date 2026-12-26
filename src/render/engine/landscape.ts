@@ -112,14 +112,14 @@ void main() {
 	vec3 body = mix( uShallow, uDeep, smoothstep( 0.2, 5.5, depth ) ) * light;
 	vec3 col = mix( body, sky, F );
 	// glitter: many tiny facets that flash as they pass the mirror angle
-	vec3 H = normalize( V + uSunDir );
+	vec3 H = normalize( V + uSunDir + vec3( 0.0, 1e-4, 0.0 ) );
 	vec2 g = texture2D( uNoise, p * 0.43 + vec2( 0.05, -0.034 ) * t ).ra - 0.5;
 	vec3 Ng = normalize( vec3( n.x * 1.3 + g.x * 0.30, 1.0, n.y * 1.3 + g.y * 0.30 ) );
 	float s = pow( max( dot( Ng, H ), 0.0 ), 420.0 ) * 26.0 + pow( max( dot( N, H ), 0.0 ), 60.0 ) * 0.7;
 	col += uSunColor * s * 0.55;
 	// surf at the shoreline
 	float wash = 0.5 + 0.5 * sin( t * 0.55 + a.x * 14.0 + depth * 2.2 );
-	float foam = smoothstep( 1.1 + 0.7 * wash, 0.0, depth ) * smoothstep( 0.40, 0.72, texture2D( uNoise, p * 0.09 + t * 0.004 ).g + 0.25 * wash );
+	float foam = ( 1.0 - smoothstep( 0.0, 1.1 + 0.7 * wash, depth ) ) * smoothstep( 0.40, 0.72, texture2D( uNoise, p * 0.09 + t * 0.004 ).g + 0.25 * wash );
 	foam += smoothstep( 0.92 - 0.1 * uRain, 1.05, texture2D( uNoise, p * vec2( 0.017, 0.031 ) - t * 0.0016 ).g + b.x * 0.5 + c.y * 0.5 ) * 0.3 * ( 1.0 - far );
 	col = mix( col, vec3( 0.85 ) * light, clamp( foam, 0.0, 0.85 ) );
 	gl_FragColor = vec4( col, 1.0 );
@@ -167,10 +167,10 @@ export function buildHorizon(track: Track, theme: ThemeId, rich: boolean): THREE
     ring({ r0: 4800, r1: 7400, base: 100, rows: 8, low: [0.13, 0.14, 0.15], high: [0.26, 0.26, 0.28], snow: 900, h: (a) => 780 + 640 * fold(a, 2.6, 9) ** 2 + 420 * fold(a, 7.5, 21) ** 2 + 190 * fold(a, 21, 22) ** 1.5 + 60 * fold(a, 55, 23) });
   } else if (theme === 'coast') {
     // open water toward +z, headlands closing the bay on both sides, hills behind
-    const land = (a: number) => smoothstep(0.10, -0.22, Math.cos(a) - 0.36 + 0.07 * noise2(Math.sin(a) * 4, 3, 1));
+    const land = (a: number) => ( 1.0 - smoothstep( -0.22, 0.10, Math.cos(a) - 0.36 + 0.07 * noise2(Math.sin(a) * 4, 3, 1) ) );
     apron(8, [0.17, 0.155, 0.08], 2400, land);
     ring({ r0: 1750, r1: 2700, base: -6, rows: 5, low: [0.19, 0.17, 0.085], high: [0.24, 0.20, 0.115], h: (a) => 70 + 130 * fold(a, 3.0, 4) + 50 * fbm2(a * 7, 3, 3) }, land);
-    ring({ r0: 3200, r1: 5200, base: -6, rows: 6, low: [0.20, 0.19, 0.13], high: [0.33, 0.29, 0.22], h: (a) => 190 + 330 * fold(a, 3.6, 7) ** 1.6 + 90 * fbm2(a * 9, 5, 4) }, (a) => smoothstep(0.05, -0.2, Math.cos(a) - 0.62));
+    ring({ r0: 3200, r1: 5200, base: -6, rows: 6, low: [0.20, 0.19, 0.13], high: [0.33, 0.29, 0.22], h: (a) => 190 + 330 * fold(a, 3.6, 7) ** 1.6 + 90 * fbm2(a * 9, 5, 4) }, (a) => ( 1.0 - smoothstep( -0.2, 0.05, Math.cos(a) - 0.62 ) ));
     // islands on the horizon
     for (const [az, w, h, r] of [[0.32, 0.07, 95, 6200], [-0.5, 0.11, 160, 6900], [0.05, 0.035, 48, 5200]] as const) {
       const p0 = pos.length / 3, n = 22;
@@ -250,7 +250,7 @@ void main() {
 	}
 	else if ( uNight > 0.5 && vWP.y < 30.0 ) {
 		vec2 g = vWP.xz / 92.0, gw = fwidth( g ) + 0.02;
-		vec2 ln = smoothstep( 0.06 + gw, vec2( 0.02 ), abs( fract( g + ( n1.rb - 0.5 ) * 0.25 ) - 0.5 ) ) / ( 1.0 + gw * 9.0 );
+		vec2 ln = ( 1.0 - smoothstep( vec2( 0.02 ), 0.06 + gw, abs( fract( g + ( n1.rb - 0.5 ) * 0.25 ) - 0.5 ) ) ) / ( 1.0 + gw * 9.0 );
 		col += vec3( 1.0, 0.62, 0.28 ) * max( ln.x, ln.y ) * ( 0.25 + 1.2 * n2.g * n2.b ) * 0.45 + vec3( 0.022, 0.022, 0.028 );
 	}
 	gl_FragColor = vec4( col, 1.0 );

@@ -26,6 +26,9 @@ export class UI {
   private loading: Loading | null = null;
   private replay_: ReplayBar | null = null;
   private toastT = 0;
+  /** hosts clear the screen before the next one: remember what was there so the cut can still be a wipe */
+  private cleared = { id: '', at: -1e9 };
+  private under: Page | null = null;
 
   constructor(readonly root: HTMLElement, readonly host: UIHost) {
     root.classList.add('ui'); root.append(this.layer.hud, this.layer.scr, this.layer.rep, this.layer.toast);
@@ -57,7 +60,7 @@ export class UI {
     if (reducedMotion()) return;
     const w = div('wipe', emblem('wipe__e')); this.root.append(w); w.addEventListener('animationend', (e) => { if (e.target === w) w.remove(); }); setTimeout(() => w.remove(), 1200);
   }
-  private dropHud() { this.views.forEach((v) => v.dispose()); this.views = []; this.root.classList.remove('racing'); }
+  private dropHud() { this.under = null; this.views.forEach((v) => v.dispose()); this.views = []; this.layer.hud.replaceChildren(); delete this.layer.hud.dataset.split; this.root.classList.remove('racing'); }
   private dropReplay() { this.replay_?.el.remove(); this.replay_ = null; }
 
   /** opening titles; any key goes on to the main menu */
@@ -75,18 +78,22 @@ export class UI {
   showIntro(session: SessionLike): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(introPage(this.ctx, session)); this.wipe(); }
 
   startHud(session: HudSession, split: Split): void {
-    const swept = this.loading !== null || this.nav_.page?.id === 'results';
+    const was = this.nav_.page?.id ?? (performance.now() - this.cleared.at < 120 ? this.cleared.id : ''), swept = was === 'loading' || was === 'results';
     this.dropHud(); this.dropReplay(); this.session = session; this.open(null); this.root.classList.add('racing');
     const slots = session.cars.filter((c) => c.player >= 0).map((c) => c.player).sort();
     this.views = (split ? [0, 1] : [slots[0] ?? 0]).map((s) => new HudView(this.host, session, s, split));
-    this.layer.hud.dataset.split = split ?? '';
+    if (split) this.layer.hud.dataset.split = split;
     this.layer.hud.replaceChildren(...this.views.map((v) => v.el));
     if (swept) this.wipe();
   }
   updateHud(dt: number): void { for (const v of this.views) v.update(dt); }
 
-  showPause(): void { this.open(pausePage(this.ctx, this.session, () => this.showPause())); }
-  hidePause(): void { if (this.nav_.page) this.open(null); }
+  showPause(): void {
+    // pausing during the fly-by keeps its graphics for later
+    if (this.nav_.page?.id === 'intro') this.under = this.nav_.page;
+    this.open(pausePage(this.ctx, this.session, () => this.showPause()));
+  }
+  hidePause(): void { const u = this.under; this.under = null; if (this.nav_.page) this.open(u); }
   showResults(session: SessionLike, extra: ResultsExtra): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(resultsPage(this.ctx, session, extra)); this.wipe(); }
 
   showReplayBar(label: string | null): void {
@@ -103,7 +110,7 @@ export class UI {
     const t = span('toast', text); this.layer.toast.replaceChildren(t);
     clearTimeout(this.toastT); this.toastT = window.setTimeout(() => t.remove(), 3200);
   }
-  hideAll(): void { this.dropHud(); this.dropReplay(); this.open(null); }
+  hideAll(): void { if (this.nav_.page) this.cleared = { id: this.nav_.page.id, at: performance.now() }; this.dropHud(); this.dropReplay(); this.open(null); }
 
   /** gamepad buttons, forwarded by the host */
   nav(dir: NavDir): void {

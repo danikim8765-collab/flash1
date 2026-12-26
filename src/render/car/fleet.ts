@@ -127,7 +127,7 @@ export class CarFleet {
       this.dirt[i] = Math.max(0, Math.min(1, this.dirt[i] + dt * (speedK * .0011 + off * speedK * .12 + c.dirty * speedK * .002) - dt * weather.rain * .02 * this.dirt[i])); B[o4 + 3] = this.dirt[i];
       // rain light: flashes 4 Hz while harvesting, steady-fast in the wet and in the pit lane
       const flash = (this.time * 4.2 + i * .37) % 1 < .5 ? 1 : .06, harvest = c.speed > 14 && !c.boosting && (c.brake > .1 || c.throttle < .2 || (c.speed > 78 && c.battery < .05)), pitLane = c.pit.phase !== 'none' && c.pit.phase !== 'requested';
-      C[o4] = c.retired ? 0 : wetTrack > .25 || weather.rain > .08 ? flash : harvest || pitLane ? flash * .85 : .03;
+      C[o4] = c.retired ? 0 : wetTrack > .25 || weather.rain > .08 ? flash : harvest || pitLane ? flash * .85 : .012;
       C[o4 + 1] = c.rpm / CAR.redline; C[o4 + 2] = c.gear; C[o4 + 3] = c.battery;
       // ── brakes
       const work = c.brake * Math.min(1, c.speed / 55);
@@ -186,7 +186,7 @@ export class CarFleet {
   /** camera mounts. The quaternion looks along the car's +Z with +Y up (flip by π around Y for a three.js camera). */
   anchor(carId: number, which: 'eye' | 'tcam' | 'nose', outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
     const i = Math.max(0, Math.min(this.n - 1, carId)); tmpM.fromArray(this.bodyM, i * 16);
-    if (which === 'eye') { outPos.set(0, .762, .335); tmpE.set(.075, 0, 0); } else if (which === 'tcam') { outPos.set(0, 1.115, -.30); tmpE.set(.155, 0, 0); } else { outPos.set(0, .56, 2.06); tmpE.set(.04, 0, 0); }
+    if (which === 'eye') { outPos.set(0, .752, .345); tmpE.set(.085, 0, 0); } else if (which === 'tcam') { outPos.set(0, 1.075, -.055); tmpE.set(.16, 0, 0); } else { outPos.set(0, .56, 2.06); tmpE.set(.04, 0, 0); }
     outPos.applyMatrix4(tmpM); outQuat.setFromRotationMatrix(tmpM).multiply(tmpQ.setFromEuler(tmpE));
   }
 

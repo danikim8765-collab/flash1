@@ -78,7 +78,7 @@ if (kind == 5.0) { // steering wheel display
 } else if (kind == 6.0) { // shift lights
   float i = floor(vL.x * 15.0), on = step((i + 0.5) / 15.0, (vC.y - 0.62) / 0.36), d = length((fract(vec2(vL.x * 15.0, vL.y)) - 0.5) * vec2(1.0, 0.9));
   vec3 c = i < 5.0 ? vec3(0.05, 1.0, 0.25) : i < 10.0 ? vec3(1.0, 0.08, 0.05) : vec3(0.15, 0.25, 1.0);
-  diffuseColor.rgb = vec3(0.02); cGlow = c * on * smoothstep(0.5, 0.36, d) * 4.0;
+  diffuseColor.rgb = vec3(0.02); cGlow = c * on * (1.0 - smoothstep(0.36, 0.5, d)) * 4.0;
 } else {
   diffuseColor.rgb = texture(uLivery, vL).rgb;
   if (kind == 0.0) {
@@ -91,10 +91,10 @@ if (kind == 5.0) { // steering wheel display
   if (kind == 1.0) { // 2×2 twill, only where it can be resolved
     vec2 q = carPlane() * 230.0; float w = max(fwidth(q.x), fwidth(q.y)), fade = 1.0 - smoothstep(0.25, 0.8, w);
     if (fade > 0.0) { vec2 c = floor(q); float t = step(1.0, mod(c.x + c.y, 4.0) * 0.5); float s = t > 0.5 ? fract(q.x) : fract(q.y); float k = (t * 0.7 + 0.3) * (0.55 + 0.9 * s * (1.0 - s) * 2.0); diffuseColor.rgb *= mix(1.0, 0.55 + 1.1 * k, fade); cRough += (0.12 - 0.22 * t) * fade; }
-  } else if (kind == 4.0) { cGlow = vec3(1.0, 0.03, 0.02) * vC.x * 7.0; diffuseColor.rgb = vec3(0.16, 0.005, 0.005); }
+  } else if (kind == 4.0) { vec2 q = abs(fract(vO.xy * vec2(110.0, 95.0)) - 0.5); float led = 1.0 - smoothstep(0.26, 0.42, length(q)); cGlow = vec3(1.0, 0.03, 0.02) * vC.x * (2.0 + 9.0 * led); diffuseColor.rgb = mix(vec3(0.012, 0.002, 0.002), vec3(0.10, 0.004, 0.004), led); }
   else if (kind == 7.0) { diffuseColor.rgb = vec3(0.004); cAO *= 0.25; }
   // road film: collects low and towards the rear
-  float low = smoothstep(0.62, 0.05, vO.y) * (0.65 + 0.35 * smoothstep(1.5, -2.0, vO.z));
+  float low = (1.0 - smoothstep(0.05, 0.62, vO.y)) * (1.0 - 0.35 * smoothstep(-2.0, 1.5, vO.z));
   if (dirt > 0.01 && kind != 4.0) { float n = 0.55 + 0.45 * hash21(floor(carPlane() * 90.0)); float k = dirt * low * n * 0.55; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.040, 0.034), k); cRough = mix(cRough, 0.75, k); cCoat *= 1.0 - k; }
   if (wet > 0.01) { float porous = smoothstep(0.35, 0.8, cRough); diffuseColor.rgb *= 1.0 - wet * mix(0.12, 0.45, porous); cRough = mix(cRough, mix(0.12, 0.32, porous), wet * 0.8); }
 }
@@ -104,7 +104,7 @@ const DROPS = /* glsl */ `
 if (uDrops > 0.02 && kind < 4.0) {
   vec2 q = carPlane() * 62.0; q.y += 0.0; float w = max(fwidth(q.x), fwidth(q.y)); float fade = 1.0 - smoothstep(0.35, 0.9, w);
   if (fade > 0.0) { vec2 c = floor(q), l = fract(q) - 0.5; float h = hash21(c); l += (vec2(hash21(c + 7.1), hash21(c + 3.7)) - 0.5) * 0.5; float r = 0.10 + 0.26 * h, d = length(l); 
-    if (h < uDrops * 0.8 && d < r) { vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); normal = normalize(normal + (normalize(dx) * l.x + normalize(dy) * l.y) * (d / r) * 1.6 * fade); cRough = mix(cRough, 0.05, fade); } }
+    if (h < uDrops * 0.8 && d < r) { vec3 up = abs(normal.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), tx = normalize(cross(up, normal)), ty = cross(normal, tx); normal = normalize(normal + (tx * l.x + ty * l.y) * (d / r) * 1.6 * fade); cRough = mix(cRough, 0.05, fade); } }
 }
 #endif
 `;
@@ -137,7 +137,7 @@ function patchFrag(src: string, head: string, map: string, afterNormal: string) 
     .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = cGlow;')
     .replace('#include <aomap_fragment>', /* glsl */ `
       reflectedLight.indirectDiffuse *= cAO;
-      { float ndv = saturate(dot(normal, normalize(vViewPosition))); float so = saturate(pow(ndv + cAO, exp2(-16.0 * roughnessFactor - 1.0)) - 1.0 + cAO); reflectedLight.indirectSpecular *= so;
+      { float ndv = saturate(dot(normal, normalize(vViewPosition))); float so = saturate(pow(max(ndv + cAO, 1e-3), exp2(-16.0 * roughnessFactor - 1.0)) - 1.0 + cAO); reflectedLight.indirectSpecular *= so;
         reflectedLight.directDiffuse *= mix(1.0, cAO, 0.35);
       #ifdef USE_CLEARCOAT
         clearcoatSpecularIndirect *= so;
@@ -163,7 +163,7 @@ float wet = vC.w, rad = length(vO.yz);
 vec3 hot = vec3(1.0, 0.16, 0.02) * vA.z * vA.z * 5.0 + vec3(1.0, 0.55, 0.15) * vA.z * vA.z * vA.z * vA.z * 4.0;
 if (kind <= 2.0) {
   vec4 t = mix(texture2D(uWheel, vec2(vT.x * 2.0, vT.y)), texture2D(uWheelAvg, vec2(0.5, vT.y)), vA.y);
-  vec3 base = pow(vec3(t.r), vec3(2.2));
+  vec3 base = pow(max(vec3(t.r), vec3(1e-4)), vec3(2.2));
   if (kind == 0.0) {
     float groove = t.b * step(0.25, vB.w) * mix(0.75, 1.0, vB.w);
     // scrubbed surface turns grey-brown and dull, fresh rubber keeps a sheen
@@ -180,7 +180,7 @@ if (kind <= 2.0) {
 } else if (kind == 3.0) diffuseColor.rgb = vec3(0.011);
 else if (kind == 4.0) { diffuseColor.rgb = vec3(0.03, 0.028, 0.027); cGlow = hot; }
 else if (kind == 5.0) diffuseColor.rgb = vC.rgb * 0.9;
-else if (kind == 6.0) { diffuseColor.rgb = vec3(0.07); cGlow = hot * 0.10 * smoothstep(0.02, -0.08, vO.x); }
+else if (kind == 6.0) { diffuseColor.rgb = vec3(0.07); cGlow = hot * 0.10 * (1.0 - smoothstep(-0.08, 0.02, vO.x)); }
 else diffuseColor.rgb = vec3(0.002);
 if (wet > 0.01 && kind != 4.0) { diffuseColor.rgb *= 1.0 - 0.4 * wet; cRough = mix(cRough, 0.26, wet * 0.8); }
 `;

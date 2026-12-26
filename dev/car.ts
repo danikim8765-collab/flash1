@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { TEAMS, type Compound } from '../src/data/teams';
 import { makeCarState } from '../src/sim/vehicle';
 import type { CarState, CameraMode, QualityTier, WeatherState } from '../src/core/types';
-import { CarFleet, preloadCars } from '../src/render/car/index';
+import { CarFleet, createShowroomScene, preloadCars } from '../src/render/car/index';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => +(q.get(k) ?? d);
 const tier = (q.get('tier') ?? 'high') as QualityTier, view = q.get('view') ?? 'front', team = q.get('team') ?? 'mirae';
@@ -29,7 +29,7 @@ if (q.has('pit')) { c.pit.phase = 'box'; c.pit.t = num('pit', .5) * 2.6; c.pit.t
 
 const cam = new THREE.PerspectiveCamera(num('fov', 30), innerWidth / innerHeight, .05, 800); let mode: CameraMode = 'tv', focus = 0;
 const V: Record<string, [number, number, number, number, number, number, number]> = { // eye, target, fov
-  front: [3.9, 1.35, 6.6, 0, .38, .35, 38], frontlow: [2.4, .55, 6.4, .1, .45, .6, 38], side: [9.5, .9, .3, 0, .42, .3, 34], top: [.01, 11, .3, 0, 0, .3, 30], rear: [-3.7, 1.7, -6.4, 0, .4, -.3, 36], rearlow: [1.6, .55, -5.6, 0, .5, -1, 36], chase: [0, 1.75, -5.75, 0, .78, 7.5, 62],
+  front: [3.9, 1.35, 6.6, .1, .38, .55, 29], frontlow: [2.4, .55, 6.4, .1, .45, .8, 30], side: [9.5, .9, .3, 0, .46, .3, 26], top: [.01, 11, .3, 0, 0, .3, 30], rear: [-3.7, 1.7, -6.4, 0, .42, -.2, 29], rearlow: [1.6, .55, -5.6, 0, .5, -1, 30], chase: [0, 1.75, -5.75, 0, .78, 7.5, 62],
   wheel: [2.6, .55, 2.9, .75, .36, 1.95, 24], wheelr: [1.5, .8, -4.2, .7, .36, -1.5, 24], mid: [3.2, 1.6, 2.2, 0, .55, .2, 34], nosec: [1.6, 1.0, 5.0, 0, .3, 2.3, 34], tail: [-.9, 1.0, -4.4, 0, .5, -1.9, 34], pit: [5.4, 2.6, 5.2, 0, .5, .1, 44], grid: [9.5, 7.5, 13.5, .2, 0, -3.4, 34], gridrear: [-9, 7.5, -21, 0, 0, -3.4, 34], field: [2, 2.2, 7, 0, .5, -14, 50], helmet: [.7, 1.05, 1.5, 0, .72, .35, 30], underside: [2.6, -.4, 4.5, 0, .2, .4, 40],
 };
 await document.fonts.ready; await preloadCars(cars, tier);
@@ -43,6 +43,11 @@ const place = (name: string) => {
   cam.updateProjectionMatrix();
 };
 const draw = (name = view === 'atlas' || view === 'ghost' ? 'front' : view, dt = 1 / 30, steps = 1) => { for (let i = 0; i < steps; i++) fleet.update(dt, wx, false); place(name); fleet.prepareView(cam, focus, mode); renderer.render(scene, cam); return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, fleet: fleet.stats }; };
+if (view === 'showroom') {
+  renderer.toneMappingExposure = 1.05; const room = createShowroomScene(renderer, tier); room.camera.aspect = innerWidth / innerHeight;
+  const go = (t: string, seat: 0 | 1 = 0, yaw?: number) => { room.setTeam(t, seat); for (let i = 0; i < 90; i++) room.update(1 / 30); if (yaw !== undefined) { room.scene.children.find((o) => o.type === 'Group')!.rotation.y = yaw; } renderer.render(room.scene, room.camera); return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; };
+  console.log(JSON.stringify(go(team, num('seat', 0) as 0 | 1))); Object.assign(window, { lab: { room, go, draw: go }, __ready: true }); await new Promise(() => {});
+}
 // settle damped values (flap, blur, glow)
 for (let i = 0; i < 60; i++) fleet.update(.05, wx, false);
 if (view === 'atlas') { const { livery } = await import('../src/render/car/assets'); const S = num('size', 1024), T = TEAMS.find((e) => e.id === team)!; const cv = document.createElement('canvas'); cv.width = cv.height = S; const im = new ImageData(new Uint8ClampedArray(livery({ team: T, drivers: [T.drivers[0], T.drivers[1]] }, S)), S, S); cv.getContext('2d')!.putImageData(im, 0, 0); renderer.domElement.replaceWith(cv); }

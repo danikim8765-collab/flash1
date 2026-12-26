@@ -114,7 +114,7 @@ function hardware(P: Painter, ink: string, o: { louvre?: string } = {}) {
     }
   });
   P.pod((p) => {
-    seam(p, [[.40, .0], [.40, .47], [.36, .80]]); seam(p, [[-.70, .0], [-.74, .60]]);
+    seam(p, [[.50, .0], [.50, .47], [.46, .80]]); seam(p, [[-.70, .0], [-.74, .60]]);
     for (let i = 0; i < 7; i++) p.circle('rgba(10,10,12,.5)', .36 - i * .17, .035, .005);
   });
   void ink;

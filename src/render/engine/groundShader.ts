@@ -81,6 +81,11 @@ float stripes( float x, float duty, float w ) {
 	float a = x - 0.5 * w, b = x + 0.5 * w;
 	return clamp( ( floor( b ) * duty + min( fract( b ), duty ) - floor( a ) * duty - min( fract( a ), duty ) ) / w, 0.0, 1.0 );
 }
+#ifdef RICH
+	#define NEON_TAPS 6
+#else
+	#define NEON_TAPS 4
+#endif
 /** antialiased line of half width h around c */
 float line( float x, float c, float h, float w ) {
 	w = max( w, 1e-4 );
@@ -105,7 +110,7 @@ vec2 ripples( vec2 p, float t ) {
 		float ph = fract( t * ( 0.9 + 0.5 * h ) + h * 13.0 );
 		vec2 ctr = ( vec2( fract( h * 71.0 ), fract( h * 193.0 ) ) - 0.5 ) * 0.5;
 		vec2 v = f - ctr; float r = length( v ) + 1e-4;
-		o += v / r * sin( ( r - ph * 0.45 ) * 55.0 ) * smoothstep( 0.07, 0.0, abs( r - ph * 0.45 ) ) * ( 1.0 - ph );
+		o += v / r * sin( ( r - ph * 0.45 ) * 55.0 ) * ( 1.0 - smoothstep( 0.0, 0.07, abs( r - ph * 0.45 ) ) ) * ( 1.0 - ph );
 	}
 	return o;
 }
@@ -117,7 +122,7 @@ vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out
 		layer = 4.0; bump = 0.75;
 		vec3 c = mix( uGrassA, uGrassB, smoothstep( 0.3, 0.72, lo.r + ( mi.r - 0.5 ) * 0.25 ) );
 		c = mix( c, uSoil, smoothstep( 0.62, 0.85, lo.g ) * 0.5 );
-		return mix( c, uRock, smoothstep( 0.86, 0.72, up ) * 0.75 );
+		return mix( c, uRock, ( 1.0 - smoothstep( 0.72, 0.86, up ) ) * 0.75 );
 	#elif defined( THEME_CITY )
 		layer = 3.0; bump = 0.55;
 		vec3 c = mix( uGrassA, uGrassB, smoothstep( 0.35, 0.7, lo.r ) );
@@ -127,11 +132,11 @@ vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out
 		vec3 c = mix( uGrassA, uGrassB, clamp( smoothstep( 0.2, 0.8, lo.r + ( mi.r - 0.5 ) * 0.35 ) * mix( 1.0, 0.45, mown ), 0.0, 1.0 ) );
 		float bare = smoothstep( 0.58, 0.95, lo.g + ( mi.g - 0.5 ) * 0.3 ) * ( 1.0 - mown * 0.8 );
 		c = mix( c, uSoil, bare * 0.75 );
-		float steep = smoothstep( 0.82, 0.66, up + ( lo.r - 0.5 ) * 0.10 + ( mi.r - 0.5 ) * 0.05 );
+		float steep = ( 1.0 - smoothstep( 0.66, 0.82, up + ( lo.r - 0.5 ) * 0.10 + ( mi.r - 0.5 ) * 0.05 ) );
 		c = mix( c, uRock * ( 0.8 + 0.4 * mi.g ), steep );
 		if ( steep + bare > 0.7 ) layer = 2.0;
 		#ifdef THEME_COAST
-			float beach = smoothstep( 2.6, 1.2, height + ( mi.r - 0.5 ) * 1.4 );
+			float beach = ( 1.0 - smoothstep( 1.2, 2.6, height + ( mi.r - 0.5 ) * 1.4 ) );
 			c = mix( c, vec3( 0.50, 0.41, 0.28 ), beach );
 			if ( beach > 0.5 ) layer = 4.0;
 		#endif
@@ -174,7 +179,7 @@ void main() {
 
 	vec4 lo = texture2D( uNoise, vec2( d * 0.031 + 0.17, s * 0.0137 ) );
 	vec4 mi = texture2D( uNoise, vec2( d * 0.163 + s * 0.021, s * 0.121 - d * 0.03 ) );
-	vec4 st = texture2D( uNoise, vec2( d * 0.71 + 0.3, s * 0.0117 ) );   // streaks drawn out along the lap
+	vec4 st = texture2D( uNoise, vec2( d * 0.205 + 0.3, s * 0.0083 ) );   // tyre-wide streaks drawn out along the lap
 
 	// ---- which surface
 	float beyond = ad - hw;
@@ -198,9 +203,9 @@ void main() {
 	float lw = 2.0 * hw / 3.0, lane = floor( ( d + hw ) / lw + 0.0001 ), run = floor( s / 187.0 + hash11( lane + 7.0 ) );
 	tone *= 0.93 + 0.14 * hash11( lane * 17.0 + run * 3.1 );
 	float wob = ( st.b - 0.5 ) * 0.10;
-	float seam = line( mod( d + hw + wob, lw ), lw * 0.5, 0.02, fd ) * 0.0 + line( mod( d + hw + wob + 0.5 * lw, lw ) - 0.5 * lw, 0.0, 0.022, fd ) * step( ad, hw - 0.4 );
+	float seam = line( mod( d + hw + wob, lw ), lw * 0.5, 0.02, fd ) * 0.0 + line( mod( d + hw + wob + 0.5 * lw, lw ) - 0.5 * lw, 0.0, 0.014, fd ) * step( ad, hw - 0.4 ) * smoothstep( 0.30, 0.62, lo.b );
 	float cell = floor( s / 31.0 ), js0 = ( 0.15 + 0.7 * hash11( cell + 0.5 ) ) * 31.0;
-	float joint = line( s - cell * 31.0 + ( mi.b - 0.5 ) * 0.08, js0, 0.028, fs ) * step( 0.35, hash11( cell + 91.0 ) );
+	float joint = line( s - cell * 31.0 + ( mi.b - 0.5 ) * 0.08, js0, 0.020, fs ) * step( 0.35, hash11( cell + 91.0 ) );
 	// repair patches: rectangles of newer, darker asphalt with sealed borders
 	float pc = floor( s / 23.0 ), ph = hash11( pc * 1.7 + lane * 9.0 + 3.0 );
 	float px = s - pc * 23.0 - 11.5, pl = 2.0 + 7.0 * hash11( ph * 91.0 ), py = mod( d + hw, lw ) - lw * ( 0.35 + 0.3 * hash11( ph * 47.0 ) ), pw = lw * ( 0.16 + 0.2 * hash11( ph * 13.0 ) );
@@ -208,10 +213,10 @@ void main() {
 	float rimP = inP * ( 1.0 - line( px, 0.0, pl - 0.05, fs ) * line( py, 0.0, pw - 0.05, fd ) );
 	tone *= 1.0 - inP * 0.2;
 	alb = uTar * tone;
-	alb *= 1.0 - 0.62 * max( max( seam, joint * 0.85 ), rimP * 0.8 );
+	alb *= 1.0 - 0.52 * max( max( seam, joint * 0.8 ), rimP * 0.7 );
 	// hairline cracks filled with bitumen
 	float cr = abs( mi.g - 0.5 + ( st.r - 0.5 ) * 0.2 );
-	alb *= 1.0 - CRACKS * smoothstep( 0.022 + fd * 0.12, 0.0, cr ) * smoothstep( 0.55, 0.75, lo.b ) * ( 1.0 - smoothstep( 0.05, 0.25, fd ) );
+	alb *= 1.0 - CRACKS * ( 1.0 - smoothstep( 0.0, 0.022 + fd * 0.12, cr ) ) * smoothstep( 0.55, 0.75, lo.b ) * ( 1.0 - smoothstep( 0.05, 0.25, fd ) );
 	rough = 0.86 - inP * 0.05;
 
 	// rubber: broad groove on the racing line, two denser wheel tracks, skid marks where cars brake
@@ -220,8 +225,8 @@ void main() {
 	float groove = exp( - x * x / 3.0 );
 	float tracks = exp( - sq( ( x - 0.8 ) / 0.36 ) ) + exp( - sq( ( x + 0.8 ) / 0.36 ) );
 	float rub = ( groove * 0.66 + tracks * 0.26 ) * work * ( 0.80 + 0.40 * st.b ) ;
-	float skid = smoothstep( 0.60, 0.74, st.b + ( st.r - 0.5 ) * 0.4 ) * exp( - x * x / 14.0 ) * ( br * 0.75 + dr * 0.35 );
-	skid += smoothstep( 0.70, 0.8, st.g ) * exp( - x * x / 30.0 ) * 0.22;
+	float skid = smoothstep( 0.58, 0.80, st.b + ( st.r - 0.5 ) * 0.5 ) * exp( - x * x / 12.0 ) * ( br * 0.62 + dr * 0.28 );
+	skid += smoothstep( 0.72, 0.9, st.g ) * exp( - x * x / 30.0 ) * 0.16;
 	rub = clamp( rub + skid * 0.6, 0.0, 0.92 ) * step( ad, hw + 2.5 );
 	// dust and marbles gather off line
 	float off = smoothstep( 2.2, 4.8, abs( x ) ) * smoothstep( -0.2, 0.8, 1.0 - max( beyond, 0.0 ) );
@@ -303,7 +308,7 @@ void main() {
 		vec3 gc = country( vWP.xz, N0.y, vWP.y, lw4, mw4, mown, cLayer, cBump );
 		#if defined( THEME_COAST ) || defined( THEME_FOREST )
 			gc *= 1.0 + mown * ( stripes( ( s + ad * 0.6 ) / 11.0, 0.5, ( fs + fd * 0.6 ) / 11.0 ) - 0.5 ) * 0.26;
-			gc = mix( gc, uSoil * 0.8, mown * smoothstep( 1.1, 0.0, edge + jag ) * 0.7 );      // worn strip next to the asphalt
+			gc = mix( gc, uSoil * 0.8, mown * ( 1.0 - smoothstep( 0.0, 1.1, edge + jag ) ) * 0.7 );      // worn strip next to the asphalt
 		#endif
 		vec3 rc = uGravelC * ( 0.82 + 0.36 * mi.r ) * ( 0.88 + 0.24 * stripes( ( edge + ( st.r - 0.5 ) * 0.5 ) / 0.62, 0.5, fd / 0.62 ) );
 		vec3 oc = mix( gc, rc, gravel * ( 1.0 - smoothstep( 0.3, 0.7, vMisc.z ) ) );
@@ -355,12 +360,12 @@ void main() {
 	#ifndef TERRAIN
 		vec3 pool = texture2D( uPool, vec2( s / uLen, d / 96.0 + 0.5 ) ).rgb;
 		dif += pool * uFlood * 0.85 * ( 1.0 - smoothstep( 1.0, 15.0, outside ) );
-		dif *= mix( 1.0, 0.72, smoothstep( 1.3, 0.0, vRef.y - ad ) * step( ad, vRef.y + 0.3 ) );   // contact shade at the barrier foot
+		dif *= mix( 1.0, 0.72, ( 1.0 - smoothstep( 0.0, 1.3, vRef.y - ad ) ) * step( ad, vRef.y + 0.3 ) );   // contact shade at the barrier foot
 	#endif
 	vec3 col = alb * dif;
 
 	// dry sheen: rough asphalt still brightens toward grazing angles and into the sun
-	vec3 H = normalize( V + uSunDir );
+	vec3 H = normalize( V + uSunDir + vec3( 0.0, 1e-4, 0.0 ) );
 	float nh = max( dot( N, H ), 0.0 );
 	{
 		vec2 ab = envBRDF( rough, nv );
@@ -387,20 +392,26 @@ void main() {
 		#ifndef TERRAIN
 		if ( uGlow > 0.0 ) {
 			// the walls of light left and right of the street, looked up where the mirrored ray meets them
-			float Rl = dot( R, T ), Rt = dot( R, B ), sg = Rl > 0.0 ? 1.0 : -1.0;
-			float kk = ( uCanyon - sg * d ) / max( abs( Rl ), 0.02 );
-			float lod = log2( max( kk * wr * 0.55, 1.0 ) );
-			vec3 q = vec3( ( s + Rt * kk ) / uLen, R.y / length( R ) * kk / 32.0, sg > 0.0 ? 0.0 : 1.0 );
-			// two taps stretched upward: the vertical smear of light on wet tarmac
-			vec3 g = textureLod( uNeon, q, lod ).rgb + textureLod( uNeon, q + vec3( 0.0, 0.10 + 0.25 * wr, 0.0 ), lod + 1.0 ).rgb * 0.6;
-			refl += g * g * 9.0 * uGlow * ( 1.0 - smoothstep( 160.0, 420.0, kk ) );
+			vec3 Rn = normalize( R );
+			float Rl = dot( Rn, T ), Rt = dot( Rn, B ), sg = Rl > 0.0 ? 1.0 : -1.0;
+			float kk = min( ( uCanyon - sg * d ) / max( abs( Rl ), 0.012 ), 520.0 );
+			float jit = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+			float lod = log2( max( kk * wr * 0.10, 1.0 ) );
+			vec3 g = vec3( 0.0 ); float gw = 0.0;
+			for ( int i = 0; i < NEON_TAPS; i ++ ) {
+				float e = ( ( float( i ) + jit ) / float( NEON_TAPS ) * 2.0 - 1.0 );
+				float w = 1.0 - 0.75 * e * e, y = ( Rn.y + e * ( 0.05 + wr * 0.62 ) ) * kk / 32.0;
+				vec3 q = textureLod( uNeon, vec3( ( s + Rt * kk ) / uLen, abs( y ), sg > 0.0 ? 0.0 : 1.0 ), lod ).rgb;
+				g += q * q * w * step( abs( y ), 1.0 ); gw += w;
+			}
+			g *= 30.0 / gw; refl += g / ( 1.0 + 0.30 * max( g.r, max( g.g, g.b ) ) ) * uGlow * ( 1.0 - smoothstep( 260.0, 520.0, kk ) );
 		}
 		for ( int i = 0; i < 8; i ++ ) {
 			if ( i >= uCarLights ) break;
 			vec4 cl = uCarLight[ i ];
 			vec3 lv = cl.xyz - vWP; float l2 = dot( lv, lv );
 			if ( l2 > 1600.0 ) continue;
-			lv *= inversesqrt( l2 );
+			lv *= inversesqrt( max( l2, 1e-3 ) );
 			vec3 hv = normalize( lv + V );
 			col += vec3( 1.0, 0.035, 0.02 ) * cl.w * ggx( max( dot( Nw, hv ), 0.0 ), 0.02 + wr * wr ) * film * 0.12 / ( 1.0 + l2 * 0.35 );
 		}

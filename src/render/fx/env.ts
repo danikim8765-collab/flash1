@@ -65,6 +65,8 @@ export class EnvReader {
 export const FOG_VERT = /* glsl */ `
 varying vec4 vFog;
 ${HAZE_GLSL}
+// never NaN, even for degenerate quads
+vec3 fxDir(vec3 v){ return v / max(length(v), 1e-6); }
 void fxFogAt(vec3 viewPos){ vec3 r = (vec4(viewPos, 0.0) * viewMatrix).xyz; vFog = vec4(flashHaze(r), flashFogAmount(r)); }
 `;
 /** premultiplied output, correct both into an HDR target and straight to the canvas. add = 1 → purely additive */

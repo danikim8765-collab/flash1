@@ -3,7 +3,7 @@ import { AudioEngine, type Listener } from '../audio/index';
 import { clamp, clamp01, damp, smoothstep } from '../core/math';
 import type { CameraMode, Compound, Controls, GameMode, RaceConfig, Settings } from '../core/types';
 import { Input, type ActionEvent } from '../input/input';
-import { CarFleet } from '../render/car/index';
+import { CarFleet, preloadCars } from '../render/car/index';
 import { Engine, type ViewSpec, type World } from '../render/engine/engine';
 import { RaceFx } from '../render/fx/index';
 import { GuideLine } from '../render/guide';
@@ -171,6 +171,7 @@ export class Game implements UIHost {
         this.world = world;
         const sc = await buildScenery(this.track, this.engine.tier, world, (p) => this.ui.setLoading(0.5 + p * 0.3, '관중 입장'));
         this.scenery = sc;
+        world.setReflectedLights(sc.lights);
         this.engine.scene.add(sc.group);
         this.worldKey = key;
         if (stale()) return;
@@ -185,6 +186,8 @@ export class Game implements UIHost {
       };
       const session = (this.session = new RaceSession(track, cfg));
       if (tt) { const c = session.vehicles[0]; c.st.temp.fill(98); }
+      await preloadCars(session.cars, this.engine.tier, (p) => this.ui.setLoading(0.82 + p * 0.05, '차량 배치'));
+      if (stale()) return;
       this.fleet = new CarFleet(this.engine.scene, session.cars, this.engine.tier);
       this.fx = new RaceFx(this.engine.scene, track, session.cars, this.engine.tier, world);
       this.rigs = req.players.map(() => new CameraRig(track, () => this.settings));
@@ -202,7 +205,7 @@ export class Game implements UIHost {
       this.ui.setLoading(0.94, '포메이션 랩'); await nextFrame();
       if (stale()) return;
       // draw once with everything on stage so shaders compile behind the loading screen
-      this.updateActors(1 / 60);
+      this.fleet.update(1 / 60, session.weather, track.def.night); this.updateActors(1 / 60);
       const v = this.views[0]; v.camera.position.set(session.cars[0].x, session.cars[0].y + 6, session.cars[0].z - 14); v.camera.updateMatrixWorld();
       await this.engine.renderer.compileAsync(this.engine.scene, this.rigs[0].cam).catch(() => {});
       this.ui.setLoading(1, '출발 준비'); await nextFrame(); await nextFrame();
@@ -295,7 +298,7 @@ export class Game implements UIHost {
     const s = this.session, st = this.state;
     if (st === 'menu' || st === 'loading' || !s || !this.world) {
       this.input.poll(dt, this.speeds);
-      if (st === 'menu' && this.showroom) { const v = this.showroom.update(dt); this.engine.render([v], dt); }
+      if (st === 'menu' && this.showroom?.visible) { const v = this.showroom.update(dt); this.engine.render([v], dt); }
       this.audio.update(dt, []); return;
     }
     const P = s.config.players.length;
@@ -312,7 +315,8 @@ export class Game implements UIHost {
     else s.update(dt);
     if (this.ghost && st === 'race') this.updateGhost(dt);
 
-    // cameras
+    // cars first: onboard cameras ride on this frame's body pose, not the last one
+    this.fleet!.update(dt, s.weather, s.track.def.night);
     this.updateCameras(dt);
     this.updateActors(dt);
     this.engine.render(this.activeViews, dt);
@@ -376,12 +380,35 @@ export class Game implements UIHost {
     this.focus.length = 0;
     for (const v of this.activeViews) { const c = s.cars[Math.max(0, v.focusCar)]; const f = (this.focusPool[this.focus.length] ??= new THREE.Vector3()); f.set(c.x + Math.sin(c.yaw) * 14, c.y, c.z + Math.cos(c.yaw) * 14); this.focus.push(f); }
     if (!this.focus.length) this.focus.push((this.focusPool[0] ??= new THREE.Vector3()).set(s.cars[0].x, s.cars[0].y, s.cars[0].z));
-    this.fleet!.update(dt, s.weather, s.track.def.night);
     w.update(dt, this.clock, s.weather, this.focus);
     this.scenery!.update(dt, this.clock, s.weather, this.activeViews[0]?.camera.position ?? this.focus[0]);
     this.fx!.update(dt, this.clock, s.weather);
+    this.rearLights();
   }
   private focusPool: THREE.Vector3[] = [];
+  /** red rear lights of the nearest cars, mirrored in the wet road */
+  private rearLights() {
+    const s = this.session!, w = this.world!, cam = this.activeViews[0]?.camera; let n = 0;
+    if (cam && s.weather.wet > 0.05) for (const c of s.cars) {
+      if (n >= w.carLights.length) break;
+      const dx = c.x - cam.position.x, dz = c.z - cam.position.z;
+      if (c.retired || dx * dx + dz * dz > 22500) continue;
+      const blink = c.brake > 0.1 ? 1 : Math.sin(this.clock * 24 + c.id) > 0 ? 0.85 : 0.12;
+      w.carLights[n++].set(c.x - Math.sin(c.yaw) * 2.35, c.y + 0.35, c.z - Math.cos(c.yaw) * 2.35, blink);
+    }
+    w.carLightCount.value = n;
+  }
+  /** dev/test: run the race without drawing */
+  fastForward(seconds: number) {
+    const s = this.session; if (!s) return;
+    if (this.state === 'intro') this.toGrid();
+    const ctl: Controls = { steer: 0, throttle: 0, brake: 0, boost: false, drs: false, shift: 0 };
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      for (let i = 0; i < s.config.players.length; i++) { if (s.phase === 'race' && this.bot) this.drive(i, ctl); s.setControls(i, ctl); }
+      s.update(1 / 60); this.replay?.capture(1 / 60); for (const e of this.engineers) e.update(1 / 60);
+      if (this.ghost) this.updateGhost(1 / 60);
+    }
+  }
 
   /** what happens after the flag */
   private flow(dt: number) {

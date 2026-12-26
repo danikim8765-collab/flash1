@@ -30,7 +30,7 @@ void main() {
 		float wa = 1.0 / ( 1.0 + lum( a ) ), wb = 1.0 / ( 1.0 + lum( b ) ), wc = 1.0 / ( 1.0 + lum( c ) ), wd = 1.0 / ( 1.0 + lum( d ) );
 		vec3 m = ( a * wa + b * wb + c * wc + d * wd ) / ( wa + wb + wc + wd );
 		float l = lum( m ) * uFirst, k = max( l - 0.75, 0.0 ) / max( l, 1e-4 );
-		gl_FragColor = vec4( min( m * k, vec3( 24.0 ) ), 1.0 );
+		gl_FragColor = vec4( clamp( m * k, vec3( 0.0 ), vec3( 24.0 ) ), 1.0 );
 	} else gl_FragColor = vec4( ( a + b + c + d ) * 0.25, 1.0 );
 }`;
 const UP = /* glsl */ `
@@ -80,15 +80,15 @@ vec3 drops( vec2 uv, float amount ) {
 		vec2 q = p * sc + float( k ) * 3.7, c = floor( q ), f = fract( q ) - 0.5;
 		float h = h12( c + 11.0 ), life = fract( uTime * ( 0.10 + 0.12 * h ) + h * 7.0 );
 		vec2 ctr = ( vec2( h12( c + 3.1 ), h12( c + 5.7 ) ) - 0.5 ) * 0.55;
-		float r = ( 0.10 + 0.22 * h12( c + 1.3 ) ) * step( 1.0 - amount * 0.75, h ) * smoothstep( 0.0, 0.04, life ) * smoothstep( 1.0, 0.35, life );
+		float r = ( 0.10 + 0.22 * h12( c + 1.3 ) ) * step( 1.0 - amount * 0.75, h ) * smoothstep( 0.0, 0.04, life ) * ( 1.0 - smoothstep( 0.35, 1.0, life ) );
 		vec2 v = f - ctr; v.y *= 0.8;
-		float d = length( v ), m = smoothstep( r, r * 0.45, d );
-		o.xy += v * m * 1.5 / sc * 3.0; o.z = max( o.z, m );
+		float d = length( v ), m = r > 0.001 ? 1.0 - smoothstep( r * 0.45, r, d ) : 0.0;
+		o.xy += v * m * 0.82 / sc * vec2( 1.0 / uAspect, 1.25 ); o.z = max( o.z, m );
 	}
 	vec2 cn = uv - vec2( 0.5, 0.42 );
-	vec2 pol = vec2( atan( cn.y, cn.x * uAspect ) * 5.5, length( cn ) * 2.6 - uTime * 0.55 );
+	vec2 pol = vec2( atan( cn.y, cn.x * uAspect + 1e-5 ) * 5.5, length( cn ) * 2.6 - uTime * 0.55 );
 	vec2 c = floor( pol ), f = fract( pol ) - 0.5; float h = h12( c );
-	float m = smoothstep( 0.10, 0.02, abs( f.x + ( h - 0.5 ) * 0.5 ) ) * smoothstep( 0.5, 0.1, abs( f.y ) ) * step( 1.0 - amount * 0.5, h ) * smoothstep( 0.18, 0.45, length( cn ) );
+	float m = ( 1.0 - smoothstep( 0.02, 0.10, abs( f.x + ( h - 0.5 ) * 0.5 ) ) ) * ( 1.0 - smoothstep( 0.1, 0.5, abs( f.y ) ) ) * step( 1.0 - amount * 0.5, h ) * smoothstep( 0.18, 0.45, length( cn ) );
 	o.xy += normalize( cn + 1e-4 ) * m * 0.03; o.z = max( o.z, m * 0.6 );
 	return o;
 }
@@ -140,7 +140,7 @@ void main() {
 	{
 		// two soft ghosts mirrored through the centre
 		vec2 g1 = ( vUv - ( 1.0 - uSun.xy ) ) * vec2( uAspect, 1.0 ), g2 = ( vUv - mix( uSun.xy, vec2( 0.5 ), 1.45 ) ) * vec2( uAspect, 1.0 );
-		col += vSun * vec3( 0.5, 0.8, 1.0 ) * 0.012 * smoothstep( 0.16, 0.13, length( g1 ) ) + vSun * vec3( 1.0, 0.6, 0.35 ) * 0.02 * smoothstep( 0.06, 0.045, length( g2 ) );
+		col += vSun * vec3( 0.5, 0.8, 1.0 ) * 0.012 * ( 1.0 - smoothstep( 0.13, 0.16, length( g1 ) ) ) + vSun * vec3( 1.0, 0.6, 0.35 ) * 0.02 * ( 1.0 - smoothstep( 0.045, 0.06, length( g2 ) ) );
 	}
 
 	col *= uExposure;

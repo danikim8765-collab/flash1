@@ -11,7 +11,7 @@ ${FOG_VERT}
 attribute vec4 iA; // pos, birth
 attribute vec4 iB; // vel, life
 attribute vec4 iC; // size0, size1, rot, spin
-attribute vec4 iD; // drag, gravity, ground height, kind (+0.25 = water mist, shaded softer)
+attribute vec4 iD; // drag, gravity, ground height, kind (+0.25 = water mist, +0.12 = tyre smoke: shaded softer)
 attribute vec4 iE; // colour, alpha
 attribute vec4 iF; // stretch, owner car (+0.25 = smoke), emission, wind share
 uniform float uT, uFocus, uOwn, uMaxSize, uCover;
@@ -27,13 +27,13 @@ void main(){
   vec2 c = position.xy;
   vec3 upV = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
   vec3 sunV = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
-  vCol = iE; vH = 1.0; vAo = 1.0; vSoft = step(0.1, fract(kind + 0.01));
+  vCol = iE; vH = 1.0; vAo = 1.0; vSoft = clamp(fract(kind + 0.005) * 4.0, 0.0, 1.0);
 
   if (kind > 9.5) { // ribbon piece laid along a path: from iA to iA + iB
     vec3 a = (viewMatrix * vec4(iA.xyz, 1.0)).xyz, d = (viewMatrix * vec4(iB.xyz, 0.0)).xyz;
     float w = mix(iC.x, iC.y, sqrt(f));
     vec3 m = a + d * (c.x * 0.52 + 0.5); m += upV * iD.y * t;
-    vec3 side = normalize(cross(d, m) + vec3(1e-5, 0.0, 0.0));
+    vec3 side = fxDir(cross(d, m));
     m += side * c.y * w;
     float md = -m.z; if (md < 0.3) GONE
     vCol.a *= (1.0 - f) * (1.0 - f) * smoothstep(1.0, 3.0, md); fxFogAt(m);
@@ -79,7 +79,8 @@ void main(){
   float alpha = iE.a * near;
   // expected screen area per sprite stays under uCover: big ones drop out one by one, the rest get denser
   float r2 = size * projectionMatrix[1][1] / dist; r2 *= r2;
-  float keep = min(1.0, uCover * (1.0 + 4.5 * vSoft) / r2), lot = fract(iC.z * 43.17 + iA.w * 7.31);
+  float mine = step(abs(iF.y - uFocus), 0.5);
+  float keep = min(1.0, uCover * (1.0 + 4.5 * step(0.9, vSoft) + 2.0 * mine) / max(r2, 1e-6)), lot = 0.03 + 0.97 * fract(iC.z * 43.17 + iA.w * 7.31);
   alpha *= smoothstep(lot * 0.82, lot, keep) * mix(1.0, min(2.2, 1.0 / keep), 0.35 - 0.2 * vSoft);
   float h = p.y - iD.z;
   // what the followed car itself throws up must not blind its driver: water strongly, smoke (owner + 0.25) a little
@@ -125,7 +126,7 @@ varying vec2 vUv; varying vec4 vCol; varying vec3 vL, vUp; varying vec4 vP; vary
 ${OUT_GLSL}
 void main(){
   float kind = vP.x;
-  if (kind > 9.5) { float q = 1.0 - vUv.y * vUv.y; fxOut(vCol.rgb * (uSunCol * 0.6 + uSky), vCol.a * q * q, 0.0); return; }
+  if (kind > 9.5) { float q = max(0.0, 1.0 - vUv.y * vUv.y); fxOut(vCol.rgb * (uSunCol * 0.6 + uSky), vCol.a * q * q, 0.0); return; }
   if (kind > 7.5) {
     if (kind > 8.5 && (vUv.x * (0.6 + vP.y) + vUv.y > 0.55 || vUv.y < -0.9 + vP.y * vUv.x)) discard;
     fxOut(vCol.rgb * (uSunCol * vAo + uSky), vCol.a, 0.0); return;
@@ -144,9 +145,10 @@ void main(){
   if (a < 0.003) discard;
   vec3 n = vec3((s.gb * 2.0 - 1.0) * (1.0 - 0.55 * vSoft), 0.0); n.z = sqrt(max(0.04, 1.0 - dot(n.xy, n.xy)));
   float d = dot(n, vL) * 0.5 + 0.5;
+  vec3 sunC = mix(uSunCol, vec3(dot(uSunCol, vec3(0.2126, 0.7152, 0.0722))), 0.5); // light scattered many times inside loses its tint
   float sun = d * d * (0.55 + 0.6 * s.a) * vAo + vP.w * (1.35 - s.r) * 1.6;
   vec3 amb = mix(uGnd, uSky, dot(n, vUp) * 0.5 + 0.5) * (0.72 + 0.35 * s.a) * vAo;
-  vec3 col = vCol.rgb * (uSunCol * sun + amb);
+  vec3 col = vCol.rgb * (sunC * sun + amb);
   col += vec3(1.0, 0.045, 0.03) * vP.z; // rear light inside the spray
   fxOut(col, min(a, 0.96), 0.0);
 }`;

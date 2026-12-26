@@ -19,7 +19,8 @@ export class Param {
   get target() { return this.goal; }
 }
 
-export const stats = { sources: 0, shots: 0, nodes: 0 };
+/** running sources, for diagnostics */
+export const stats = { sources: 0, shots: 0 };
 
 /** Looping layer that only exists in the audio thread while it is audible. */
 export class LoopLayer {
@@ -55,6 +56,7 @@ export class LoopLayer {
     s.start(t, Math.random() * b.duration);
     stats.sources++;
   }
+  get running() { return !!this.src; }
   stop() {
     if (!this.src) return;
     this.src.stop(); this.src.disconnect(); this.src = null; this.rate = null; this.quietAt = -1;
