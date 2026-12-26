@@ -286,7 +286,8 @@ export function boardText(track: Track, corner: Corner, before: number): string 
 
 /** Medal and advice: what cost the most comes first, and there is always something that went right if anything did. */
 function grade(run: LessonRun): LessonResult {
-  const { lesson: l, me, w } = run, r = run.coach.trace, time = run.t, gap = time - r.time, bad: { w: number; text: string }[] = [], good: string[] = [];
+  // hundredths, like every place that shows it: the medal, the headline and the record must never disagree
+  const { lesson: l, me, w } = run, r = run.coach.trace, time = run.t, gap = Math.round((time - r.time) * 100) / 100 + 0, bad: { w: number; text: string }[] = [], good: string[] = [];
   const tier = (v: number, m: [number, number, number], up = false): LessonMedal => { const i = m.findIndex((q) => (up ? v >= q : v <= q)); return i < 0 ? null : (['gold', 'silver', 'bronze'] as const)[i]; };
   const done = (medal: LessonMedal, score: number, title: string): LessonResult => {
     bad.sort((a, b) => b.w - a.w);
@@ -353,7 +354,7 @@ function grade(run: LessonRun): LessonResult {
   }
   // a brush with the wall costs the shine, a real crash the medal
   if (lost) medal = null; else if (ran && medal) medal = 'bronze';
-  return done(medal, gap, lost ? '코너를 놓쳤다' : gap <= 0.02 ? '교관보다 빨랐다' : `교관보다 ${gap.toFixed(2)}초 늦게`);
+  return done(medal, gap, lost ? '코너를 놓쳤다' : gap < 0 ? '교관보다 빨랐다' : gap === 0 ? '교관과 똑같은 시간' : `교관보다 ${gap.toFixed(2)}초 늦게`);
 }
 /** is a new result better than the one on record? */
 export const beats = (l: Lesson, a: { medal: LessonMedal; score: number }, b: { medal: LessonMedal; score: number } | null): boolean => {

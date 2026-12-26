@@ -331,7 +331,7 @@ export class Game implements UIHost {
   }
   private lessonDone() {
     const run = this.run!, l = run.lesson, r = run.result!, all = this.lessons(), before = all[l.id] ?? null, best = !!r.medal && beats(l, r, before);
-    if (best) { all[l.id] = { medal: r.medal, score: Math.round(r.score * 1000) / 1000 }; save('school', all); }
+    if (best) { all[l.id] = { medal: r.medal, score: r.score }; save('school', all); }
     this.report = { run, best, before }; this.doneT = 0;
   }
   /** the instructor's run as a glass car, unless it would sit inside our own */
