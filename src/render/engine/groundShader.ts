@@ -19,7 +19,7 @@ uniform samplerCube uEnv; uniform float uEnvMaxLod;
 #else
 	attribute vec4 aSD, aSurf, aMisc;
 	attribute vec4 aRef;     // pit path, wall, lap direction x z (length = 1 + 8 * curvature)
-	varying vec4 vSD, vSurf, vRef; varying vec3 vMisc;
+	varying vec4 vSD, vSurf, vRef, vMisc;
 #endif
 #ifdef DECAL
 	attribute vec4 aCol;
@@ -34,7 +34,7 @@ void main() {
 		gl_Position.z = min( gl_Position.z, gl_Position.w * 0.99999 );
 		vDist = aDist;
 	#else
-		vSD = aSD; vSurf = aSurf; vMisc = aMisc.xyz; vRef = aRef;
+		vSD = aSD; vSurf = aSurf; vMisc = aMisc; vRef = aRef;
 	#endif
 	#ifdef DECAL
 		vCol = aCol; vUvD = uv;
@@ -60,7 +60,7 @@ uniform vec3 uGrassA, uGrassB, uSoil, uRock, uGravelC, uBandA, uBandB, uKerbA, u
 #ifdef TERRAIN
 	varying float vDist;
 #else
-	varying vec4 vSD, vSurf, vRef; varying vec3 vMisc;
+	varying vec4 vSD, vSurf, vRef, vMisc;
 	uniform float uHalf, uLen, uCanyon, uGlow;
 	uniform vec4 uPit;       // s0, s1, s2, s3
 	uniform vec4 uPitD;      // side, wall, lane, garage (|d|)
@@ -83,8 +83,6 @@ float stripes( float x, float duty, float w ) {
 }
 #ifdef RICH
 	#define NEON_TAPS 6
-#elif defined( CHEAP )
-	#define NEON_TAPS 3
 #else
 	#define NEON_TAPS 4
 #endif
@@ -134,7 +132,12 @@ vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out
 		vec3 c = mix( uGrassA, uGrassB, clamp( smoothstep( 0.2, 0.8, lo.r + ( mi.r - 0.5 ) * 0.35 ) * mix( 1.0, 0.45, mown ), 0.0, 1.0 ) );
 		float bare = smoothstep( 0.58, 0.95, lo.g + ( mi.g - 0.5 ) * 0.3 ) * ( 1.0 - mown * 0.8 );
 		c = mix( c, uSoil, bare * 0.75 );
-		float steep = ( 1.0 - smoothstep( 0.66, 0.82, up + ( lo.r - 0.5 ) * 0.10 + ( mi.r - 0.5 ) * 0.05 ) );
+		#ifdef THEME_FOREST
+			#define ROCK_UP 0.13      // alpine meadows climb steeper before the rock shows
+		#else
+			#define ROCK_UP 0.0
+		#endif
+		float steep = ( 1.0 - smoothstep( 0.66 - ROCK_UP, 0.82 - ROCK_UP, up + ( lo.r - 0.5 ) * 0.10 + ( mi.r - 0.5 ) * 0.05 ) );
 		c = mix( c, uRock * ( 0.8 + 0.4 * mi.g ), steep );
 		if ( steep + bare > 0.7 ) layer = 2.0;
 		#ifdef THEME_COAST
@@ -169,7 +172,7 @@ void main() {
 	#endif
 	vec4 det = texture( uDetail, vec3( duv, layer ) );
 	alb *= det.b * 2.0;
-	film = uWet * 0.55;
+	film = uWet * 0.55; specOcc = TURF;
 	float key = mix( 1.0, 0.06 + 0.94 * exp( - vDist / 55.0 ), uNight );
 #else
 	float s = vSD.x, d = vSD.y, ad = abs( d ), hw = uHalf, k = vSD.w, side = d > 0.0 ? 1.0 : -1.0;
@@ -188,6 +191,7 @@ void main() {
 	float kerbW = k > 0.12 ? k : 0.0;
 	float onKerb = step( 0.0, beyond ) * step( beyond, kerbW + 0.02 ) * step( 0.12, k );
 	float edge = beyond - kerbW;
+	float lined = beyond - vMisc.w * 3.0;       // same, but gliding past the ends of a kerb: for painted lines
 	float jag = ( mi.r - 0.5 ) * 0.5;
 	float grass = smoothstep( 0.42, 0.58, vSurf.r + jag * 0.7 ) * smoothstep( 0.10, 0.16, edge + jag * 0.22 );
 	float gravel = smoothstep( 0.42, 0.58, vSurf.g + jag * 0.7 ) * smoothstep( 0.9, 1.0, edge + jag * 0.5 );
@@ -225,7 +229,7 @@ void main() {
 	float work = 0.50 + 0.42 * br + 0.28 * dr;
 	float groove = exp( - x * x / 3.0 );
 	float tracks = exp( - sq( ( x - 0.8 ) / 0.36 ) ) + exp( - sq( ( x + 0.8 ) / 0.36 ) );
-	float rub = ( groove * 0.66 + tracks * 0.26 ) * work * ( 0.80 + 0.40 * st.b ) ;
+	float rub = ( groove * 0.66 + tracks * 0.26 ) * work * ( 0.80 + 0.40 * st.b ) * GROOVE;
 	float skid = smoothstep( 0.58, 0.80, st.b + ( st.r - 0.5 ) * 0.5 ) * exp( - x * x / 12.0 ) * ( br * 0.62 + dr * 0.28 );
 	skid += smoothstep( 0.72, 0.9, st.g ) * exp( - x * x / 30.0 ) * 0.16;
 	rub = clamp( rub + skid * 0.6, 0.0, 0.92 ) * step( ad, hw + 2.5 );
@@ -240,7 +244,7 @@ void main() {
 	float band = smoothstep( 0.42, 0.58, vSurf.b ) * step( 0.0, edge ) * ( 1.0 - wild );
 	#ifdef THEME_CITY
 	{
-		float w1 = line( edge, 0.55, 0.16, fd );
+		float w1 = line( lined, 0.55, 0.16, fd ) * ( 1.0 - onKerb );
 		alb = mix( alb, vec3( 0.13, 0.128, 0.132 ) * tone, band );
 		alb = mix( alb, uBandA, band * w1 * paintKeep );
 		rough = mix( rough, 0.6, band * w1 );
@@ -332,12 +336,13 @@ void main() {
 	float wetHere = mix( uWet, uWetLine, lineK );
 	film = smoothstep( 0.0, 0.32, wetHere + ( lo.r - 0.5 ) * 0.10 * step( 0.01, wetHere ) );
 	#ifdef THEME_CITY
-		film = max( film, DAMP * ( 1.0 - 0.85 * lineK ) * ( 0.55 + 0.9 * lo.r ) );      // night air on cool tarmac: neon shows even in the dry
+		film = max( film, DAMP * max( 1.0 - 1.15 * lineK, 0.0 ) * ( 0.55 + 0.9 * lo.r ) * ( 1.0 - 0.8 * smoothstep( 0.0, 4.0, max( ad - vRef.y, 0.0 ) ) ) );      // night air on cool tarmac: neon shows even in the dry
 	#endif
 	float hollow = lo.g * 0.5 + mi.g * 0.28 + st.g * 0.22 + 0.10 * smoothstep( hw - 2.5, hw, ad ) - rub * 0.05;
 	float th = 0.98 - 0.60 * wetHere;
-	water = smoothstep( th, th + 0.12, hollow ) * smoothstep( 0.12, 0.4, wetHere ) * ( 1.0 - onKerb * 0.7 );
+	water = smoothstep( th - ( PUDDLE - 0.12 ) * 0.5, th + 0.06 + PUDDLE * 0.5, hollow ) * smoothstep( 0.12, 0.4, wetHere ) * ( 1.0 - onKerb * 0.7 );
 	film *= 1.0 - offroad * 0.55; water *= 1.0 - offroad * 0.75;
+	specOcc = mix( SHEEN, TURF, offroad );
 	float outside = max( ad - vRef.y, 0.0 );
 	float key = mix( 1.0, 0.06 + 0.94 * exp( - outside / 55.0 ), uNight );
 #endif
@@ -371,28 +376,45 @@ void main() {
 	// dry sheen: rough asphalt still brightens toward grazing angles and into the sun
 	vec3 H = normalize( V + uSunDir + vec3( 0.0, 1e-4, 0.0 ) );
 	float nh = max( dot( N, H ), 0.0 );
+	vec3 envDry;
 	{
 		vec2 ab = envBRDF( rough, nv );
 		vec3 R = reflect( - V, N ); R.y = abs( R.y );
-		col += textureLod( uEnv, R, envLod( rough ) ).rgb * ( 0.04 * ab.x + ab.y ) * 0.8 * ( 1.0 - film );
+		envDry = textureLod( uEnv, R, envLod( rough ) ).rgb;
+		col += envDry * ( 0.04 * ab.x + ab.y ) * 0.8 * min( specOcc, 1.25 ) * ( 1.0 - film );
 		float vis = 0.25 / max( mix( nl * nv, 0.5 * ( nl + nv ), rough ), 0.05 );
-		col += sun * ggx( nh, rough * rough ) * vis * nl * ( 0.04 + 0.96 * pow( 1.0 - max( dot( V, H ), 0.0 ), 5.0 ) ) * ( 1.0 - film );
+		col += sun * ggx( nh, rough * rough ) * vis * nl * specOcc * ( 0.04 + 0.96 * pow( 1.0 - max( dot( V, H ), 0.0 ), 5.0 ) ) * ( 1.0 - film );
 	}
 
 	// ---- water layer
-	if ( film > 0.004 ) {
+	if ( film > ( uWet < 0.01 ? 0.03 : 0.004 ) ) {
 		float wr = mix( mix( 0.44, 0.27, film ), 0.05, water );
 		vec2 rn = ( mi.rb - 0.5 ) * 0.035;
 		#ifdef RICH
 			float rf = uRain * ( 1.0 - smoothstep( 12.0, 42.0, dist ) );
 			if ( rf > 0.01 ) rn += ripples( vWP.xz, uTime ) * 0.10 * rf * ( 0.35 + 0.65 * water );
 		#endif
-		rn += ( texture2D( uNoise, vWP.xz * 0.9 + uTime * vec2( 0.13, 0.31 ) ).rb - 0.5 ) * 0.05 * uRain * water;
+		if ( uRain * water > 0.001 ) rn += ( textureLod( uNoise, vWP.xz * 0.9 + uTime * vec2( 0.13, 0.31 ), 0.0 ).rb - 0.5 ) * 0.05 * uRain * water;
 		vec3 Nw = normalize( N0 + T * ( rn.x + dn.x * 0.35 ) + B * ( rn.y + dn.y * 0.35 ) );
 		float nvw = max( dot( Nw, V ), 0.02 );
 		float F = ( 0.02 + 0.98 * pow( 1.0 - nvw, 5.0 ) ) * mix( 0.62, 1.0, water ) * film;
+		F = max( F - 0.01, 0.0 );       // looking straight down there is nothing to see: skip the mirror
+		vec3 refl = vec3( 0.0 );
+		if ( F > 0.0 ) {
 		vec3 R = reflect( - V, Nw ); R.y = abs( R.y ) + 0.004;
-		vec3 refl = textureLod( uEnv, normalize( R ), envLod( max( wr, 0.42 * uNight ) ) ).rgb;   // lamps come from uNeon, the env only adds their glow
+		if ( uWet < 0.01 ) refl = envDry; else refl = textureLod( uEnv, normalize( R ), envLod( max( wr, 0.42 * uNight ) ) ).rgb;   // lamps come from uNeon, the env only adds their glow
+		#if defined( THEME_COAST ) || defined( THEME_FOREST )
+		{
+			// what stands around the circuit is mirrored too: a dark, uneven treeline under the sky
+			#ifdef THEME_FOREST
+				const vec3 TREES = vec3( 0.30, 0.36, 0.31 );
+			#else
+				const vec3 TREES = vec3( 0.45, 0.50, 0.42 );
+			#endif
+			float top = 0.05 + 0.20 * texture2D( uNoise, R.xz * 0.45 ).r;
+			refl *= mix( vec3( 1.0 ), TREES, 1.0 - smoothstep( top * 0.55, top * 1.35, R.y ) );
+		}
+		#endif
 		#ifndef TERRAIN
 		if ( uGlow > 0.0 ) {
 			// the walls of light left and right of the street, looked up where the mirrored ray meets them
@@ -406,14 +428,21 @@ void main() {
 			float jit = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 			float lod = log2( max( kk * wr * 0.10, 1.0 ) ) + 1.3 * water;   // still water would show the bare texels of a lamp
 			vec3 g = vec3( 0.0 ); float gw = 0.0;
+			bool damp = uWet < 0.01;
+			int taps = damp ? 3 : NEON_TAPS;              // a merely damp road is dull: fewer, softer samples
+			if ( damp ) lod += 1.5;
 			for ( int i = 0; i < NEON_TAPS; i ++ ) {
-				float e = ( ( float( i ) + jit ) / float( NEON_TAPS ) * 2.0 - 1.0 );
+				if ( i >= taps ) break;
+				float e = ( ( float( i ) + jit ) / float( taps ) * 2.0 - 1.0 );
 				float w = 1.0 - 0.75 * e * e, y = ( Rn.y + e * ( 0.05 + wr * 0.62 ) ) * kk / 32.0;
 				vec3 q = textureLod( uNeon, vec3( ( s + Rt * kk ) / uLen, abs( y ), sg > 0.0 ? 0.0 : 1.0 ), lod ).rgb;
 				g += q * q * w * step( abs( y ), 1.0 ); gw += w;
 			}
 			g *= 30.0 / gw; refl += g / ( 1.0 + ( 0.30 + 0.22 * water ) * max( g.r, max( g.g, g.b ) ) ) * uGlow * seen * ( 1.0 - smoothstep( 260.0, 520.0, kk ) );
 		}
+		#endif
+		}
+		#ifndef TERRAIN
 		for ( int i = 0; i < 8; i ++ ) {
 			if ( i >= uCarLights ) break;
 			vec4 cl = uCarLight[ i ];
@@ -421,7 +450,14 @@ void main() {
 			if ( l2 > 1600.0 ) continue;
 			lv *= inversesqrt( max( l2, 1e-3 ) );
 			vec3 hv = normalize( lv + V );
-			col += vec3( 1.0, 0.035, 0.02 ) * cl.w * ggx( max( dot( Nw, hv ), 0.0 ), 0.02 + wr * wr ) * film * 0.12 / ( 1.0 + l2 * 0.35 );
+			#ifdef STREAK
+				// stretched toward the viewer: tan² of the half vector, relaxed along the line of sight
+				vec2 e2 = hv.xz / max( hv.y, 0.05 ) - Nw.xz, fw = V.xz / max( length( V.xz ), 1e-3 );
+				float along = dot( e2, fw ) / STREAK, across = dot( e2, vec2( fw.y, - fw.x ) );
+				col += vec3( 1.0, 0.035, 0.02 ) * cl.w * ggx( inversesqrt( 1.0 + along * along + across * across ), 0.02 + wr * wr ) * film * 0.10 / ( 1.0 + l2 * 0.16 );
+			#else
+				col += vec3( 1.0, 0.035, 0.02 ) * cl.w * ggx( max( dot( Nw, hv ), 0.0 ), 0.02 + wr * wr ) * film * 0.12 / ( 1.0 + l2 * 0.35 );
+			#endif
 		}
 		#endif
 		col = mix( col, refl, F );

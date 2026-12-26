@@ -2,7 +2,7 @@
 export interface LogoDef { viewBox: [number, number]; paths: { d: string; fill: 'primary' | 'secondary' | 'accent' | 'mono' }[] }
 export const LOGOS: Record<string, LogoDef> = {
   // a V cut with a ruler: one blade, one measured offset
-  vantor: { viewBox: [100, 100], paths: [
+  valdren: { viewBox: [100, 100], paths: [
     { d: 'M2 12H33L64.5 90H34z', fill: 'primary' },
     { d: 'M98 12H70L63.1 29H91.1z', fill: 'accent' },
     { d: 'M88.7 35H60.7L54.5 50.4 68.5 85z', fill: 'primary' },

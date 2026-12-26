@@ -41,7 +41,7 @@ html { font-size: clamp(9.5px, min(1.25vw, 2.2222vh), 40px); }
 .hint__p { display: none; }
 .ui[data-device='pad'] .hint__k { display: none; }
 .ui[data-device='pad'] .hint__p { display: inline-flex; }
-.padk { display: grid; place-items: center; width: 1.55rem; height: 1.55rem; border-radius: 50%; background: var(--ink3); color: var(--flash); font: 800 .86rem/1 var(--lat); }
+.padk--start { width: auto !important; padding: 0 .45rem; border-radius: .3rem !important; } .padk { display: grid; place-items: center; width: 1.55rem; height: 1.55rem; border-radius: 50%; background: var(--ink3); color: var(--flash); font: 800 .86rem/1 var(--lat); }
 
 .toast { position: absolute; left: 50%; bottom: 5rem; transform: translateX(-50%); padding: .7rem 1.3rem; background: var(--flash); color: var(--ink); font-weight: 700; animation: rise .22s var(--out); }
 

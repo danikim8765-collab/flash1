@@ -103,7 +103,7 @@ async function countryside(st: Stage, P: PlantSet, low: boolean, dn: number, bre
 }
 /** rows of vines that follow the contour, dry-stone walls where the slope needs a terrace */
 function vineyard(st: Stage, X: number, Z: number, yaw: number, w: number, d: number, low: boolean, slope: number) {
-  const { site } = st, rng = site.rng, g = st.cellAt(X, Z), co = Math.cos(yaw), si = Math.sin(yaw), gap = low ? 4 : 2.9, seg = low ? 15 : 10, green = rng.pick(['#6f7f38', '#7d8a3f', '#66763a', '#93893f', '#a08440']), H = 1.15, every = slope > 0.12 ? 4 : 99, n = Math.max(2, Math.round(w / seg));
+  const { site } = st, rng = site.rng, g = st.cellAt(X, Z), co = Math.cos(yaw), si = Math.sin(yaw), gap = low ? 4 : 2.9, seg = low ? 15 : 10, green = rng.pick(['#4f6430', '#5a6c35', '#4a5f33', '#626b34', '#6d6233']), H = 1.15, every = slope > 0.12 ? 4 : 99, n = Math.max(2, Math.round(w / seg));
   g.frame(0, 0, 0); const at = (u: number, v: number, h: number): [number, number, number] => { const x = X + co * u + si * v, z = Z - si * u + co * v; return [x, site.ground(x, z) + h, z]; };
   let r = 0; for (let v = -d / 2 + 1; v < d / 2 - 0.5; v += gap, r++) {
     if (r % every === every - 1) { g.paint('#c4b190', 0.95, 0, 0, 1); for (let k = 0; k < n; k++) { const u0 = -w / 2 + (w * k) / n, u1 = u0 + w / n; g.ao(0.7, 1); g.quad(...at(u0, v + 0.3, -0.7), ...at(u1, v + 0.3, -0.7), ...at(u1, v, 0.45), ...at(u0, v, 0.45)); g.ao(1, 1); g.quad(...at(u0, v, 0.45), ...at(u1, v, 0.45), ...at(u1, v - 0.8, 0.3), ...at(u0, v - 0.8, 0.3)); } continue; }
@@ -148,8 +148,8 @@ function yacht(g: Geo, x: number, z: number, yaw: number, L: number, hull: strin
     g.paint(sail ? '#f7f8f8' : '#ffffff', 0.35).ao(0.95, 1); g.box(0, F, -h * 0.05, B * 0.58, L * 0.055 + 0.25, L * 0.36); g.paint('#13212b', 0.08, 0.4); g.box(0, F + 0.22, -h * 0.05, B * 0.6, L * 0.028, L * 0.3, Face.Sides);
     if (!sail) { g.paint('#ffffff', 0.35); g.box(0, F + L * 0.055 + 0.25, -h * 0.18, B * 0.5, 0.95, L * 0.2); g.paint('#13212b', 0.08, 0.4); g.box(0, F + L * 0.055 + 0.5, -h * 0.17, B * 0.52, 0.45, L * 0.2, Face.Sides); g.paint(trim, 0.8); g.box(0, F + L * 0.055 + 1.2, -h * 0.3, B * 0.56, 0.1, L * 0.3, Face.All); }
     else {
-      const M = L * 1.25; g.paint('#e8ecef', 0.4, 0.3); g.cyl(0, F, h * 0.14, 0.09, 0.05, M, low ? 3 : 5, false); g.beam(0, F + 1.5, h * 0.12, 0, F + 1.45, -h * 0.78, 0.13); g.paint(trim, 0.85); if (!up) g.beam(0, F + 1.72, h * 0.1, 0, F + 1.66, -h * 0.74, 0.34, 0.3);
-      if (!low) { g.paint('#aab4bb', 0.5); g.beam(0, F + M, h * 0.14, 0, F + 0.3, h * 0.98, 0.035); g.beam(0, F + M, h * 0.14, 0, F + 0.3, -h * 0.98, 0.035); g.box(0, F + M * 0.55, h * 0.14, L * 0.16, 0.06, 0.06, Face.All); }
+      const M = L * 1.25; g.paint('#e8ecef', 0.4, 0.3); g.cyl(0, F, h * 0.14, 0.13, 0.09, M, low ? 3 : 5, false); g.beam(0, F + 1.5, h * 0.12, 0, F + 1.45, -h * 0.78, 0.13); g.paint(trim, 0.85); if (!up) g.beam(0, F + 1.72, h * 0.1, 0, F + 1.66, -h * 0.74, 0.34, 0.3);
+      if (!low) { g.paint('#dfe4e8', 0.5); g.box(0, F + M * 0.55, h * 0.14, L * 0.16, 0.1, 0.1, Face.All); }
       if (up) { g.paint('#fffaf0', 0.8, 0, 0.12, 0.1).ao(1, 1); const T = F + M * 0.97, z0 = h * 0.1; for (const f of [1, -1]) { const X = 0.02 * f, bel = L * 0.05; const t3 = (a: number[], b: number[], c: number[]) => (f > 0 ? g.tri3(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]) : g.tri3(a[0], a[1], a[2], c[0], c[1], c[2], b[0], b[1], b[2])); t3([X, F + 1.7, z0], [X, T, z0], [X + bel, F + 1.7, -h * 0.76]); t3([X, F + 0.7, h * 0.96], [X, T * 0.9, z0 + 0.3], [X + bel, F + 0.9, h * 0.05]); } }
     }
     g.buoy = 0;

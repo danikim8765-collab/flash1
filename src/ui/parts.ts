@@ -106,6 +106,7 @@ export function hints(list: Hint[]): HTMLElement {
   return e;
 }
 export const H_MOVE: Hint = [['↑', '↓'], '✛', '이동'];
+export const H_ALL: Hint = [['↑', '↓', '←', '→'], '✛', '이동'];
 export const H_ADJ: Hint = [['←', '→'], '✛', '바꾸기'];
 export const H_OK: Hint = [['Enter'], 'A', '선택'];
 export const H_BACK: Hint = [['Esc'], 'B', '뒤로'];

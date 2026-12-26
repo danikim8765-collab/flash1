@@ -9,11 +9,12 @@ export interface SharedU {
   uNear: U<number>; uFlag: U<number>; uLights: U<number>; uWind: U<number>; uGrunge: U<THREE.Texture | null>; uExcite: U<number>;
 }
 /** with multisampling the leaf edge becomes coverage, centred on the test value; without it a plain cut */
-const ALPHA = /* glsl */ `
+const ALPHA = (keep: string) => /* glsl */ `
 #ifdef ALPHA_TO_COVERAGE
-  diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0); if (diffuseColor.a < 0.02) discard;
+  diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0) * ${keep};
+  if (diffuseColor.a < 0.02) discard;
 #else
-  if (diffuseColor.a < alphaTest) discard;
+  if (diffuseColor.a < alphaTest || ${keep} < 0.5) discard;
 #endif
 `;
 const sRGB = /* glsl */ `vec3 sDec(vec3 c){ return c*(c*(c*0.305306011+0.682171111)+0.012522878); }`;
@@ -177,17 +178,15 @@ export class Mats {
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         vec3 ip = instanceMatrix[3].xyz; float id = distance(ip.xz, cameraPosition.xz);
         vTint = vec4(sDec(aCol.rgb) * instanceColor.rgb, 1.0); vGlow = aAux.x * aAux.x * 16.0;
-        vFd = smoothstep(uNear * 0.93, uNear, id);
-        if (vFd > 0.999) transformed = vec3(0.0);
+        vFd = smoothstep(uNear * 0.965, uNear, id);
+        if (vFd > 0.98) transformed = vec3(0.0);
         else { float sw = max(position.y - 1.0, 0.0) * 0.012 * uWind; transformed.x += sin(uTime * 1.3 + ip.x * 0.35 + position.y * 0.4) * sw; transformed.z += sin(uTime * 1.05 + ip.z * 0.3 + position.x) * sw; }`);
       s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n varying vec4 vTint; varying float vFd; varying float vGlow; uniform float uWet, uLit;')
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
-        float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        if (vFd > ign) discard;
         diffuseColor.rgb *= vTint.rgb * (1.0 - 0.25 * uWet);`)
         .replace('#include <color_fragment>', '')
-        .replace('#include <alphatest_fragment>', ALPHA)
+        .replace('#include <alphatest_fragment>', ALPHA('(1.0 - vFd)'))
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * vGlow;');
     });
@@ -207,20 +206,18 @@ export class Mats {
         vec2 cuv = vec2(position.x + 0.5, position.y); float jump = 0.0, arms = 0.0;
         ${crowd ? `{ float ph = aSpr.w * 6.2831, w = sin(uTime * 0.55 + aPos.x * 0.045 + aPos.z * 0.045); float act = smoothstep(0.72 - uExcite, 1.05 - uExcite * 0.5, w * 0.6 + fract(aSpr.w * 7.3) * 0.6);
           float beat = sin(uTime * (4.0 + 2.5 * fract(aSpr.w * 13.7)) + ph); arms = step(0.25, act * (0.6 + 0.4 * beat)); jump = act * max(0.0, beat) * 0.09; }` : ''}
-        vMapUv = aSpr.xy + vec2(cuv.x * uFrame.x, cuv.y * uFrame.y + arms * uFrame.w);`)
+        vMapUv = aSpr.xy + vec2(cuv.x * ${crowd ? 'uFrame.x' : 'aSpr.w'}, cuv.y * uFrame.y + arms * uFrame.w);`)
         .replace('#include <beginnormal_vertex>', /* glsl */ `
         vec3 toC = cameraPosition - aPos.xyz; float cd = length(toC.xz); vec3 fw = vec3(toC.x, 0.0, toC.z) / max(cd, 0.01), rt = vec3(fw.z, 0.0, -fw.x);
         vec3 objectNormal = normalize(${crowd ? 'fw * 0.8 + vec3(0.0, 0.6, 0.0)' : 'fw * 0.45 + vec3(0.0, 0.25 + position.y * 0.75, 0.0) + rt * position.x * 1.5'});`)
         .replace('#include <begin_vertex>', /* glsl */ `
         vec3 transformed = aPos.xyz + rt * position.x * aPos.w * aSpr.z + vec3(0.0, position.y * aPos.w + jump, 0.0);
-        vTint = aTin; vFd = ${crowd ? '0.0' : '1.0 - smoothstep(uNear * 0.93, uNear, cd)'};
+        vTint = aTin; vFd = ${crowd ? '0.0' : '1.0 - smoothstep(uNear * 0.92, uNear * 0.955, cd)'};
         if (vFd > 0.999) transformed = aPos.xyz;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n varying vec4 vTint; varying float vFd; uniform float uWet;')
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
-        ${crowd ? '' : `float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        if (vFd > 1.0 - ign) discard;`}
         diffuseColor.rgb *= vTint.rgb * 2.0 * (1.0 - 0.2 * uWet);`)
-        .replace('#include <alphatest_fragment>', ALPHA)
+        .replace('#include <alphatest_fragment>', ALPHA(crowd ? '1.0' : '(1.0 - vFd)'))
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * vTint.a;');
     });

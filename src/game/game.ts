@@ -21,6 +21,7 @@ import { GhostRecorder } from './ghost';
 import { Replay, type Highlight } from './replay';
 import { applyRace, createSeason, pointsFor } from './season';
 import { Showroom } from './showroom';
+import { COMPOUNDS } from '../data/teams';
 import { load, loadSeason, loadSettings, medalFor, medalTimes, save, ttKey, type TimeRecord } from './store';
 
 type State = 'menu' | 'loading' | 'intro' | 'race' | 'after' | 'results' | 'replay';
@@ -112,17 +113,19 @@ export class Game implements UIHost {
     this.fx?.setTier(this.engine.tier);
     if (patch.splitDir) this.ui.setSplit(patch.splitDir);
     if (patch.hud) this.hudLevel = patch.hud;
-    if (this.session) for (const v of this.session.vehicles) if (v.st.player >= 0) Object.assign(v.assists, this.settings.assists);
+    if (this.session) for (const v of this.session.vehicles) if (v.st.player >= 0) Object.assign(v.assists, this.assistsFor(this.session.config.mode, this.settings.assists));
   }
+  /** two people on one keyboard have no keys to spare for gears and DRS: the car does both */
+  private assistsFor(mode: string, a: Settings['assists']): Settings['assists'] { return mode === 'duel' ? { ...a, autoGear: true, autoDrs: true } : { ...a }; }
   perf() { return { fps: this.engine.stats.fps, tier: this.engine.tier, scale: this.engine.stats.scale }; }
   uiSound(kind: Parameters<AudioEngine['ui']>[0]) { this.audio.ui(kind); }
   showCar(teamId: string | null, seat: 0 | 1) { this.showroom?.show(teamId, seat); }
   requestPit(slot: number, on: boolean, compound?: Compound) { const v = this.session?.playerCar(slot); if (v) this.session!.requestPit(v.st.id, on, compound); }
   season() { return this.seasonState; }
   newSeason(p: StartRequest['players'][0], difficulty: Settings['difficulty'], laps: number) { this.seasonState = createSeason(p, difficulty, laps); save('season', this.seasonState); }
-  nextSeasonRace() {
+  nextSeasonRace(compound?: Compound) {
     const s = this.seasonState; if (!s || s.done) return;
-    this.startRace({ mode: 'season', circuitId: s.rounds[s.round], laps: s.laps, difficulty: s.difficulty, weather: 'dynamic', grid: 0, cars: 20, players: [{ ...s.player, assists: { ...this.settings.assists } }] });
+    this.startRace({ mode: 'season', circuitId: s.rounds[s.round], laps: s.laps, difficulty: s.difficulty, weather: 'dynamic', grid: 0, cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
   }
   records(id: string, weather: StartRequest['weather'] = 'dry') {
     const r = load<TimeRecord>(ttKey(id, weather)); if (!r) return null;
@@ -176,6 +179,7 @@ export class Game implements UIHost {
   // ───────────────────────── race set-up
   private async begin(req: StartRequest) {
     const token = ++this.token;
+    for (const p of req.players) p.assists = this.assistsFor(req.mode, p.assists);
     this.request = req; this.endRace(); this.state = 'loading'; this.audio.music('none'); this.input.driving = false;
     this.ui.hideAll(); this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather });
     await nextFrame(); await nextFrame();
@@ -266,6 +270,7 @@ export class Game implements UIHost {
     const s = this.session!; this.state = 'race'; this.input.clear(); this.input.driving = true; this.rigs.forEach((r) => r.reset());
     this.ui.hideAll();
     this.ui.startHud(s, s.config.players.length > 1 ? this.settings.splitDir : null);
+    if (s.startSwap) this.ui.toast(s.startSwap === 'I' || s.startSwap === 'W' ? `출발선이 젖어 있어서 ${COMPOUNDS[s.startSwap].nameKo} 타이어로 바꿔 끼웠어요.` : '출발선이 말라 있어서 미디엄 타이어로 바꿔 끼웠어요.');
     s.beginStart();
   }
   private endRace() {

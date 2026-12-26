@@ -26,6 +26,8 @@ function paintTiles(c: CanvasRenderingContext2D, r: Rng, theme: ThemeId) {
   });
   at('frond', (w, h) => { // base at the left, tip at the right
     const dry = theme === 'desert';
+    // a solid heart keeps the frond in one piece when it is only a few pixels wide
+    c.fillStyle = dry ? 'rgb(74,86,40)' : 'rgb(62,82,44)'; c.beginPath(); c.moveTo(0, h / 2 - 4); c.quadraticCurveTo(w * 0.22, h * 0.2, w * 0.6, h * 0.3); c.quadraticCurveTo(w * 0.85, h * 0.38, w * 0.985, h / 2); c.quadraticCurveTo(w * 0.85, h * 0.62, w * 0.6, h * 0.7); c.quadraticCurveTo(w * 0.22, h * 0.8, 0, h / 2 + 4); c.fill();
     for (const s of [-1, 1]) for (let q = 0.02; q < 0.99; q += 0.0125) {
       const x = q * w, l = h * 0.5 * Math.sin(Math.min(1, q * 3.2 + 0.18) * 1.57) * (1 - q * q * 0.72), g = 78 + r.next() * 50 + q * 26;
       c.strokeStyle = dry ? `rgb(${g * 0.78},${g * 0.92},${g * 0.42})` : `rgb(${g * 0.66},${g * 0.86},${g * 0.46})`; c.lineWidth = 3.2; c.beginPath(); c.moveTo(x, h / 2); c.quadraticCurveTo(x + l * 0.35, h / 2 + s * l * 0.5, x + l * 0.75, h / 2 + s * l * 0.96); c.stroke();

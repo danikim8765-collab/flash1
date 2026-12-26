@@ -26,7 +26,7 @@ export class Replay {
   }
   private watch() {
     const s = this.session, ev = s.events, name = (i: number) => s.cars[i].driver.nameKo;
-    ev.on('lightsOut', () => { const p = s.cars.find((c) => c.player === 0) ?? s.cars[0]; this.add(p.id, 0, 9, '스타트', 9, 'heli'); });
+    ev.on('lightsOut', () => { const p = s.cars.find((c) => c.player === 0) ?? s.cars[0]; this.add(p.id, 0, 9, '출발', 9, 'heli'); });
     ev.on('overtake', (e) => {
       const player = s.cars[e.car].player >= 0, t = s.time;
       const score = (player ? 6 : s.cars[e.passed].player >= 0 ? 3.4 : 2) + Math.max(0, 5 - e.pos) * 0.8 + (e.pos === 1 ? 2.5 : 0);
@@ -34,7 +34,7 @@ export class Replay {
     });
     ev.on('collision', (e) => { if (e.force > 7) this.add(e.a, s.time - 3.2, s.time + 2.8, `접촉 · ${name(e.a)} / ${name(e.b)}`, 3 + Math.min(3, e.force * 0.15)); });
     ev.on('spinout', (e) => this.add(e.car, s.time - 3.5, s.time + 2.8, `스핀 · ${name(e.car)}`, 4));
-    ev.on('finish', (e) => { if (e.pos === 1) this.add(e.car, s.time - 6, s.time + 2.2, `우승 · ${name(e.car)}`, 8); else if (s.cars[e.car].player >= 0) this.add(e.car, s.time - 5, s.time + 2, `피니시 · ${name(e.car)}`, 7); });
+    ev.on('finish', (e) => { if (e.pos === 1) this.add(e.car, s.time - 6, s.time + 2.2, `우승 · ${name(e.car)}`, 8); else if (s.cars[e.car].player >= 0) this.add(e.car, s.time - 5, s.time + 2, `완주 · ${name(e.car)}`, 7); });
   }
   capture(dt: number) {
     const s = this.session;

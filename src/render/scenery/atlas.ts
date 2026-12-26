@@ -89,10 +89,10 @@ type Mark = 'ring' | 'bars' | 'tri' | 'dot' | 'wave' | 'hex' | 'slash' | 'star' 
 interface Ad { t: string; sub?: string; bg: string; fg: string; ac: string; st?: number; sl?: number; wt?: number; tr?: number; ko?: boolean; serif?: boolean; mark: Mark }
 /** Invented brands only. The first block are series partners, the rest come from the teams. */
 const ADS: Ad[] = [
-  { t: 'FLASH ONE', sub: 'WORLD CHAMPIONSHIP', bg: '#0c0d12', fg: '#ffffff', ac: '#ff3b1f', st: 1.2, sl: 0.18, wt: 900, mark: 'slash' },
+  { t: 'FLASH ONE', sub: 'RACING SERIES', bg: '#0c0d12', fg: '#ffffff', ac: '#ff3b1f', st: 1.2, sl: 0.18, wt: 900, mark: 'slash' },
   { t: 'TAVRO', sub: 'TYRES', bg: '#f7c600', fg: '#111111', ac: '#111111', st: 1.35, wt: 900, mark: 'ring' },
   { t: '달빛라면', sub: '밤에 더 맛있다', bg: '#c5121f', fg: '#fff6df', ac: '#ffd23f', wt: 900, ko: true, mark: 'dot' },
-  { t: 'ORRIN', sub: 'CHRONOGRAPH', bg: '#0b3b2e', fg: '#f2ead6', ac: '#d6b35a', wt: 500, tr: 0.22, serif: true, mark: 'arc' },
+  { t: 'ORRIN', sub: 'CHRONOGRAPH', bg: '#2b1638', fg: '#f4ecff', ac: '#ff9a6b', wt: 500, tr: 0.22, serif: true, mark: 'arc' },
   { t: 'VIREO', sub: 'CLOUD', bg: '#e9eef2', fg: '#123a63', ac: '#19b5a5', st: 1.15, wt: 700, mark: 'leaf' },
   { t: '바람항공', sub: 'BARAM AIR', bg: '#0f4fa8', fg: '#ffffff', ac: '#7fd4ff', wt: 800, ko: true, mark: 'wave' },
   { t: 'KASTELL', sub: 'LOGISTIK', bg: '#f2f0ea', fg: '#b3161b', ac: '#b3161b', st: 1.25, wt: 900, mark: 'bars' },
@@ -187,7 +187,7 @@ export function addCommonTiles(a: Atlas, corners: { number: number; name: string
     a.add(`team-${t.id}`, 512, 64, (c, w, h) => {
       bg(c, w, h, t.primary);
       c.fillStyle = t.accent; c.fillRect(-PAD, h - 6, w + PAD * 2, 6 + PAD);
-      const dark = t.id === 'noctis' || t.id === 'vantor' || t.id === 'aurelio' || t.id === 'zuri' || t.id === 'mirae';
+      const dark = t.id === 'noctis' || t.id === 'valdren' || t.id === 'aurelio' || t.id === 'zuri' || t.id === 'mirae';
       const fg = dark ? '#ffffff' : t.id === 'graphen' ? '#14181c' : t.secondary;
       drawLogo(c, t.id, 14, 7, 46, { primary: fg, secondary: t.secondary, accent: t.accent }, fg);
       text(c, t.name, 74, h * 0.47, 250, 44, fg, { weight: 900, stretch: 1.15, align: 'left' });
@@ -248,7 +248,7 @@ export function addCommonTiles(a: Atlas, corners: { number: number; name: string
 /** Hangul shop signs of Hanbit: name, background, text, accent */
 export const SHOPS: [string, string, string, string][] = [
   ['달밤치킨', '#ffcf24', '#b3120e', '#b3120e'], ['노래방', '#2a0a3a', '#ff5fd0', '#47e6ff'], ['한빛약국', '#0a7a3d', '#ffffff', '#c9ffd9'], ['심야식당', '#1a0f08', '#ffb347', '#ff6a3d'],
-  ['만화방', '#0f2d73', '#fff27a', '#ff6a8a'], ['24시 편의점', '#0b5fd0', '#ffffff', '#7dff9a'], ['별다방', '#30201a', '#ffe9c9', '#ffe9c9'], ['은하수 PC방', '#0a0a24', '#6ff0ff', '#ff4fb4'],
+  ['만화방', '#0f2d73', '#fff27a', '#ff6a8a'], ['24시 편의점', '#0b5fd0', '#ffffff', '#7dff9a'], ['달토끼다방', '#30201a', '#ffe9c9', '#ffe9c9'], ['은하수 PC방', '#0a0a24', '#6ff0ff', '#ff4fb4'],
   ['할매국밥', '#8f1512', '#fff3d6', '#ffd23f'], ['네온오락실', '#120626', '#47e6ff', '#ff4fb4'], ['새벽분식', '#ff5a2a', '#ffffff', '#ffe36a'], ['고래횟집', '#063a55', '#c9f4ff', '#ff7a5a'],
   ['한빛사진관', '#f4f0e6', '#23211e', '#c23a2a'], ['골목포차', '#d6451a', '#fff6df', '#ffe36a'], ['구름안경', '#e8f7ff', '#0f4fa8', '#0f4fa8'], ['남문서점', '#1d3b2a', '#ffe9b0', '#ffe9b0'],
   ['미래전자상가', '#ffffff', '#d3121f', '#1a4fd0'], ['정든세탁', '#1590c9', '#ffffff', '#dff5ff'], ['소리악기', '#241a12', '#ffd27a', '#ff8a4a'], ['청춘고기집', '#14100e', '#ff5a3a', '#ffd23f'],

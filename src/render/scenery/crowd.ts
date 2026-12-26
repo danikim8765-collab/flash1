@@ -34,7 +34,7 @@ export function cutoutTexture(cv: HTMLCanvasElement, regions: [x: number, y: num
     const m = mips[l], p = mips[l + 1], d = m.data, q = p.data;
     for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) { const o = (y * m.width + x) * 4; if (d[o + 3]) continue; const a = (Math.min(p.height - 1, y >> 1) * p.width + Math.min(p.width - 1, x >> 1)) * 4; d[o] = q[a]; d[o + 1] = q[a + 1]; d[o + 2] = q[a + 2]; }
   }
-  const hist = new Uint32Array(256), lim = cut * 255;
+  const hist = new Uint32Array(256), lim = cut * 255, lone: number[] = [];
   for (const [rx, ry, rw, rh] of regions) {
     let want = 0;
     for (let l = 0; l < levels; l++) {
@@ -44,6 +44,8 @@ export function cutoutTexture(cv: HTMLCanvasElement, regions: [x: number, y: num
       let t = 255, c = 0; while (t > 1 && c + hist[t] < want * n) c += hist[t--];
       const s = Math.min(1.7, Math.max(0.8, lim / t)); // capped: thin tips may fade, they must not turn into dots
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const o = (y * m.width + x) * 4 + 3; m.data[o] = Math.min(255, m.data[o] * s); }
+      // a lone texel above the cut is a black dot against the sky: only texels with company may stay
+      if (l > 0) for (let pass = 0; pass < 2; pass++) { lone.length = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const o = (y * m.width + x) * 4 + 3; if (m.data[o] < lim * 0.8) continue; let c = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if ((i || j) && x + i >= x0 && x + i < x1 && y + j >= y0 && y + j < y1 && m.data[((y + j) * m.width + x + i) * 4 + 3] >= lim * 0.8) c++; if (c < 3) lone.push(o); } for (const o of lone) m.data[o] = Math.min(m.data[o], lim * 0.45); }
     }
   }
   const t = new THREE.DataTexture(base, W, H); t.mipmaps = mips as unknown as ImageData[];

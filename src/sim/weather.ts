@@ -54,6 +54,15 @@ export class Weather implements WeatherState {
     for (let i = 1; i < k.length; i++) if (t <= k[i].t) return lerp(k[i - 1].rain, k[i].rain, (t - k[i - 1].t) / (k[i].t - k[i - 1].t || 1));
     return k[k.length - 1].rain;
   }
+  /** how wet the racing line will be `ahead` seconds after race time t, by the same rule as update() */
+  expectLine(t: number, ahead: number): number {
+    let w = this.wetLine;
+    for (let q = 0; q < ahead; q += 2) {
+      const r = this.at(t + q), cap = smoothstep(0, 0.9, r) * 0.98 * 0.93;
+      w = w < cap ? Math.min(cap, w + r * 0.0135 * 0.92 * 2) : Math.max(cap, w - 0.0052 * 2);
+    }
+    return clamp01(w);
+  }
   private refreshForecast(t: number) {
     this.forecast = [];
     for (let i = 0; i < 8; i++) this.forecast.push(this.at(t + i * 30));
@@ -81,7 +90,9 @@ export class Weather implements WeatherState {
     if (this.acc > 1) {
       this.acc = 0;
       this.refreshForecast(t);
-      if (this.nextKind === 'rain' && this.nextChange < 80 && this.warned !== 1) { this.warned = 1; this.onEvent({ kind: 'forecast', inSeconds: this.nextChange }); }
+      // twice: once to start thinking, once when it is time to decide
+      const call = this.nextKind !== 'rain' ? 0 : this.nextChange < 44 ? 2 : this.nextChange < 80 ? 1 : 0;
+      if (call > 0 && call > this.warned) { this.warned = call; this.onEvent({ kind: 'forecast', inSeconds: this.nextChange }); }
       const kind = this.rain > 0.06 ? 'wet' : 'dry';
       if (kind !== this.lastKind) { this.lastKind = kind; this.onEvent({ kind: kind === 'wet' ? 'start' : 'stop' }); this.toldDry = false; if (kind === 'dry') this.warned = -1; }
       if (!this.toldDry && kind === 'dry' && this.wetLine > 0.03 && this.wetLine < 0.15) { this.toldDry = true; this.onEvent({ kind: 'dryline' }); }

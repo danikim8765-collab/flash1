@@ -153,8 +153,9 @@ export class RaceEngineer {
       const n = Math.max(5, Math.round(inSeconds / 5) * 5), togo = left * s.track.refLap * 1.08 - this.session.laps[this.c.id].cur;
       if (togo < inSeconds + 40) this.say('rainEnd', 'info', 6, { n }, 15);
       else if (inSeconds > 65) this.say('rainFar', 'warn', 6, { n }, 15);
-      else if (wear > 0.45) this.say('rainDilemma', 'warn', 7, { n }, 15);
-      else this.say('rainFresh', 'warn', 6, { n }, 15);
+      // the moment to decide: only a set that has just been fitted settles the question
+      else if (wear < 0.12 && s.config.laps > 3) this.say('rainFresh', 'warn', 6, { n }, 15);
+      else this.say('rainDilemma', 'warn', 7, { n }, 15);
     } else if (kind === 'start') { this.say('rainStart', 'warn', 7, {}, 10); this.rainCall = 0; }
     else if (kind === 'heavier') this.say('rainHeavy', 'warn', 6, {}, 10);
     else if (kind === 'stop') { this.say(this.c.compound === 'I' || this.c.compound === 'W' ? 'drying' : 'dryingSlick', 'info', 5, {}, 12); this.rainCall = 0; }

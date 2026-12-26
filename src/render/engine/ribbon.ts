@@ -11,6 +11,8 @@ export interface RibbonData {
   ext: [Float32Array, Float32Array];
   /** 0..1 how hard cars brake / accelerate at each sample, for rubber and skid marks */
   brake: Float32Array; drive: Float32Array;
+  /** kerb width per side, widened and smoothed along the lap: painted lines ease around a kerb instead of jumping to its edge [L, R] */
+  skirt: [Float32Array, Float32Array];
 }
 
 export function prepareRibbon(track: Track): RibbonData {
@@ -48,7 +50,16 @@ export function prepareRibbon(track: Track): RibbonData {
     brake[i] = clamp01((-a - 6) / 28); drive[i] = clamp01((a - 4) / 9) * clamp01((70 - v) / 35);
   }
   for (const a of [brake, drive]) { const src = a.slice(); for (let i = 0; i < n; i++) { let s = 0; for (let k = -6; k <= 6; k++) s += src[mod(i + k, n)]; a[i] = s / 13; } }
-  return { ext, brake, drive };
+  const reach = Math.max(1, Math.round(16 / ds));
+  const skirt = [track.kerbL, track.kerbR].map((k) => {
+    // the maximum over ±reach, then two averages that together stay inside it: never narrower than the kerb itself
+    const wide = new Float32Array(n), out = new Float32Array(n), h = reach >> 1;
+    for (let i = 0; i < n; i++) { let m = 0; for (let q = -reach; q <= reach; q++) m = Math.max(m, k[mod(i + q, n)]); wide[i] = m; }
+    for (let i = 0; i < n; i++) { let s = 0; for (let q = -h; q <= h; q++) s += wide[mod(i + q, n)]; out[i] = s / (2 * h + 1); }
+    for (let i = 0; i < n; i++) { let s = 0; for (let q = -h; q <= h; q++) s += out[mod(i + q, n)]; wide[i] = s / (2 * h + 1); }
+    return wide;
+  }) as [Float32Array, Float32Array];
+  return { ext, brake, drive, skirt };
 }
 
 /** Everything the ground shader wants to know at a vertex. */
@@ -84,7 +95,7 @@ export function pushAttribs(b: RibbonBuffers, track: Track, data: RibbonData, i:
   b.sd.push(s, d, track.line[i], k);
   // grass · gravel · painted band · pit apron (plain asphalt)
   b.surf.push(run === Surface.Grass ? 1 : 0, run === Surface.Gravel ? 1 : 0, run === Surface.Runoff && !pit ? 1 : 0, pit ? 1 : 0);
-  b.misc.push(data.brake[i], data.drive[i], natural, 0);
+  b.misc.push(data.brake[i], data.drive[i], natural, data.skirt[left ? 0 : 1][i] / 3);
   // direction of the lap, interpolated between samples: reflections must turn smoothly through a bend
   // (its length carries the curvature: 1 + 8 κ, left bends longer)
   const j = (i + 1) % track.n, f = clamp01(s / track.ds - i), kl = 1 + 8 * clamp(lerp(track.kappa[i], track.kappa[j], f), -0.06, 0.06);

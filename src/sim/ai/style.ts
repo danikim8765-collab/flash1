@@ -75,7 +75,7 @@ export function makeStyle(def: DriverDef, level: Level, rng: Rng): Style {
     gap: lerp(0.62, 0.3, Math.max(attack, defence) * 0.8),
     cover: Math.pow(defence, 1.1),
     hunger: lerp(1.5, 24, attack),
-    patience: lerp(15, 1, attack),
+    patience: lerp(13, 1, attack),
     tuck: lerp(2.2, 0.7, attack),
     bold: attack,
     pride: lerp(0, 9, defence),

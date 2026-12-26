@@ -8,7 +8,7 @@ import type { Hooks } from './ai-recorder';
 import type { RaceSession } from '../src/sim/session';
 
 export function humanPlayers(kinds: string): PlayerConfig[] {
-  return [...kinds].map((k, i) => ({ name: `Human${i + 1}`, code: `HU${i + 1}`, teamId: i ? 'vantor' : 'mirae', seat: 0 as const, assists: { ...PLAYER_ASSISTS }, compound: 'M' as const }));
+  return [...kinds].map((k, i) => ({ name: `Human${i + 1}`, code: `HU${i + 1}`, teamId: i ? 'valdren' : 'mirae', seat: 0 as const, assists: { ...PLAYER_ASSISTS }, compound: 'M' as const }));
 }
 export function humanHooks(kinds: string): Hooks {
   if (!kinds) return {};

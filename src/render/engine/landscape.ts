@@ -233,9 +233,12 @@ void main() {
 	vec4 n1 = texture2D( uNoise, vec2( vWP.x + vWP.z * 0.7, vWP.y * 1.6 + vWP.z * 0.35 ) * 0.0016 );
 	vec4 n2 = texture2D( uNoise, vec2( vWP.x - vWP.z * 0.6, vWP.y * 2.0 - vWP.x * 0.3 ) * 0.0071 );
 	N = normalize( N + vec3( n1.r - 0.5, 0.0, n1.b - 0.5 ) * 0.9 + vec3( n2.r - 0.5, 0.0, n2.b - 0.5 ) * 0.5 );
-	vec3 alb = vCol * ( 0.62 + 0.5 * n1.g + 0.28 * n2.g );
+	float snow = smoothstep( 0.42, 0.74, min( vCol.r, vCol.b ) );
+	vec3 alb = vCol * mix( 0.62 + 0.5 * n1.g + 0.28 * n2.g, 0.94 + 0.16 * n2.g, snow * 0.8 );
 	float key = 1.0 - 0.96 * uNight;
-	vec3 col = alb * ( uSunColor * key * max( dot( N, uSunDir ), 0.0 ) * RECIPROCAL_PI + mix( uAmbGround, uAmbSky, N.y * 0.35 + 0.65 ) * ( 1.0 - 0.7 * uNight ) );
+	float nl = max( dot( N, uSunDir ), 0.0 );
+	nl = mix( nl, sqrt( nl ) * 1.15, snow );                 // snow scatters: caps catch the light early
+	vec3 col = alb * ( uSunColor * key * nl * RECIPROCAL_PI + mix( uAmbGround, uAmbSky, N.y * 0.35 + 0.65 ) * ( 1.0 - 0.7 * uNight ) );
 	if ( vFx.x > 0.0 ) {
 		// windows: a stable random grid that averages out instead of sparkling at distance
 		float u = abs( vN.x ) > abs( vN.z ) ? vWP.z : vWP.x;

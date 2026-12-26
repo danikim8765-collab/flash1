@@ -12,10 +12,21 @@ export const DIFFICULTY: { name: string; note: string }[] = [
 export const difficultyName = (d: Difficulty) => DIFFICULTY[d].name;
 export const WEATHER: Record<WeatherMode, { name: string; note: string }> = {
   dry: { name: '맑음', note: '끝까지 마른 노면. 순수한 속도 싸움.' },
-  dynamic: { name: '변덕', note: '언제 비가 올지 모른다. 예보를 보고 피트를 정한다.' },
+  dynamic: { name: '오락가락', note: '언제 비가 올지 모른다. 예보를 보고 피트를 정한다.' },
   rain: { name: '비', note: '젖은 채로 출발한다. 인터가 기본.' },
   storm: { name: '폭우', note: '앞차의 물보라에 시야가 사라진다. 웨트 필수.' },
 };
+/** what a changeable race really has in store; the floor is the one in sim/weather.ts */
+export const rainOdds = (chance: number) => `비 올 확률 ${Math.round(Math.max(0.35, chance) * 100)}%`;
+/** forecasts are vague until the rain is close; then the pit wall counts */
+export const EXACT = 100;
+const count = (t: number) => { const q = Math.max(5, Math.round(t / 5) * 5); return q >= 60 ? `${Math.floor(q / 60)}:${String(q % 60).padStart(2, '0')}` : `${q}초`; };
+export function skyNext(w: WeatherState): string {
+  const t = w.nextChange;
+  if (w.nextKind === 'rain') return t > 180 ? '비 예보' : t > EXACT ? '곧 비' : `비까지 ${count(t)}`;
+  if (w.nextKind === 'dry') return t > EXACT ? '그칠 예보' : `그칠 때까지 ${count(t)}`;
+  return w.rain > 0.05 ? '계속 내림' : '비 소식 없음';
+}
 export const WEATHER_MODES: WeatherMode[] = ['dry', 'dynamic', 'rain', 'storm'];
 export const COMPOUND_NOTE: Record<Compound, string> = {
   S: '가장 빠르고 가장 먼저 닳는다', M: '무난한 속도, 무난한 수명', H: '느리지만 오래 버틴다', I: '젖은 노면, 약한 비', W: '물이 고인 노면, 강한 비',

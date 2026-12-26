@@ -41,10 +41,10 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
       exposure: 1.02, shadowTint: [0.95, 1.0, 1.08], lightTint: [1.04, 1.0, 0.94], saturation: 1.12, contrast: 1.05, bloom: 0.055, flood: 0,
     },
     rain: {
-      zenith: [0.2, 0.235, 0.28], haze: [0.37, 0.42, 0.46], hazeSun: [0.44, 0.47, 0.49],
+      zenith: [0.215, 0.235, 0.26], haze: [0.37, 0.42, 0.46], hazeSun: [0.44, 0.47, 0.49],
       sun: [0.55, 0.55, 0.54], cloudLit: [0.5, 0.53, 0.57], cloudShade: [0.2, 0.225, 0.255],
-      ground: [0.09, 0.095, 0.095], fogDensity: 0.0017, fogFalloff: 0.004, fogBase: 0,
-      exposure: 1.32, shadowTint: [0.95, 1.0, 1.06], lightTint: [0.98, 1.0, 1.02], saturation: 0.92, contrast: 1.06, bloom: 0.06, flood: 0,
+      ground: [0.09, 0.095, 0.095], fogDensity: 0.00125, fogFalloff: 0.004, fogBase: 0,
+      exposure: 1.32, shadowTint: [0.95, 1.0, 1.06], lightTint: [0.98, 1.0, 1.02], saturation: 0.93, contrast: 1.07, bloom: 0.06, flood: 0,
     },
   },
   // crisp alpine morning after the clouds broke, mist left only on the valley floor

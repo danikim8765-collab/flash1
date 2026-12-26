@@ -29,12 +29,12 @@ export class Tower {
       this.body.append(e);
       this.rows.push({ el: e, y: new Sty(e, 'transform'), pos, gap, pen, state: new Cls(e), move: new Cls(e), ty, tyc: new Sty(ty.el, '--c'), fast: new Flag(e, 'fast'), near: new Flag(e, 'near'), vis: new Flag(e, 'hid'), nextGap: 0, lastPos: 0 });
     }
-    this.mode.set('리더와 차이');
+    this.mode.set('선두와 차이');
   }
   /** ~6 Hz */
   update(now: number) {
     const s = this.s, st = s.standings, n = st.length;
-    if (now - this.modeT > 14) { this.modeT = now; this.interval = !this.interval; this.mode.set(this.interval ? '앞차와 간격' : '리더와 차이'); for (const r of this.rows) r.nextGap = 0; }
+    if (now - this.modeT > 14) { this.modeT = now; this.interval = !this.interval; this.mode.set(this.interval ? '앞차와 간격' : '선두와 차이'); for (const r of this.rows) r.nextGap = 0; }
     const lead = s.cars[st[0].car];
     this.lap.set(`${Math.min(s.config.laps, Math.max(1, lead.lap + 1))} / ${s.config.laps}`);
     // short tower: the top three and three either side of me; the whole field when a lot is changing at once
@@ -72,7 +72,7 @@ export class Tower {
   private gap(q: Standing, i: number, st: Standing[]): string {
     if (this.s.phase === 'race' && this.s.time < 7) return ''; // off the grid at walking pace a gap in seconds means nothing
     if (this.s.phase !== 'race' && this.s.phase !== 'finished') return '';
-    if (i === 0) return this.interval ? '선두' : '리더';
+    if (i === 0) return '선두';
     const f = (t: number) => (t >= 60 ? `+${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}` : `+${Math.max(0, t).toFixed(3)}`);
     if (this.interval) return q.lapsDown > st[i - 1].lapsDown ? '+1랩' : f(q.gapAhead);
     return q.lapsDown > 0 ? `+${q.lapsDown}랩` : f(q.gapLeader);

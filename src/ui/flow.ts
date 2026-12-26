@@ -9,9 +9,9 @@ import { Txt, div, el, lamps, raw, setLamps, span, type Kid } from './dom';
 import { ICON, skyIcon } from './icons';
 import { mapSvg } from './maps';
 import type { Page } from './nav';
-import { H_MOVE, H_OK, button, emblem, fit, goButton, hints, page, teamLogo, teamVar, tyreDot, type Hint } from './parts';
-import { standingsTable } from './menus';
-import { MEDAL_NAME, WEATHER, difficultyName, gapText, josa, skyName } from './text';
+import { H_ALL, H_MOVE, H_OK, button, emblem, fit, goButton, hints, page, teamLogo, teamVar, tyreDot, type Hint } from './parts';
+import { seasonTyre, standingsTable } from './menus';
+import { MEDAL_NAME, WEATHER, difficultyName, gapText, josa, skyName, rainOdds } from './text';
 
 // ───────────────────────── loading
 const TIPS = [
@@ -24,7 +24,7 @@ const TIPS = [
   '배터리는 브레이크를 밟을 때 다시 찬다.',
   '앞차와 1초 안쪽이면 직선에서 DRS가 열린다.',
   '피트에 들어가면 약 20초를 잃는다. 그만큼 더 빨라질 수 있을 때 들어간다.',
-  '문 닫는 남자 브레산을 안쪽으로 넘으려면 두 번 속여야 한다.',
+  '문 닫는 남자 브레산을 안쪽으로 제치려면 두 번 속여야 한다.',
 ];
 const MODE: Record<GameMode, string> = { gp: '그랑프리', season: '시즌', timetrial: '타임 어택', duel: '2인 대결' };
 export class Loading {
@@ -52,7 +52,7 @@ export function introPage(c: Ctx, s: SessionLike): Page {
   const d = s.track.def, cfg = s.config, w = s.weather, tt = cfg.mode === 'timetrial';
   const name = div('intro__name', d.name);
   const rainy = w.forecast.some((q) => q > 0.05);
-  const sky = skyName(w, d.night), outlook = cfg.weather === 'dry' || (!rainy && w.wet < 0.05 && cfg.weather !== 'dynamic') ? '비 소식 없음' : w.rain > 0.05 ? `노면 ${Math.round(w.wetLine * 100)}% 젖음` : w.nextKind === 'rain' && isFinite(w.nextChange) ? `약 ${Math.max(1, Math.round(w.nextChange / 60))}분 뒤 비` : `비 올 확률 ${Math.round(d.rainChance * 100)}%`;
+  const sky = skyName(w, d.night), outlook = cfg.weather === 'dry' || (!rainy && w.wet < 0.05 && cfg.weather !== 'dynamic') ? '비 소식 없음' : w.rain > 0.05 ? `노면 ${Math.round(w.wetLine * 100)}% 젖음` : w.nextKind === 'rain' && isFinite(w.nextChange) ? (w.nextChange > 180 ? '비 예보' : '곧 비') : rainOdds(d.rainChance);
   const plate = div('intro__plate poster--' + d.theme, div('intro__fit', name), div('intro__sub', el('strong', '', d.nameKo), ...(tt ? ['타임 어택'] : [`${cfg.laps}랩`, `${(s.track.length / 1000).toFixed(3)} km`, difficultyName(cfg.difficulty)]).map((t) => span('', t))));
   const sk = div('intro__sky', raw(ICON[skyIcon(w.rain, w.cloud, d.night)], 'intro__ico'), span('intro__s1', sky), span('intro__s2', outlook));
   const grid = tt ? null : div('sgrid', ...s.standings.map((st, i) => {
@@ -62,7 +62,7 @@ export function introPage(c: Ctx, s: SessionLike): Page {
     return g;
   }));
   if (grid) { grid.style.setProperty('--cols', String(Math.ceil(s.standings.length / 2))); }
-  const e = div('scr intro', div('intro__top', plate, sk), grid, hints([[['Space'], 'A', '바로 출발선으로']]));
+  const e = div('scr intro', div('intro__top', plate, sk), grid, hints([[['Enter', 'Space'], 'A', '바로 출발선으로'], [['Esc'], 'Start', '일시정지']]));
   fit(name, 4.6);
   return { id: 'intro', el: e, start: () => c.host.skip(), key: (k) => { if (k.repeat) return false; if (k.code === 'Space' || k.code === 'Enter') { c.host.uiSound('select'); c.host.skip(); return true; } return false; } };
 }
@@ -117,7 +117,7 @@ function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
     return teamVar(div(`pod pod--${step}` + (car.player >= 0 && !duel ? ' me' : ''), teamLogo(t, undefined, 'pod__logo'), div('pod__code', car.driver.code), div('pod__name', car.driver.nameKo), div('pod__gap', gap(q)), div('pod__block', span('pod__no', String(i + 1)))), t.id);
   }));
   const anyPts = x.points.some((p) => p > 0);
-  const table = div('rtab' + (anyPts ? '' : ' rtab--nopts'), div('rtab__r rtab__h', span('', ''), span('', '변동'), span(''), span('', '드라이버'), span(''), span('', '타이어'), span('', '베스트 랩'), span('', '차이'), anyPts ? span('', '점수') : null),
+  const table = div('rtab' + (anyPts ? '' : ' rtab--nopts'), div('rtab__r rtab__h', span('', ''), span('', '변동'), span(''), span('', '드라이버'), span(''), span('', '타이어'), span('', '베스트 랩'), span('', '차이'), anyPts ? span('', '포인트') : null),
     ...st.map((q, i) => {
       const car = s.cars[q.car], ch = q.startPos - (i + 1), pts = x.points[i] ?? 0;
       return teamVar(div('rtab__r' + (car.player >= 0 ? ' me' : '') + (car.retired ? ' out' : ''), span('rtab__p', String(i + 1)),
@@ -139,11 +139,12 @@ function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
     acts.append(next, ...(rep ? [rep] : []));
     const step2 = () => {
       const last = season.done, nx = last ? null : circuitById(season.rounds[season.round]);
-      const go = last ? goButton('시즌 마치기', () => { host.uiSound('start'); host.quitToMenu(); c.season(); }) : goButton(`${nx!.nameKo}${josa(nx!.nameKo, '으로', '로').slice(nx!.nameKo.length)} 이동`, () => { host.uiSound('start'); host.nextSeasonRace(); });
+      const tyre = last ? null : seasonTyre(c, season.round);
+      const go = last ? goButton('시즌 마치기', () => { host.uiSound('start'); host.quitToMenu(); c.season(); }) : goButton(`${nx!.nameKo}${josa(nx!.nameKo, '으로', '로').slice(nx!.nameKo.length)} 이동`, () => { host.uiSound('start'); host.nextSeasonRace(tyre!.get()); });
       const menu = button('메뉴로', () => { host.uiSound('back'); host.quitToMenu(); });
       const before = new Map(st.map((q, i) => [s.cars[q.car].driver.id, x.points[i] ?? 0]));
       const drv = standingsTable(season, 'drivers');
-      const e2 = page('res res--season', null, [H_MOVE, H_OK], div('res__l', div('res__head', div('res__where', last ? '시즌 종료' : `${season.round} / ${season.rounds.length} 라운드까지`), el('h1', 'res__h', '시즌 순위')), nx ? div('res__next', span('', '다음 서킷'), el('strong', '', nx.nameKo), raw(mapSvg(nx.id, { corners: false, drs: false, pad: 40 }), 'res__nmap')) : null, div('res__acts', go, menu)),
+      const e2 = page('res res--season', null, last ? HINT : [H_ALL, H_OK], div('res__l', div('res__head', div('res__where', last ? '시즌 종료' : `${season.round} / ${season.rounds.length} 라운드까지`), el('h1', 'res__h', '시즌 순위')), nx ? div('res__next', span('', '다음 서킷'), el('strong', '', nx.nameKo), raw(mapSvg(nx.id, { corners: false, drs: false, pad: 40 }), 'res__nmap')) : null, tyre?.el ?? null, div('res__acts', go, menu)),
         div('hub__m', el('h2', 'hub__h', '드라이버'), drv), div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(season, 'teams')));
       [...season.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins).slice(0, 20).forEach((q, i) => { const g = before.get(q.id); if (g) drv.children[i].querySelector('.stand__w')!.textContent = `+${g}`; });
       c.open({ id: 'results', el: e2, first: () => go });
@@ -153,7 +154,7 @@ function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
 }
 function soloHead(s: SessionLike, me: Standing, x: ResultsExtra): HTMLElement {
   const car = s.cars[me.car], g = x.gained.find((q) => q.slot === car.player), diff = g ? g.from - g.to : me.startPos - me.pos;
-  const line = car.retired ? '완주하지 못했다.' : me.pos === 1 ? (diff > 0 ? `${me.startPos}번째에서 출발해 맨 앞에서 끝냈다.` : '처음부터 끝까지 맨 앞이었다.') : diff > 0 ? `${me.startPos}번째에서 출발해 ${diff}대를 제쳤다.` : diff < 0 ? `출발보다 ${-diff}자리 뒤에서 끝났다.` : '출발한 자리를 지켰다.';
+  const line = car.retired ? '완주하지 못했다.' : me.pos === 1 ? (diff > 0 ? `${me.startPos}번째에서 출발해 맨 앞에서 끝냈다.` : '맨 앞에서 출발해 맨 앞에서 끝냈다.') : diff > 0 ? `${me.startPos}번째에서 출발해 ${diff}대를 제쳤다.` : diff < 0 ? `출발 순위보다 ${-diff}자리 떨어졌다.` : '출발한 자리를 지켰다.';
   return div('res__hd', el('h1', 'res__h' + (me.pos === 1 ? ' win' : ''), car.retired ? '리타이어' : me.pos === 1 ? '우승' : `${me.pos}위`), el('p', 'res__line', line));
 }
 function duelHead(s: SessionLike, m: Standing[]): HTMLElement {
@@ -163,11 +164,11 @@ function duelHead(s: SessionLike, m: Standing[]): HTMLElement {
 const raceTime = (t: number) => (t >= 3600 ? `${Math.floor(t / 3600)}:${formatTime(t % 3600).padStart(9, '0')}` : formatTime(t));
 
 function ttResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
-  const { host } = c, car = s.cars.find((q) => q.player >= 0)!, lap = s.laps[car.id], id = s.track.def.id, m = host.medalTimes(id), rec = host.records(id);
+  const { host } = c, car = s.cars.find((q) => q.player >= 0)!, lap = s.laps[car.id], id = s.track.def.id, m = host.medalTimes(id), wet = s.config.weather !== 'dry', rec = host.records(id, s.config.weather);
   const again = button('다시 도전', () => { host.uiSound('start'); host.restart(); }, 'btn--main');
   const next = lap.best ? ([2, 1, 0] as const).find((i) => lap.best > m[i]) : undefined;
-  const line = !lap.best ? '유효한 랩이 없다. 트랙 안쪽을 지키면 기록이 남는다.' : x.newRecord ? '내 최고 기록을 새로 썼다. 다음 고스트는 방금 그 랩이다.' : rec ? `내 최고 기록 ${formatTime(rec.best)}까지 ${(lap.best - rec.best).toFixed(3)}초.` : '';
-  const e = teamVar(page('res ttres', null, HINT, div('res__l', div('res__head', div('res__where', `${s.track.def.nameKo} 타임 어택`), el('h1', 'ttres__t', formatTime(lap.best)), el('p', 'res__line', line)),
+  const line = !lap.best ? '유효한 랩이 없다. 흰 선 안쪽을 지키면 기록이 남는다.' : x.newRecord ? `${wet ? '젖은 노면' : '내'} 최고 기록을 새로 썼다. 다음 고스트는 방금 그 랩이다.` : rec ? `${wet ? '젖은 노면' : '내'} 최고 기록 ${formatTime(rec.best)}까지 ${(lap.best - rec.best).toFixed(3)}초.` : '';
+  const e = teamVar(page('res ttres', null, HINT, div('res__l', div('res__head', div('res__where', `${s.track.def.nameKo} 타임 어택${wet ? ', 젖은 노면' : ''}`), el('h1', lap.best ? 'ttres__t' : 'res__h', lap.best ? formatTime(lap.best) : '기록 없음'), el('p', 'res__line', line)),
     div('ttres__sec', ...[0, 1, 2].map((i) => div('ttres__s', span('', `섹터 ${i + 1}`), el('strong', '', lap.bestSectors[i] ? lap.bestSectors[i].toFixed(3) : '-')))),
     div('medals', ...(['gold', 'silver', 'bronze'] as const).map((k, i) => div(`medal medal--${k}` + (lap.best && lap.best <= m[i] ? ' on' : ''), span('medal__lamp'), span('medal__k', MEDAL_NAME[k]), span('medal__t', formatTime(m[i])), next === i ? span('medal__need', gapText(lap.best - m[i])) : null))),
     div('res__acts', again, button('메뉴로', () => { host.uiSound('back'); host.quitToMenu(); }))),

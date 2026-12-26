@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mod } from '../../core/math';
+import { Field, order, sorted } from './field';
 import type { Track } from '../../track/track';
 import { rgb, Geo, type Rect } from './geo';
 import type { Atlas } from './atlas';
@@ -12,25 +13,37 @@ import type { SceneryLight, TierSpec } from './types';
  * so split screen gets its own culling without any hook in the engine.
  */
 export class ViewLod extends THREE.LOD {
-  private items: { o: THREE.Object3D; c: THREE.Vector3; r: number; far: number }[] = [];
-  place(o: THREE.Mesh, far: number) {
+  private items: { o: THREE.Object3D; c: THREE.Vector3; r: number; full: number; duel: number }[] = [];
+  private cams: (THREE.Camera | null)[] = [null, null];
+  private last = 1;
+  readonly fields: Field[] = [];
+  /** two views share the machine: everything ends sooner */
+  duel = false;
+  place(o: THREE.Mesh, far: number, duel: number) {
     const g = o.geometry;
     if (!g.boundingSphere) g.computeBoundingSphere();
     const b = g.boundingSphere!;
     o.matrixAutoUpdate = false;
-    this.track(o, b.center, b.radius, far);
+    this.track(o, b.center, b.radius, far, duel);
   }
-  track(o: THREE.Object3D, c: THREE.Vector3, r: number, far: number) {
-    this.items.push({ o, c, r, far });
+  track(o: THREE.Object3D, c: THREE.Vector3, r: number, full: number, duel: number) {
+    this.items.push({ o, c, r, full, duel });
     super.add(o);
   }
   override update(camera: THREE.Camera): void {
-    const e = camera.matrixWorld.elements, x = e[12], y = e[13], z = e[14];
+    const e = camera.matrixWorld.elements, x = e[12], y = e[13], z = e[14], two = this.duel;
     for (let i = 0; i < this.items.length; i++) {
-      const q = this.items[i], dx = q.c.x - x, dy = q.c.y - y, dz = q.c.z - z, m = q.far + q.r;
+      const q = this.items[i], dx = q.c.x - x, dy = q.c.y - y, dz = q.c.z - z, m = (two ? q.duel : q.full) + q.r;
       q.o.visible = dx * dx + dy * dy + dz * dz < m * m;
     }
+    let v = this.cams[0] === camera ? 0 : this.cams[1] === camera ? 1 : -1;
+    if (v < 0) { v = this.cams[0] ? (this.cams[1] ? 1 - this.last : 1) : 0; this.cams[v] = camera; }
+    this.last = v;
+    const h = Math.hypot(e[8], e[10]) || 1, fx = -e[8] / h, fz = -e[10] / h, steep = h < 0.8; // looking far down: take the whole circle
+    const tanH = steep ? 50 : 1 / Math.max(0.05, camera.projectionMatrix.elements[0]);
+    for (let i = 0; i < this.fields.length; i++) this.fields[i].update(v, this, x, z, fx, fz, tanH);
   }
+  forget() { this.cams[0] = this.cams[1] = null; this.items.length = 0; this.fields.length = 0; }
 }
 
 /** LED surfaces: their own little vertex format, all in one mesh. */
@@ -56,6 +69,9 @@ export interface PlantKind {
 }
 interface PlantCell { m: number[]; c: number[] }
 
+/** split screen: share of the trees that stay, and how far their full geometry reaches */
+const DUEL_TREES = 0.65, DUEL_NEAR = 0.62;
+
 /** Collects everything while the circuit is being dressed, then turns it into few meshes. */
 export class Stage {
   readonly group = new THREE.Group();
@@ -68,8 +84,14 @@ export class Stage {
   readonly led = new LedBuf();
   private glowP: number[] = []; private glowC: number[] = []; private glowK: number[] = []; private glowM: number[] = [];
   private crowds: { pos: number[]; spr: number[]; tin: number[] }[] = [];
-  private plants = new Map<string, { kind: PlantKind; cells: Map<string, PlantCell>; far: { pos: number[]; spr: number[]; tin: number[] } }>();
-  private tufts = new Map<number, PlantCell>();
+  private kinds: PlantKind[] = [];
+  private plantM: number[] = []; private plantC: number[] = []; private plantK: number[] = [];
+  private far = { pos: [] as number[], spr: [] as number[], tin: [] as number[] };
+  private tufts: PlantCell = { m: [], c: [] };
+  /** what setDuel() changes */
+  private thin: { g: THREE.InstancedBufferGeometry; n: number; duel: number }[] = [];
+  private casters: THREE.Mesh[] = [];
+  private trees: { f: Field; full: number; duel: number; tall: boolean }[] = [];
   private cellSize: number;
   private geos: THREE.BufferGeometry[] = [];
   readonly meshes: THREE.Mesh[] = [];
@@ -82,7 +104,7 @@ export class Stage {
     const want = spec.tier === 'low' ? 420 : 260;
     const n = Math.max(1, Math.round(track.length / want));
     this.nearLen = track.length / n;
-    this.cellSize = spec.tier === 'low' ? 760 : 460;
+    this.cellSize = spec.tier === 'low' ? 900 : 720;
     for (let i = 0; i < n; i++) { this.near.push(this.geo(6000)); this.fences.push({ p: [], uv: [], idx: [] }); this.crowds.push({ pos: [], spr: [], tin: [] }); }
     this.group.add(this.lod);
     this.group.name = 'scenery';
@@ -99,12 +121,11 @@ export class Stage {
     return g;
   }
   /** grass on the verge: tiny, drawn only close to the camera */
-  tuft(s: number, x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number]) {
-    const k = Math.floor(mod(s, this.track.length) / 130); let c = this.tufts.get(k); if (!c) { c = { m: [], c: [] }; this.tufts.set(k, c); }
-    const co = Math.cos(yaw) * scale, si = Math.sin(yaw) * scale; c.m.push(co, 0, -si, 0, 0, scale, 0, 0, si, 0, co, 0, x, y, z, 1); c.c.push(tint[0], tint[1], tint[2]);
+  tuft(x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number]) {
+    const c = this.tufts, co = Math.cos(yaw) * scale, si = Math.sin(yaw) * scale; c.m.push(co, 0, -si, 0, 0, scale, 0, 0, si, 0, co, 0, x, y, z, 1); c.c.push(tint[0], tint[1], tint[2]);
   }
-  /** a moving part with its own transform; hidden beyond `far` metres of its first position is not needed, frustum culling does the rest */
-  part(g: Geo, _far: number): THREE.Mesh { const o = new THREE.Mesh(g.build(), this.mats.solid); o.castShadow = this.spec.shadows; this.adopt(o); return o; }
+  /** a moving part with its own transform, hidden beyond `far` metres from where it is now */
+  part(g: Geo, far: number): THREE.Mesh { const o = new THREE.Mesh(g.build(), this.mats.solid), b = (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere!); o.castShadow = this.spec.shadows; o.name = 'part'; this.casters.push(o); this.geos.push(o.geometry); this.meshes.push(o); this.lod.track(o, o.position, b.radius + b.center.length(), far, far * 0.55); return o; }
   partInst(g: Geo, n: number, _far: number): THREE.InstancedMesh { const o = new THREE.InstancedMesh(g.build(), this.mats.solid, n); o.frustumCulled = false; this.adopt(o); return o; }
   /** take over a mesh built elsewhere (drawn whenever the group is) */
   adopt(o: THREE.Mesh) { this.geos.push(o.geometry); this.meshes.push(o); this.group.add(o); }
@@ -145,15 +166,10 @@ export class Stage {
     c.pos.push(x, y, z, h); c.spr.push(u, v, asp, phase); c.tin.push(r, g, b, self);
   }
   plant(kind: PlantKind, x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number], self = 0, stretch = 1) {
-    let e = this.plants.get(kind.name);
-    if (!e) { e = { kind, cells: new Map(), far: { pos: [], spr: [], tin: [] } }; this.plants.set(kind.name, e); }
-    const cs = this.spec.tier === 'low' ? 260 : 170, k = `${Math.floor(x / cs)},${Math.floor(z / cs)}`;
-    let c = e.cells.get(k);
-    if (!c) { c = { m: [], c: [] }; e.cells.set(k, c); }
-    const co = Math.cos(yaw) * scale, si = Math.sin(yaw) * scale;
-    c.m.push(co, 0, -si, 0, 0, scale * stretch, 0, 0, si, 0, co, 0, x, y, z, 1); c.c.push(tint[0], tint[1], tint[2]);
-    const h = kind.height * scale * stretch;
-    e.far.pos.push(x, y, z, h); e.far.spr.push(kind.card.u0, kind.card.v0, kind.aspect / stretch, 0); e.far.tin.push(tint[0] * 0.5, tint[1] * 0.5, tint[2] * 0.5, self);
+    let k = this.kinds.indexOf(kind); if (k < 0) k = this.kinds.push(kind) - 1;
+    const co = Math.cos(yaw) * scale, si = Math.sin(yaw) * scale, h = kind.height * scale * stretch, f = this.far;
+    this.plantK.push(k); this.plantM.push(co, 0, -si, 0, 0, scale * stretch, 0, 0, si, 0, co, 0, x, y, z, 1); this.plantC.push(tint[0], tint[1], tint[2]);
+    f.pos.push(x, y, z, h); f.spr.push(kind.card.u0, kind.card.v0, kind.aspect / stretch, kind.card.u1 - kind.card.u0); f.tin.push(tint[0] * 0.5, tint[1] * 0.5, tint[2] * 0.5, self);
   }
 
   /** bake emitters into a per-vertex light attribute (night circuits) */
@@ -184,10 +200,10 @@ export class Stage {
     return any ? out : null;
   }
 
-  private mesh(g: THREE.BufferGeometry, m: THREE.Material, far: number, cast = false, receive = false): THREE.Mesh {
+  private mesh(g: THREE.BufferGeometry, m: THREE.Material, far: number, cast = false, receive = false, duel = far): THREE.Mesh {
     const o = new THREE.Mesh(g, m); o.castShadow = cast && this.spec.shadows; o.receiveShadow = receive && this.spec.shadows;
-    this.geos.push(g); this.meshes.push(o);
-    if (isFinite(far)) this.lod.place(o, far); else { o.matrixAutoUpdate = false; this.group.add(o); }
+    this.geos.push(g); this.meshes.push(o); if (o.castShadow) this.casters.push(o);
+    if (isFinite(far)) this.lod.place(o, far, duel); else { o.matrixAutoUpdate = false; this.group.add(o); }
     return o;
   }
 
@@ -195,12 +211,12 @@ export class Stage {
     const { spec, mats } = this;
     let t = performance.now();
     const slice = async () => { if (performance.now() - t > 14) { await breathe(); t = performance.now(); } };
-    for (const g of this.near) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, spec.detailFar, true, true).name = 'near'; await slice(); }
-    for (const g of this.cells.values()) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, 2600, true, true).name = 'big'; await slice(); }
+    for (const g of this.near) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, spec.detailFar, true, true, spec.detailFar * 0.5).name = 'near'; await slice(); }
+    for (const g of this.cells.values()) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, 2600, true, true, 1100).name = 'big'; await slice(); }
     for (const f of this.fences) if (f.idx.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(f.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(f.uv, 2)); g.setIndex(f.idx); g.computeBoundingSphere();
-      const o = this.mesh(g, mats.fence, spec.fenceFar); o.renderOrder = 2; o.name = 'fence';
+      const o = this.mesh(g, mats.fence, spec.fenceFar, false, false, spec.fenceFar * 0.45); o.renderOrder = 2; o.name = 'fence';
     }
     await slice();
     if (this.led.idx.length) {
@@ -220,41 +236,46 @@ export class Stage {
     }
     if (crowdTex) {
       const m = mats.cards(crowdTex, 'crowd', crowdFrame);
-      for (const c of this.crowds) if (c.pos.length) this.mesh(this.cardGeo(c), m, spec.crowdFar, false, false).name = 'crowd';
+      for (const c of this.crowds) if (c.pos.length) this.mesh(this.cardGeo(c, 0.55), m, spec.crowdFar, false, false, spec.crowdFar * 0.6).name = 'crowd';
     }
     await slice();
     if (foliageTex) {
+      if (tuftGeo && this.tufts.c.length) {
+        this.geos.push(tuftGeo); const o = order(this.tufts.c.length / 3, 7), f = new Field(tuftGeo, mats.foliage(foliageTex, spec.tuftFar), sorted(this.tufts.m, 16, o), sorted(this.tufts.c, 3, o), spec.tuftFar, false, 'tufts');
+        this.lod.fields.push(f); this.trees.push({ f, full: f.n, duel: Math.round(f.n * 0.6), tall: false }); await slice();
+      }
+      const n = this.plantK.length, o = order(n, 11), cut = Math.round(n * DUEL_TREES);
+      if (n) {
+        const f = this.far, r = this.kinds[0].card, m = mats.cards(foliageTex, 'tree', new THREE.Vector4(0, r.v1 - r.v0, 0, 0));
+        this.mesh(this.cardGeo(f, DUEL_TREES, o), m, Infinity).name = 'trees-far'; await slice();
+      }
       const near = mats.foliage(foliageTex);
-      if (tuftGeo) {
-        this.geos.push(tuftGeo); const far = spec.tuftFar, tm = mats.foliage(foliageTex, far);
-        for (const c of this.tufts.values()) { const im = this.inst(tuftGeo, tm, c, 'tufts', false); this.lod.track(im, im.boundingSphere!.center, im.boundingSphere!.radius, far); }
-        await slice();
+      for (let k = 0; k < this.kinds.length; k++) {
+        let c = 0, d = 0; for (let i = 0; i < n; i++) if (this.plantK[o[i]] === k) { c++; if (i < cut) d++; }
+        const mine = new Uint32Array(c); for (let i = 0, q = 0; i < n; i++) if (this.plantK[o[i]] === k) mine[q++] = o[i];
+        const f = new Field(this.kinds[k].geo, near, sorted(this.plantM, 16, mine), sorted(this.plantC, 3, mine), spec.treeNear, spec.shadows, 'trees-near');
+        this.lod.fields.push(f); this.trees.push({ f, full: c, duel: d, tall: true }); await slice();
       }
-      for (const p of this.plants.values()) {
-        const r = p.kind.card, frame = new THREE.Vector4(r.u1 - r.u0, r.v1 - r.v0, 0, 0), far = mats.cards(foliageTex, 'tree', frame);
-        far.customProgramCacheKey = () => 'scn-cardstree';
-        this.mesh(this.cardGeo(p.far), far, Infinity).name = 'trees-far';
-        this.geos.push(p.kind.geo);
-        for (const c of p.cells.values()) {
-          const im = this.inst(p.kind.geo, near, c, 'trees-near', spec.shadows); this.lod.track(im, im.boundingSphere!.center, im.boundingSphere!.radius, spec.treeNear);
-        }
-        await slice();
-      }
+      this.plantM.length = this.plantC.length = this.plantK.length = this.tufts.m.length = this.tufts.c.length = 0;
     }
   }
-  private inst(g: THREE.BufferGeometry, mat: THREE.Material, c: PlantCell, name: string, shadow: boolean): THREE.InstancedMesh {
-    const im = new THREE.InstancedMesh(g, mat, 0); im.count = c.m.length / 16;
-    im.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(c.m), 16); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(c.c), 3);
-    im.computeBoundingSphere(); im.castShadow = shadow; im.receiveShadow = false; im.matrixAutoUpdate = false; im.name = name; this.meshes.push(im); return im;
+  /** plant shapes nobody used still belong to us */
+  own(g: THREE.BufferGeometry) { this.geos.push(g); }
+  /** lighter dressing while two views are drawn per frame */
+  setDuel(on: boolean) {
+    const { spec, mats, lod } = this; lod.duel = on; mats.u.uNear.value = spec.treeNear * (on ? DUEL_NEAR : 1);
+    for (const t of this.thin) t.g.instanceCount = on ? t.duel : t.n;
+    for (const c of this.casters) c.castShadow = !on;
+    for (const t of this.trees) { t.f.n = on ? t.duel : t.full; if (t.tall) { t.f.far = mats.u.uNear.value; t.f.shadowR = on ? 50 : 80; } }
   }
-  private cardGeo(c: { pos: number[]; spr: number[]; tin: number[] }): THREE.InstancedBufferGeometry {
+  private cardGeo(c: { pos: number[]; spr: number[]; tin: number[] }, duel: number, o = order(c.pos.length / 4, 5)): THREE.InstancedBufferGeometry {
     const g = new THREE.InstancedBufferGeometry(), n = c.pos.length / 4;
     g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
     g.setIndex([0, 1, 2, 0, 2, 3]);
-    g.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(c.pos), 4)); g.setAttribute('aSpr', new THREE.InstancedBufferAttribute(new Float32Array(c.spr), 4)); g.setAttribute('aTin', new THREE.InstancedBufferAttribute(new Float32Array(c.tin), 4));
-    g.instanceCount = n;
+    g.setAttribute('aPos', new THREE.InstancedBufferAttribute(sorted(c.pos, 4, o), 4)); g.setAttribute('aSpr', new THREE.InstancedBufferAttribute(sorted(c.spr, 4, o), 4)); g.setAttribute('aTin', new THREE.InstancedBufferAttribute(sorted(c.tin, 4, o), 4));
+    g.instanceCount = n; this.thin.push({ g, n, duel: Math.round(n * duel) });
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (let i = 0; i < n; i++) { const x = c.pos[i * 4], y = c.pos[i * 4 + 1], z = c.pos[i * 4 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 20);
@@ -262,7 +283,8 @@ export class Stage {
   }
   dispose() {
     for (const m of this.meshes) if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose();
+    for (const f of this.lod.fields) f.dispose();
     for (const g of this.geos) g.dispose();
-    this.group.clear(); this.lod.clear();
+    this.group.clear(); this.lod.clear(); this.lod.forget();
   }
 }

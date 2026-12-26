@@ -394,7 +394,7 @@ export class RaceDriver implements AiDriver {
       this.peekTo = this.mood === 'chase' && this.target >= 0 ? toIn * lerp(0.35, 1.5, st.bold) : 0;
     }
     if (this.mood !== 'chase') this.peekTo = 0;
-    this.peek = approach(this.peek, this.peekTo * (load > 0.3 || toBrake < u * 0.6 ? 0.15 : 1), 2.2 * dt); // only on the straights: off the line a corner is slow
+    this.peek = approach(this.peek, this.peekTo * (load > 0.3 || toBrake < u * 0.6 ? 0.4 : 1), 2.2 * dt); // only on the straights: off the line a corner is slow
     let D = this.lane(iL, this.w) + this.e + this.peek;
     let slipOff = 0;
     if (this.slip === 'wide' && this.slipOn) slipOff = this.slipSide * this.slipAmt * Math.sin(Math.PI * clamp01(1 - this.slipT / 1.7));
@@ -447,18 +447,22 @@ export class RaceDriver implements AiDriver {
       }
       const goal = clamp(D, lo, hi), reach = 5.2 * Math.max(0, tt - 0.2); // a car does not step sideways at once
       const dMe = c.d + clamp(goal + (mineThere - this.lane(iL, this.w)) - c.d, -reach, reach);
-      const sweep = gb < u * 0.16 && Math.sign(dl) === Math.sign(odv - f.dv[this.id]) && Math.abs(dl) > 0.8;
+      // are they about to turn across my nose? Judged by how they move now and by where they are going to be in half a second
+      const meT = c.d + f.dv[this.id] * 0.5, across = gb < 1.5 + u * 0.09 && Math.abs(dl) > 0.8 && Math.abs(meT - f.dAt(j, 0.5)) < CAR_WID + 0.45;
+      const sweep = across || (gb < u * 0.16 && Math.sign(dl) === Math.sign(odv - f.dv[this.id]) && Math.abs(dl) > 0.8);
       const angle = 2.4 * Math.min(0.4, Math.abs(Math.sin(c.relYaw - o.relYaw)));
       if (Math.abs(dMe - odThen) < CAR_WID + 0.14 + 0.3 * load + angle + clamp((u - o.u) * 0.05, 0, 0.7) + (human ? 0.15 : 0) || (gb < 2 && gap < 0.12 + 0.3 * load)
         // they are sweeping across my nose toward the apex: that corner is gone, back out now
-        || (gb < u * 0.16 + Math.max(0, u - o.u) * 0.4 && Math.abs(dl + (f.dv[this.id] - odv) * 0.45) < CAR_WID + 0.5 + angle)) {
+        || (gb < u * 0.16 + Math.max(0, u - o.u) * 0.4 && Math.abs(dl + (f.dv[this.id] - odv) * 0.45) < CAR_WID + 0.5 + angle) || across) {
         // follow: the car ahead will brake for its corner a moment before I do
         // (every margin here is bounded: ten cars each a little slower than the next would add up to a traffic jam)
         const m0 = 0.9 * st.tuck + (early ? 1.5 * clamp01(u / 45) : 0) + 0.035 * u * (human ? 1.25 : 1) * lerp(0.35 * st.tuck, 0.95, load);
         // both cars can brake equally hard, so in a braking zone the gap may shrink with the speed: no artificial distance there
         // flat out on a straight the tow may pull me right up to their gearbox: that is what the slingshot is made of
-        const run = load < 0.3 && toBrake > u, stopping = o.ax < -9, vo = Math.max(0, o.u + Math.min(0, o.ax) * 0.1), room = gb - m0 - (sweep ? 2 : 0);
-        const v = room > 0 ? Math.sqrt(vo * vo + 2 * (slow ? 24 : stopping ? lerp(early ? 18 : 32, 16, load * load) : early ? 12 : run ? 42 : 18) * room) : vo + Math.max(room * 1.2, gb < 0.25 ? -3 : -1.2);
+        const run = load < 0.3 && toBrake > u, stopping = o.ax < -9, vo = Math.max(0, o.u + Math.min(0, o.ax) * (stopping ? 0.18 : 0.1)), room = gb - m0 - (sweep ? 2 : 0);
+        // they are braking about as hard as I can: a big closing speed can not be shed any more once I am close
+        const lim = stopping && room > 0 ? vo + Math.sqrt(9 * room) : 1e9;
+        const v = room > 0 ? Math.min(lim, Math.sqrt(vo * vo + 2 * (slow ? 24 : stopping ? lerp(early ? 18 : 32, 16, load * load) : early ? 12 : run ? 42 : 18) * room)) : vo + Math.max(room * 1.2, across || gb < 0.25 ? -3 : -1.2);
         cap = Math.min(cap, Math.max(v, 0));
         if (gb < 3) close = Math.min(close, gb);
       }
@@ -480,22 +484,22 @@ export class RaceDriver implements AiDriver {
     let g = this.grip * this.zoneGrip * this.lapPush * (1 - 0.12 * c.dirty * share) * (1 - 0.36 * c.wingDamage * share);
     // temperament: the bold find a little extra when there is somebody to catch, the stubborn when somebody is on their tail
     // (it is paid for in mistakes, see rollZone); the gentle ease off instead. Never beyond what the level allows.
-    const hunt = !early && this.near45 && this.target >= 0 ? lerp(-0.02, 0.036, st.bold) : 0, hold = !early && this.threat >= 0 ? lerp(-0.022, 0.032, st.cover) : 0;
+    const hunt = !early && this.near45 && this.target >= 0 ? lerp(-0.02, 0.036, st.bold) : 0, hold = !early && this.threat >= 0 ? lerp(-0.035, 0.055, st.cover) : 0;
     this.fire = damp(this.fire, Math.abs(hunt) > Math.abs(hold) ? hunt : hold, 1.5, dt);
     g = Math.min(g * (1 + this.fire), Math.max(g, this.level.max * this.grip / Math.max(0.01, this.level.grip * st.pace)));
-    if (early) g *= lerp(0.92, 0.975, clamp01(c.driver.traits.attack * 1.3 - 0.4));
+    if (early) g *= lerp(0.895, 0.96, clamp01(c.driver.traits.attack * 1.3 - 0.4));
     const off = Math.abs(c.d - track.line[i0]);
     if (off > 1.3 && wx.wet > 0.01) g *= lerp(1, this.offGrip, smoothstep(1.3, 3.6, off));
     const diving = this.near45 && this.w * L.zones[zone].dir >= 0.95 && (this.mood === 'attack' || this.mood === 'beside') ? st.lateBrake * (early ? 0.2 : 1)
       // having shut the door, a hard defender also brakes a little later than is comfortable
-      : this.covered === zone && this.w * L.zones[zone].dir > 0.4 ? 4.5 * st.cover : 0;
+      : this.covered === zone && this.w * L.zones[zone].dir > 0.4 ? 2 * st.cover : 0;
     // later on the brakes, then harder: the extra metres are gone again by the apex
     const zn = L.zones[zone], spare = clamp01((u - zn.vOut) / (0.5 * (zn.vIn - zn.vOut) + 1));
     this.lateNow = approach(this.lateNow, diving * spare, (diving * spare < this.lateNow ? 40 : 14) * dt);
     const iv = track.idx(c.s + u * 0.06 - this.zoneLate - this.lateNow);
     let v = L.speed(iv, this.wS, g);
     // somebody has the inside and I am not the fighting kind: let them have it
-    if (half !== 0 && beaten && st.cover < 0.35 && toBrake < u * 1.8) v *= lerp(half === L.zones[zone].dir ? 0.965 : 0.93, 1, st.cover / 0.35);
+    if (half !== 0 && beaten && st.cover < 0.3 && toBrake < u * 1.8) v *= lerp(half === L.zones[zone].dir ? 0.95 : 0.91, 1, st.cover / 0.3);
     // two abreast: the corner is tighter on my half of the road than on the line I was going to take
     if (half !== 0 && this.wS * half < 0.9) v = Math.min(v, lerp(v, L.speed(iv, half, g), beaten ? lerp(0.95, 0.7, st.cover) : 0.85));
     // running wide of the intended path: back out of it a little
@@ -517,7 +521,7 @@ export class RaceDriver implements AiDriver {
       if (close < 2 && x < -0.5) ped = Math.min(ped, -clamp(-x * (0.65 - 0.2 * close), 0, 0.9));
     }
     // the easy-going do not drag-race a car that is already alongside
-    if (beaten && half !== 0 && !early && st.cover < 0.35) ped = Math.min(ped, lerp(0.84, 1, st.cover / 0.35));
+    if (beaten && half !== 0 && !early && st.cover < 0.3) ped = Math.min(ped, lerp(0.72, 1, st.cover / 0.3));
     ctl.throttle = Math.min(this.level.power, Math.max(0, ped)); ctl.brake = Math.max(0, -ped); ctl.shift = 0;
     if (loose) ctl.throttle = Math.min(ctl.throttle, 0.55);
     this.runMistake(dt, u, ped, load);

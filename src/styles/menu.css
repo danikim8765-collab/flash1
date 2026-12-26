@@ -187,7 +187,7 @@
 .medal__t { font: 700 1.1rem/1 var(--lat); }
 .medal__k { color: var(--mute); }
 .medal.on .medal__k, .medal--me .medal__k { color: var(--flash); }
-.medal--me { grid-template-columns: 1.1rem 5rem 1fr auto; }
+.setup--tt .medal { grid-template-columns: 1.1rem 6.6rem 1fr auto; }
 .medal--me .medal__lamp { box-shadow: none; }
 .medal--me .medal__t { font-size: 1.25rem; font-weight: 800; font-family: var(--lat); }
 .medal__need { color: var(--yellow); font: 700 1rem/1 var(--lat); }
@@ -205,7 +205,7 @@
 .dside__flds .fld { grid-template-columns: 3.4rem 1fr; }
 .dkeys { display: grid; gap: .5rem; margin-top: 1.5rem; padding-left: .2rem; }
 .dkeys__r { display: grid; grid-template-columns: 9.2rem 1fr; align-items: center; font-weight: 600; font-size: 1.05rem; }
-.dkeys__k { display: inline-flex; gap: .3rem; }
+.dkeys__k { display: inline-flex; align-items: center; gap: .3rem; } .dkeys__or { font-size: .88rem; color: var(--mute); }
 .duel__mid { position: absolute; left: 50%; top: 7rem; width: 22rem; transform: translateX(-50%); display: grid; gap: .8rem; }
 .duel__map { position: relative; height: 9rem; padding: .8rem; background: var(--field); }
 .duel__map .poster__svg { display: block; height: 5.8rem; }
@@ -320,7 +320,7 @@
 .pod__block { position: relative; width: 100%; background: var(--team); color: var(--ink); } .pod--1 .pod__block { height: 11.5rem; } .pod--2 .pod__block { height: 8.4rem; } .pod--3 .pod__block { height: 6.2rem; }
 .pod__no { position: absolute; left: .7rem; top: .8rem; font: 900 4.6rem/.74 var(--lat); font-stretch: 125%; letter-spacing: -.06em; } .pod.me .pod__code { color: var(--gold); }
 .podium--duel { grid-template-columns: 1fr 1fr; } .podium--duel .pod__name { max-width: none; font-size: 1.15rem; } .podium--duel .pod__no { font-size: 5.6rem; }
-.res__acts { display: flex; gap: 2px; margin-top: 1.6rem; } .res__acts .btn--go { width: auto; flex: 1; font-size: 1.35rem; } .res__acts .btn { padding: 0 1.2rem; } .res--season .res__acts { margin-top: auto; } .res--season .res__acts .btn { height: 4rem; }
+.res__acts { display: flex; gap: 2px; margin-top: 1.6rem; } .res__acts .btn--go { width: auto; flex: 1; font-size: 1.35rem; } .res__acts .btn { padding: 0 1.2rem; } .res--season .res__acts, .res--season .hub__tyre { margin-top: auto; } .res--season .hub__tyre + .res__acts { margin-top: 1rem; } .res--season .res__acts .btn { height: 4rem; }
 .rtab { position: absolute; right: 4rem; top: 2.6rem; width: 42rem; display: grid; gap: 1px; }
 .rtab__r { display: grid; grid-template-columns: 1.9rem 2.6rem .3rem 3.1rem 1fr 5rem 5.8rem 6.2rem 2.6rem; align-items: center; gap: .6rem; height: 1.8rem; padding-right: .8rem; background: var(--ink2); font: 600 1rem/1 var(--lat); animation: inr .26s var(--out) both; }
 .rtab--nopts .rtab__r { grid-template-columns: 1.9rem 2.6rem .3rem 3.1rem 1fr 5rem 5.8rem 6.6rem; }

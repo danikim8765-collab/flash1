@@ -5,7 +5,7 @@ import { PLAYER_ASSISTS } from './vehicle';
 export const wearForLaps = (laps: number) => 0.58 * (14 / Math.max(3, laps));
 
 export function defaultPlayer(slot = 0): PlayerConfig {
-  return { name: slot ? '플레이어 2' : '플레이어', code: slot ? 'PL2' : 'YOU', teamId: slot ? 'vantor' : 'mirae', seat: 0, assists: { ...PLAYER_ASSISTS }, compound: 'S' };
+  return { name: slot ? '플레이어 2' : '플레이어', code: slot ? 'PL2' : 'YOU', teamId: slot ? 'valdren' : 'mirae', seat: 0, assists: { ...PLAYER_ASSISTS }, compound: 'S' };
 }
 export function makeRaceConfig(o: Partial<RaceConfig> & { circuitId: string }): RaceConfig {
   const laps = o.laps ?? 5;

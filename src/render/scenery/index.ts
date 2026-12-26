@@ -70,7 +70,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   if (tier !== 'low') for (const c of track.corners) for (const side of [1, -1] as const) if (!site.pitSide(c.s1, side, 30)) standing(st, edges[side], c.s1 + 20, 70, track.def.street ? 1.0 : 2.8, track.def.street ? 0.5 : 0.35);
   await pause(0.85);
   const crowdTex = mats.own(crowdTexture(theme));
-  if (plants) mats.own(plants.texture);
+  if (plants) { mats.own(plants.texture); for (const k of Object.values(plants.kinds)) st.own(k.geo); }
   await st.finish(step, plants?.texture ?? null, plants?.tuft ?? null, crowdTex, CROWD_FRAME, track.def.night || theme === 'desert');
   const flyer = tier === 'low' ? null : new Flyer(st, theme === 'city');
   if (flyer) { st.group.add(flyer.mesh); flyer.update(0); }
@@ -88,6 +88,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
     update(_dt: number, time: number, weather: WeatherState) { mats.update(time, weather); flyer?.update(time); for (let i = 0; i < st.ticks.length; i++) st.ticks[i](time); },
     setLights(n: number) { lit.cur = n; mats.u.uLights.value = n; },
     setFlag(s) { mats.u.uFlag.value = s === 'none' ? 0 : s === 'yellow' ? 1 : 2; mats.u.uExcite.value = s === 'chequered' ? 0.75 : 0.35; },
+    setDuel(on: boolean) { st.setDuel(on); },
     dispose() { st.dispose(); flyer?.geos.forEach((g) => g.dispose()); mats.dispose(); st.group.removeFromParent(); },
   };
 }

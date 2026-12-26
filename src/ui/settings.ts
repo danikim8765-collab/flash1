@@ -48,11 +48,11 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
       R(slider(host, { label: '조향 보정', min: 0, max: 1, step: 0.1, get: () => host.settings.assists.steer, set: (v) => { asst({ steer: v }); syncAll(); }, show: pct }), '키보드로 꺾어도 타이어가 버티는 만큼만 바퀴를 돌린다.'),
       R(toggle(host, { label: '잠김 방지 브레이크', get: () => host.settings.assists.abs, set: (v) => { asst({ abs: v }); syncAll(); } }), '끄면 세게 밟을 때 앞바퀴가 잠겨 연기를 낸다.'),
       R(choice(host, { label: '헛바퀴 방지', values: [0, 1, 2] as const, get: () => host.settings.assists.tc, set: (v) => { asst({ tc: v }); syncAll(); }, show: (v) => ['끔', '약하게', '충분히'][v] }), '코너를 나오며 가속할 때 뒤가 도는 것을 막는다.'),
-      R(slider(host, { label: '차체 안정', min: 0, max: 1, step: 0.05, get: () => host.settings.assists.stability, set: (v) => { asst({ stability: v }); syncAll(); }, show: pct }), '높으면 잘 돌지 않고, 낮으면 더 날카롭게 돈다.'),
+      R(slider(host, { label: '차체 안정', min: 0, max: 1, step: 0.05, get: () => host.settings.assists.stability, set: (v) => { asst({ stability: v }); syncAll(); }, show: pct }), '높으면 스핀이 잘 안 나고, 낮으면 더 날카롭게 꺾인다.'),
       R(toggle(host, { label: '자동 변속', get: () => host.settings.assists.autoGear, set: (v) => { asst({ autoGear: v }); syncAll(); } }), '끄면 Q로 내리고 E로 올린다.'),
-      R(toggle(host, { label: '자동 브레이크', get: () => host.settings.assists.autoBrake, set: (v) => { asst({ autoBrake: v }); syncAll(); } }), '코너 앞에서 대신 밟아 준다. 익숙해지면 끄는 쪽이 빠르다.'),
-      R(toggle(host, { label: '자동 DRS', get: () => host.settings.assists.autoDrs, set: (v) => { asst({ autoDrs: v }); syncAll(); } }), '열 수 있는 구간에서 뒷날개를 알아서 연다. 끄면 Space.'),
-      R(choice(host, { label: '주행선 표시', values: ['off', 'corners', 'full'] as const, get: () => host.settings.racingLine, set: (v) => put({ racingLine: v }), show: (v) => ({ off: '끔', corners: '코너만', full: '전체' })[v] }), '트랙 위에 이상적인 길을 그린다. 붉어지면 밟을 때.'),
+      R(toggle(host, { label: '자동 브레이크', get: () => host.settings.assists.autoBrake, set: (v) => { asst({ autoBrake: v }); syncAll(); } }), '코너 앞에서 브레이크를 대신 밟아 준다. 익숙해지면 끄는 쪽이 빠르다.'),
+      R(toggle(host, { label: '자동 DRS', get: () => host.settings.assists.autoDrs, set: (v) => { asst({ autoDrs: v }); syncAll(); } }), '열 수 있는 구간에서 뒷날개를 알아서 연다. 끄면 Space로 연다.'),
+      R(choice(host, { label: '주행선 표시', values: ['off', 'corners', 'full'] as const, get: () => host.settings.racingLine, set: (v) => put({ racingLine: v }), show: (v) => ({ off: '끔', corners: '코너만', full: '전체' })[v] }), '트랙 위에 이상적인 길을 그린다. 붉어지면 브레이크를 밟을 때.'),
       R(choice(host, { label: 'AI 난이도', values: [0, 1, 2, 3] as const, get: () => host.settings.difficulty, set: (v) => put({ difficulty: v }), show: (v) => difficultyName(v) }), () => DIFFICULTY[host.settings.difficulty].note),
     ] },
     { name: '소리', keys: ['master', 'engine', 'sfx', 'ambience', 'music', 'radioVoice'], rows: [
@@ -72,7 +72,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
   const note = el('p', 'note'), body = div('set__rows');
   const say = () => { const n = notes.get(document.activeElement as HTMLElement); note.textContent = n ? (typeof n === 'string' ? n : n()) : ''; };
   let tab = 0;
-  const reset = button('이 묶음을 기본값으로', () => {
+  const reset = button('이 탭을 기본값으로', () => {
     const p: Partial<Settings> = {}; for (const k of groups[tab].keys) (p as Record<string, unknown>)[k] = k === 'assists' ? { ...DEFAULT_SETTINGS.assists } : DEFAULT_SETTINGS[k];
     if (groups[tab].name === 'HUD') { c.profile.tower = 'short'; c.save(); }
     put(p); host.uiSound('toggle'); syncAll();
@@ -83,7 +83,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
     t.go = { right: () => groups[tab].rows[0].el };
     return t;
   });
-  const show = (i: number) => { tab = i; tabs.forEach((t, k) => { t.classList.toggle('sel', k === i); t.setAttribute('aria-selected', String(k === i)); }); body.replaceChildren(...groups[i].rows.map((r) => r.el), reset); groups[i].rows.forEach((r) => r.sync()); };
+  const show = (i: number) => { tab = i; tabs.forEach((t, k) => { t.classList.toggle('sel', k === i); t.setAttribute('aria-selected', String(k === i)); }); body.replaceChildren(...groups[i].rows.map((r) => r.el), reset); groups[i].rows.forEach((r) => r.sync()); say(); };
   groups.forEach((g) => g.rows.forEach((r) => { r.el.go = { ...(r.el.go ?? {}) }; }));
   body.addEventListener('focusin', say); body.addEventListener('click', () => queueMicrotask(say));
 
@@ -118,13 +118,13 @@ const BOARD: K[][] = [
   [['ShiftLeft', 'Shift', 2.25], ['KeyZ', 'Z'], ['KeyX', 'X'], ['KeyC', 'C'], ['KeyV', 'V'], ['KeyB', 'B'], ['KeyN', 'N'], ['KeyM', 'M'], ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['ShiftRight', 'Shift', 2.75]],
   [['ControlLeft', '', 1.25], ['MetaLeft', '', 1.25], ['AltLeft', '', 1.25], ['Space', 'Space', 6.25], ['AltRight', '', 1.25], ['MetaRight', '', 1.25], ['ContextMenu', '', 1.25], ['ControlRight', '', 1.25]],
 ];
-const SOLO_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftLeft: '배터리', ShiftRight: '배터리', Space: 'DRS', KeyP: '피트 요청', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '트랙 복귀', KeyQ: '기어 −', KeyE: '기어 +', KeyH: 'HUD', Escape: '일시정지', Digit1: '소프트', Digit2: '미디엄', Digit3: '하드', Digit4: '인터', Digit5: '웨트' };
-const P1_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ShiftLeft: '배터리', KeyQ: '피트', KeyZ: '타이어', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '복귀' };
+const SOLO_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftLeft: '배터리', ShiftRight: '배터리', KeyF: '배터리', Space: 'DRS', KeyP: '피트 요청', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '트랙 복귀', KeyQ: '기어 −', KeyE: '기어 +', KeyH: 'HUD', Escape: '일시정지', Digit1: '소프트', Digit2: '미디엄', Digit3: '하드', Digit4: '인터', Digit5: '웨트' };
+const P1_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ShiftLeft: '배터리', KeyF: '배터리', KeyQ: '피트', KeyZ: '타이어', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '복귀' };
 const P2_USE: Record<string, string> = { ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftRight: '배터리', Slash: '배터리', Enter: '피트', Period: '타이어', KeyM: '카메라', Comma: '뒤 보기', Backspace: '복귀' };
 
 const HOWTO: Record<'solo' | 'duel' | 'pad', [string, string][]> = {
-  solo: [['출발', '신호등이 모두 꺼진 뒤에 가속을 누른다. 미리 밟고 있으면 헛바퀴로 손해를 본다.'], ['추월', '앞차 뒤에 붙어 바람을 피하고, 직선에서 배터리와 DRS를 함께 쓴다.'], ['피트', 'P로 요청하고 숫자 키로 타이어를 고른다. 피트 레인은 차가 알아서 달린다.']],
-  duel: [['자리', 'P1은 키보드 왼쪽, P2는 오른쪽을 쓴다. 기어와 DRS는 자동.'], ['패드', '게임패드를 하나 꽂으면 P2가 쓰고, 두 개를 꽂으면 순서대로 나눈다.'], ['멈춤', 'Esc는 두 사람 모두 멈춘다.']],
+  solo: [['출발', '신호등이 모두 꺼진 뒤에 가속을 누른다. 미리 밟고 있으면 헛바퀴로 손해를 본다.'], ['추월', '앞차 뒤에 붙어 바람을 피하고, 직선에서 배터리(Shift 또는 F)와 DRS를 함께 쓴다.'], ['피트', 'P로 요청하고 숫자 키로 타이어를 고른다. 피트 레인은 차가 알아서 달린다.']],
+  duel: [['자리', 'P1은 키보드 왼쪽, P2는 오른쪽을 쓴다. 기어와 DRS는 자동.'], ['패드', '게임패드를 하나 꽂으면 P2가 쓰고, 두 개를 꽂으면 순서대로 나눈다.'], ['멈춤', 'Esc를 누르면 두 사람 모두 멈춘다.']],
   pad: [['조향', '왼쪽 스틱. 살짝 기울인 만큼만 꺾인다.'], ['페달', '오른쪽 트리거가 가속, 왼쪽 트리거가 브레이크. 반만 당겨도 된다.'], ['연결', '게임패드의 아무 버튼이나 한 번 누르면 인식한다.']],
 };
 

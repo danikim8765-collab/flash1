@@ -56,9 +56,21 @@ describe('race rules', { timeout: 50000 }, () => {
   it('without a choice the crew prepares the tyre the road needs; a choice is respected', () => {
     const s = race({ laps: 10 }), c = s.playerCar(0)!.st; toGreen(s); run(s, 0.2);
     expect(['S', 'M', 'H']).toContain(c.pit.next);
-    (s.weather as { wetLine: number }).wetLine = 0.95; s.update(1 / 60); const wet = c.pit.next;
+    (s.weather as { wetLine: number }).wetLine = 0.95; run(s, 0.6); const wet = c.pit.next;
     expect(['I', 'W']).toContain(wet);
     s.requestPit(c.id, true, 'S'); run(s, 0.2); expect(c.pit.next).toBe('S');
+  });
+  it.each([['marea', 58], ['hanbit', 30], ['eisental', 45]])('%s: a stop called %i s before the rain gets a wet-weather tyre, one in the dry does not', (id, ahead) => {
+    const t = new Track(circuitById(id)), me = defaultPlayer();
+    const s = new RaceSession(t, { mode: 'gp', circuitId: id, laps: 6, difficulty: 1, weather: 'dry', cars: 2, grid: 2, seed: 3, tyreWear: wearForLaps(6), damage: true, players: [me] } as RaceConfig);
+    s.beginStart(); toGreen(s); run(s, 1);
+    const c = s.playerCar(0)!.st; expect(['S', 'M', 'H']).toContain(s.adviseTyre(c.id));
+    const now = s.time, k = (s.weather as unknown as { keys: { t: number; rain: number }[] }).keys;
+    k.splice(0, k.length, { t: 0, rain: 0 }, { t: now + ahead, rain: 0 }, { t: now + ahead + 26, rain: 0.5 }, { t: now + ahead + 60, rain: 0.8 }, { t: now + 900, rain: 0.8 });
+    // the car is half a lap from the pits when the driver calls it
+    const v = s.playerCar(0)!, at = t.pit.s0 - t.length * 0.5; v.place(t, ((at % t.length) + t.length) % t.length, 0, 50); c.lap = 1;
+    s.requestPit(c.id, true); s.update(1 / 60);
+    expect(['I', 'W']).toContain(c.pit.next);
   });
   it('ends although a player never comes home', () => {
     const s = race({ laps: 1 }); toGreen(s);

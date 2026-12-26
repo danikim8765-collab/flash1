@@ -12,8 +12,8 @@ import type { Stage } from './stage';
 const LEGAL = 2.7;
 interface Look { post: string; band: string[]; h: number; w: number; glow: number; bars: [string, string]; stones: string[]; tuft: [number, number, number][]; dense: number }
 const LOOK: Record<ThemeId, Look | null> = {
-  coast: { post: '#f7f5ee', band: ['#d4552f', '#17678a'], h: 0.74, w: 0.15, glow: 0.05, bars: ['#f3eee0', '#d9643c'], stones: ['#cbb894', '#b9a684'], tuft: [[1.05, 1, 0.8], [0.9, 0.95, 0.7], [1.2, 1.05, 0.75]], dense: 1 },
-  forest: { post: '#f4f4f2', band: ['#d1291f'], h: 0.92, w: 0.11, glow: 0.04, bars: ['#eef1ee', '#2f8a5b'], stones: ['#8d9089', '#74786f'], tuft: [[0.9, 1, 0.85], [0.75, 0.9, 0.7], [1.05, 1.1, 0.85]], dense: 1.25 },
+  coast: { post: '#f7f5ee', band: ['#d4552f', '#17678a'], h: 0.74, w: 0.15, glow: 0.05, bars: ['#f3eee0', '#d9643c'], stones: ['#cbb894', '#b9a684'], tuft: [[0.92, 0.9, 0.7], [0.78, 0.84, 0.6], [1.12, 1, 0.72]], dense: 1 },
+  forest: { post: '#f4f4f2', band: ['#d1291f'], h: 0.92, w: 0.11, glow: 0.04, bars: ['#eef1ee', '#2f8a5b'], stones: ['#8d9089', '#74786f'], tuft: [[0.68, 0.78, 0.62], [0.55, 0.68, 0.52], [0.86, 0.9, 0.66]], dense: 1.25 },
   desert: { post: '#e9d7b4', band: ['#ff9a3c'], h: 0.5, w: 0.17, glow: 1.6, bars: ['#f4ead6', '#e0a63c'], stones: ['#a57f5d', '#8f6b4d', '#b89472'], tuft: [[1.05, 0.95, 0.75], [0.8, 0.75, 0.55]], dense: 0.55 },
   city: null,
 };
@@ -48,12 +48,12 @@ function verge(st: Stage, look: Look) {
       g.frame(0, 0, 0).paint(look.bars[q % 2], 0.75, 0, 0, 1).ao(1, 1); if (side > 0) g.quad(...c[0], ...c[3], ...c[2], ...c[1]); else g.quad(...c[0], ...c[1], ...c[2], ...c[3]);
     }
     // ── grass tussocks and stones between the white line and the barrier, thick near the road where they rush by ──
-    const step = (low ? 5.2 : 2.7) / look.dense;
+    const step = (low ? 3.4 : 1.5) / look.dense;
     for (let s = 0; s < L; s += step) for (let row = 0; row < (low ? 1 : 2); row++) {
       const ss = mod(s + rng.range(-1.2, 1.2), L), i = t.idx(ss); if (!grass(i, side) || site.pitSide(ss, side, 24)) { rng.next(); continue; }
       const e = side0(t, i, side), a = t.hw[i] + kerbNear(t, i, side, 4) + 1.5, span = e.wall - 0.8 - a; if (span < 0.6) continue;
       const d = a + (row ? 3 + rng.next() * Math.max(0, span - 3) : Math.min(span, rng.next() * 3.2)); if (d > e.wall - 0.6) continue;
-      t.at(ss, side * d, p); st.tuft(ss, p.x, p.y, p.z, rng.range(0.55, 1.05) * (d > a + 4 ? 1.35 : 1), rng.range(0, 6.28), rng.pick(look.tuft));
+      t.at(ss, side * d, p); st.tuft(p.x, p.y, p.z, (0.38 + 0.62 * rng.next() ** 1.7) * (d > a + 4 ? 1.35 : 1), rng.range(0, 6.28), rng.pick(look.tuft));
     }
     for (let s = 0; s < L; s += low ? 24 : 9) {
       const ss = mod(s + rng.range(-4, 4), L), i = t.idx(ss); if (!grass(i, side) || site.pitSide(ss, side, 24)) continue;

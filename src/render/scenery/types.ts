@@ -27,6 +27,8 @@ export interface Scenery {
   setLights(lit: number): void;
   /** marshal panels */
   setFlag(state: 'none' | 'yellow' | 'chequered'): void;
+  /** split screen: shorter view distances, fewer trees and people. Cheap, may be switched at any time. */
+  setDuel(on: boolean): void;
   dispose(): void;
 }
 
@@ -50,8 +52,8 @@ export interface TierSpec {
   shadows: boolean;
 }
 export const TIERS: Record<QualityTier, TierSpec> = {
-  low: { tier: 'low', density: 0.75, crowd: 0.42, detailFar: 380, fenceFar: 190, treeNear: 55, tuftFar: 38, crowdFar: 260, step: 8, atlas: 1024, pbr: false, shadows: false },
-  medium: { tier: 'medium', density: 0.75, crowd: 0.65, detailFar: 620, fenceFar: 330, treeNear: 110, tuftFar: 60, crowdFar: 480, step: 5, atlas: 2048, pbr: true, shadows: true },
+  low: { tier: 'low', density: 0.75, crowd: 0.42, detailFar: 380, fenceFar: 190, treeNear: 55, tuftFar: 42, crowdFar: 260, step: 8, atlas: 1024, pbr: false, shadows: false },
+  medium: { tier: 'medium', density: 0.75, crowd: 0.65, detailFar: 620, fenceFar: 330, treeNear: 110, tuftFar: 70, crowdFar: 480, step: 5, atlas: 2048, pbr: true, shadows: true },
   high: { tier: 'high', density: 1, crowd: 1, detailFar: 850, fenceFar: 480, treeNear: 170, tuftFar: 85, crowdFar: 750, step: 4, atlas: 2048, pbr: true, shadows: true },
   ultra: { tier: 'ultra', density: 1.25, crowd: 1.25, detailFar: 1200, fenceFar: 700, treeNear: 240, tuftFar: 110, crowdFar: 1200, step: 4, atlas: 4096, pbr: true, shadows: true },
 };

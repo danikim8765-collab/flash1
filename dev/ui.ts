@@ -34,7 +34,7 @@ const host: UIHost = {
   startRace: L('startRace'), resume: () => { L('resume')(); ui.hidePause(); }, restart: L('restart'), quitToMenu: () => { L('quit')(); ui.showMenu(); }, skip: L('skip'), watchReplay: L('replay'), nextSeasonRace: L('nextSeasonRace'),
   showCar: (t, s) => { L('showCar')(t, s); paint(t); }, uiSound: L('snd'), requestPit: L('pit'),
   season: () => ses, newSeason: (p) => { ses = { ...season(0), results: [] }; ses.drivers.forEach((d) => { d.points = 0; d.wins = 0; }); ses.teams.forEach((d) => (d.points = 0)); L('newSeason')(p); },
-  records: (id) => (qs.has('norec') ? null : { best: mapOf(id).ref * 1.07, medal: medalFor(mapOf(id).ref * 1.07, medalTimes(circuitById(id), mapOf(id).ref)), team: 'mirae' }),
+  records: (id, w = 'dry') => (qs.has('norec') ? null : { best: mapOf(id).ref * (w === 'dry' ? 1.07 : 1.21), medal: medalFor(mapOf(id).ref * 1.07, medalTimes(circuitById(id), mapOf(id).ref)), team: 'mirae' }),
   medalTimes: (id) => medalTimes(circuitById(id), mapOf(id).ref),
   perf: () => ({ fps: 58.7, tier: 'medium', scale: 0.85 }),
 };

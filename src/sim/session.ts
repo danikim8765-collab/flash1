@@ -121,6 +121,11 @@ export class RaceSession implements SessionLike {
         const w = this.weather.wetLine, r = this.rng.next();
         v.st.compound = w > 0.68 ? 'W' : w > 0.14 ? 'I' : r < 0.42 ? 'S' : r < 0.86 ? 'M' : 'H';
       }
+      // nobody can see a changeable race's first minutes in the menu: on a wet grid the crew swaps the player's slicks (and the other way round)
+      else if (this.config.weather === 'dynamic') {
+        const best = idealCompound(this.weather.wetLine, 'M'), wetNow = best === 'I' || best === 'W', wetOn = v.st.compound === 'I' || v.st.compound === 'W';
+        if (wetNow !== wetOn || (wetNow && best !== v.st.compound)) { v.st.compound = best; this.startSwap = best; }
+      }
       // the AI's pit wall may overrule the starting tyre, so note it afterwards
       this.drivers.push(v.st.player >= 0 ? null : createAiDriver(this, v));
       v.st.pit.history.push({ lap: 0, compound: v.st.compound });
@@ -165,12 +170,22 @@ export class RaceSession implements SessionLike {
     const p = v.st.pit.phase;
     return v.st.finished || (p !== 'none' && p !== 'requested');
   }
+  /** the tyre for a stop at the next opportunity: judged by the road the car will find half a lap after it, not by the road now */
+  adviseTyre(id: number): Compound {
+    const c = this.cars[id], t = this.track, w = this.weather, ref = t.refLap * 1.1, inLane = c.pit.phase === 'lane' || c.pit.phase === 'box';
+    const toBox = inLane ? 5 : (mod(t.pit.s0 - c.s, t.length) / t.length) * ref + 12;
+    const wet = (w.expectLine(this.time, toBox + 0.3 * ref) + w.expectLine(this.time, toBox + 0.75 * ref)) / 2;
+    const left = (this.config.laps - Math.max(0, c.lap)) / this.config.laps;
+    return idealCompound(wet, left < 0.45 ? 'S' : left < 0.75 ? 'M' : 'H');
+  }
+  private adviseT: number[] = [];
   /** cars whose driver chose the next tyre by hand */
   private picked: boolean[] = [];
   /** toggle / change a pit request */
   requestPit(id: number, on: boolean, compound?: Compound) {
     const p = this.cars[id].pit;
     if (compound) { p.next = compound; this.picked[id] = true; }
+    else if (on && this.cars[id].player >= 0 && !this.picked[id]) p.next = this.adviseTyre(id);
     if (p.phase !== 'none' && p.phase !== 'requested') return;
     const was = p.phase === 'requested', last = this.config.mode !== 'timetrial' && this.cars[id].lap >= this.config.laps - 1;
     if (last) on = false;
@@ -335,10 +350,12 @@ export class RaceSession implements SessionLike {
   // ───────────────────────── pit lane
   private pitLogic(v: Vehicle, dt: number) {
     const c = v.st, p = c.pit, t = this.track, L = t.length, pl = t.pit;
-    if (c.player >= 0 && !this.picked[c.id] && (p.phase === 'none' || p.phase === 'requested')) {
-      // until the driver picks a tyre, the crew has the sensible one ready: P alone must never fit slicks in the rain
-      const left = (this.config.laps - Math.max(0, c.lap)) / this.config.laps;
-      p.next = idealCompound(this.weather.wetLine, left < 0.45 ? 'S' : left < 0.75 ? 'M' : 'H');
+    if (c.player >= 0 && !this.picked[c.id] && !c.finished && this.config.mode !== 'timetrial' && (p.phase === 'none' || p.phase === 'requested' || p.phase === 'entry' || p.phase === 'lane')
+      && (this.adviseT[c.id] = (this.adviseT[c.id] ?? 0) - dt) <= 0) {
+      this.adviseT[c.id] = 0.5;
+      // until the driver picks a tyre, the crew has the sensible one ready: P alone must never fit slicks just before the rain
+      const best = this.adviseTyre(c.id);
+      if (best !== p.next) { p.next = best; if (p.phase !== 'none') this.events.emit('pitRequest', { car: c.id, on: true, compound: best }); }
     }
     if (p.phase === 'none') return;
     if (p.phase === 'requested' && c.finished) { p.phase = 'none'; return; }
@@ -516,6 +533,8 @@ export class RaceSession implements SessionLike {
     this.updateStandings(0);
     this.classified = true;
   }
+  /** the crew changed the player's starting tyre to suit a grid nobody could foresee */
+  startSwap: Compound | null = null;
   /** the result is final: cars still rolling in no longer change it */
   private classified = false;
 

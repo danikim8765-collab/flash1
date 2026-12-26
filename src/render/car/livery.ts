@@ -122,7 +122,7 @@ function hardware(P: Painter, ink: string, o: { louvre?: string } = {}) {
 const FL = { primary: '#ff2a2a', secondary: '#ffffff', accent: '#ff2a2a' };
 function series(P: Painter, ink: string, red = '#ff2a2a') {
   P.rearEnd((p) => { p.logo('series', -1.98, .355, .055, { primary: red, secondary: ink, accent: ink }); p.text('FLASH ONE', -2.03, .355, .024, { color: ink, align: 'nose', weight: 800, italic: true }); });
-  P.halo((p) => { if (p.name) p.text('FLASH ONE WORLD CHAMPIONSHIP', .55, .5, .10, { color: ink, weight: 700, maxW: .5 }); });
+  P.halo((p) => { if (p.name) p.text('FLASH ONE RACING SERIES', .55, .5, .10, { color: ink, weight: 700, maxW: .5 }); });
 }
 
 function rng(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -134,8 +134,8 @@ const FLANK = .60;
 // ───────────────────────── the ten designs ─────────────────────────
 type Design = (P: Painter, t: TeamDef) => void;
 
-/** VANTOR — measured: one dead-straight datum line, a ruler, and a V blade cut across the car */
-const vantor: Design = (P, t) => {
+/** VALDREN — measured: one dead-straight datum line, a ruler, and a V blade cut across the car */
+const valdren: Design = (P, t) => {
   const B = t.primary, W = t.secondary, O = t.accent, D = '#0a1e8f';
   P.swatches({ halo: W, suit: B, glove: W, camB: O });
   P.mono((p) => {
@@ -154,8 +154,8 @@ const vantor: Design = (P, t) => {
     p.poly(W, [[-.62, -.4], [-.98, -.4], [-1.36, .7], [-1.0, .7]]);
     p.poly(D, [[-1.04, -.4], [-2.2, -.4], [-2.2, .7], [-1.42, .7]]);
     p.poly(O, [[-.98, -.4], [-1.04, -.4], [-1.42, .7], [-1.36, .7]]);
-    p.text('VANTOR', -.52, .20, .10, { color: W, weight: 900, italic: true, maxW: .5 });
-    p.logo('vantor', -1.10, .15, .22, { primary: B, secondary: W, accent: O });
+    p.text('VALDREN', -.52, .20, .10, { color: W, weight: 900, italic: true, maxW: .5 });
+    p.logo('valdren', -1.10, .15, .22, { primary: B, secondary: W, accent: O });
   });
   P.pod((p) => {
     p.all(B);
@@ -164,10 +164,10 @@ const vantor: Design = (P, t) => {
     p.text(t.sponsors[1], .14, .24, .075, { color: W, weight: 800, stretch: 1.1 });
     p.text(t.sponsors[2], -.93, .22, .06, { color: W, weight: 800, rot: 0 });
   });
-  P.wing((p) => { p.all(B); p.rect2(W, -1, 1, 2.72, 3); for (const s of [1, -1]) { p.poly(O, [[s * .97, 2.3], [s * .80, 2.3], [s * .72, 3], [s * .97, 3]]); p.text('VANTOR', s * .48, 2.80, .062, { color: B, weight: 900, italic: true }); } });
+  P.wing((p) => { p.all(B); p.rect2(W, -1, 1, 2.72, 3); for (const s of [1, -1]) { p.poly(O, [[s * .97, 2.3], [s * .80, 2.3], [s * .72, 3], [s * .97, 3]]); p.text('VALDREN', s * .48, 2.80, .062, { color: B, weight: 900, italic: true }); } });
   P.rearFront((p) => { p.all(B); p.rect2(W, -1, 1, .2, .5); p.text(t.sponsors[1], 0, .31, .09, { color: B, weight: 900 }); });
-  P.rearBack((p) => { p.all(W); p.rect2(B, -1, 1, .205, .5); p.rect2(O, -1, 1, .19, .205); p.text('VANTOR', 0, .095, .115, { color: B, weight: 900, italic: true, stretch: 1.25 }); p.text(t.sponsors[0], 0, .31, .07, { color: W, weight: 800 }); });
-  P.rearEnd((p) => { p.all(B); p.poly(W, [[-1.6, 1.1], [-2.05, 1.1], [-2.4, .2], [-1.95, .2]]); p.poly(O, [[-2.05, 1.1], [-2.085, 1.1], [-2.435, .2], [-2.4, .2]]); p.logo('vantor', -2.08, .72, .19, { primary: B, secondary: W, accent: O }); });
+  P.rearBack((p) => { p.all(W); p.rect2(B, -1, 1, .205, .5); p.rect2(O, -1, 1, .19, .205); p.text('VALDREN', 0, .095, .115, { color: B, weight: 900, italic: true, stretch: 1.25 }); p.text(t.sponsors[0], 0, .31, .07, { color: W, weight: 800 }); });
+  P.rearEnd((p) => { p.all(B); p.poly(W, [[-1.6, 1.1], [-2.05, 1.1], [-2.4, .2], [-1.95, .2]]); p.poly(O, [[-2.05, 1.1], [-2.085, 1.1], [-2.435, .2], [-2.4, .2]]); p.logo('valdren', -2.08, .72, .19, { primary: B, secondary: W, accent: O }); });
   P.frontEnd((p) => { p.all(W); p.poly(B, [[2.62, .4], [2.2, .4], [2.2, 0], [2.52, 0]]); });
   P.halo((p) => { p.all(B); });
   series(P, W, W);
@@ -468,7 +468,7 @@ const zuri: Design = (P, t) => {
   P.numbers({ color: C, z: 2.28 }, { color: G });
 };
 
-const DESIGNS: Record<string, Design> = { vantor, solveig, aurelio, mirae, noctis, kestrel, tidewater, ravenne, graphen, zuri };
+const DESIGNS: Record<string, Design> = { valdren, solveig, aurelio, mirae, noctis, kestrel, tidewater, ravenne, graphen, zuri };
 
 /** roughness, metalness, clearcoat per paint finish */
 export const FINISH: Record<TeamDef['finish'], [number, number, number]> = { gloss: [.26, .0, 1], matte: [.50, .12, .12], metallic: [.32, .62, 1] };
@@ -493,7 +493,7 @@ function helmet(P: Painter, s: 0 | 1, d: DriverDef, t: TeamDef) {
 export function paintTeam(c: CanvasRenderingContext2D, size: number, t: TeamDef, drivers: DriverDef[]) {
   c.save(); c.fillStyle = t.primary; c.fillRect(0, 0, size, size);
   const P = new Painter(c, size, t, drivers);
-  (DESIGNS[t.id] ?? vantor)(P, t);
+  (DESIGNS[t.id] ?? valdren)(P, t);
   hardware(P, t.secondary);
   helmet(P, 0, drivers[0] ?? t.drivers[0], t); helmet(P, 1, drivers[1] ?? t.drivers[1], t);
   c.restore();

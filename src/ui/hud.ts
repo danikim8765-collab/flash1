@@ -13,7 +13,7 @@ import { Bar, Cls, Flag, Sty, Txt, div, el, lamps, raw, replay, setLamps, span }
 import { ICON, skyIcon, type IconName } from './icons';
 import { MiniMap } from './minimap';
 import { cap, teamLogo, teamVar } from './parts';
-import { COMPOUND_LIST, CROSS_INTER, CROSS_WET, MEDAL_NAME, gapText, josa, kmh, signed, skyName, treadOf, wantedTread } from './text';
+import { COMPOUND_LIST, CROSS_INTER, CROSS_WET, EXACT, MEDAL_NAME, gapText, josa, kmh, signed, skyName, skyNext, treadOf, wantedTread } from './text';
 import { Tower } from './tower';
 import type { Profile } from './profile';
 
@@ -139,12 +139,11 @@ class Sky {
     if (k !== this.ikey) { this.ikey = k; this.ico.innerHTML = ICON[k]; }
     this.name.set(skyName(w, night));
     const rainy = w.forecast.some((q) => q > 0.05);
-    const t = isFinite(w.nextChange) ? (w.nextChange >= 60 ? `${Math.floor(w.nextChange / 60)}:${String(Math.floor(w.nextChange % 60)).padStart(2, '0')}` : `${Math.max(0, Math.round(w.nextChange / 5) * 5)}초`) : '';
-    this.when.set(w.nextKind === 'rain' ? `비까지 ${t}` : w.nextKind === 'dry' ? `그칠 때까지 ${t}` : w.rain > 0.05 ? '계속 내림' : '비 소식 없음');
+    this.when.set(skyNext(w));
     for (let i = 0; i < 7; i++) this.bars[i].set(i === 0 ? w.rain : w.forecast[i] ?? 0);
     this.more.set(rainy || w.wetLine > 0.03 || w.wet > 0.06 || w.rain > 0.03);
     const q = Math.round(w.wetLine * 100); this.wet.set(`translateX(${q}%)`); this.pct.set(`${q}%`);
-    const want = wantedTread(w.wetLine); this.want.set(want === 'slick' ? '슬릭' : want === 'I' ? '인터' : '웨트'); this.road.set('w-' + want);
+    const want = wantedTread(w.wetLine); this.want.set(want === 'slick' ? '마른 노면용' : want === 'I' ? '인터' : '웨트'); this.road.set('w-' + want);
   }
 }
 
@@ -185,7 +184,7 @@ class Tyres {
     const want = wantedTread(w.wetLine), wrong = treadOf(c.compound) !== want, left = s.config.laps - Math.max(0, c.lap);
     // slicks: match life to what is left of the race
     const frac = left / s.config.laps;
-    this.recommended = want === 'I' ? 'I' : want === 'W' ? 'W' : frac < 0.45 ? 'S' : frac < 0.75 ? 'M' : 'H';
+    this.recommended = s.adviseTyre?.(c.id) ?? (want === 'I' ? 'I' : want === 'W' ? 'W' : frac < 0.45 ? 'S' : frac < 0.75 ? 'M' : 'H');
     const limit = worst > 0.78, racing = s.phase !== 'finished' && !c.finished && !c.retired;
     this.state.set(!racing ? '' : limit ? 'crit' : wrong || worst > 0.6 ? 'warn' : '');
     // the topic, in full, in short, and whether it deserves the big panel
@@ -248,7 +247,7 @@ export class HudView {
     this.lightL = el('div', 'lts__l', ...[0, 1, 2, 3, 4].map(() => span('lts__pod', el('i')))); this.lights = div('lts', this.lightL);
     this.flagT = new Txt(div('flg')); this.flag = this.flagT.el; this.flagOn = new Flag(this.flag, 'on');
     this.stopT = new Txt(span('stp__t')); this.stopS = new Txt(span('stp__s')); this.stopL = lamps(4, 'stp__l'); this.stop = teamVar(div('stp', teamLogo(car.team, undefined, 'stp__logo'), this.stopS.el, this.stopL, this.stopT.el), car.team.id); this.stopOn = new Flag(this.stop, 'on');
-    const wrong = div('wrong', raw(ICON.uturn, 'wrong__i'), span('', '반대 방향')), hint = div('hintr', cap(s.config.mode === 'duel' ? (slot ? '←' : 'R') : 'R'), span('', '트랙으로 복귀'));
+    const wrong = div('wrong', raw(ICON.uturn, 'wrong__i'), span('', '반대 방향')), hint = div('hintr', cap(slot ? 'Backspace' : 'R', !!slot), span('', '트랙으로 복귀'));
     this.wrong = new Flag(wrong, 'on'); this.hint = new Flag(hint, 'on');
     if (tt) { const t = new Txt(span('bigd__t')); const b = div('bigd', t.el); this.bigD = { t, c: new Cls(b) }; }
     this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
@@ -282,21 +281,21 @@ export class HudView {
     });
     on('sector', (e) => { if (e.car === me) this.tim.sector(e.sector, e.color); });
     on('lap', (e) => { if (e.car !== me) return; this.tim.lapDone(e.time, !e.valid ? 'void' : e.fastest && s.time > 100 ? 'purple' : e.best ? 'green' : 'yellow', this.now); this.ttp?.lap(e.lap, e.time, e.valid, e.best); });
-    on('fastestLap', (e) => { if (this.tower) this.tower.fastest = e.car; const c = cars[e.car]; N({ id: 'fast', k: 'purple', t: e.car === me ? `내가 가장 빠른 랩` : `${c.driver.code} 가장 빠른 랩`, sub: formatTime(e.time), pr: e.car === me ? 3 : 1, ms: 3.4 }); });
+    on('fastestLap', (e) => { if (this.tower) this.tower.fastest = e.car; const c = cars[e.car]; N({ id: 'fast', k: 'purple', t: e.car === me ? `내가 가장 빠른 랩을 기록` : `${c.driver.code} 가장 빠른 랩`, sub: formatTime(e.time), pr: e.car === me ? 3 : 1, ms: 3.4 }); });
     on('penalty', (e) => { if (e.car === me) N({ id: 'pen', k: 'warn', icon: 'flag', t: `${e.seconds}초 페널티`, sub: e.reason, pr: 5, ms: 4 }); });
-    on('trackLimits', (e) => { if (e.car === me) N({ id: 'lim', k: 'info', t: '트랙 이탈', sub: s.config.mode === 'timetrial' ? '이 랩은 기록되지 않는다' : e.count >= 3 ? '한 번 더면 5초 페널티' : '이 랩은 기록에서 빠진다', lamps: s.config.mode === 'timetrial' ? undefined : [Math.min(4, e.count), 4], pr: 3, ms: 2.8 }); });
+    on('trackLimits', (e) => { if (e.car === me) N({ id: 'lim', k: 'info', t: '트랙 이탈', sub: s.config.mode === 'timetrial' ? '이 랩은 기록되지 않는다' : e.count >= 3 ? '한 번 더 나가면 5초 페널티' : '이 랩은 기록에서 빠진다', lamps: s.config.mode === 'timetrial' ? undefined : [Math.min(4, e.count), 4], pr: 3, ms: 2.8 }); });
     on('overtake', (e) => {
       if (e.car === me) this.passed = cars[e.passed]; else if (e.passed === me) this.passed = cars[e.car];
       else if (e.pos <= 3 && s.time > 25 && !this.l3.busy && !this.split) { const n = e.corner !== null ? s.track.corners.find((q) => q.index === e.corner) : null; this.l3.show(this.now, 4, who(cars[e.car], `${cars[e.passed].driver.code} 추월${n ? `, ${n.number}번 코너` : ''}`, e.pos)); }
     });
-    on('pitEntry', (e) => { if (e.car === me) this.ntc.push({ id: 'pit', k: 'white', icon: 'wrench', t: '피트인', sub: '레인은 자동으로 달린다', pr: 4, ms: 2.6 }, this.now); });
+    on('pitEntry', (e) => { if (e.car === me) this.ntc.push({ id: 'pit', k: 'white', icon: 'wrench', t: '피트인', sub: '피트 레인에서는 차가 알아서 달린다', pr: 4, ms: 2.6 }, this.now); });
     on('pitStop', (e) => { if (e.car === me) { this.stopT.set(e.time.toFixed(2)); this.stopS.set(`${COMPOUNDS[e.compound].nameKo} 장착`); this.stop.classList.add('ok'); } });
     on('pitExit', (e) => { if (e.car === me) { this.stop.classList.remove('ok'); N({ id: 'pit', k: 'white', t: `${e.pos}위로 복귀`, sub: '새 타이어는 한두 코너 뒤에 달아오른다', pr: 4, ms: 3.2 }); this.said = e.pos; } });
     on('weather', (e) => {
       const m: Record<typeof e.kind, Note> = {
-        forecast: { id: 'wx', k: 'rain', icon: 'drizzle', t: e.inSeconds ? `약 ${e.inSeconds >= 55 ? `${Math.round(e.inSeconds / 60)}분` : `${Math.round(e.inSeconds / 10) * 10}초`} 뒤 비` : '비가 온다', sub: '타이어를 정할 시간', pr: 3, ms: 3.6 },
+        forecast: { id: 'wx', k: 'rain', icon: 'drizzle', t: !e.inSeconds ? '비가 온다' : e.inSeconds > EXACT ? '비 예보' : `약 ${Math.max(10, Math.round(e.inSeconds / 10) * 10)}초 뒤 비`, sub: '타이어를 정할 시간', pr: 3, ms: 3.6 },
         start: { id: 'wx', k: 'rain', icon: 'rain', t: '비가 내린다', sub: '주행선이 아직은 버틴다', pr: 3, ms: 3.4 }, heavier: { id: 'wx', k: 'rain', icon: 'storm', t: '빗줄기가 굵어진다', pr: 3 },
-        easing: { id: 'wx', k: 'info', icon: 'drizzle', t: '비가 약해진다', pr: 2 }, stop: { id: 'wx', k: 'info', icon: 'cloud', t: '비가 그쳤다', sub: '달리는 길부터 마른다', pr: 3, ms: 3.2 }, dryline: { id: 'wx', k: 'info', icon: 'sun', t: '마른 길이 생겼다', sub: '슬릭으로 갈아탈 때', pr: 3, ms: 3.4 },
+        easing: { id: 'wx', k: 'info', icon: 'drizzle', t: '비가 약해진다', pr: 2 }, stop: { id: 'wx', k: 'info', icon: 'cloud', t: '비가 그쳤다', sub: '주행선부터 마른다', pr: 3, ms: 3.2 }, dryline: { id: 'wx', k: 'info', icon: 'sun', t: '주행선이 말랐다', sub: '마른 노면용 타이어로 바꿀 때', pr: 3, ms: 3.4 },
       };
       N(m[e.kind]);
     });
@@ -350,10 +349,13 @@ export class HudView {
     if (c.pit.phase === 'box') this.ntc.drop('pit', now);
     const p = c.pit.phase, inPit = p === 'lane' || p === 'box' || p === 'release' || p === 'exit';
     this.stopOn.set(inPit);
-    if (inPit) { if (p === 'lane') { this.stopS.set('피트 레인 80'); this.stopT.set(''); setLamps(this.stopL, 0); } else if (p === 'box') { this.stopS.set(`${COMPOUNDS[c.pit.next].nameKo} 교체 중`); setLamps(this.stopL, Math.min(4, Math.floor((c.pit.t / Math.max(1, c.pit.total)) * 4.6))); } else setLamps(this.stopL, 4); }
-    const back = racing && Math.abs(c.relYaw) > 2 && c.speed > 4 && p === 'none';
+    if (inPit) { if (p === 'lane') { this.stopS.set('피트 레인 시속 80'); this.stopT.set(''); setLamps(this.stopL, 0); } else if (p === 'box') { this.stopS.set(`${josa(COMPOUNDS[c.pit.next].nameKo, '으로', '로')} 교체 중`); setLamps(this.stopL, Math.min(4, Math.floor((c.pit.t / Math.max(1, c.pit.total)) * 4.6))); } else setLamps(this.stopL, 4); }
+    const free = p === 'none' || p === 'requested', back = racing && Math.abs(c.relYaw) > 2 && c.speed > 4 && free;
     this.wrongT = back ? this.wrongT + dt : 0; this.wrong.set(this.wrongT > 0.9);
-    this.stuckT = racing && s.time > 5 && c.speed < 3 && p === 'none' ? this.stuckT + dt : 0; this.hint.set(this.stuckT > 1.6 || this.wrongT > 2.5);
+    this.stuckT = racing && s.time > 5 && c.speed < 3 && free ? this.stuckT + dt : 0;
+    // the same conditions as RaceSession.resetCar: never offer a key that would do nothing
+    const works = racing && free && s.time >= 5 && (c.speed <= 10 || c.offTrack || Math.abs(c.relYaw) >= 1);
+    this.hint.set(works && (this.stuckT > 1.6 || this.wrongT > 2.5));
     if (!racing || s.config.mode === 'timetrial') return;
     // position call-out, once the change has settled
     if (st.pos !== this.said && !inPit) { this.sayT += dt; if (this.sayT > 0.6 && now - this.lastCall > 1.6 && s.time > 3) { const up = st.pos < this.said, o = this.passed; this.callout(st.pos, up, o); this.said = st.pos; this.lastCall = now; this.sayT = 0; this.passed = null; } } else this.sayT = 0;
@@ -381,9 +383,9 @@ export class HudView {
 class TimeTrialPanel {
   readonly el: HTMLElement; private list = div('ttp__laps'); private m: [number, number, number]; private rows: HTMLElement[]; private best = -1;
   constructor(private s: SessionLike, private c: CarState, host: UIHost) {
-    this.m = host.medalTimes(s.track.def.id); const r = host.records(s.track.def.id);
+    this.m = host.medalTimes(s.track.def.id); const wet = s.config.weather !== 'dry', r = host.records(s.track.def.id, s.config.weather);
     this.rows = (['gold', 'silver', 'bronze'] as const).map((k, i) => div('ttp__m ttp__m--' + k, span('medal__lamp'), span('ttp__k', MEDAL_NAME[k]), span('ttp__v', formatTime(this.m[i]))));
-    this.el = div('ttp', div('ttp__h', s.track.def.nameKo), ...this.rows, div('ttp__m ttp__m--me', span('ttp__k', '내 최고'), span('ttp__v', r ? formatTime(r.best) : '없음')), this.list);
+    this.el = div('ttp', div('ttp__h', s.track.def.nameKo), ...this.rows, div('ttp__m ttp__m--me', span('ttp__k', wet ? '젖은 노면 최고' : '내 최고'), span('ttp__v', r ? formatTime(r.best) : '없음')), this.list);
   }
   lap(n: number, t: number, valid: boolean, best: boolean) { const r = div('ttp__l' + (best ? ' best' : '') + (valid ? '' : ' void'), span('ttp__n', String(n)), span('ttp__v', formatTime(t))); this.list.prepend(r); if (best) { for (const q of this.list.children) if (q !== r) q.classList.remove('best'); } while (this.list.children.length > 6) this.list.lastChild!.remove(); }
   update(_now: number) { const b = this.s.laps[this.c.id].best; if (b !== this.best) { this.best = b; this.rows.forEach((r, i) => r.classList.toggle('on', b > 0 && b <= this.m[i])); } }

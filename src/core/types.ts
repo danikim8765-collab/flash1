@@ -269,4 +269,6 @@ export interface SessionLike {
   readonly standings: Standing[]; // sorted by position
   readonly laps: LapInfo[]; // by car id
   readonly lightsLit: number; // 0..5
+  /** the tyre to fit at the next stop, judged by the road that is coming */
+  adviseTyre?(car: number): Compound;
 }

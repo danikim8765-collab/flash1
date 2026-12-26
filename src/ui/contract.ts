@@ -17,13 +17,16 @@ export interface UIHost {
   readonly settings: Settings;
   updateSettings(patch: Partial<Settings>): void;
   startRace(cfg: StartRequest): void;
-  resume(): void; restart(): void; quitToMenu(): void; skip(): void; watchReplay(): void; nextSeasonRace(): void;
+  resume(): void; restart(): void; quitToMenu(): void; skip(): void; watchReplay(): void;
+  /** the compound is for the next round only; without it the season's own player settings count */
+  nextSeasonRace(compound?: Compound): void;
   showCar(teamId: string | null, seat: 0 | 1): void;
   uiSound(kind: UiSound): void;
   requestPit(slot: number, on: boolean, compound?: Compound): void;
   season(): SeasonState | null;
   newSeason(p: PlayerConfig, difficulty: Difficulty, laps: number): void;
-  records(circuitId: string): { best: number; medal: 'gold' | 'silver' | 'bronze' | null; team?: string } | null;
+  /** wet laps are separate records; weather defaults to 'dry' */
+  records(circuitId: string, weather?: WeatherMode): { best: number; medal: 'gold' | 'silver' | 'bronze' | null; team?: string } | null;
   medalTimes(circuitId: string): [number, number, number];
   /** live performance numbers for the settings page */
   perf?(): { fps: number; tier: string; scale: number };

@@ -8,7 +8,7 @@ import { approach, clamp, loopDelta } from '../src/core/math';
 import { trackOf } from './ai-recorder';
 const [, , cid = 'marea', who = 'bressan,dragan,vandermeer,kereama,velloor,diallo,aasen,merriweather', starts = '4', diff = '1'] = process.argv, track = trackOf(cid), L = track.length, rl = raceLines(track), MAX = 150;
 export function duel(id: string, k: number) {
-  const s = new RaceSession(track, makeRaceConfig({ circuitId: cid, cars: 20, laps: 8, seed: 100 + k, difficulty: +diff as any, weather: 'dry', players: [{ ...defaultPlayer(), teamId: 'vantor', seat: 0 }] }));
+  const s = new RaceSession(track, makeRaceConfig({ circuitId: cid, cars: 20, laps: 8, seed: 100 + k, difficulty: +diff as any, weather: 'dry', players: [{ ...defaultPlayer(), teamId: 'valdren', seat: 0 }] }));
   s.beginStart(); while (s.phase !== 'race') s.step(1 / 120);
   for (let q = 0; q < 1800; q++) s.step(1 / 120); // the first-lap caution is over
   const me = s.playerCar(0)!, ai = s.vehicles.find((v) => v.st.driver.id === id)!, drv = s.drivers[ai.st.id] as any;
