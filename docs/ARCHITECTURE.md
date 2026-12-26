@@ -101,8 +101,22 @@ export class AudioEngine {
 export class RaceEngineer { constructor(session: RaceSession, playerSlot: number); update(dt: number): void; } // emits 'radio' events
 ```
 
+## Picture pipeline (`src/render/engine`, medium and up)
+1. **Mirror** (`mirror.ts`): only while the road is wet (`world.wantsMirror`). The scene is drawn once more from below the road plane into a small HDR target with mips; `groundShader.ts` reads it through the ripples. `cam.userData.mirror` marks that camera, `object.userData.noMirror` keeps an object out of it (ground, rain, particles, skids). `ViewLod` draws only near things for it (`mirrorNear`, `mirrorFar`). It fades in with `uWet`, so rain never makes the road jump.
+2. **Scene** into an HDR target with a depth texture.
+3. **Depth passes** (`air.ts`): contact shade (½ res) and either lamp-lit mist at night or sun shafts by day (¼ res), each followed by an exact 4×4 blur that removes the dither.
+4. **Composite** (`post.ts`): lens drops, speed blur, edge AA, contact shade, mist, bloom, filmic contrast in stops around mid grey, split tint, curve, vignette, grain, dither. All numbers per circuit and weather live in `looks.ts` (`mist, shafts, shade, bloomTint, vignette, grain, flood, mirror`): tune there, not in shaders.
+
+Cost switches are in `TierParams`: `mirror` (size), `ao` (taps), `air` (steps); 0 = off, and low has all three off. The mirror follows the dynamic resolution. `Post.prepare()` compiles the depth passes when the tier is set, never during a race.
+
+Light from the street: `lightmaps.ts` bakes lamps and signs into `uAirMap` (linear, top view, with mips). Mist, spray, props, walls and the car paint (`car/material.ts`, `streetUniforms()`) all read that one map, so a new sign lights everything around it by itself.
+
+Surfaces: `scenery/surface.ts` holds brick, concrete, metal and stone (normal, albedo, roughness) in one texture array for the `pbr` tiers. Rooms behind windows and shop shelves are ray-cast in `towers.ts`. Small wall clutter goes through `Stage.propKind()/prop()` (one instanced draw per kind).
+
+Night colours: amber and warm white carry the picture, cyan/red/green are accents. No pink light: it turns the haze pink.
+
 ## Performance budget (integrated GPU, 1080p-ish, "medium", 60 fps)
-≤ 180 draw calls and ≤ 450 k triangles per view with 20 cars; ≤ 1 shadow-casting light; ≤ 60 MB textures; JS ≤ 4 ms/frame. Merge/instance aggressively, chunk long geometry for frustum culling, avoid transparent overdraw, no per-frame material compile. "low" must drop post, shadows and dense props and be ~3× cheaper.
+≤ 180 draw calls and ≤ 450 k triangles per view with 20 cars (≤ 480 k in the wet, mirror included); ≤ 1 shadow-casting light; ≤ 60 MB textures; JS ≤ 4 ms/frame. Merge/instance aggressively, chunk long geometry for frustum culling, avoid transparent overdraw, no per-frame material compile. "low" must drop post, shadows and dense props and be ~3× cheaper.
 Load time to first race ≤ ~4 s of CPU on a laptop; build heavy things in slices (`await` between steps) so the loading bar moves.
 
 ## Working in this repo

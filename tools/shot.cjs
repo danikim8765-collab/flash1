@@ -1,10 +1,10 @@
-// usage: node tools/shot.cjs <url> <out.png> [--w 1280] [--h 720] [--wait ms-after-ready] [--timeout s] [--eval "js"] [--shots "js1;;js2"] 
+// usage: node tools/shot.cjs <url> <out.png> [--w 1280] [--h 720] [--dsf 1] [--wait ms-after-ready] [--timeout s] [--eval "js"] [--shots "js1;;js2"] 
 // Waits for window.__ready === true (or --timeout). Prints console errors. With --shots, evaluates each snippet, waits, and writes out-0.png, out-1.png …
 const { chromium } = require('playwright');
 const a = process.argv.slice(2), opt = (k, d) => { const i = a.indexOf('--' + k); return i < 0 ? d : a[i + 1]; };
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
-  const p = await b.newPage({ viewport: { width: +opt('w', 1280), height: +opt('h', 720) } });
+  const p = await b.newPage({ viewport: { width: +opt('w', 1280), height: +opt('h', 720) }, deviceScaleFactor: +opt('dsf', 1) });
   let errs = 0;
   p.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && /THREE|GL|shader/i.test(m.text())) || a.includes('--log')) { if (errs++ < 40) console.log(`[${m.type()}]`, m.text().slice(0, 1500)); } });
   p.on('pageerror', (e) => console.log('[pageerror]', e.stack || e.message));

@@ -1,10 +1,10 @@
-// Drives the real game page: node tools/play.cjs "<query>" <outPrefix> "<step>;;<step>…" [--w --h --port --wait]
+// Drives the real game page: node tools/play.cjs "<query>" <outPrefix> "<step>;;<step>…" [--w --h --port --wait --dsf]
 // Each step is JS run in the page ("ff(20)" = fast-forward 20 s, "shot" = nothing special). A screenshot follows every step.
 const { chromium } = require('playwright');
 const a = process.argv.slice(2), opt = (k, d) => { const i = a.indexOf('--' + k); return i < 0 ? d : a[i + 1]; };
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
-  const p = await b.newPage({ viewport: { width: +opt('w', 1280), height: +opt('h', 720) } });
+  const p = await b.newPage({ viewport: { width: +opt('w', 1280), height: +opt('h', 720) }, deviceScaleFactor: +opt('dsf', 1) });
   let n = 0; const seen = new Set();
   p.on('console', (m) => { const t = m.text(); if ((m.type() === 'error' || m.type() === 'warning') && !seen.has(t) && n++ < 25) { seen.add(t); console.log(`[${m.type()}]`, t.slice(0, 700)); } });
   p.on('pageerror', (e) => { const k = e.message; if (!seen.has(k) && seen.add(k) && n++ < 25) console.log('[pageerror]', (e.stack || e.message).slice(0, 900)); });

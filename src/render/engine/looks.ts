@@ -96,7 +96,7 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
       zenith: [0.0085, 0.0165, 0.0215], haze: [0.024, 0.033, 0.038], hazeSun: [0.046, 0.041, 0.035],
       sun: [0.34, 0.385, 0.43], cloudLit: [0.029, 0.036, 0.040], cloudShade: [0.0115, 0.0195, 0.0245],
       ground: [0.026, 0.024, 0.023], fogDensity: 0.0015, fogFalloff: 0.006, fogBase: 0,
-      exposure: 1.75, shadowTint: [0.86, 1.0, 1.10], lightTint: [1.05, 1.0, 0.93], saturation: 0.98, contrast: 1.16, bloom: 0.11, bloomTint: [1.0, 0.89, 0.75], vignette: 0.42, grain: 0.022, shade: 0.85, mist: 1.3, shafts: 0, flood: 1.2, mirror: 1.15,
+      exposure: 1.75, shadowTint: [0.86, 1.0, 1.10], lightTint: [1.05, 1.0, 0.93], saturation: 0.98, contrast: 1.16, bloom: 0.11, bloomTint: [1.0, 0.89, 0.75], vignette: 0.42, grain: 0.022, shade: 0.85, mist: 1.02, shafts: 0, flood: 1.2, mirror: 1.15,
     },
   },
 };
