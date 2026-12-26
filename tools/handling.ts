@@ -55,7 +55,7 @@ export function lapBot(t: Track, o: { keys?: boolean; wet?: number; cmp?: Compou
   return { lap: lt, off, hits, beta: (maxBeta * 180) / Math.PI, ay: maxAy / 9.81, br: maxBr / 9.81, top: top * 3.6, wear: wearLap, temp: v.st.temp.map((x) => Math.round(x)), err: errSum / errN };
 }
 const f = (r: ReturnType<typeof lapBot>) => `laps ${r.lap.map((x) => x.toFixed(2)).join(' ')} off ${r.off.toFixed(1)}s hits ${r.hits} beta ${r.beta.toFixed(1)}° lat ${r.ay.toFixed(1)}g brk ${r.br.toFixed(1)}g top ${r.top.toFixed(0)} err ${r.err.toFixed(2)}m temp ${r.temp} wear ${r.wear.map((x) => x.toFixed(2))}`;
-if (process.argv[1].endsWith('handling.ts')) {
+if (process.argv[1]?.endsWith('handling.ts')) {
   for (const c of CIRCUITS) {
     const t = new Track(c);
     console.log(`\n${c.id} L=${t.length.toFixed(0)} ref ${t.refLap.toFixed(2)}`);

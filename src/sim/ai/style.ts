@@ -1,0 +1,73 @@
+import { Rng, clamp, lerp } from '../../core/math';
+import type { Difficulty } from '../../core/types';
+import type { DriverDef } from '../../data/teams';
+
+/** Everything the difficulty setting changes. The cars themselves are identical on every level. */
+export interface Level {
+  /** share of the available grip a perfect driver uses */
+  grip: number;
+  /** how far the throttle opens on straights */
+  power: number;
+  /** scales willingness to attack and defend */
+  craft: number;
+  /** scales the number of mistakes */
+  errors: number;
+  /** seconds added to the reaction at the start */
+  react: number;
+  /** 0..1 how well the battery is used */
+  boost: number;
+}
+export const LEVELS: Record<Difficulty, Level> = {
+  0: { grip: 0.8, power: 0.93, craft: 0.55, errors: 1.35, react: 0.16, boost: 0.25 },
+  1: { grip: 0.885, power: 0.97, craft: 0.8, errors: 1.1, react: 0.07, boost: 0.55 },
+  2: { grip: 0.945, power: 1, craft: 1, errors: 0.9, react: 0.02, boost: 0.85 },
+  3: { grip: 0.985, power: 1, craft: 1.12, errors: 0.7, react: 0, boost: 1 },
+};
+
+/** A driver's traits turned into numbers the race-craft code can use, plus the form of the day. */
+export interface Style {
+  /** multiplies the grip used in corners */
+  pace: number;
+  /** metres braked later than the sensible point when attacking */
+  lateBrake: number;
+  /** overlap (m, distance my centre may be behind the rival's) at which this driver believes the corner is theirs */
+  dive: number;
+  /** lead (m) at which this driver simply closes the door on a car alongside */
+  shut: number;
+  /** air left between the cars when side by side, m */
+  gap: number;
+  /** 0..1 how likely and how fully they cover the inside */
+  cover: number;
+  /** value of a position in metres of progress: drives attack */
+  hunger: number;
+  /** same for losing one: drives defence */
+  pride: number;
+  /** mistakes per braking zone before pressure, tyres and weather */
+  error: number;
+  /** wet-weather confidence, 1 = as in the dry */
+  wet: number;
+  /** repeatability of braking points, 0 = robot */
+  scatter: number;
+  /** preferred deviation from the text-book line, -1..1 of a lane */
+  bias: number;
+}
+
+export function makeStyle(def: DriverDef, level: Level, rng: Rng): Style {
+  const t = def.traits, craft = level.craft;
+  const attack = clamp(t.attack * craft, 0, 1.1), defence = clamp(t.defence * (0.6 + 0.4 * craft), 0, 1.1);
+  const form = rng.gauss() * 0.006;
+  return {
+    pace: 1 + (t.pace - 0.91) * 0.32 + form,
+    lateBrake: lerp(0, 2.6, attack * attack),
+    dive: lerp(0.2, 3.9, attack),
+    shut: lerp(5.6, 2.5, defence * defence),
+    gap: lerp(0.62, 0.3, Math.max(attack, defence) * 0.8),
+    cover: clamp((defence - 0.52) / 0.4, 0, 1),
+    hunger: lerp(2, 11, attack),
+    pride: lerp(1, 7, defence),
+    error: 0.024 * level.errors * Math.pow(1 - t.consistency + 0.012, 1.15),
+    wet: lerp(0.93, 1.012, t.wet),
+    scatter: lerp(0.034, 0.005, Math.pow(t.consistency, 1.5)),
+    bias: rng.range(-0.1, 0.1) * (1.6 - t.consistency),
+  };
+}

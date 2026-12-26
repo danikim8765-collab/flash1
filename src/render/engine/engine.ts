@@ -1,0 +1,273 @@
+/**
+ * World engine: renderer, views, dynamic resolution, post. See shared.ts for fog/uniform notes for material authors.
+ *
+ * Per frame: world.update(...) → engine.render(views, dt).
+ *  medium+  every view renders into its own HDR target (a corner of a fixed-size buffer when dynamic resolution
+ *           scales down), then a small bloom pyramid and ONE composite pass draw it to its rectangle on the canvas.
+ *  low      views render straight to the canvas with the same tone curve.
+ */
+import * as THREE from 'three';
+import type { QualityTier, Settings } from '../../core/types';
+import type { Track } from '../../track/track';
+import { Post, type ViewTarget } from './post';
+import { gpuName, ResolutionGovernor, resolveTier, TIER_PARAMS, type TierParams } from './quality';
+import './shared';
+import { World } from './world';
+
+export { World } from './world';
+export type { WorldUniforms } from './shared';
+export { fogUniforms } from './shared';
+export type { ReflectedLight } from './lightmaps';
+
+export interface ViewSpec {
+  /** the engine sets aspect from rect */
+  camera: THREE.PerspectiveCamera;
+  /** fractions of the canvas, origin top-left */
+  rect: { x: number; y: number; w: number; h: number };
+  /** car id the view follows, -1 none */
+  focusCar: number;
+  /** m/s, drives radial blur / vignette */
+  speed: number;
+  /** 0..1 rain on lens */
+  wetLens: number;
+  /**
+   * Render another scene (showroom) instead of the world. Optional `scene.userData`:
+   * exposure (1), bloom (0.05), saturation (1), contrast (1.04), vignette (0.25).
+   */
+  scene?: THREE.Scene;
+}
+export interface PrepareHook { (camera: THREE.PerspectiveCamera, view: ViewSpec, index: number): void }
+export interface EngineStats { fps: number; frameMs: number; calls: number; triangles: number; scale: number }
+
+export class Engine {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly beforeView = new Set<PrepareHook>();
+  readonly stats: EngineStats = { fps: 60, frameMs: 16.7, calls: 0, triangles: 0, scale: 1 };
+  /** true while the WebGL context is gone; render() is a no-op then */
+  contextLost = false;
+  world: World | null = null;
+  /** set by dev pages to freeze dynamic resolution */
+  lockScale = 0;
+
+  private settings: Settings;
+  private params: TierParams;
+  private post: Post | null = null;
+  private targets: ViewTarget[] = [];
+  private split = 1;
+  private readonly gov = new ResolutionGovernor(1, 60);
+  private readonly size = new THREE.Vector2(1, 1);
+  private pr = 1;
+  private lowScale = 1;
+  private last = 0;
+  private emaMs = 16.7;
+  private time = 0;
+  private loadToken = 0;
+  private readonly tmp = new THREE.Vector3();
+
+  constructor(readonly canvas: HTMLCanvasElement, settings: Settings) {
+    this.settings = { ...settings };
+    // the context decides about canvas anti-aliasing once; only the direct path profits from it
+    const probe = document.createElement('canvas').getContext('webgl2');
+    const first = probe ? resolveTier(settings, probe) : 'low';
+    probe?.getExtension('WEBGL_lose_context')?.loseContext();
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: first === 'low', alpha: false, stencil: false, depth: true, powerPreference: 'high-performance' }));
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.info.autoReset = false;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    r.setClearColor(0x000000, 1);
+    this.params = TIER_PARAMS[first];
+    canvas.addEventListener('webglcontextlost', this.onLost, false);
+    canvas.addEventListener('webglcontextrestored', this.onRestored, false);
+    this.applySettings(settings);
+  }
+
+  get tier(): QualityTier { return this.params.tier; }
+  /** unmasked GPU string, for a settings page or bug report */
+  get gpu(): string { return gpuName(this.renderer.getContext() as WebGL2RenderingContext); }
+
+  private onLost = (e: Event) => { e.preventDefault(); this.contextLost = true; };
+  private onRestored = () => { this.contextLost = false; this.last = 0; this.world?.contextRestored(); this.resize(); };
+
+  applySettings(s: Settings): void {
+    this.settings = { ...s };
+    const p = TIER_PARAMS[resolveTier(s, this.renderer.getContext() as WebGL2RenderingContext)];
+    this.params = s.postfx || !p.post ? p : { ...p, bloom: false };
+    const shadows = s.shadows && p.shadowMap > 0;
+    this.renderer.shadowMap.enabled = shadows;
+    // HDR path: the curve lives in the composite. Direct path: in every material.
+    this.renderer.toneMapping = p.post ? THREE.NoToneMapping : THREE.CustomToneMapping;
+    if (p.post) { if (!this.post) this.post = new Post(p.fxaa); else this.post.setEdgeAA(p.fxaa); }
+    else if (this.post) { this.dropTargets(); this.post.dispose(); this.post = null; }
+    this.world?.applyShadow(this.shadowParams(), shadows);
+    this.gov.configure(Math.min(1, Math.max(0.5, s.renderScale)), s.targetFps, s.dynamicRes);
+    this.lowScale = 1;
+    this.resize();
+  }
+  setSplit(viewCount: number): void {
+    const n = Math.max(1, Math.min(2, viewCount));
+    if (n === this.split) return;
+    this.split = n;
+    this.world?.applyShadow(this.shadowParams(), this.renderer.shadowMap.enabled);
+    this.dropTargets(); this.bindTarget();
+  }
+  private shadowParams(): TierParams {
+    // two views draw the shadow map twice: keep the same texel density over a smaller area
+    return this.split > 1 && this.params.shadowMap ? { ...this.params, shadowMap: 1024, shadowHalf: this.params.shadowHalf * (1024 / this.params.shadowMap) * 1.15 } : this.params;
+  }
+
+  resize(): void {
+    const c = this.canvas, w = Math.max(1, c.clientWidth || window.innerWidth), h = Math.max(1, c.clientHeight || window.innerHeight), p = this.params;
+    this.pr = Math.min(window.devicePixelRatio || 1, p.dpr, Math.sqrt(p.maxPixels / (w * h)));
+    this.size.set(w, h);
+    if (!p.post) this.pr *= this.lowScale * this.gov.max;
+    this.renderer.setPixelRatio(this.pr); this.renderer.setSize(w, h, false);
+    this.dropTargets(); this.bindTarget();
+  }
+  private dropTargets(): void { if (this.post) for (const t of this.targets) this.post.disposeTarget(t); this.targets.length = 0; }
+  private target(i: number, w: number, h: number): ViewTarget {
+    let t = this.targets[i];
+    if (!t || Math.abs(t.w - w) > 2 || Math.abs(t.h - h) > 2) {
+      if (t) this.post!.disposeTarget(t);
+      t = this.targets[i] = this.post!.createTarget(w, h, this.params.msaa, this.params.bloom);
+    }
+    return t;
+  }
+  /** Leaves the HDR target bound so that renderer.compile()/compileAsync() called from outside builds the right shader variants. */
+  private bindTarget(): void {
+    if (!this.post) { this.renderer.setRenderTarget(null); return; }
+    const [w, h] = this.viewPixels(1 / this.split, 1);
+    this.renderer.setRenderTarget(this.target(0, this.split > 1 && this.settings.splitDir === 'horizontal' ? Math.round(this.size.x * this.pr * this.gov.max) : w, this.split > 1 && this.settings.splitDir === 'horizontal' ? Math.round((this.size.y * this.pr * this.gov.max) / 2) : h).hdr);
+  }
+  private viewPixels(fw: number, fh: number): [number, number] {
+    return [Math.max(8, Math.round(this.size.x * this.pr * fw * this.gov.max)), Math.max(8, Math.round(this.size.y * this.pr * fh * this.gov.max))];
+  }
+
+  /** Compile every shader of a scene for the current output path, without blocking where the driver supports it. */
+  async compile(camera: THREE.PerspectiveCamera, scene: THREE.Scene = this.scene): Promise<void> {
+    this.bindTarget();
+    await this.renderer.compileAsync(scene, camera).catch(() => undefined);
+  }
+
+  async loadWorld(track: Track, onProgress?: (p: number, label: string) => void): Promise<World> {
+    const token = ++this.loadToken;
+    this.world?.dispose(); this.world = null;
+    this.renderer.renderLists.dispose();
+    const w = await World.create(track, this.scene, this.renderer, this.shadowParams(), this.renderer.shadowMap.enabled, async (p, label) => {
+      onProgress?.(p, label);
+      await new Promise<void>((r) => setTimeout(r, 0)); // let the loading screen paint
+    });
+    if (token !== this.loadToken) { w.dispose(); throw new Error('loadWorld: superseded by a newer call'); }
+    this.world = w;
+    this.last = 0;
+    return w;
+  }
+
+  render(views: ViewSpec[], dt: number): void {
+    if (this.contextLost || !views.length) return;
+    const r = this.renderer, now = performance.now(), st = this.stats;
+    if (this.last) {
+      const ms = now - this.last;
+      if (ms < 250) this.emaMs += (ms - this.emaMs) * 0.08;
+      if (this.settings.dynamicRes && !this.lockScale) this.governor(ms);
+    }
+    this.last = now;
+    this.time = (this.time + dt) % 3600;
+    r.info.reset();
+    const world = this.world, usesWorld = views.some((v) => !v.scene);
+    if (world && usesWorld) world.beginFrame();
+
+    const scale = this.lockScale || this.gov.scale, W = this.size.x, H = this.size.y;
+    for (let i = 0; i < views.length; i++) {
+      const v = views[i], cam = v.camera, gap = views.length > 1 ? 2 / this.pr : 0;
+      // rectangle on the canvas in CSS pixels, trimmed by a hairline where two views meet
+      const x0 = v.rect.x * W + (v.rect.x > 0.001 ? gap : 0), x1 = (v.rect.x + v.rect.w) * W - (v.rect.x + v.rect.w < 0.999 ? gap : 0);
+      const y0 = v.rect.y * H + (v.rect.y > 0.001 ? gap : 0), y1 = (v.rect.y + v.rect.h) * H - (v.rect.y + v.rect.h < 0.999 ? gap : 0);
+      const cw = x1 - x0, ch = y1 - y0;
+      cam.aspect = cw / ch;
+      if (cam.far < 3200) cam.far = 3200;
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+      const scene = v.scene ?? this.scene;
+      if (!v.scene && world) world.prepareView(i, cam);
+      for (const h of this.beforeView) h(cam, v, i);
+
+      if (!this.post) {
+        r.toneMappingExposure = v.scene ? num(v.scene.userData.exposure, 1) : (world?.look.exposure ?? 1);
+        r.setRenderTarget(null);
+        r.setViewport(x0, H - y1, cw, ch); r.setScissor(x0, H - y1, cw, ch); r.setScissorTest(true);
+        r.render(scene, cam);
+        continue;
+      }
+      const [tw, th] = this.viewPixels(v.rect.w, v.rect.h), t = this.target(i, tw, th), k = scale / this.gov.max;
+      const uw = Math.max(8, Math.round((t.w * k) / 2) * 2), uh = Math.max(8, Math.round((t.h * k) / 2) * 2);
+      const pw = Math.min(uw, t.w), ph = Math.min(uh, t.h);
+      t.hdr.viewport.set(0, 0, pw, ph); t.hdr.scissor.set(0, 0, pw, ph); t.hdr.scissorTest = pw < t.w || ph < t.h;
+      r.setRenderTarget(t.hdr);
+      r.render(scene, cam);
+      const look = v.scene ? null : world?.look ?? null, ud = scene.userData;
+      const exposure = look ? look.exposure : num(ud.exposure, 1);
+      this.post.bloom(r, t, pw, ph, exposure);
+      this.composite(v, t, pw, ph, exposure, x0, H - y1, cw, ch);
+    }
+    r.setScissorTest(false);
+    st.calls = r.info.render.calls; st.triangles = r.info.render.triangles;
+    st.frameMs = this.emaMs; st.fps = 1000 / this.emaMs; st.scale = this.post ? scale : this.lowScale * this.gov.max;
+    if (this.post && this.targets[0]) r.setRenderTarget(this.targets[0].hdr);
+  }
+
+  private composite(v: ViewSpec, t: ViewTarget, pw: number, ph: number, exposure: number, x: number, y: number, cw: number, ch: number): void {
+    const r = this.renderer, post = this.post!, u = post.comp.uniforms, world = v.scene ? null : this.world, look = world?.look, ud = v.scene?.userData ?? {};
+    u.tHdr.value = t.hdr.texture; u.tBloom.value = post.bloomTexture(t);
+    (u.uUv.value as THREE.Vector2).set(pw / t.w, ph / t.h);
+    (u.uTexel.value as THREE.Vector2).set(1 / pw, 1 / ph);
+    u.uExposure.value = exposure; u.uTime.value = this.time; u.uAspect.value = cw / ch;
+    u.uBloom.value = this.params.bloom ? (look ? look.bloom : num(ud.bloom, 0.05)) : 0;
+    u.uSat.value = look ? look.saturation : num(ud.saturation, 1); u.uContrast.value = look ? look.contrast : num(ud.contrast, 1.04);
+    const a = u.uShadowTint.value as THREE.Vector3, b = u.uLightTint.value as THREE.Vector3;
+    if (look) { a.set(...look.shadowTint); b.set(...look.lightTint); } else { a.set(1, 1, 1); b.set(1, 1, 1); }
+    const fx = this.settings.postfx, sp = Math.min(1, Math.max(0, (v.speed - 28) / 62));
+    u.uBlur.value = fx && !v.scene ? this.settings.motionBlur * sp * sp * 0.066 : 0;
+    u.uWetLens.value = fx ? Math.min(1, Math.max(0, v.wetLens)) : 0;
+    u.uVignette.value = (look ? 0.2 : num(ud.vignette, 0.25)) + 0.16 * sp;
+    // upscaled images want a little more bite
+    u.uSharp.value = this.params.msaa >= 4 ? 0.22 : 0.3 + 0.35 * (1 - pw / Math.max(1, cw * this.pr));
+    const s = u.uSun.value as THREE.Vector4, c = u.uCentre.value as THREE.Vector2;
+    s.set(0.5, 2, 0, 0); c.set(0.5, 0.5);
+    // the blur opens from where the view is heading: a point far down the road, level with the camera
+    const e = v.camera.matrixWorld.elements;
+    this.tmp.set(e[12] - e[8] * 400, e[13], e[14] - e[10] * 400).project(v.camera);
+    if (this.tmp.z < 1) c.set(0.5, THREE.MathUtils.clamp(this.tmp.y * 0.5 + 0.5, 0.25, 0.8));
+    if (world?.sunDisc && world.sunGlare > 0.02 && fx) {
+      const d = world.sunDisc; this.tmp.set(e[12] + d.x * 1000, e[13] + d.y * 1000, e[14] + d.z * 1000);
+      const facing = -(e[8] * d.x + e[9] * d.y + e[10] * d.z);
+      this.tmp.project(v.camera);
+      if (facing > 0.05 && Math.abs(this.tmp.x) < 1 && Math.abs(this.tmp.y) < 1) {
+        s.set(this.tmp.x * 0.5 + 0.5, this.tmp.y * 0.5 + 0.5, world.sunGlare, 1);
+        (u.uSunTint.value as THREE.Color).setRGB(...look!.sun);
+      }
+    }
+    r.setRenderTarget(null);
+    r.setViewport(x, y, cw, ch); r.setScissor(x, y, cw, ch); r.setScissorTest(true);
+    const auto = r.autoClear; r.autoClear = false;
+    post.fs.draw(r, post.comp);
+    r.autoClear = auto;
+  }
+
+  private governor(ms: number): void {
+    this.gov.push(ms);
+    if (this.post) return;
+    // the direct path can only change the canvas itself: few, coarse steps
+    const want = this.gov.scale / this.gov.max, step = want > 0.93 ? 1 : want > 0.8 ? 0.86 : want > 0.68 ? 0.74 : 0.62;
+    if (step < this.lowScale || (step > this.lowScale && want > this.lowScale + 0.1)) { this.lowScale = step; this.resize(); }
+  }
+
+  dispose(): void {
+    this.loadToken++;
+    this.canvas.removeEventListener('webglcontextlost', this.onLost); this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
+    this.world?.dispose(); this.world = null;
+    this.dropTargets(); this.post?.dispose(); this.post = null;
+    this.renderer.dispose();
+  }
+}
+const num = (v: unknown, d: number): number => (typeof v === 'number' ? v : d);

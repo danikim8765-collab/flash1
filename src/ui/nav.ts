@@ -1,0 +1,122 @@
+/** One cursor for keyboard, mouse and gamepad: DOM focus. Focusable things carry class "f". */
+import type { UiSound } from './contract';
+export type NavDir = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'start';
+export interface Focusable extends HTMLElement {
+  /** handles left/right itself (steppers, sliders); return false to let the cursor move on */
+  adjust?: (dir: -1 | 1) => boolean;
+  /** explicit neighbours, for places where geometry is ambiguous */
+  go?: Partial<Record<'up' | 'down' | 'left' | 'right', () => HTMLElement | null | undefined>>;
+}
+export interface Page {
+  id: string; el: HTMLElement;
+  /** element that gets the cursor first */
+  first?: () => HTMLElement | null | undefined;
+  back?: () => void;
+  /** the Start button / a global accept */
+  start?: () => void;
+  key?: (e: KeyboardEvent) => boolean;
+  leave?: () => void;
+}
+
+export class Nav {
+  page: Page | null = null;
+  shownAt = 0;
+  /** last kind of input used, switches the key hints */
+  device: 'key' | 'pad' | 'mouse' = 'key';
+  onDevice: (d: 'key' | 'pad' | 'mouse') => void = () => {};
+  private moved = false;
+  constructor(private sound: (k: UiSound) => void) {
+    window.addEventListener('keydown', (e) => this.key(e));
+    window.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) { this.moved = true; if (e.pointerType === 'mouse') this.setDevice('mouse'); this.hover(e); } });
+    window.addEventListener('pointerdown', (e) => {
+      if (!this.page) return;
+      // a click on empty space must not drop the cursor
+      if (!(e.target as Element).closest?.('.f, input')) e.preventDefault();
+    });
+  }
+  private setDevice(d: 'key' | 'pad' | 'mouse') { if (d !== this.device) { this.device = d; this.onDevice(d); } }
+  private hover(e: PointerEvent) {
+    if (!this.page || !this.moved || document.activeElement instanceof HTMLInputElement) return;
+    const f = (e.target as Element).closest?.<HTMLElement>('.f');
+    if (f && f !== document.activeElement && this.page.el.contains(f) && !f.hasAttribute('aria-disabled')) { f.focus({ preventScroll: true }); this.sound('move'); }
+  }
+  open(p: Page | null) {
+    if (this.page && this.page !== p) this.page.leave?.();
+    this.page = p; this.shownAt = performance.now(); this.moved = false;
+    if (p) this.focusFirst(); else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  }
+  focusFirst() {
+    const p = this.page; if (!p) return;
+    const f = p.first?.() ?? this.items()[0];
+    f?.focus({ preventScroll: true });
+  }
+  items(): HTMLElement[] {
+    if (!this.page) return [];
+    return [...this.page.el.querySelectorAll<HTMLElement>('.f')].filter((e) => !e.hasAttribute('aria-disabled') && e.offsetParent !== null);
+  }
+
+  private key(e: KeyboardEvent) {
+    const p = this.page;
+    // the key press that opened this page may still be bubbling
+    if (!p || e.isComposing || e.timeStamp < this.shownAt) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (p.key?.(e)) { e.preventDefault(); return; }
+    const typing = document.activeElement instanceof HTMLInputElement;
+    const dir = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', NumpadEnter: 'ok', Escape: 'back' } as Record<string, NavDir>)[e.code]
+      ?? (typing ? undefined : ({ KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', Space: 'ok', Backspace: 'back' } as Record<string, NavDir>)[e.code]);
+    if (e.code === 'Tab') { this.setDevice('key'); this.trapTab(e); return; }
+    if (!dir) return;
+    if (typing && (dir === 'left' || dir === 'right')) return;
+    if (e.repeat && (dir === 'ok' || dir === 'back')) { e.preventDefault(); return; }
+    this.setDevice('key');
+    e.preventDefault();
+    this.act(dir);
+  }
+  /** from the gamepad */
+  pad(dir: NavDir) {
+    if (!this.page) return;
+    if (performance.now() - this.shownAt < 120 && (dir === 'ok' || dir === 'back' || dir === 'start')) return;
+    this.setDevice('pad'); this.act(dir);
+  }
+  private trapTab(e: KeyboardEvent) {
+    const it = this.items(); if (!it.length) return;
+    const i = it.indexOf(document.activeElement as HTMLElement), n = (i + (e.shiftKey ? -1 : 1) + it.length) % it.length;
+    e.preventDefault(); it[n].focus(); this.reveal(it[n]); this.sound('move');
+  }
+
+  private act(dir: NavDir) {
+    const p = this.page!; let cur = document.activeElement as Focusable | null;
+    if (dir === 'back') { if (cur instanceof HTMLInputElement) { cur.blur(); (cur.closest('.f') as HTMLElement | null)?.focus(); } if (p.back) { this.sound('back'); p.back(); } return; }
+    if (dir === 'start') { if (p.start) p.start(); else cur?.click(); return; }
+    if (!cur || !p.el.contains(cur) || cur === document.body) { this.focusFirst(); if (dir !== 'ok') return; cur = document.activeElement as Focusable | null; }
+    if (!cur) return;
+    if (dir === 'ok') {
+      if (cur instanceof HTMLInputElement) { this.step(cur, 'down'); return; }
+      cur.click(); return;
+    }
+    if ((dir === 'left' || dir === 'right') && cur.adjust && cur.adjust(dir === 'left' ? -1 : 1)) return;
+    this.step(cur, dir);
+  }
+  private step(cur: Focusable, dir: 'up' | 'down' | 'left' | 'right') {
+    const t = cur.go?.[dir]?.() ?? this.find(cur, dir);
+    if (t && t !== cur) { t.focus({ preventScroll: true }); this.reveal(t); this.sound('move'); }
+  }
+  private reveal(t: HTMLElement) { t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  /** nearest neighbour in a direction; wraps inside a column */
+  private find(cur: HTMLElement, dir: 'up' | 'down' | 'left' | 'right'): HTMLElement | null {
+    const a = cur.getBoundingClientRect(), vert = dir === 'up' || dir === 'down', sgn = dir === 'down' || dir === 'right' ? 1 : -1;
+    let best: HTMLElement | null = null, bs = Infinity, wrap: HTMLElement | null = null, ws = -Infinity;
+    for (const e of this.items()) {
+      if (e === cur) continue;
+      const b = e.getBoundingClientRect();
+      const ac = vert ? a.top + a.height / 2 : a.left + a.width / 2, bc = vert ? b.top + b.height / 2 : b.left + b.width / 2;
+      const over = vert ? Math.min(a.right, b.right) - Math.max(a.left, b.left) : Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      const edge = vert ? (sgn > 0 ? b.top - a.bottom : a.top - b.bottom) : (sgn > 0 ? b.left - a.right : a.left - b.right);
+      if ((bc - ac) * sgn > 4 && edge > -Math.min(vert ? a.height : a.width, vert ? b.height : b.width) * 0.5) {
+        const s = Math.max(0, edge) + (over > 0 ? 0 : -over * 2.4 + 60) + Math.abs(vert ? a.left - b.left : a.top - b.top) * 0.05;
+        if (s < bs) { bs = s; best = e; }
+      } else if (vert && over > 0) { const s = -(bc - ac) * sgn; if (s > ws) { ws = s; wrap = e; } }
+    }
+    return best ?? wrap;
+  }
+}

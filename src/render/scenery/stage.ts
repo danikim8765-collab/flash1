@@ -1,0 +1,245 @@
+import * as THREE from 'three';
+import { mod } from '../../core/math';
+import type { Track } from '../../track/track';
+import { rgb, Geo, type Rect } from './geo';
+import type { Atlas } from './atlas';
+import type { Mats } from './materials';
+import type { Site } from './site';
+import type { SceneryLight, TierSpec } from './types';
+
+/**
+ * Per-camera visibility by distance. three calls `update(camera)` on every LOD object for every rendered view,
+ * so split screen gets its own culling without any hook in the engine.
+ */
+export class ViewLod extends THREE.LOD {
+  private items: { o: THREE.Object3D; c: THREE.Vector3; r: number; far: number }[] = [];
+  place(o: THREE.Mesh, far: number) {
+    const g = o.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const b = g.boundingSphere!;
+    o.matrixAutoUpdate = false;
+    this.track(o, b.center, b.radius, far);
+  }
+  track(o: THREE.Object3D, c: THREE.Vector3, r: number, far: number) {
+    this.items.push({ o, c, r, far });
+    super.add(o);
+  }
+  override update(camera: THREE.Camera): void {
+    const e = camera.matrixWorld.elements, x = e[12], y = e[13], z = e[14];
+    for (let i = 0; i < this.items.length; i++) {
+      const q = this.items[i], dx = q.c.x - x, dy = q.c.y - y, dz = q.c.z - z, m = q.far + q.r;
+      q.o.visible = dx * dx + dy * dy + dz * dz < m * m;
+    }
+  }
+}
+
+/** LED surfaces: their own little vertex format, all in one mesh. */
+class LedBuf {
+  p: number[] = []; uv: number[] = []; col: number[] = []; rect: number[] = []; par: number[] = []; idx: number[] = [];
+  quad(a: ArrayLike<number>, b: ArrayLike<number>, c: ArrayLike<number>, d: ArrayLike<number>, hex: string, r: Rect, type: number, param: number, gain: number) {
+    const s = this.p.length / 3, k = rgb(hex);
+    const w = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), h = Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]) || 1;
+    for (const q of [a, b, c, d]) { this.p.push(q[0], q[1], q[2]); this.col.push(k[0], k[1], k[2], 255); this.rect.push(r.u0, r.v0, r.u1, r.v1); this.par.push(type, param, w / h, gain); }
+    this.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    this.idx.push(s, s + 1, s + 2, s, s + 2, s + 3);
+  }
+}
+
+export interface PlantKind {
+  name: string;
+  /** near geometry, built once */
+  geo: THREE.BufferGeometry;
+  /** sprite rect of the far card: uv origin and size in the foliage atlas */
+  card: Rect;
+  /** height of the near geometry in metres at scale 1 and width/height of the card */
+  height: number; aspect: number;
+}
+interface PlantCell { m: number[]; c: number[] }
+
+/** Collects everything while the circuit is being dressed, then turns it into few meshes. */
+export class Stage {
+  readonly group = new THREE.Group();
+  readonly lod = new ViewLod();
+  readonly lights: SceneryLight[] = [];
+  readonly nearLen: number;
+  private near: Geo[] = [];
+  private cells = new Map<string, Geo>();
+  private fences: { p: number[]; uv: number[]; idx: number[] }[] = [];
+  readonly led = new LedBuf();
+  private glowP: number[] = []; private glowC: number[] = []; private glowK: number[] = [];
+  private crowds: { pos: number[]; spr: number[]; tin: number[] }[] = [];
+  private plants = new Map<string, { kind: PlantKind; cells: Map<string, PlantCell>; far: { pos: number[]; spr: number[]; tin: number[] } }>();
+  private cellSize: number;
+  private geos: THREE.BufferGeometry[] = [];
+  readonly meshes: THREE.Mesh[] = [];
+
+  constructor(readonly track: Track, readonly spec: TierSpec, readonly atlas: Atlas, readonly mats: Mats, readonly site: Site) {
+    const want = spec.tier === 'low' ? 420 : 260;
+    const n = Math.max(1, Math.round(track.length / want));
+    this.nearLen = track.length / n;
+    this.cellSize = spec.tier === 'low' ? 760 : 460;
+    for (let i = 0; i < n; i++) { this.near.push(this.geo(6000)); this.fences.push({ p: [], uv: [], idx: [] }); this.crowds.push({ pos: [], spr: [], tin: [] }); }
+    this.group.add(this.lod);
+    this.group.name = 'scenery';
+  }
+  geo(n = 2000): Geo { const g = new Geo(n); g.white = this.atlas.get('white'); return g; }
+  chunk(s: number) { return Math.floor(mod(s, this.track.length) / this.nearLen) % this.near.length; }
+  /** detail layer near the road: culled by distance */
+  nearAt(s: number): Geo { return this.near[this.chunk(s)]; }
+  /** large structures: always drawn when in view */
+  cellAt(x: number, z: number): Geo {
+    const k = `${Math.floor(x / this.cellSize)},${Math.floor(z / this.cellSize)}`;
+    let g = this.cells.get(k);
+    if (!g) { g = this.geo(4000); this.cells.set(k, g); }
+    return g;
+  }
+  /** a hand-made part of the near layer, merged into its chunk */
+  addSolid(g: Geo, s: number) { this.nearAt(s).append(g); }
+  fence(s: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, h: number, u0: number, u1: number, y0 = 0) {
+    const f = this.fences[this.chunk(s)], k = f.p.length / 3;
+    f.p.push(ax, ay + y0, az, bx, by + y0, bz, bx, by + h, bz, ax, ay + h, az);
+    f.uv.push(u0, 0, u1, 0, u1, (h - y0), u0, (h - y0));
+    f.idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  }
+  light(x: number, y: number, z: number, hex: string, intensity: number, radius: number, kind: SceneryLight['kind']) {
+    const c = new THREE.Color(hex);
+    this.lights.push({ x, y, z, color: [c.r, c.g, c.b], intensity, radius, kind });
+  }
+  halo(x: number, y: number, z: number, hex: string, size: number, gain: number) {
+    const c = new THREE.Color(hex);
+    this.glowP.push(x, y, z, size); this.glowC.push(c.r, c.g, c.b, gain); this.glowK.push(0, 0, 0);
+  }
+  cone(x: number, y: number, z: number, hex: string, len: number, w0: number, w1: number, gain: number) {
+    const c = new THREE.Color(hex);
+    this.glowP.push(x, y, z, -len); this.glowC.push(c.r, c.g, c.b, gain); this.glowK.push(w0, w1, 0);
+  }
+  /** LED quad in the local frame of g */
+  screen(g: Geo, x: number, y0: number, z: number, w: number, h: number, type: number, param: number, gain: number, hex = '#ffffff', tile = 'white', part?: [number, number, number, number]) {
+    const v = g.nv, m = g.triangles; g.panel(x, y0, z, w, h); // use the builder's transform, then take the four corners back out
+    const q = (i: number) => g.pos.slice((v + i) * 3, (v + i) * 3 + 3);
+    this.led.quad(q(0), q(1), q(2), q(3), hex, part ? this.atlas.part(tile, ...part) : this.atlas.get(tile), type, param, gain);
+    g.nv = v; g.ni = m * 3;
+  }
+  person(s: number, x: number, y: number, z: number, h: number, u: number, v: number, asp: number, phase: number, r: number, g: number, b: number, self: number) {
+    const c = this.crowds[this.chunk(s)];
+    c.pos.push(x, y, z, h); c.spr.push(u, v, asp, phase); c.tin.push(r, g, b, self);
+  }
+  plant(kind: PlantKind, x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number], self = 0, stretch = 1) {
+    let e = this.plants.get(kind.name);
+    if (!e) { e = { kind, cells: new Map(), far: { pos: [], spr: [], tin: [] } }; this.plants.set(kind.name, e); }
+    const cs = this.spec.tier === 'low' ? 260 : 170, k = `${Math.floor(x / cs)},${Math.floor(z / cs)}`;
+    let c = e.cells.get(k);
+    if (!c) { c = { m: [], c: [] }; e.cells.set(k, c); }
+    const co = Math.cos(yaw) * scale, si = Math.sin(yaw) * scale;
+    c.m.push(co, 0, -si, 0, 0, scale * stretch, 0, 0, si, 0, co, 0, x, y, z, 1); c.c.push(tint[0], tint[1], tint[2]);
+    const h = kind.height * scale * stretch;
+    e.far.pos.push(x, y, z, h); e.far.spr.push(kind.card.u0, kind.card.v0, kind.aspect / stretch, 0); e.far.tin.push(tint[0] * 0.5, tint[1] * 0.5, tint[2] * 0.5, self);
+  }
+
+  /** bake emitters into a per-vertex light attribute (night circuits) */
+  private bake(g: Geo): Uint8Array | null {
+    if (!this.lights.length) return null;
+    const cs = 24, grid = new Map<number, SceneryLight[]>(), key = (a: number, b: number) => (a + 4096) * 8192 + b + 4096;
+    for (const l of this.lights) {
+      const r = Math.ceil(l.radius / cs), cx = Math.floor(l.x / cs), cz = Math.floor(l.z / cs);
+      for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { const k = key(cx + i, cz + j); let a = grid.get(k); if (!a) grid.set(k, (a = [])); a.push(l); }
+    }
+    const out = new Uint8Array(g.nv * 4); let any = false;
+    for (let i = 0; i < g.nv; i++) {
+      const x = g.pos[i * 3], y = g.pos[i * 3 + 1], z = g.pos[i * 3 + 2], list = grid.get(key(Math.floor(x / cs), Math.floor(z / cs)));
+      if (!list) continue;
+      const nx = g.nrm[i * 4] / 127, ny = g.nrm[i * 4 + 1] / 127, nz = g.nrm[i * 4 + 2] / 127;
+      let r = 0, gg = 0, b = 0;
+      for (const l of list) {
+        const dx = l.x - x, dy = l.y - y, dz = l.z - z, d2 = dx * dx + dy * dy + dz * dz, R = l.radius;
+        if (d2 > R * R) continue;
+        const d = Math.sqrt(d2) + 0.01, nl = (dx * nx + dy * ny + dz * nz) / d * 0.75 + 0.25;
+        if (nl <= 0) continue;
+        const w = 1 - d2 / (R * R), f = (l.intensity * nl * w * w * 14) / (d2 + 10);
+        r += l.color[0] * f; gg += l.color[1] * f; b += l.color[2] * f;
+      }
+      const e = (v: number) => Math.min(255, Math.sqrt(v / 6) * 255);
+      if (r + gg + b > 0.002) { any = true; out[i * 4] = e(r); out[i * 4 + 1] = e(gg); out[i * 4 + 2] = e(b); }
+    }
+    return any ? out : null;
+  }
+
+  private mesh(g: THREE.BufferGeometry, m: THREE.Material, far: number, cast = false, receive = false): THREE.Mesh {
+    const o = new THREE.Mesh(g, m); o.castShadow = cast && this.spec.shadows; o.receiveShadow = receive && this.spec.shadows;
+    this.geos.push(g); this.meshes.push(o);
+    if (isFinite(far)) this.lod.place(o, far); else { o.matrixAutoUpdate = false; this.group.add(o); }
+    return o;
+  }
+
+  async finish(breathe: () => Promise<void>, foliageTex: THREE.Texture | null, crowdTex: THREE.Texture | null, crowdFrame: THREE.Vector4, baked: boolean) {
+    const { spec, mats } = this;
+    let t = performance.now();
+    const slice = async () => { if (performance.now() - t > 14) { await breathe(); t = performance.now(); } };
+    for (const g of this.near) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, spec.detailFar, true, true).name = 'near'; await slice(); }
+    for (const g of this.cells.values()) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, 2600, true, true).name = 'big'; await slice(); }
+    for (const f of this.fences) if (f.idx.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(f.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(f.uv, 2)); g.setIndex(f.idx); g.computeBoundingSphere();
+      const o = this.mesh(g, mats.fence, spec.fenceFar); o.renderOrder = 2; o.name = 'fence';
+    }
+    await slice();
+    if (this.led.idx.length) {
+      const l = this.led, g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(l.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(l.uv, 2));
+      g.setAttribute('aCol', new THREE.BufferAttribute(new Uint8Array(l.col), 4, true)); g.setAttribute('aRect', new THREE.Float32BufferAttribute(l.rect, 4)); g.setAttribute('aPar', new THREE.Float32BufferAttribute(l.par, 4));
+      g.setIndex(l.idx); g.computeBoundingSphere();
+      this.mesh(g, mats.led, Infinity).name = 'led';
+    }
+    if (this.glowP.length) {
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+      g.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(this.glowP), 4)); g.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(this.glowC), 4)); g.setAttribute('aCone', new THREE.InstancedBufferAttribute(new Float32Array(this.glowK), 3));
+      g.instanceCount = this.glowP.length / 4;
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+      const o = this.mesh(g, mats.glow, Infinity); o.frustumCulled = false; o.renderOrder = 6; o.name = 'glow';
+    }
+    if (crowdTex) {
+      const m = mats.cards(crowdTex, 'crowd', crowdFrame);
+      for (const c of this.crowds) if (c.pos.length) this.mesh(this.cardGeo(c), m, spec.crowdFar, false, false).name = 'crowd';
+    }
+    await slice();
+    if (foliageTex) {
+      const near = mats.foliage(foliageTex);
+      for (const p of this.plants.values()) {
+        const r = p.kind.card, frame = new THREE.Vector4(r.u1 - r.u0, r.v1 - r.v0, 0, 0), far = mats.cards(foliageTex, 'tree', frame);
+        far.customProgramCacheKey = () => 'scn-cardstree';
+        this.mesh(this.cardGeo(p.far), far, Infinity).name = 'trees-far';
+        this.geos.push(p.kind.geo);
+        for (const c of p.cells.values()) {
+          const n = c.m.length / 16, im = new THREE.InstancedMesh(p.kind.geo, near, 0);
+          im.count = n; im.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(c.m), 16); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(c.c), 3);
+          im.computeBoundingSphere();
+          im.castShadow = spec.shadows; im.receiveShadow = false; im.matrixAutoUpdate = false; im.name = 'trees-near';
+          this.meshes.push(im);
+          // InstancedMesh keeps its own sphere: hand that one to the LOD
+          const b = im.boundingSphere!;
+          this.lod.track(im, b.center, b.radius, spec.treeNear);
+        }
+        await slice();
+      }
+    }
+  }
+  private cardGeo(c: { pos: number[]; spr: number[]; tin: number[] }): THREE.InstancedBufferGeometry {
+    const g = new THREE.InstancedBufferGeometry(), n = c.pos.length / 4;
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(c.pos), 4)); g.setAttribute('aSpr', new THREE.InstancedBufferAttribute(new Float32Array(c.spr), 4)); g.setAttribute('aTin', new THREE.InstancedBufferAttribute(new Float32Array(c.tin), 4));
+    g.instanceCount = n;
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < n; i++) { const x = c.pos[i * 4], y = c.pos[i * 4 + 1], z = c.pos[i * 4 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 20);
+    return g;
+  }
+  dispose() {
+    for (const m of this.meshes) if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose();
+    for (const g of this.geos) g.dispose();
+    this.group.clear(); this.lod.clear();
+  }
+}

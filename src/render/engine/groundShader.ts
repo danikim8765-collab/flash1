@@ -1,0 +1,422 @@
+/**
+ * One lit ground shader, three variants (defines):
+ *   RIBBON  road, kerbs, run-off, verge: works in track space (s, d)
+ *   DECAL   paint on top of the ribbon: colour from a mask atlas, everything else (rubber, water, light) identical
+ *   TERRAIN landscape beyond the verge: works in world space
+ * plus THEME_COAST | THEME_FOREST | THEME_DESERT | THEME_CITY, and RICH on high tiers, CHEAP on low.
+ */
+import { HAZE_GLSL } from './shared';
+
+export const GROUND_VERT = /* glsl */ `
+#include <common>
+#include <fog_pars_vertex>
+#include <shadowmap_pars_vertex>
+varying vec3 vWP; varying vec3 vNor; varying vec3 vAmb;
+uniform samplerCube uEnv; uniform float uEnvMaxLod;
+#ifdef TERRAIN
+	attribute float aDist;
+	varying float vDist;
+#else
+	attribute vec4 aSD, aSurf, aMisc;
+	attribute vec2 aRef;
+	varying vec4 vSD, vSurf; varying vec3 vMisc; varying vec2 vRef;
+#endif
+#ifdef DECAL
+	attribute vec4 aCol;
+	varying vec4 vCol; varying vec2 vUvD;
+#endif
+void main() {
+	vec3 transformedNormal = normalMatrix * normal;
+	vec4 worldPosition = modelMatrix * vec4( position, 1.0 );
+	vec4 mvPosition = viewMatrix * worldPosition;
+	gl_Position = projectionMatrix * mvPosition;
+	#ifdef TERRAIN
+		gl_Position.z = min( gl_Position.z, gl_Position.w * 0.99999 );
+		vDist = aDist;
+	#else
+		vSD = aSD; vSurf = aSurf; vMisc = aMisc.xyz; vRef = aRef;
+	#endif
+	#ifdef DECAL
+		vCol = aCol; vUvD = uv;
+	#endif
+	vWP = worldPosition.xyz; vNor = normal;
+	vAmb = textureLod( uEnv, normalize( normal ), uEnvMaxLod ).rgb;
+	#include <shadowmap_vertex>
+	#include <fog_vertex>
+}`;
+
+export const GROUND_FRAG = /* glsl */ `
+#include <common>
+#include <fog_pars_fragment>
+#include <lights_pars_begin>
+#include <shadowmap_pars_fragment>
+varying vec3 vWP; varying vec3 vNor; varying vec3 vAmb;
+uniform sampler2D uNoise;
+uniform highp sampler2DArray uDetail;
+uniform samplerCube uEnv;
+uniform float uEnvMaxLod, uTime, uWet, uWetLine, uRain, uFlood, uNight;
+uniform vec3 uSunDir, uSunColor;
+uniform vec3 uGrassA, uGrassB, uSoil, uRock, uGravelC, uBandA, uBandB, uKerbA, uKerbB, uTar;
+#ifdef TERRAIN
+	varying float vDist;
+#else
+	varying vec4 vSD, vSurf; varying vec3 vMisc; varying vec2 vRef;
+	uniform float uHalf, uLen, uCanyon, uGlow;
+	uniform vec4 uPit;       // s0, s1, s2, s3
+	uniform vec4 uPitD;      // side, wall, lane, garage (|d|)
+	uniform sampler2D uPool;
+	uniform highp sampler2DArray uNeon;
+	uniform vec4 uCarLight[ 8 ];
+	uniform int uCarLights;
+#endif
+#ifdef DECAL
+	uniform sampler2D uAtlas;
+	varying vec4 vCol; varying vec2 vUvD;
+#endif
+
+float sq( float x ) { return x * x; }
+/** box-filtered square wave: 1 for fract(x) < duty, with w = pixel width in periods */
+float stripes( float x, float duty, float w ) {
+	w = max( w, 1e-4 );
+	float a = x - 0.5 * w, b = x + 0.5 * w;
+	return clamp( ( floor( b ) * duty + min( fract( b ), duty ) - floor( a ) * duty - min( fract( a ), duty ) ) / w, 0.0, 1.0 );
+}
+/** antialiased line of half width h around c */
+float line( float x, float c, float h, float w ) {
+	w = max( w, 1e-4 );
+	return clamp( ( min( x + 0.5 * w, c + h ) - max( x - 0.5 * w, c - h ) ) / w, 0.0, 1.0 );
+}
+float hash11( float p ) { p = fract( p * 0.1031 ); p *= p + 33.33; p *= p + p; return fract( p ); }
+vec2 envBRDF( float rough, float nv ) {
+	vec4 r = rough * vec4( -1.0, -0.0275, -0.572, 0.022 ) + vec4( 1.0, 0.0425, 1.04, -0.04 );
+	float a = min( r.x * r.x, exp2( -9.28 * nv ) ) * r.x + r.y;
+	return vec2( -1.04, 1.04 ) * a + r.zw;
+}
+float ggx( float nh, float a ) { float a2 = a * a, d = nh * nh * ( a2 - 1.0 ) + 1.0; return a2 / ( PI * d * d ); }
+float envLod( float r ) { return uEnvMaxLod * r * ( 2.0 - r ); }
+
+#ifdef RICH
+/** expanding rings of rain drops; returns a normal offset */
+vec2 ripples( vec2 p, float t ) {
+	vec2 o = vec2( 0.0 );
+	for ( int k = 0; k < 2; k ++ ) {
+		vec2 q = p * ( k == 0 ? 3.1 : 4.7 ) + float( k ) * 7.3, c = floor( q ), f = fract( q ) - 0.5;
+		float h = hash11( dot( c, vec2( 127.1, 311.7 ) ) + float( k ) );
+		float ph = fract( t * ( 0.9 + 0.5 * h ) + h * 13.0 );
+		vec2 ctr = ( vec2( fract( h * 71.0 ), fract( h * 193.0 ) ) - 0.5 ) * 0.5;
+		vec2 v = f - ctr; float r = length( v ) + 1e-4;
+		o += v / r * sin( ( r - ph * 0.45 ) * 55.0 ) * smoothstep( 0.07, 0.0, abs( r - ph * 0.45 ) ) * ( 1.0 - ph );
+	}
+	return o;
+}
+#endif
+
+/** open country for a theme. mown = 1 beside the track, 0 in the landscape */
+vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out float layer, out float bump ) {
+	#if defined( THEME_DESERT )
+		layer = 4.0; bump = 0.75;
+		vec3 c = mix( uGrassA, uGrassB, smoothstep( 0.3, 0.72, lo.r + ( mi.r - 0.5 ) * 0.25 ) );
+		c = mix( c, uSoil, smoothstep( 0.62, 0.85, lo.g ) * 0.5 );
+		return mix( c, uRock, smoothstep( 0.86, 0.72, up ) * 0.75 );
+	#elif defined( THEME_CITY )
+		layer = 3.0; bump = 0.55;
+		vec3 c = mix( uGrassA, uGrassB, smoothstep( 0.35, 0.7, lo.r ) );
+		return c * ( 0.86 + 0.28 * mi.g );
+	#else
+		layer = 1.0; bump = 0.9;
+		vec3 c = mix( uGrassA, uGrassB, clamp( smoothstep( 0.2, 0.8, lo.r + ( mi.r - 0.5 ) * 0.35 ) * mix( 1.0, 0.45, mown ), 0.0, 1.0 ) );
+		float bare = smoothstep( 0.58, 0.95, lo.g + ( mi.g - 0.5 ) * 0.3 ) * ( 1.0 - mown * 0.8 );
+		c = mix( c, uSoil, bare * 0.75 );
+		float steep = smoothstep( 0.82, 0.66, up + ( lo.r - 0.5 ) * 0.10 + ( mi.r - 0.5 ) * 0.05 );
+		c = mix( c, uRock * ( 0.8 + 0.4 * mi.g ), steep );
+		if ( steep + bare > 0.7 ) layer = 2.0;
+		#ifdef THEME_COAST
+			float beach = smoothstep( 2.6, 1.2, height + ( mi.r - 0.5 ) * 1.4 );
+			c = mix( c, vec3( 0.50, 0.41, 0.28 ), beach );
+			if ( beach > 0.5 ) layer = 4.0;
+		#endif
+		return c;
+	#endif
+}
+
+void main() {
+	vec3 V = normalize( cameraPosition - vWP );
+	vec3 N0 = normalize( vNor );
+	vec3 alb; float rough = 0.9, bump = 0.5, layer = 0.0, water = 0.0, film = 0.0, alpha = 1.0, specOcc = 1.0;
+	vec3 nAdd = vec3( 0.0 );
+	float dist = distance( cameraPosition, vWP );
+
+#ifdef TERRAIN
+	vec3 T = vec3( 1.0, 0.0, 0.0 ), B = vec3( 0.0, 0.0, 1.0 );
+	vec2 duv = vWP.xz * 0.5;
+	vec4 lo = texture2D( uNoise, vWP.xz * 0.0063 ), mi = texture2D( uNoise, vWP.zx * 0.043 );
+	alb = country( vWP.xz, N0.y, vWP.y, lo, mi, 0.0, layer, bump );
+	#ifdef THEME_FOREST
+		// needle floor under the woods away from the lap
+		alb = mix( alb, uSoil * ( 0.6 + 0.8 * mi.g ), smoothstep( 25.0, 90.0, vDist ) * smoothstep( 0.42, 0.62, lo.b * 0.5 + mi.r * 0.5 ) * 0.8 );
+	#endif
+	#ifdef THEME_DESERT
+		// long dune ripples that survive at distance
+		vec4 du = texture2D( uNoise, vWP.xz * vec2( 0.011, 0.034 ) );
+		nAdd.xz += ( du.rb - 0.5 ) * 0.35;
+	#endif
+	vec4 det = texture( uDetail, vec3( duv, layer ) );
+	alb *= det.b * 2.0;
+	film = uWet * 0.55;
+	float key = mix( 1.0, 0.06 + 0.94 * exp( - vDist / 55.0 ), uNight );
+#else
+	float s = vSD.x, d = vSD.y, ad = abs( d ), hw = uHalf, k = vSD.w, side = d > 0.0 ? 1.0 : -1.0;
+	float fd = max( fwidth( d ), 1e-4 ), fs = max( fwidth( s ), 1e-4 );
+	vec2 tan2 = normalize( vec2( dFdx( vWP.x ) * dFdy( d ) - dFdy( vWP.x ) * dFdx( d ), dFdx( vWP.z ) * dFdy( d ) - dFdy( vWP.z ) * dFdx( d ) ) + 1e-9 );
+	float js = dFdx( s ) * dFdy( d ) - dFdy( s ) * dFdx( d );
+	if ( js < 0.0 ) tan2 = - tan2;
+	vec3 B = vec3( tan2.x, 0.0, tan2.y ), T = vec3( tan2.y, 0.0, - tan2.x );
+
+	vec4 lo = texture2D( uNoise, vec2( d * 0.031 + 0.17, s * 0.0137 ) );
+	vec4 mi = texture2D( uNoise, vec2( d * 0.163 + s * 0.021, s * 0.121 - d * 0.03 ) );
+	vec4 st = texture2D( uNoise, vec2( d * 0.71 + 0.3, s * 0.0117 ) );   // streaks drawn out along the lap
+
+	// ---- which surface
+	float beyond = ad - hw;
+	float isPit = vSurf.a;
+	float kerbW = k > 0.12 ? k : 0.0;
+	float onKerb = step( 0.0, beyond ) * step( beyond, kerbW + 0.02 ) * step( 0.12, k );
+	float edge = beyond - kerbW;
+	float jag = ( mi.r - 0.5 ) * 0.5;
+	float grass = smoothstep( 0.42, 0.58, vSurf.r + jag * 0.7 ) * smoothstep( 0.10, 0.16, edge + jag * 0.22 );
+	float gravel = smoothstep( 0.42, 0.58, vSurf.g + jag * 0.7 ) * smoothstep( 0.9, 1.0, edge + jag * 0.5 );
+	float wild = max( grass, smoothstep( 0.15, 0.6, vMisc.z ) );      // beyond the barrier everything is landscape
+	#ifdef THEME_CITY
+		wild = smoothstep( 0.3, 0.5, vMisc.z );
+	#endif
+	float offroad = max( wild, gravel ) * ( 1.0 - onKerb ) * step( 0.0, beyond );
+	float paint = 0.0;
+
+	// ---- asphalt
+	float tone = 1.0 + ( lo.r - 0.5 ) * 0.36 + ( mi.r - 0.5 ) * 0.34 + ( mi.b - 0.5 ) * 0.22;
+	// paver lanes laid in runs, with a sealed seam between them and joints across
+	float lw = 2.0 * hw / 3.0, lane = floor( ( d + hw ) / lw + 0.0001 ), run = floor( s / 187.0 + hash11( lane + 7.0 ) );
+	tone *= 0.93 + 0.14 * hash11( lane * 17.0 + run * 3.1 );
+	float wob = ( st.b - 0.5 ) * 0.10;
+	float seam = line( mod( d + hw + wob, lw ), lw * 0.5, 0.02, fd ) * 0.0 + line( mod( d + hw + wob + 0.5 * lw, lw ) - 0.5 * lw, 0.0, 0.022, fd ) * step( ad, hw - 0.4 );
+	float cell = floor( s / 31.0 ), js0 = ( 0.15 + 0.7 * hash11( cell + 0.5 ) ) * 31.0;
+	float joint = line( s - cell * 31.0 + ( mi.b - 0.5 ) * 0.08, js0, 0.028, fs ) * step( 0.35, hash11( cell + 91.0 ) );
+	// repair patches: rectangles of newer, darker asphalt with sealed borders
+	float pc = floor( s / 23.0 ), ph = hash11( pc * 1.7 + lane * 9.0 + 3.0 );
+	float px = s - pc * 23.0 - 11.5, pl = 2.0 + 7.0 * hash11( ph * 91.0 ), py = mod( d + hw, lw ) - lw * ( 0.35 + 0.3 * hash11( ph * 47.0 ) ), pw = lw * ( 0.16 + 0.2 * hash11( ph * 13.0 ) );
+	float inP = line( px, 0.0, pl, fs ) * line( py, 0.0, pw, fd ) * step( PATCHY, ph );
+	float rimP = inP * ( 1.0 - line( px, 0.0, pl - 0.05, fs ) * line( py, 0.0, pw - 0.05, fd ) );
+	tone *= 1.0 - inP * 0.2;
+	alb = uTar * tone;
+	alb *= 1.0 - 0.62 * max( max( seam, joint * 0.85 ), rimP * 0.8 );
+	// hairline cracks filled with bitumen
+	float cr = abs( mi.g - 0.5 + ( st.r - 0.5 ) * 0.2 );
+	alb *= 1.0 - CRACKS * smoothstep( 0.022 + fd * 0.12, 0.0, cr ) * smoothstep( 0.55, 0.75, lo.b ) * ( 1.0 - smoothstep( 0.05, 0.25, fd ) );
+	rough = 0.86 - inP * 0.05;
+
+	// rubber: broad groove on the racing line, two denser wheel tracks, skid marks where cars brake
+	float x = d - vSD.z, br = vMisc.x, dr = vMisc.y;
+	float work = 0.50 + 0.42 * br + 0.28 * dr;
+	float groove = exp( - x * x / 3.0 );
+	float tracks = exp( - sq( ( x - 0.8 ) / 0.36 ) ) + exp( - sq( ( x + 0.8 ) / 0.36 ) );
+	float rub = ( groove * 0.66 + tracks * 0.26 ) * work * ( 0.80 + 0.40 * st.b ) ;
+	float skid = smoothstep( 0.60, 0.74, st.b + ( st.r - 0.5 ) * 0.4 ) * exp( - x * x / 14.0 ) * ( br * 0.75 + dr * 0.35 );
+	skid += smoothstep( 0.70, 0.8, st.g ) * exp( - x * x / 30.0 ) * 0.22;
+	rub = clamp( rub + skid * 0.6, 0.0, 0.92 ) * step( ad, hw + 2.5 );
+	// dust and marbles gather off line
+	float off = smoothstep( 2.2, 4.8, abs( x ) ) * smoothstep( -0.2, 0.8, 1.0 - max( beyond, 0.0 ) );
+	alb = mix( alb, uSoil * 0.62, off * DUST * ( 0.35 + 0.9 * mi.g ) );
+	float marb = smoothstep( 0.78, 0.92, mi.a + ( mi.b - 0.5 ) * 0.5 ) * off * exp( - sq( ( abs( x ) - 3.6 ) / 1.3 ) );
+	alb *= 1.0 - 0.45 * marb;
+
+	// ---- painted run-off, pit apron
+	float paintKeep = 0.80 + 0.36 * ( mi.g - 0.5 ) + 0.2 * ( st.r - 0.5 );
+	float band = smoothstep( 0.42, 0.58, vSurf.b ) * step( 0.0, edge ) * ( 1.0 - wild );
+	#ifdef THEME_CITY
+	{
+		float w1 = line( edge, 0.55, 0.16, fd );
+		alb = mix( alb, vec3( 0.13, 0.128, 0.132 ) * tone, band );
+		alb = mix( alb, uBandA, band * w1 * paintKeep );
+		rough = mix( rough, 0.6, band * w1 );
+	}
+	#else
+	{
+		float a1 = line( edge, 1.75, 1.35, fd ), w1 = line( edge, 3.28, 0.08, fd ), b1 = line( edge, 4.35, 0.85, fd );
+		float chev = stripes( ( s + edge * 1.6 ) / 9.0, 0.5, ( fs + fd * 1.6 ) / 9.0 );
+		float far = smoothstep( 5.6, 5.7, edge ) * line( mod( edge - 5.6, 3.2 ), 1.6, 0.22, fd );
+		vec3 pc3 = uBandA * ( 0.78 + 0.34 * chev ) * a1 + vec3( 0.62 ) * w1 + uBandB * b1 + uBandA * 0.8 * far;
+		float pm = clamp( a1 + w1 + b1 + far, 0.0, 1.0 );
+		alb = mix( alb, pc3 / max( pm, 1e-3 ), band * pm * clamp( paintKeep, 0.0, 1.0 ) );
+		rough = mix( rough, 0.58, band * pm );
+		paint = band * pm;
+	}
+	#endif
+	if ( isPit > 0.01 ) {
+		float a = ad, sg = uPitD.x;
+		alb = mix( alb, vec3( 0.118, 0.118, 0.122 ) * ( 0.8 + 0.4 * tone * 0.5 + 0.2 * lo.g ), isPit * step( 0.0, beyond ) );
+		float dw = abs( vRef.x );
+		float inner = line( a, dw - 3.05, 0.07, fd ), outer = line( a, dw + 3.4, 0.07, fd );
+		float pathOn = step( 0.5, dw );
+		float sep = pathOn * smoothstep( hw + 0.2, hw + 1.2, dw - 3.0 );
+		float lines = max( inner * sep, outer * pathOn * step( hw, a ) );
+		// gore between track and lane
+		float gore = step( hw + 0.25, a ) * step( a, dw - 3.2 ) * stripes( ( s + a * 1.0 ) / 3.0, 0.28, ( fs + fd ) / 3.0 ) * sep * step( dw, uPitD.z - 0.05 );
+		lines = max( lines, gore * 0.8 );
+		alb = mix( alb, vec3( 0.62 ), isPit * clamp( lines * paintKeep, 0.0, 1.0 ) );
+		rub = max( rub, isPit * 0.45 * exp( - sq( ( a - dw ) / 1.1 ) ) * st.b );
+	}
+
+	// ---- white track limits
+	float ws = line( ad, hw - 0.09, 0.09, fd );
+	alb = mix( alb, vec3( 0.66, 0.66, 0.64 ), ws * clamp( paintKeep + 0.12, 0.0, 1.0 ) );
+	rough = mix( rough, 0.55, ws );
+
+	#ifdef DECAL
+		float mask = texture2D( uAtlas, vUvD ).r;
+		alpha = mask * vCol.a * clamp( paintKeep + 0.15, 0.0, 1.0 );
+		if ( alpha < 0.004 ) discard;
+		alb = vCol.rgb * vCol.rgb; rough = 0.55; paint = 1.0;
+	#endif
+
+	alb = mix( alb, vec3( 0.021, 0.021, 0.023 ), rub * ( 1.0 - 0.45 * max( ws, paint ) ) );
+	rough = mix( rough, 0.62, rub );
+
+	// ---- kerbs
+	if ( onKerb > 0.5 ) {
+		float u = beyond / k;
+		float kst = stripes( s / 2.4, 0.5, fs / 2.4 );
+		vec3 kc = mix( uKerbB, uKerbA, kst );
+		float ridge = fract( s / 0.4 );
+		float near = 1.0 - smoothstep( 0.05, 0.2, fs );
+		nAdd += B * ( ridge < 0.5 ? 0.24 : -0.24 ) * near * smoothstep( 0.1, 0.3, u );
+		float dirt = 0.30 + 0.45 * ( 1.0 - u );
+		kc = mix( kc, vec3( 0.03 ), clamp( dirt * ( 0.35 + 1.1 * st.b ) * ( 0.5 + work * 0.6 ), 0.0, 0.72 ) );
+		alb = kc * ( 0.86 + 0.28 * mi.g ); rough = 0.5; paint = 1.0;
+	}
+
+	// ---- landscape inside the fence
+	float cLayer = 1.0, cBump = 0.5;
+	vec2 duv = vec2( d, s ) * 0.5;
+	if ( offroad > 0.001 ) {
+		vec4 lw4 = textureLod( uNoise, vWP.xz * 0.0063, 0.0 ), mw4 = mi;
+		float mown = 1.0 - smoothstep( 0.2, 0.7, vMisc.z );
+		vec3 gc = country( vWP.xz, N0.y, vWP.y, lw4, mw4, mown, cLayer, cBump );
+		#if defined( THEME_COAST ) || defined( THEME_FOREST )
+			gc *= 1.0 + mown * ( stripes( ( s + ad * 0.6 ) / 11.0, 0.5, ( fs + fd * 0.6 ) / 11.0 ) - 0.5 ) * 0.26;
+			gc = mix( gc, uSoil * 0.8, mown * smoothstep( 1.1, 0.0, edge + jag ) * 0.7 );      // worn strip next to the asphalt
+		#endif
+		vec3 rc = uGravelC * ( 0.82 + 0.36 * mi.r ) * ( 0.88 + 0.24 * stripes( ( edge + ( st.r - 0.5 ) * 0.5 ) / 0.62, 0.5, fd / 0.62 ) );
+		vec3 oc = mix( gc, rc, gravel * ( 1.0 - smoothstep( 0.3, 0.7, vMisc.z ) ) );
+		if ( gravel > 0.5 && vMisc.z < 0.5 ) { cLayer = 2.0; cBump = 1.1; }
+		alb = mix( alb, oc, offroad ); rough = mix( rough, 0.95, offroad );
+		bump = mix( 0.45, cBump, offroad );
+		if ( offroad > 0.5 ) { layer = cLayer; duv = vWP.xz * 0.5; }
+	} else bump = 0.45;
+	#ifdef CHEAP
+		vec4 det = texture( uDetail, vec3( duv, layer ) );
+	#else
+		vec4 det = texture( uDetail, vec3( duv, layer ) );
+		if ( onKerb > 0.5 ) det = mix( vec4( 0.5 ), det, 0.35 );
+	#endif
+	alb *= mix( 1.0, det.b * 2.0, 1.0 - 0.6 * paint );
+
+	// ---- water. The racing line dries first and floods last
+	float lineK = clamp( exp( - x * x / 2.6 ) + 0.35 * exp( - sq( ( abs( x ) - 0.85 ) / 0.5 ) ), 0.0, 1.0 ) * step( ad, hw + 1.0 );
+	lineK = smoothstep( 0.18, 0.72, lineK + ( mi.r - 0.5 ) * 0.35 );
+	float wetHere = mix( uWet, uWetLine, lineK );
+	film = smoothstep( 0.0, 0.32, wetHere + ( lo.r - 0.5 ) * 0.10 * step( 0.01, wetHere ) );
+	float hollow = lo.g * 0.5 + mi.g * 0.28 + st.g * 0.22 + 0.10 * smoothstep( hw - 2.5, hw, ad ) - rub * 0.05;
+	float th = 0.98 - 0.60 * wetHere;
+	water = smoothstep( th, th + 0.12, hollow ) * smoothstep( 0.12, 0.4, wetHere ) * ( 1.0 - onKerb * 0.7 );
+	film *= 1.0 - offroad * 0.55; water *= 1.0 - offroad * 0.75;
+	float outside = max( ad - vRef.y, 0.0 );
+	float key = mix( 1.0, 0.06 + 0.94 * exp( - outside / 55.0 ), uNight );
+#endif
+
+	// ---- normal
+	float nk = bump * ( 1.0 - 0.75 * film ) * ( 1.0 - water );
+	vec2 dn = ( det.rg * 2.0 - 1.0 ) * nk;
+	vec3 N = normalize( N0 + T * dn.x + B * dn.y + nAdd * ( 1.0 - water ) );
+
+	// ---- wet look: water fills the pores, the ground turns dark and saturated
+	alb = mix( alb, pow( max( alb, 0.0 ), vec3( 1.12 ) ) * 0.46, film );
+	alb *= 1.0 - water * 0.28;
+
+	// ---- light
+	float shadow = 1.0;
+	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+		DirectionalLightShadow ls = directionalLightShadows[ 0 ];
+		shadow = getShadow( directionalShadowMap[ 0 ], ls.shadowMapSize, ls.shadowIntensity, ls.shadowBias, ls.shadowRadius, vDirectionalShadowCoord[ 0 ] );
+	#endif
+	float nl = max( dot( N, uSunDir ), 0.0 ), nv = max( dot( N, V ), 0.02 );
+	vec3 sun = uSunColor * key * shadow;
+	vec3 amb = vAmb * mix( 1.0, key, uNight * 0.6 );
+	vec3 dif = sun * nl * RECIPROCAL_PI + amb;
+	#ifndef TERRAIN
+		vec3 pool = texture2D( uPool, vec2( s / uLen, d / 96.0 + 0.5 ) ).rgb;
+		dif += pool * uFlood * 0.85 * ( 1.0 - smoothstep( 1.0, 15.0, outside ) );
+		dif *= mix( 1.0, 0.72, smoothstep( 1.3, 0.0, vRef.y - ad ) * step( ad, vRef.y + 0.3 ) );   // contact shade at the barrier foot
+	#endif
+	vec3 col = alb * dif;
+
+	// dry sheen: rough asphalt still brightens toward grazing angles and into the sun
+	vec3 H = normalize( V + uSunDir );
+	float nh = max( dot( N, H ), 0.0 );
+	{
+		vec2 ab = envBRDF( rough, nv );
+		vec3 R = reflect( - V, N ); R.y = abs( R.y );
+		col += textureLod( uEnv, R, envLod( rough ) ).rgb * ( 0.04 * ab.x + ab.y ) * 0.8 * ( 1.0 - film );
+		float vis = 0.25 / max( mix( nl * nv, 0.5 * ( nl + nv ), rough ), 0.05 );
+		col += sun * ggx( nh, rough * rough ) * vis * nl * ( 0.04 + 0.96 * pow( 1.0 - max( dot( V, H ), 0.0 ), 5.0 ) ) * ( 1.0 - film );
+	}
+
+	// ---- water layer
+	if ( film > 0.004 ) {
+		float wr = mix( mix( 0.44, 0.27, film ), 0.05, water );
+		vec2 rn = ( mi.rb - 0.5 ) * 0.035;
+		#ifdef RICH
+			float rf = uRain * ( 1.0 - smoothstep( 12.0, 42.0, dist ) );
+			if ( rf > 0.01 ) rn += ripples( vWP.xz, uTime ) * 0.10 * rf * ( 0.35 + 0.65 * water );
+		#endif
+		rn += ( texture2D( uNoise, vWP.xz * 0.9 + uTime * vec2( 0.13, 0.31 ) ).rb - 0.5 ) * 0.05 * uRain * water;
+		vec3 Nw = normalize( N0 + T * ( rn.x + dn.x * 0.35 ) + B * ( rn.y + dn.y * 0.35 ) );
+		float nvw = max( dot( Nw, V ), 0.02 );
+		float F = ( 0.02 + 0.98 * pow( 1.0 - nvw, 5.0 ) ) * mix( 0.62, 1.0, water ) * film;
+		vec3 R = reflect( - V, Nw ); R.y = abs( R.y ) + 0.004;
+		vec3 refl = textureLod( uEnv, normalize( R ), envLod( wr ) ).rgb;
+		#ifndef TERRAIN
+		if ( uGlow > 0.0 ) {
+			// the walls of light left and right of the street, looked up where the mirrored ray meets them
+			float Rl = dot( R, T ), Rt = dot( R, B ), sg = Rl > 0.0 ? 1.0 : -1.0;
+			float kk = ( uCanyon - sg * d ) / max( abs( Rl ), 0.02 );
+			float lod = log2( max( kk * wr * 0.55, 1.0 ) );
+			vec3 q = vec3( ( s + Rt * kk ) / uLen, R.y / length( R ) * kk / 32.0, sg > 0.0 ? 0.0 : 1.0 );
+			// two taps stretched upward: the vertical smear of light on wet tarmac
+			vec3 g = textureLod( uNeon, q, lod ).rgb + textureLod( uNeon, q + vec3( 0.0, 0.10 + 0.25 * wr, 0.0 ), lod + 1.0 ).rgb * 0.6;
+			refl += g * g * 9.0 * uGlow * ( 1.0 - smoothstep( 160.0, 420.0, kk ) );
+		}
+		for ( int i = 0; i < 8; i ++ ) {
+			if ( i >= uCarLights ) break;
+			vec4 cl = uCarLight[ i ];
+			vec3 lv = cl.xyz - vWP; float l2 = dot( lv, lv );
+			if ( l2 > 1600.0 ) continue;
+			lv *= inversesqrt( l2 );
+			vec3 hv = normalize( lv + V );
+			col += vec3( 1.0, 0.035, 0.02 ) * cl.w * ggx( max( dot( Nw, hv ), 0.0 ), 0.02 + wr * wr ) * film * 0.12 / ( 1.0 + l2 * 0.35 );
+		}
+		#endif
+		col = mix( col, refl, F );
+		float a = wr * wr + 0.004;
+		float nhw = max( dot( Nw, H ), 0.0 );
+		col += sun * min( ggx( nhw, a ), 40.0 ) * 0.25 / max( 0.5 * ( nl + nvw ), 0.1 ) * nl * ( 0.02 + 0.98 * pow( 1.0 - max( dot( V, H ), 0.0 ), 5.0 ) ) * film;
+	}
+
+	gl_FragColor = vec4( col, alpha );
+	#include <tonemapping_fragment>
+	#include <colorspace_fragment>
+	#include <fog_fragment>
+	#ifdef DEBUG_VIEW
+		gl_FragColor.rgb = DEBUG_VIEW;
+	#endif
+}`;
+void HAZE_GLSL;

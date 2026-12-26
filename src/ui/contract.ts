@@ -1,0 +1,30 @@
+import type { Compound, Difficulty, GameMode, PlayerConfig, Settings, WeatherMode } from '../core/types';
+/** Shared shapes between the game and the UI. See docs/UI-CONTRACT.md */
+export interface SeasonState {
+  round: number; rounds: string[]; difficulty: Difficulty; laps: number; player: PlayerConfig;
+  drivers: { id: string; code: string; name: string; teamId: string; points: number; wins: number }[];
+  teams: { teamId: string; points: number }[];
+  results: { circuitId: string; order: string[] }[];
+  done: boolean;
+}
+export interface ResultsExtra {
+  points: number[]; season: SeasonState | null; newRecord: boolean; medal: 'gold' | 'silver' | 'bronze' | null; canReplay: boolean;
+  gained: { slot: number; from: number; to: number }[];
+}
+export interface StartRequest { mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[] }
+export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error';
+export interface UIHost {
+  readonly settings: Settings;
+  updateSettings(patch: Partial<Settings>): void;
+  startRace(cfg: StartRequest): void;
+  resume(): void; restart(): void; quitToMenu(): void; skip(): void; watchReplay(): void; nextSeasonRace(): void;
+  showCar(teamId: string | null, seat: 0 | 1): void;
+  uiSound(kind: UiSound): void;
+  requestPit(slot: number, on: boolean, compound?: Compound): void;
+  season(): SeasonState | null;
+  newSeason(p: PlayerConfig, difficulty: Difficulty, laps: number): void;
+  records(circuitId: string): { best: number; medal: 'gold' | 'silver' | 'bronze' | null; team?: string } | null;
+  medalTimes(circuitId: string): [number, number, number];
+  /** live performance numbers for the settings page */
+  perf?(): { fps: number; tier: string; scale: number };
+}

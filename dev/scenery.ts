@@ -1,0 +1,63 @@
+/**
+ * Scenery test bench. ?c=marea|hanbit|eisental|sarab &q=low|medium|high|ultra &cam=s,d,h[,yawOffsetDeg,pitchDeg] or &air=x,y,z,tx,ty,tz
+ * &engine=1 renders with the real world engine. window.shot(cam) moves the camera and renders one frame.
+ */
+import * as THREE from 'three';
+import 'pretendard/dist/web/variable/pretendardvariable.css';
+import '@fontsource-variable/archivo/index.css';
+import { Track } from '../src/track/track';
+import { circuitById } from '../src/track/circuits';
+import { buildScenery, type Scenery } from '../src/render/scenery';
+import type { QualityTier, WeatherState } from '../src/core/types';
+const qs = new URLSearchParams(location.search), tier = (qs.get('q') ?? 'medium') as QualityTier;
+const track = new Track(circuitById(qs.get('c') ?? 'marea')), def = track.def;
+const canvas = document.getElementById('c') as HTMLCanvasElement;
+const wet = +(qs.get('wet') ?? 0);
+const weather: WeatherState = { rain: wet, cloud: wet ? 1 : 0.3, wet, wetLine: wet, forecast: [wet], nextChange: Infinity, nextKind: 'none', windX: 3, windZ: 1 };
+const cam = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.2, 6000);
+let scenery: Scenery, draw: () => { calls: number; tris: number };
+
+function place(q: string) {
+  const v = q.split(',').map(Number);
+  if (v.length === 6) { cam.position.set(v[0], v[1], v[2]); cam.lookAt(v[3], v[4], v[5]); }
+  else {
+    const p = track.at(v[0], v[1]), yaw = Math.atan2(p.tx, p.tz) + ((v[3] ?? 0) * Math.PI) / 180, pit = ((v[4] ?? -1.5) * Math.PI) / 180;
+    cam.position.set(p.x, p.y + v[2], p.z); cam.lookAt(p.x + Math.sin(yaw) * Math.cos(pit), p.y + v[2] + Math.sin(pit) + p.slope * Math.cos((v[3] ?? 0) * Math.PI / 180), p.z + Math.cos(yaw) * Math.cos(pit));
+  }
+  cam.updateMatrixWorld();
+}
+async function standIn() {
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true }); r.setPixelRatio(1); r.setSize(innerWidth, innerHeight, false); r.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = new THREE.Scene(), C = { coast: ['#8fb7d8', '#ffd9a0', 0.00035], city: ['#0d1220', '#cfd8ff', 0.0007], forest: ['#aab8c0', '#eef2f4', 0.0011], desert: ['#e09a66', '#ffb070', 0.0005] }[def.theme] as [string, string, number];
+  scene.background = new THREE.Color(C[0]); scene.fog = new THREE.FogExp2(C[0], C[2]);
+  const env = new THREE.Scene(); env.background = new THREE.Color(C[0]).multiplyScalar(def.night ? 1.4 : 1.1); const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(env).texture;
+  const sun = new THREE.DirectionalLight(C[1], def.night ? 0.5 : 3); const el = (def.sun.elevation * Math.PI) / 180, az = (def.sun.azimuth * Math.PI) / 180; sun.position.set(Math.sin(az) * Math.cos(el) * 500, Math.sin(el) * 500, Math.cos(az) * Math.cos(el) * 500); scene.add(sun);
+  const t = track.terrain, g = new THREE.PlaneGeometry(1, 1, t.w - 1, t.h - 1), pos = g.attributes.position as THREE.BufferAttribute; for (let z = 0; z < t.h; z++) for (let x = 0; x < t.w; x++) pos.setXYZ(z * t.w + x, t.x0 + x * t.cell, t.height[z * t.w + x], t.z0 + z * t.cell); g.computeVertexNormals();
+  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: { coast: '#6f7a45', city: '#1c1e24', forest: '#4d6a35', desert: '#b98a58' }[def.theme] })));
+  if (def.theme === 'coast') { const s = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000), new THREE.MeshStandardMaterial({ color: '#1d5a78', roughness: 0.25 })); s.rotation.x = -Math.PI / 2; scene.add(s); }
+  const strip = (a: (i: number) => number, b: (i: number) => number, col: string, dy: number) => { const p: number[] = [], ix: number[] = []; for (let i = 0; i <= track.n; i++) { const j = i % track.n; for (const d of [a(j), b(j)]) p.push(track.x[j] + track.lx[j] * d, track.y[j] + track.bankOffset(track.bank[j], d) + dy, track.z[j] + track.lz[j] * d); if (i < track.n) ix.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3); } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); q.setIndex(ix); q.computeVertexNormals(); scene.add(new THREE.Mesh(q, new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }))); };
+  strip((i) => track.wallL[i] + 4, (i) => -track.wallR[i] - 4, def.street ? '#3a3c42' : { coast: '#7d8a4e', city: '#333', forest: '#5a7a3d', desert: '#c49a68' }[def.theme], -0.05); strip((i) => track.hw[i], (i) => -track.hw[i], '#3c3d40', 0); strip((i) => track.hw[i], (i) => track.hw[i] - 0.15, '#eee', 0.01); strip((i) => -track.hw[i] + 0.15, (i) => -track.hw[i], '#eee', 0.01);
+  scenery = await buildScenery(track, tier, {}, () => {}); scene.add(scenery.group);
+  draw = () => { scenery.update(0.016, 12.3, weather, cam.position); r.info.reset(); r.render(scene, cam); return { calls: r.info.render.calls, tris: r.info.render.triangles }; };
+}
+async function real() {
+  const path = '../src/render/engine/engine.ts';
+  const { Engine } = (await import(/* @vite-ignore */ path)) as typeof import('../src/render/engine/engine');
+  const { defaultSettings } = (await import(/* @vite-ignore */ '../src/core/' + 'settings.ts').catch(() => ({ defaultSettings: null }))) as { defaultSettings: null | (() => import('../src/core/types').Settings) };
+  const s = (defaultSettings?.() ?? { quality: tier, renderScale: 1, dynamicRes: false, targetFps: 60, shadows: true, postfx: true, motionBlur: 0, cameraShake: 0, fov: 75 }) as import('../src/core/types').Settings;
+  s.quality = tier; s.dynamicRes = false; s.motionBlur = 0; s.renderScale = 1;
+  const eng = new Engine(canvas, s); eng.resize(); const world = await eng.loadWorld(track);
+  scenery = await buildScenery(track, tier, world); eng.scene.add(scenery.group);
+  (world as unknown as { setReflectedLights?: (l: unknown) => void }).setReflectedLights?.(scenery.lights);
+  const view = { camera: cam, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0 };
+  draw = () => { scenery.group.visible = false; world.update(0.016, 12.3, weather, [cam.position]); eng.render([view], 0.016); const c0 = eng.stats.calls, t0 = eng.stats.triangles; scenery.group.visible = true; scenery.update(0.016, 12.3, weather, cam.position); world.update(0.016, 12.3, weather, [cam.position]); eng.render([view], 0.016); return { calls: eng.stats.calls - c0, tris: eng.stats.triangles - t0 }; };
+}
+const w = window as unknown as Record<string, unknown>;
+await (qs.get('engine') ? real() : standIn());
+w.shot = (q: string) => { place(q); return draw(); };
+w.S = scenery!; w.T = track;
+/** worst case and mean over a lap from the driver's eye */
+w.lap = (step = 120) => { let c = 0, t = 0, n = 0, mc = 0, mt = 0, at = 0; for (let s = 0; s < track.length; s += step) { place(`${s},0,1.2`); const r = draw(); c += r.calls; t += r.tris; n++; mc = Math.max(mc, r.calls); if (r.tris > mt) { mt = r.tris; at = s; } } return { calls: Math.round(c / n), tris: Math.round(t / n), maxCalls: mc, maxTris: mt, at }; };
+place(qs.get('cam') ?? qs.get('air') ?? '-60,0,1.2'); draw!();
+console.log('STATS', JSON.stringify(scenery!.stats), 'lights', scenery!.lights.length);
+w.__ready = true;

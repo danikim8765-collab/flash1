@@ -1,0 +1,116 @@
+/** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
+import '../styles/fonts.css';
+import '../styles/base.css';
+import '../styles/menu.css';
+import '../styles/hud.css';
+import type { GameMode, SessionLike, WeatherMode } from '../core/types';
+import type { ResultsExtra, UIHost } from './contract';
+import type { Ctx } from './ctx';
+import { div, reducedMotion, span } from './dom';
+import { HudView, type HudSession, type Split } from './hud';
+import { Loading, ReplayBar, introPage, pausePage, resultsPage } from './flow';
+import { mainPage, seasonPage, titlePage } from './menus';
+import { Nav, type NavDir, type Page } from './nav';
+import { emblem } from './parts';
+import { loadProfile, saveProfile } from './profile';
+import { controlsPage, settingsPage } from './settings';
+export type { ResultsExtra, SeasonState, StartRequest, UIHost, UiSound } from './contract';
+export type { NavDir } from './nav';
+
+export class UI {
+  private readonly layer = { hud: div('ui__hud'), scr: div('ui__scr'), rep: div('ui__rep'), toast: div('ui__toast') };
+  private readonly nav_: Nav;
+  private readonly ctx: Ctx;
+  private views: HudView[] = [];
+  private session: SessionLike | null = null;
+  private loading: Loading | null = null;
+  private replay_: ReplayBar | null = null;
+  private toastT = 0;
+
+  constructor(readonly root: HTMLElement, readonly host: UIHost) {
+    root.classList.add('ui'); root.append(this.layer.hud, this.layer.scr, this.layer.rep, this.layer.toast);
+    this.layer.toast.setAttribute('role', 'status');
+    this.nav_ = new Nav((k) => host.uiSound(k));
+    root.dataset.device = 'key'; this.nav_.onDevice = (d) => { root.dataset.device = d; };
+    const profile = loadProfile();
+    const mm = (q: string) => matchMedia(q).matches;
+    this.ctx = {
+      host, nav: this.nav_, profile, touchOnly: mm('(pointer: coarse)') && !mm('(any-pointer: fine)'),
+      save: () => saveProfile(profile), open: (p) => this.open(p),
+      main: () => this.open(mainPage(this.ctx)), season: () => this.open(seasonPage(this.ctx)),
+      settings: (back) => this.open(settingsPage(this.ctx, back, this.views.length > 0)), controls: (back) => this.open(controlsPage(this.ctx, back)),
+    };
+    window.addEventListener('resize', () => this.views.forEach((v) => v.resize()));
+    if (reducedMotion()) root.classList.add('calm');
+  }
+
+  // ───────────────────────── screens
+  private open(p: Page | null) {
+    this.layer.scr.replaceChildren(...(p ? [p.el] : []));
+    this.layer.scr.dataset.id = p?.id ?? '';
+    this.layer.hud.classList.toggle('behind', !!p && this.views.length > 0);
+    this.nav_.open(p);
+    if (p?.id !== 'loading') this.loading = null;
+  }
+  /** a full flash-white frame that sweeps off the screen */
+  private wipe() {
+    if (reducedMotion()) return;
+    const w = div('wipe', emblem('wipe__e')); this.root.append(w); w.addEventListener('animationend', (e) => { if (e.target === w) w.remove(); }); setTimeout(() => w.remove(), 1200);
+  }
+  private dropHud() { this.views.forEach((v) => v.dispose()); this.views = []; this.root.classList.remove('racing'); }
+  private dropReplay() { this.replay_?.el.remove(); this.replay_ = null; }
+
+  /** opening titles; any key goes on to the main menu */
+  showTitle(): void { this.dropHud(); this.dropReplay(); this.open(titlePage(this.ctx)); }
+  showMenu(screen: 'main' | 'season' = 'main'): void {
+    this.dropHud(); this.dropReplay(); this.session = null;
+    this.open(screen === 'season' ? seasonPage(this.ctx) : mainPage(this.ctx));
+  }
+  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode }): void {
+    this.dropHud(); this.dropReplay();
+    const l = new Loading(circuitId, cfg);
+    this.open({ id: 'loading', el: l.el }); this.loading = l;
+  }
+  setLoading(p: number, label: string): void { this.loading?.set(p, label); }
+  showIntro(session: SessionLike): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(introPage(this.ctx, session)); this.wipe(); }
+
+  startHud(session: HudSession, split: Split): void {
+    const swept = this.loading !== null || this.nav_.page?.id === 'results';
+    this.dropHud(); this.dropReplay(); this.session = session; this.open(null); this.root.classList.add('racing');
+    const slots = session.cars.filter((c) => c.player >= 0).map((c) => c.player).sort();
+    this.views = (split ? [0, 1] : [slots[0] ?? 0]).map((s) => new HudView(this.host, session, s, split));
+    this.layer.hud.dataset.split = split ?? '';
+    this.layer.hud.replaceChildren(...this.views.map((v) => v.el));
+    if (swept) this.wipe();
+  }
+  updateHud(dt: number): void { for (const v of this.views) v.update(dt); }
+
+  showPause(): void { this.open(pausePage(this.ctx, this.session, () => this.showPause())); }
+  hidePause(): void { if (this.nav_.page) this.open(null); }
+  showResults(session: SessionLike, extra: ResultsExtra): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(resultsPage(this.ctx, session, extra)); this.wipe(); }
+
+  showReplayBar(label: string | null): void {
+    if (label === null) { if (this.replay_) { this.dropReplay(); if (this.nav_.page?.id === 'replay') this.open(null); this.wipe(); } return; }
+    if (!this.replay_) {
+      this.replay_ = new ReplayBar(); this.layer.hud.classList.add('behind');
+      const skip = () => this.host.skip();
+      this.open({ id: 'replay', el: this.replay_.el, back: skip, start: skip, key: (e) => { if (!e.repeat && (e.code === 'Space' || e.code === 'Enter')) { skip(); return true; } return false; } });
+      this.wipe();
+    }
+    this.replay_.set(label);
+  }
+  toast(text: string): void {
+    const t = span('toast', text); this.layer.toast.replaceChildren(t);
+    clearTimeout(this.toastT); this.toastT = window.setTimeout(() => t.remove(), 3200);
+  }
+  hideAll(): void { this.dropHud(); this.dropReplay(); this.open(null); }
+
+  /** gamepad buttons, forwarded by the host */
+  nav(dir: NavDir): void {
+    const id = this.nav_.page?.id;
+    if (dir === 'ok' && (id === 'title' || id === 'intro' || id === 'replay')) { this.nav_.pad('start'); return; }
+    this.nav_.pad(dir);
+  }
+  /** current screen id, '' when only the HUD (or nothing) is up */
+  get screen(): string { return this.nav_.page?.id ?? ''; }
+}

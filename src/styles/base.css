@@ -1,0 +1,57 @@
+/* FLASH ONE: tokens and shared parts. One rem = 1/80 of a 16:9 screen, so layouts keep their proportions from 1280 to 2560. */
+html { font-size: clamp(9.5px, min(1.25vw, 2.2222vh), 40px); }
+.ui {
+  --ink: #0b0d11; --ink2: #171b22; --ink3: #2a313c; --flash: #f7f6f2; --mute: #aab2be; --signal: #ff3d14;
+  --purple: #b76bff; --green: #2bd873; --yellow: #ffd21f; --rain: #58aaff;
+  --gold: #ffc93c; --silver: #d3dae2; --bronze: #d08a52;
+  --lat: 'Flash Latin', 'Flash Korean', 'Helvetica Neue', Arial, sans-serif;
+  --kor: 'Flash Korean', 'Flash Latin', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --out: cubic-bezier(.16, .9, .24, 1); --io: cubic-bezier(.7, 0, .2, 1);
+  position: fixed; inset: 0; overflow: hidden; color: var(--flash); font: 500 1rem/1.35 var(--kor); letter-spacing: -.015em; word-break: keep-all;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; pointer-events: none;
+}
+.ui *, .ui *::before, .ui *::after { box-sizing: border-box; }
+.ui h1, .ui h2, .ui p { margin: 0; font: inherit; }
+.ui :focus { outline: none; }
+.ui__hud, .ui__scr, .ui__rep, .ui__toast { position: absolute; inset: 0; }
+.ui__scr > *, .f, .ui input { pointer-events: auto; }
+.ui svg { display: block; }
+.ico { width: 1em; height: 1em; }
+
+/* lamps: every state in the game is a round light */
+.lamps { display: inline-flex; gap: .34em; }
+.lamps i { width: 1em; height: 1em; border-radius: 50%; background: rgba(247, 246, 242, .16); }
+.lamps i.on { background: var(--signal); }
+
+.brand { display: inline-flex; flex-direction: column; gap: .5rem; align-items: flex-start; }
+.brand__l { font-size: .82rem; gap: .42rem; }
+.brand__l i { background: var(--signal); }
+.brand__w { font: 900 1.7rem/.8 var(--lat); font-stretch: 125%; letter-spacing: -.035em; white-space: nowrap; }
+
+/* tyre markings */
+.tyre { --c: #fff; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--c); color: var(--ink); font: 800 1em/1 var(--lat); font-stretch: 100%; letter-spacing: 0; }
+.tyrev { display: inline-flex; align-items: center; gap: .5rem; }
+.tyrev .tyre { font-size: .8rem; }
+
+/* key hints follow the device in use */
+.cap { display: inline-grid; place-items: center; min-width: 1.55em; height: 1.55em; padding: 0 .4em; font: 700 .86rem/1 var(--lat); color: var(--flash); background: var(--ink3); border-radius: .22em; box-shadow: inset 0 -.14em 0 rgba(0, 0, 0, .45); white-space: nowrap; }
+.hints { position: absolute; left: 4rem; bottom: 1.6rem; display: flex; gap: 1.7rem; color: var(--mute); font-size: .92rem; font-weight: 600; }
+.hint { display: inline-flex; align-items: center; gap: .5rem; }
+.hint__k { display: inline-flex; gap: .2rem; }
+.hint__p { display: none; }
+.ui[data-device='pad'] .hint__k { display: none; }
+.ui[data-device='pad'] .hint__p { display: inline-flex; }
+.padk { display: grid; place-items: center; width: 1.55rem; height: 1.55rem; border-radius: 50%; background: var(--ink3); color: var(--flash); font: 800 .86rem/1 var(--lat); }
+
+.toast { position: absolute; left: 50%; bottom: 5rem; transform: translateX(-50%); padding: .7rem 1.3rem; background: var(--flash); color: var(--ink); font-weight: 700; animation: rise .22s var(--out); }
+
+.wipe { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; background: var(--flash); transform-origin: right; animation: wipe .52s var(--io) .06s both; }
+.wipe__e { width: 9rem; animation: wipee .3s linear .06s both; }
+.wipe__e svg path:last-child { fill: var(--ink); }
+@keyframes wipe { to { transform: scaleX(0); } }
+@keyframes wipee { to { opacity: 0; transform: translateX(14rem); } }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, .8rem); } }
+@keyframes inl { from { opacity: 0; transform: translateX(-1.6rem); } }
+@keyframes inr { from { opacity: 0; transform: translateX(1.6rem); } }
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ui *, .ui *::before, .ui *::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; } }

@@ -1,0 +1,185 @@
+/** Road ribbon geometry: asphalt, kerbs, run-off and verge up to and beyond the barrier, cut into chunks along the lap. */
+import * as THREE from 'three';
+import { clamp, clamp01, lerp, loopDelta, mod, smoothstep } from '../../core/math';
+import { Surface, type Track } from '../../track/track';
+
+export const KERB_H = 0.05;
+
+/** Per-sample helpers derived once from the track. */
+export interface RibbonData {
+  /** how far the flat verge may continue past the barrier before it would run into another part of the lap, per side [L, R] */
+  ext: [Float32Array, Float32Array];
+  /** 0..1 how hard cars brake / accelerate at each sample, for rubber and skid marks */
+  brake: Float32Array; drive: Float32Array;
+}
+
+export function prepareRibbon(track: Track): RibbonData {
+  const { n, ds, length: L } = track;
+  const ext: [Float32Array, Float32Array] = [new Float32Array(n), new Float32Array(n)];
+  // coarse free-space test against the centre line of other sections
+  const step = 3, pts: number[] = [];
+  for (let i = 0; i < n; i += step) pts.push(i);
+  for (let side = 0; side < 2; side++) {
+    const wall = side === 0 ? track.wallL : track.wallR, sg = side === 0 ? 1 : -1, out = ext[side];
+    for (let i = 0; i < n; i += 2) {
+      let e = 24;
+      const k = track.kappa[i] * sg;
+      if (k > 1e-4) e = Math.min(e, 0.93 / k - wall[i]);
+      const cx = track.x[i], cz = track.z[i], nx = track.lx[i] * sg, nz = track.lz[i] * sg;
+      const reach = wall[i] + 24;
+      for (const j of pts) {
+        if (Math.abs(loopDelta(j * ds, i * ds, L)) < 60) continue;
+        const rx = track.x[j] - cx, rz = track.z[j] - cz, lat = rx * nx + rz * nz;
+        if (lat <= 0 || lat > reach * 2) continue;
+        if (Math.abs(rx * track.tx[i] + rz * track.tz[i]) > 16) continue;
+        e = Math.min(e, lat / 2 - wall[i] - 0.15);
+      }
+      out[i] = Math.max(0.4, e); out[(i + 1) % n] = out[i];
+    }
+    // keep neighbours close so the edge does not zigzag (minimum wins)
+    for (let pass = 0; pass < 2; pass++) {
+      for (let q = 0; q < 2 * n; q++) { const i = q % n, j = (i + 1) % n; out[j] = Math.min(out[j], out[i] + 1.2); }
+      for (let q = 2 * n; q > 0; q--) { const i = q % n, j = (i + n - 1) % n; out[j] = Math.min(out[j], out[i] + 1.2); }
+    }
+  }
+  const brake = new Float32Array(n), drive = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = track.vRef[i], w = track.vRef[(i + 3) % n], a = (w * w - v * v) / (2 * 3 * ds);
+    brake[i] = clamp01((-a - 6) / 28); drive[i] = clamp01((a - 4) / 9) * clamp01((70 - v) / 35);
+  }
+  for (const a of [brake, drive]) { const src = a.slice(); for (let i = 0; i < n; i++) { let s = 0; for (let k = -6; k <= 6; k++) s += src[mod(i + k, n)]; a[i] = s / 13; } }
+  return { ext, brake, drive };
+}
+
+/** Everything the ground shader wants to know at a vertex. */
+export class RibbonBuffers {
+  pos: number[] = []; nor: number[] = []; sd: number[] = []; surf: number[] = []; misc: number[] = []; ref: number[] = []; idx: number[] = [];
+  uv: number[] = []; col: number[] = [];
+  get count(): number { return this.pos.length / 3; }
+  toGeometry(decal: boolean): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry(), n = this.count;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    const nn = new Int8Array(n * 4);
+    for (let i = 0; i < n; i++) { nn[i * 4] = Math.round(this.nor[i * 3] * 127); nn[i * 4 + 1] = Math.round(this.nor[i * 3 + 1] * 127); nn[i * 4 + 2] = Math.round(this.nor[i * 3 + 2] * 127); }
+    g.setAttribute('normal', new THREE.BufferAttribute(nn, 4, true));
+    g.setAttribute('aSD', new THREE.Float32BufferAttribute(this.sd, 4));
+    g.setAttribute('aRef', new THREE.Float32BufferAttribute(this.ref, 2));
+    const u8 = (a: number[]) => { const o = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) o[i] = clamp(Math.round(a[i] * 255), 0, 255); return o; };
+    g.setAttribute('aSurf', new THREE.BufferAttribute(u8(this.surf), 4, true));
+    g.setAttribute('aMisc', new THREE.BufferAttribute(u8(this.misc), 4, true));
+    if (decal) {
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+      g.setAttribute('aCol', new THREE.BufferAttribute(u8(this.col), 4, true));
+    }
+    g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+/** Shared per-vertex attributes at track sample i, lateral d. */
+export function pushAttribs(b: RibbonBuffers, track: Track, data: RibbonData, i: number, s: number, d: number, natural: number): void {
+  const left = d > 0, k = left ? track.kerbL[i] : track.kerbR[i], run = (left ? track.runL[i] : track.runR[i]) as Surface;
+  const pit = track.inPitRange(s, track.pit.s0 - 20, track.pit.s3 + 20) && d * track.pit.side > 0;
+  b.sd.push(s, d, track.line[i], k);
+  // grass · gravel · painted band · pit apron (plain asphalt)
+  b.surf.push(run === Surface.Grass ? 1 : 0, run === Surface.Gravel ? 1 : 0, run === Surface.Runoff && !pit ? 1 : 0, pit ? 1 : 0);
+  b.misc.push(data.brake[i], data.drive[i], natural, 0);
+  b.ref.push(pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, left ? track.wallL[i] : track.wallR[i]);
+}
+
+export interface RoadChunk { geometry: THREE.BufferGeometry; s0: number; s1: number }
+
+export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, straightStep: number): RoadChunk[] {
+  const { n, ds, length: L } = track, chunks: RoadChunk[] = [];
+  const count = Math.max(8, Math.round(L / chunkLen)), kink = track.def.halfWidth + 4;
+  const D: number[] = [], H: number[] = [], M: number[] = [];
+  for (let c = 0; c < count; c++) {
+    const i0 = Math.round((c * n) / count), i1 = Math.round(((c + 1) * n) / count);
+    // rows: every 2 m where it bends or has a kerb, coarser on plain straights
+    const rows: number[] = [];
+    let kerbL = false, kerbR = false;
+    for (let i = i0; i <= i1; i++) { const j = i % n; if (track.kerbL[j] > 0.05) kerbL = true; if (track.kerbR[j] > 0.05) kerbR = true; }
+    for (let i = i0; i < i1;) {
+      rows.push(i);
+      const j = i % n, bend = Math.max(Math.abs(track.kappa[j]), Math.abs(track.kappa[(j + 2) % n]));
+      const wmax = Math.max(track.wallL[j], track.wallR[j]);
+      const plain = bend * wmax < 0.05 && bend < 1 / 260 && Math.abs(track.wallL[j] - track.wallL[(j + 2) % n]) + Math.abs(track.wallR[j] - track.wallR[(j + 2) % n]) < 0.6;
+      i += Math.min(i1 - i, plain ? straightStep : bend < 1 / 90 ? Math.min(2, straightStep) : 1);
+    }
+    rows.push(i1);
+    const b = new RibbonBuffers();
+    let cols = 0;
+    for (const r of rows) {
+      const i = r % n, s = r * ds; // s keeps running past L in the last row of the lap
+      D.length = H.length = M.length = 0;
+      const y0 = track.y[i], bank = track.bank[i];
+      const side = (left: boolean) => {
+        const sg = left ? 1 : -1, hw = track.hw[i], k = left ? track.kerbL[i] : track.kerbR[i], wall = left ? track.wallL[i] : track.wallR[i], ext = data.ext[left ? 0 : 1][i];
+        const put = (ad: number, h: number, nat: number) => { D.push(sg * ad); H.push(h); M.push(nat); };
+        put(hw, 0, 0);
+        if (left ? kerbL : kerbR) {
+          const f = Math.min(1, k / 0.5);
+          put(hw + k * 0.14, KERB_H * 0.55 * f, 0);
+          put(hw + k * 0.6, KERB_H * f, 0);
+          put(hw + k * 0.97, KERB_H * 0.8 * f, 0);
+          put(hw + k * 1.0 + 0.03, 0, 0);
+        }
+        const e1 = Math.min(3.6, ext * 0.45), e2 = Math.min(10, ext * 0.72), e3 = Math.min(21, ext);
+        const inner = hw + k + 0.04;
+        put(Math.max(inner, Math.min(kink, wall)), 0, 0);
+        put(Math.max(inner, wall), 0, 0);
+        put(wall + e1, 0, 0.5);
+        put(wall + e2, NaN, 1);
+        put(wall + e3, NaN, 1);
+      };
+      side(false); D.reverse(); H.reverse(); M.reverse();
+      side(true);
+      cols = D.length;
+      for (let q = 0; q < cols; q++) {
+        const d = D[q], x = track.x[i] + track.lx[i] * d, z = track.z[i] + track.lz[i] * d;
+        const flat = y0 + track.bankOffset(bank, d);
+        let y: number;
+        if (isNaN(H[q])) {
+          // blend the verge into the landscape; the last row dives under the terrain skin
+          const ad = Math.abs(d), left = d > 0, wall = left ? track.wallL[i] : track.wallR[i], ext = data.ext[left ? 0 : 1][i];
+          const g = track.groundHeight(x, z), last = q === 0 || q === cols - 1;
+          const t = smoothstep(3, 21, ad - wall);
+          y = lerp(flat, Math.max(g, flat - 12), t);
+          if (last) y = Math.min(y, g) - (ext < 20 ? lerp(0.05, 0.4, clamp01(ext / 20)) : 0.4);
+        } else y = flat + H[q];
+        b.pos.push(x, y, z);
+        pushAttribs(b, track, data, i, s, d, M[q]);
+      }
+    }
+    // normals from the finished grid
+    const R = rows.length, P = b.pos;
+    for (let r = 0; r < R; r++) for (let q = 0; q < cols; q++) {
+      const a = (Math.max(0, r - 1) * cols + q) * 3, e = (Math.min(R - 1, r + 1) * cols + q) * 3;
+      // lateral difference: skip coincident neighbours (collapsed kerb columns)
+      let l = q, m = q;
+      while (l > 0 && dist2(P, r * cols + q, r * cols + l) < 0.0025) l--;
+      while (m < cols - 1 && dist2(P, r * cols + q, r * cols + m) < 0.0025) m++;
+      const lo = (r * cols + l) * 3, hi = (r * cols + m) * 3;
+      const tx = P[e] - P[a], ty = P[e + 1] - P[a + 1], tz = P[e + 2] - P[a + 2];
+      const ux = P[hi] - P[lo], uy = P[hi + 1] - P[lo + 1], uz = P[hi + 2] - P[lo + 2];
+      let nx = ty * uz - tz * uy, ny = tz * ux - tx * uz, nz = tx * uy - ty * ux;
+      const len = Math.hypot(nx, ny, nz) || 1, sg = ny < 0 ? -1 : 1;
+      nx *= sg / len; ny *= sg / len; nz *= sg / len;
+      b.nor.push(nx, ny, nz);
+    }
+    // columns run from right (negative d) to left, rows forward: (a, a+1, b) is counter-clockwise from above when left = +X, fwd = +Z
+    for (let r = 0; r + 1 < R; r++) for (let q = 0; q + 1 < cols; q++) {
+      const a = r * cols + q, c1 = a + 1, d1 = a + cols, e = d1 + 1;
+      const w0 = dist2(P, a, c1), w1 = dist2(P, d1, e);
+      if (w0 < 1e-6 && w1 < 1e-6) continue; // collapsed kerb strip
+      if ((r + q) & 1) b.idx.push(a, d1, c1, c1, d1, e); else b.idx.push(a, d1, e, a, e, c1);
+    }
+    chunks.push({ geometry: b.toGeometry(false), s0: i0 * ds, s1: i1 * ds });
+  }
+  return chunks;
+}
+function dist2(P: number[], a: number, b: number): number {
+  a *= 3; b *= 3;
+  return (P[a] - P[b]) ** 2 + (P[a + 1] - P[b + 1]) ** 2 + (P[a + 2] - P[b + 2]) ** 2;
+}

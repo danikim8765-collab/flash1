@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FLASH ONE</title>
+<meta name="description" content="브라우저에서 바로 달리는 3D 오픈휠 레이싱. 스무 대가 한꺼번에 튀어 나가는 출발부터 비 오는 마지막 바퀴까지." />
+<meta name="theme-color" content="#0b0d11" />
+<meta property="og:title" content="FLASH ONE" />
+<meta property="og:description" content="신호등 다섯 개가 꺼지면, 스무 대가 튀어 나간다. 브라우저에서 바로 달리는 3D 레이싱." />
+<meta property="og:type" content="website" />
+<link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+<style>
+  html,body{margin:0;height:100%;background:#0b0d11;overflow:hidden}
+  #view{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #ui{position:fixed;inset:0}
+  #boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;gap:14px;background:#0b0d11}
+  #boot i{width:22px;height:22px;border-radius:50%;background:#1d2028;animation:b 1.5s infinite}
+  #boot i:nth-child(2){animation-delay:.15s}#boot i:nth-child(3){animation-delay:.3s}#boot i:nth-child(4){animation-delay:.45s}#boot i:nth-child(5){animation-delay:.6s}
+  @keyframes b{0%,20%{background:#1d2028}30%,80%{background:#ff3d14}100%{background:#1d2028}}
+  .boot-fail{position:fixed;inset:0;display:grid;place-content:center;text-align:center;color:#f7f6f2;background:#0b0d11;font:16px/1.7 system-ui,sans-serif;padding:32px}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="ui"></div>
+<div id="boot" aria-label="불러오는 중"><i></i><i></i><i></i><i></i><i></i></div>
+<noscript>자바스크립트를 켜야 달릴 수 있어요.</noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

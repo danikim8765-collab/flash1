@@ -1,0 +1,27 @@
+import { Game } from './game/game';
+import { defaultPlayer } from './sim/setup';
+import type { Compound, WeatherMode } from './core/types';
+
+const canvas = document.getElementById('view') as HTMLCanvasElement;
+const root = document.getElementById('ui') as HTMLElement;
+
+function fail(msg: string) {
+  document.body.insertAdjacentHTML('beforeend', `<div class="boot-fail"><h1>FLASH ONE</h1><p>${msg}</p></div>`);
+}
+
+const probe = document.createElement('canvas').getContext('webgl2');
+if (!probe) fail('이 브라우저에서는 WebGL2를 쓸 수 없어요. 크롬이나 엣지 최신 버전에서, 하드웨어 가속을 켜고 다시 열어 주세요.');
+else {
+  probe.getExtension('WEBGL_lose_context')?.loseContext();
+  const game = new Game(canvas, root);
+  void game.start().then(() => document.getElementById('boot')?.remove());
+  // test hooks: ?auto=gp&c=hanbit&w=rain&laps=3&bot=0.95&skip=20&cam=tcam
+  const q = new URLSearchParams(location.search);
+  (window as any).__game = game;
+  if (q.has('auto')) {
+    const mode = q.get('auto') as any, duel = mode === 'duel';
+    const p = [0, 1].slice(0, duel ? 2 : 1).map((i) => ({ ...defaultPlayer(i), compound: (q.get('tyre') as Compound) ?? 'S' }));
+    game.bot = +(q.get('bot') ?? 0);
+    game.startRace({ mode, circuitId: q.get('c') ?? 'marea', laps: +(q.get('laps') ?? 3), difficulty: +(q.get('d') ?? 1) as any, weather: (q.get('w') as WeatherMode) ?? 'dry', grid: +(q.get('grid') ?? 10), cars: +(q.get('cars') ?? 20), players: p });
+  }
+}

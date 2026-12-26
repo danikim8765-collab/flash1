@@ -1,0 +1,34 @@
+/** What the player picked last time, so every menu opens where they left it. Kept by the UI in localStorage. */
+import type { PlayerConfig, WeatherMode } from '../core/types';
+import { defaultPlayer } from '../sim/setup';
+import { TEAMS } from '../data/teams';
+import { CIRCUITS } from '../track/circuits';
+
+export interface Profile {
+  players: [PlayerConfig, PlayerConfig];
+  circuit: string; laps: number; weather: WeatherMode; grid: number;
+  ttCircuit: string; ttWet: boolean;
+  duel: { circuit: string; laps: number; weather: WeatherMode; ai: number };
+  seasonLaps: number;
+}
+const KEY = 'flash-one/ui';
+export const LAPS = [3, 5, 8, 12, 20];
+export function loadProfile(): Profile {
+  const base: Profile = {
+    players: [defaultPlayer(0), defaultPlayer(1)], circuit: CIRCUITS[0].id, laps: 5, weather: 'dynamic', grid: 0,
+    ttCircuit: CIRCUITS[0].id, ttWet: false, duel: { circuit: CIRCUITS[0].id, laps: 3, weather: 'dry', ai: 8 }, seasonLaps: 5,
+  };
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Profile> | null;
+    if (s) {
+      const p = { ...base, ...s, duel: { ...base.duel, ...(s.duel ?? {}) } };
+      p.players = [0, 1].map((i) => ({ ...base.players[i], ...(s.players?.[i] ?? {}) })) as Profile['players'];
+      const ok = (id: string) => CIRCUITS.some((c) => c.id === id);
+      if (!ok(p.circuit)) p.circuit = base.circuit; if (!ok(p.ttCircuit)) p.ttCircuit = base.circuit; if (!ok(p.duel.circuit)) p.duel.circuit = base.circuit;
+      for (const q of p.players) if (!TEAMS.some((t) => t.id === q.teamId)) q.teamId = 'mirae';
+      return p;
+    }
+  } catch { /* unreadable or blocked storage: start fresh */ }
+  return base;
+}
+export function saveProfile(p: Profile) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* play on without saving */ } }

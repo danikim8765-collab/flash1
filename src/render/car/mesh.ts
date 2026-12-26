@@ -1,0 +1,289 @@
+/**
+ * Small modelling kernel for the car: a triangle-soup builder with smoothing groups + crease angles,
+ * and a loft evaluated from rational quadratic splines (the way real bodywork is surfaced).
+ * DOM-free so geometry can also be built (and AO baked) headless.
+ */
+export type V3 = [number, number, number];
+export type UV = [number, number];
+
+/** what the uber-shader does with a surface */
+export const Kind = { Paint: 0, Carbon: 1, Plain: 2, Glass: 3, RainLight: 4, Display: 5, Led: 6, Hole: 7 } as const;
+/** movable / hideable pieces, animated in the vertex shader */
+export const Part = {
+  Body: 0, Flap: 1, Steer: 2, Head: 3, EndplateL: 4, EndplateR: 5, WingL: 6, WingR: 7, Torso: 8,
+} as const;
+
+export interface Surf { rough: number; metal: number; kind: number }
+
+export interface MeshData {
+  position: Float32Array; normal: Int16Array; // xyz_ snorm16
+  uv: Uint16Array; // uv, uv for the second driver, unorm16
+  mat: Uint8Array; // rough, metal, kind, ao
+  part: Uint8Array; // part, weight, 0, 0
+  index: Uint16Array | Uint32Array;
+}
+
+export interface GridOpt {
+  /** interior point: faces are oriented away from it */
+  from?: V3;
+  /** or: a direction the surface faces on average */
+  dir?: V3;
+  crease?: number; // degrees
+  /** share smoothing with other grids of the same group name */
+  group?: string;
+  uv?: (i: number, j: number, p: V3) => UV;
+  uv1?: (i: number, j: number, p: V3) => UV;
+  weight?: (i: number, j: number) => number;
+}
+
+export class MeshBuilder {
+  private pos: number[] = []; private uvs: number[] = []; private mats: number[] = []; private parts: number[] = [];
+  private tri: number[] = []; private sg: number[] = []; private cr: number[] = [];
+  private groups = new Map<string, number>(); private nGroup = 0;
+  surf: Surf = { rough: 0.4, metal: 0, kind: Kind.Plain };
+  part = 0; swatch: UV = [0, 0];
+  /** mirror everything to the other side */
+  side: 1 | -1 = 1;
+
+  get triangles() { return this.tri.length / 3; }
+
+  private v(p: V3, uv: UV, uv1: UV, w: number): number {
+    this.pos.push(p[0] * this.side, p[1], p[2]); this.uvs.push(uv[0], uv[1], uv1[0], uv1[1]);
+    this.mats.push(this.surf.rough, this.surf.metal, this.surf.kind); this.parts.push(this.part, w);
+    return this.pos.length / 3 - 1;
+  }
+  private group(name?: string): number {
+    if (!name) return this.nGroup++;
+    let g = this.groups.get(name);
+    if (g === undefined) this.groups.set(name, (g = this.nGroup++));
+    return g;
+  }
+
+  /** (nu × nv) vertex grid. */
+  grid(nu: number, nv: number, f: (i: number, j: number) => V3, o: GridOpt = {}) {
+    const base = this.pos.length / 3, sg = this.group(o.group), cos = Math.cos(((o.crease ?? 55) * Math.PI) / 180);
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const p = f(i, j), uv = o.uv ? o.uv(i, j, p) : this.swatch;
+      this.v(p, uv, o.uv1 ? o.uv1(i, j, p) : uv, o.weight ? o.weight(i, j) : 1);
+    }
+    const start = this.tri.length;
+    for (let i = 0; i < nu - 1; i++) for (let j = 0; j < nv - 1; j++) {
+      const a = base + i * nv + j, b = a + nv, c = b + 1, d = a + 1;
+      // split along the shorter diagonal: cleaner shading on twisted quads
+      if (this.d2(a, c) <= this.d2(b, d)) this.tri.push(a, b, c, a, c, d);
+      else this.tri.push(a, b, d, b, c, d);
+    }
+    this.finish(start, sg, cos, o);
+  }
+
+  /** polygon fan around its first vertex (convex, planar-ish) */
+  fan(pts: V3[], o: GridOpt = {}) {
+    const base = this.pos.length / 3, sg = this.group(o.group), cos = Math.cos(((o.crease ?? 30) * Math.PI) / 180);
+    pts.forEach((p, i) => { const uv = o.uv ? o.uv(i, 0, p) : this.swatch; this.v(p, uv, o.uv1 ? o.uv1(i, 0, p) : uv, o.weight ? o.weight(i, 0) : 1); });
+    const start = this.tri.length;
+    for (let i = 1; i < pts.length - 1; i++) this.tri.push(base, base + i, base + i + 1);
+    this.finish(start, sg, cos, o);
+  }
+
+  private d2(a: number, b: number) {
+    const p = this.pos; let s = 0;
+    for (let k = 0; k < 3; k++) { const d = p[a * 3 + k] - p[b * 3 + k]; s += d * d; }
+    return s;
+  }
+  private faceN(t: number, out: number[]) {
+    const p = this.pos, a = this.tri[t] * 3, b = this.tri[t + 1] * 3, c = this.tri[t + 2] * 3;
+    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+    out[0] = uy * vz - uz * vy; out[1] = uz * vx - ux * vz; out[2] = ux * vy - uy * vx;
+  }
+  private finish(start: number, sg: number, cos: number, o: GridOpt) {
+    const n = [0, 0, 0], p = this.pos;
+    let flip = false;
+    if (o.from || o.dir) {
+      let s = 0;
+      for (let t = start; t < this.tri.length; t += 3) {
+        this.faceN(t, n);
+        const a = this.tri[t] * 3, c = this.tri[t + 2] * 3;
+        if (o.dir) s += n[0] * o.dir[0] * this.side + n[1] * o.dir[1] + n[2] * o.dir[2];
+        else { const f = o.from!; s += n[0] * ((p[a] + p[c]) / 2 - f[0] * this.side) + n[1] * ((p[a + 1] + p[c + 1]) / 2 - f[1]) + n[2] * ((p[a + 2] + p[c + 2]) / 2 - f[2]); }
+      }
+      flip = s < 0;
+    }
+    for (let t = start; t < this.tri.length; t += 3) {
+      if (flip) { const q = this.tri[t + 1]; this.tri[t + 1] = this.tri[t + 2]; this.tri[t + 2] = q; }
+      this.sg.push(sg); this.cr.push(cos);
+    }
+  }
+
+  // ── primitives ─────────────────────────────────────────────
+
+  /** elliptical tube through points. `w` half-size along `ref`, `h` half-size across. */
+  tube(path: V3[], n: number, w: number | ((k: number) => number), h: number | ((k: number) => number), ref: V3, o: GridOpt & { cap?: boolean } = {}) {
+    const m = path.length, ring: V3[][] = [];
+    for (let k = 0; k < m; k++) {
+      const a = path[Math.max(0, k - 1)], b = path[Math.min(m - 1, k + 1)];
+      const t = norm(sub(b, a)); let s = sub(ref, mul(t, dot(ref, t))); s = norm(s);
+      const c = cross(t, s), tt = m > 1 ? k / (m - 1) : 0, ww = typeof w === 'function' ? w(tt) : w, hh = typeof h === 'function' ? h(tt) : h;
+      const r: V3[] = [];
+      for (let j = 0; j <= n; j++) { const an = (j / n) * Math.PI * 2, x = Math.cos(an) * ww, y = Math.sin(an) * hh; r.push([path[k][0] + s[0] * x + c[0] * y, path[k][1] + s[1] * x + c[1] * y, path[k][2] + s[2] * x + c[2] * y]); }
+      ring.push(r);
+    }
+    // outward = away from the axis
+    const f = (i: number, j: number) => ring[i][j];
+    const start = this.tri.length;
+    this.grid(m, n + 1, f, { crease: 70, ...o });
+    this.orientAxis(start, path);
+    if (o.cap) for (const e of [0, m - 1]) {
+      const q = e ? sub(path[m - 1], path[m - 2]) : sub(path[0], path[1]);
+      this.fan(ring[e].slice(0, n), { uv: o.uv ? () => o.uv!(e, 0, path[e]) : undefined, dir: q, weight: o.weight ? () => o.weight!(e, 0) : undefined });
+    }
+  }
+  private orientAxis(start: number, path: V3[]) {
+    const n = [0, 0, 0], p = this.pos; let s = 0;
+    for (let t = start; t < this.tri.length; t += 3) {
+      this.faceN(t, n);
+      const a = this.tri[t] * 3, b = this.tri[t + 1] * 3, c = this.tri[t + 2] * 3;
+      const q: V3 = [((p[a] + p[b] + p[c]) / 3) * this.side, (p[a + 1] + p[b + 1] + p[c + 1]) / 3, (p[a + 2] + p[b + 2] + p[c + 2]) / 3];
+      let best = 1e9, bp: V3 = q;
+      for (let k = 0; k < path.length - 1; k++) {
+        const d = sub(path[k + 1], path[k]), tt = Math.max(0, Math.min(1, dot(sub(q, path[k]), d) / Math.max(1e-9, dot(d, d))));
+        const e: V3 = [path[k][0] + d[0] * tt, path[k][1] + d[1] * tt, path[k][2] + d[2] * tt], dd = dot(sub(q, e), sub(q, e));
+        if (dd < best) { best = dd; bp = e; }
+      }
+      s += n[0] * this.side * (q[0] - bp[0]) + n[1] * (q[1] - bp[1]) + n[2] * (q[2] - bp[2]);
+    }
+    if (s < 0) for (let t = start; t < this.tri.length; t += 3) { const q = this.tri[t + 1]; this.tri[t + 1] = this.tri[t + 2]; this.tri[t + 2] = q; }
+  }
+
+  /** box with bevelled (rounded-looking) edges; axes given as half vectors */
+  box(c: V3, x: V3, y: V3, z: V3, o: GridOpt = {}) {
+    const pt = (a: number, b: number, d: number): V3 => [c[0] + x[0] * a + y[0] * b + z[0] * d, c[1] + x[1] * a + y[1] * b + z[1] * d, c[2] + x[2] * a + y[2] * b + z[2] * d];
+    const face = (f: (a: number, b: number) => V3) => this.grid(2, 2, (i, j) => f(i * 2 - 1, j * 2 - 1), { crease: 20, ...o, from: c });
+    face((a, b) => pt(a, b, 1)); face((a, b) => pt(a, b, -1)); face((a, b) => pt(a, 1, b)); face((a, b) => pt(a, -1, b)); face((a, b) => pt(1, a, b)); face((a, b) => pt(-1, a, b));
+  }
+
+  /** superellipsoid blob: smooth when e = 1, boxier towards 0.4 */
+  ellipsoid(c: V3, r: V3, nu: number, nv: number, o: GridOpt & { e?: number; range?: [number, number, number, number]; shape?: (p: V3, lat: number, lon: number) => V3 } = {}) {
+    const e = o.e ?? 1, [la0, la1, lo0, lo1] = o.range ?? [-Math.PI / 2, Math.PI / 2, 0, Math.PI * 2];
+    const sp = (v: number) => Math.sign(v) * Math.pow(Math.abs(v), e);
+    this.grid(nu + 1, nv + 1, (i, j) => {
+      const la = la0 + ((la1 - la0) * i) / nu, lo = lo0 + ((lo1 - lo0) * j) / nv;
+      const cl = sp(Math.cos(la)); let p: V3 = [sp(Math.sin(lo)) * cl, sp(Math.sin(la)), sp(Math.cos(lo)) * cl];
+      if (o.shape) p = o.shape(p, la, lo);
+      return [c[0] + p[0] * r[0], c[1] + p[1] * r[1], c[2] + p[2] * r[2]];
+    }, { crease: 80, ...o, from: c });
+  }
+
+  build(): MeshData {
+    const nt = this.tri.length / 3, nvS = this.pos.length / 3, P = this.pos, T = this.tri;
+    const fn = new Float32Array(nt * 3), n = [0, 0, 0], ok = new Uint8Array(nt), len = new Float32Array(nt);
+    for (let t = 0; t < nt; t++) {
+      this.faceN(t * 3, n); const l = Math.hypot(n[0], n[1], n[2]);
+      if (l > 2e-9) { ok[t] = 1; len[t] = l; fn[t * 3] = n[0]; fn[t * 3 + 1] = n[1]; fn[t * 3 + 2] = n[2]; }
+    }
+    const pid = new Map<number, number>(), vId = new Int32Array(nvS), K = 131072;
+    for (let i = 0; i < nvS; i++) {
+      const k = (Math.round(P[i * 3] * 5000) + 65536) * K * K + (Math.round(P[i * 3 + 1] * 5000) + 65536) * K + Math.round(P[i * 3 + 2] * 5000) + 65536;
+      let id = pid.get(k); if (id === undefined) pid.set(k, (id = pid.size)); vId[i] = id;
+    }
+    const lists = new Map<number, number[]>();
+    for (let t = 0; t < nt; t++) if (ok[t]) for (let c = 0; c < 3; c++) {
+      const k = vId[T[t * 3 + c]] * 4096 + this.sg[t]; const l = lists.get(k);
+      if (l) l.push(t); else lists.set(k, [t]);
+    }
+    const oP: number[] = [], oN: number[] = [], src: number[] = [], idx: number[] = [], variants: number[][] = [];
+    for (let t = 0; t < nt; t++) {
+      if (!ok[t]) continue;
+      for (let c = 0; c < 3; c++) {
+        const vi = T[t * 3 + c], l = lists.get(vId[vi] * 4096 + this.sg[t])!;
+        let x = 0, y = 0, z = 0; const cs = this.cr[t] * len[t], ax = fn[t * 3], ay = fn[t * 3 + 1], az = fn[t * 3 + 2];
+        for (let q = 0; q < l.length; q++) { const u = l[q] * 3; if (ax * fn[u] + ay * fn[u + 1] + az * fn[u + 2] >= cs * len[l[q]] - 1e-12) { x += fn[u]; y += fn[u + 1]; z += fn[u + 2]; } }
+        const L = Math.hypot(x, y, z) || 1; x /= L; y /= L; z /= L;
+        let out = -1; const vs = variants[vi] ?? (variants[vi] = []);
+        for (const o of vs) if (oN[o * 3] * x + oN[o * 3 + 1] * y + oN[o * 3 + 2] * z > 0.9998) { out = o; break; }
+        if (out < 0) { out = src.length; src.push(vi); oN.push(x, y, z); oP.push(P[vi * 3], P[vi * 3 + 1], P[vi * 3 + 2]); vs.push(out); }
+        idx.push(out);
+      }
+    }
+    const nv = src.length;
+    const d: MeshData = { position: new Float32Array(oP), normal: new Int16Array(nv * 4), uv: new Uint16Array(nv * 4), mat: new Uint8Array(nv * 4), part: new Uint8Array(nv * 4), index: nv > 65535 ? new Uint32Array(idx) : new Uint16Array(idx) };
+    for (let i = 0; i < nv; i++) {
+      const s = src[i];
+      for (let k = 0; k < 3; k++) d.normal[i * 4 + k] = Math.round(oN[i * 3 + k] * 32767);
+      for (let k = 0; k < 4; k++) d.uv[i * 4 + k] = Math.round(Math.max(0, Math.min(1, this.uvs[s * 4 + k])) * 65535);
+      d.mat[i * 4] = Math.round(this.mats[s * 3] * 255); d.mat[i * 4 + 1] = Math.round(this.mats[s * 3 + 1] * 255); d.mat[i * 4 + 2] = this.mats[s * 3 + 2]; d.mat[i * 4 + 3] = 255;
+      d.part[i * 4] = this.parts[s * 2]; d.part[i * 4 + 1] = Math.round(this.parts[s * 2 + 1] * 255);
+    }
+    return d;
+  }
+}
+
+// ── vector helpers ───────────────────────────────────────────
+export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+export const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+export const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const norm = (a: V3): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+export const mix3 = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/** monotone cubic (Fritsch-Carlson) interpolation through [x, y] keys, x ascending. Never overshoots. */
+export function curve(keys: [number, number][]): (x: number) => number {
+  const n = keys.length, m: number[] = [], d: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((keys[i + 1][1] - keys[i][1]) / (keys[i + 1][0] - keys[i][0]));
+  for (let i = 0; i < n; i++) {
+    if (i === 0) m.push(d[0]); else if (i === n - 1) m.push(d[n - 2]);
+    else if (d[i - 1] * d[i] <= 0) m.push(0);
+    else { const h0 = keys[i][0] - keys[i - 1][0], h1 = keys[i + 1][0] - keys[i][0], w1 = 2 * h1 + h0, w2 = h1 + 2 * h0; m.push((w1 + w2) / (w1 / d[i - 1] + w2 / d[i])); }
+  }
+  return (x) => {
+    if (x <= keys[0][0]) return keys[0][1]; if (x >= keys[n - 1][0]) return keys[n - 1][1];
+    let i = 0; while (x > keys[i + 1][0]) i++;
+    const h = keys[i + 1][0] - keys[i][0], t = (x - keys[i][0]) / h, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * keys[i][1] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * keys[i + 1][1] + (t3 - t2) * h * m[i + 1];
+  };
+}
+
+/** control point: x, y, [corner weight = 1], [dz sweep offset = 0] */
+export type CP = [number, number, number?, number?];
+export interface Station { z: number; p: CP[] }
+
+/** Lofted half-shell: every section is a rational quadratic B-spline through its control polygon. */
+export class Loft {
+  readonly segs: number;
+  private f: ((z: number) => number)[][] = [];
+  private girthCache = new Map<number, Float32Array>();
+  constructor(st: Station[]) {
+    const s = [...st].sort((a, b) => a.z - b.z), k = s[0].p.length;
+    this.segs = k - 2;
+    for (let i = 0; i < k; i++) this.f.push([0, 1, 2, 3].map((c) => curve(s.map((q) => [q.z, q.p[i][c] ?? (c === 2 ? 1 : 0)] as [number, number]))));
+  }
+  /** t in [0, segs] */
+  at(z: number, t: number): V3 {
+    const n = this.segs, s = Math.min(n - 1, Math.max(0, Math.floor(t))), u = t - s;
+    const g = (i: number, c: number) => this.f[i][c](z);
+    const pt = (i: number): [number, number, number] => [g(i, 0), g(i, 1), g(i, 3)];
+    const b = pt(s + 1), a = s === 0 ? pt(0) : avg(pt(s), b), c = s === n - 1 ? pt(n + 1) : avg(b, pt(s + 2)), w = g(s + 1, 2);
+    const k0 = (1 - u) * (1 - u), k1 = 2 * u * (1 - u) * w, k2 = u * u, d = k0 + k1 + k2;
+    return [(a[0] * k0 + b[0] * k1 + c[0] * k2) / d, (a[1] * k0 + b[1] * k1 + c[1] * k2) / d, z + (a[2] * k0 + b[2] * k1 + c[2] * k2) / d];
+  }
+  /** metres along the section from t = 0 */
+  girth(z: number, t: number): number {
+    const R = 10, key = Math.round(z * 1e4); let c = this.girthCache.get(key);
+    if (!c) {
+      c = new Float32Array(this.segs * R + 1); let p = this.at(z, 0);
+      for (let i = 1; i < c.length; i++) { const q = this.at(z, i / R); c[i] = c[i - 1] + Math.hypot(q[0] - p[0], q[1] - p[1]); p = q; }
+      this.girthCache.set(key, c);
+    }
+    const x = Math.max(0, Math.min(this.segs, t)) * R, i = Math.min(c.length - 2, Math.floor(x));
+    return c[i] + (c[i + 1] - c[i]) * (x - i);
+  }
+  /** t where the section reaches |x| (searching from the top centre) */
+  tAtX(z: number, x: number): number {
+    let a = 0, b = 1; const n = this.segs;
+    while (b < n && this.at(z, b)[0] < x) { a = b; b += 0.5; }
+    for (let i = 0; i < 26; i++) { const m = (a + b) / 2; if (this.at(z, m)[0] < x) a = m; else b = m; }
+    return (a + b) / 2;
+  }
+}
+const avg = (a: [number, number, number], b: [number, number, number]): [number, number, number] => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+export const range = (a: number, b: number, n: number) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);

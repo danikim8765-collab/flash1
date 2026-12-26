@@ -1,0 +1,125 @@
+import { approach, clamp, clamp01, lerp, smoothstep } from '../core/math';
+import { emptyControls, type Compound, type Controls } from '../core/types';
+import { KeySteer } from '../sim/vehicle';
+
+export type Action = 'pit' | 'camera' | 'reset' | 'pause' | 'hud' | 'nextTyre' | 'prevTyre' | 'drs';
+export interface ActionEvent { slot: number; action: Action; compound?: Compound }
+
+interface Bind { up: string[]; down: string[]; left: string[]; right: string[]; boost: string[]; drs: string[]; look: string[]; gearUp: string[]; gearDown: string[] }
+const SOLO: Bind = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], boost: ['ShiftLeft', 'ShiftRight'], drs: ['Space'], look: ['KeyV'], gearUp: ['KeyE'], gearDown: ['KeyQ'] };
+const P1: Bind = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], boost: ['ShiftLeft'], drs: ['Space'], look: ['KeyV'], gearUp: [], gearDown: [] };
+const P2: Bind = { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], boost: ['ShiftRight', 'Slash'], drs: ['Quote'], look: ['Comma'], gearUp: [], gearDown: [] };
+
+const SOLO_ACT: Record<string, Partial<ActionEvent>> = {
+  KeyP: { action: 'pit' }, KeyC: { action: 'camera' }, KeyR: { action: 'reset' }, KeyH: { action: 'hud' },
+  Digit1: { action: 'pit', compound: 'S' }, Digit2: { action: 'pit', compound: 'M' }, Digit3: { action: 'pit', compound: 'H' }, Digit4: { action: 'pit', compound: 'I' }, Digit5: { action: 'pit', compound: 'W' },
+};
+const DUEL_ACT: Record<string, ActionEvent> = {
+  KeyQ: { slot: 0, action: 'pit' }, KeyZ: { slot: 0, action: 'nextTyre' }, KeyC: { slot: 0, action: 'camera' }, KeyR: { slot: 0, action: 'reset' },
+  Enter: { slot: 1, action: 'pit' }, Period: { slot: 1, action: 'nextTyre' }, KeyM: { slot: 1, action: 'camera' }, Backspace: { slot: 1, action: 'reset' }, KeyH: { slot: 0, action: 'hud' },
+};
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Slash', 'Quote', 'Backspace']);
+
+class PadState { prev: boolean[] = []; steer = 0; }
+
+export class Input {
+  /** set by the game: true only while cars are being driven */
+  driving = false;
+  duel = false;
+  onAction: (e: ActionEvent) => void = () => {};
+  /** gamepad menu navigation */
+  onNav: (dir: 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'start') => void = () => {};
+  readonly look = [false, false];
+  readonly usingPad = [false, false];
+  private down = new Set<string>();
+  private keySteer = [new KeySteer(), new KeySteer()];
+  private pads = [new PadState(), new PadState(), new PadState(), new PadState()];
+  private out = [emptyControls(), emptyControls()];
+  private shiftQ = [0, 0];
+  private navT = 0;
+
+  constructor() {
+    window.addEventListener('keydown', (e) => {
+      if (this.driving && GAME_KEYS.has(e.code)) e.preventDefault();
+      if (!this.driving) return;
+      if (e.repeat) return;
+      this.down.add(e.code);
+      if (e.code === 'Escape') { this.onAction({ slot: 0, action: 'pause' }); return; }
+      if (this.duel) { const a = DUEL_ACT[e.code]; if (a) this.onAction(a); return; }
+      const a = SOLO_ACT[e.code]; if (a) this.onAction({ slot: 0, action: a.action!, compound: a.compound });
+      if (SOLO.gearUp.includes(e.code)) this.shiftQ[0] = 1;
+      if (SOLO.gearDown.includes(e.code)) this.shiftQ[0] = -1;
+    });
+    window.addEventListener('keyup', (e) => {
+      this.down.delete(e.code);
+      // browsers drop the second Shift keyup when both are held
+      if (e.code.startsWith('Shift') && !e.shiftKey) { this.down.delete('ShiftLeft'); this.down.delete('ShiftRight'); }
+    });
+    window.addEventListener('blur', () => this.down.clear());
+  }
+  clear() { this.down.clear(); this.keySteer[0].value = this.keySteer[1].value = 0; }
+
+  private any(codes: string[]) { for (const c of codes) if (this.down.has(c)) return true; return false; }
+
+  /** poll once per frame, before the simulation */
+  poll(dt: number, speeds: [number, number]): [Controls, Controls] {
+    for (let s = 0; s < 2; s++) {
+      const o = this.out[s]; o.shift = 0; o.drs = false; o.boost = false; o.steer = 0; o.throttle = 0; o.brake = 0;
+      this.look[s] = false;
+      if (s === 1 && !this.duel) continue;
+      const b = this.duel ? (s ? P2 : P1) : SOLO;
+      const L = this.any(b.left), R = this.any(b.right);
+      o.steer = this.keySteer[s].update(L, R, speeds[s], dt);
+      o.throttle = this.any(b.up) ? 1 : 0; o.brake = this.any(b.down) ? 1 : 0;
+      o.boost = this.any(b.boost); o.drs = this.any(b.drs); this.look[s] = this.any(b.look);
+      o.shift = this.shiftQ[s]; this.shiftQ[s] = 0;
+      if (L || R || o.throttle || o.brake) this.usingPad[s] = false;
+    }
+    this.pollPads(dt, speeds);
+    return this.out as [Controls, Controls];
+  }
+
+  private pollPads(dt: number, speeds: [number, number]) {
+    const list = navigator.getGamepads ? navigator.getGamepads() : [];
+    const live: Gamepad[] = [];
+    for (const g of list) if (g && g.connected && g.buttons.length >= 10) live.push(g);
+    this.navT -= dt;
+    live.slice(0, 2).forEach((g, k) => {
+      // one pad in a duel belongs to player 2, so the keyboard owner keeps the keys
+      const slot = this.duel ? (live.length === 1 ? 1 : k) : 0;
+      const ps = this.pads[g.index % 4], btn = (i: number) => !!g.buttons[i]?.pressed, hit = (i: number) => btn(i) && !ps.prev[i];
+      const ax = g.axes[0] ?? 0, ay = g.axes[1] ?? 0;
+      if (!this.driving) {
+        if (hit(12)) this.onNav('up'); if (hit(13)) this.onNav('down'); if (hit(14)) this.onNav('left'); if (hit(15)) this.onNav('right');
+        if (hit(0)) this.onNav('ok'); if (hit(1)) this.onNav('back'); if (hit(9)) this.onNav('start');
+        if (this.navT <= 0 && Math.max(Math.abs(ax), Math.abs(ay)) > 0.6) {
+          this.onNav(Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'right' : 'left') : ay > 0 ? 'down' : 'up'); this.navT = 0.22;
+        }
+      } else {
+        const o = this.out[slot], dz = 0.09;
+        const mag = clamp01((Math.abs(ax) - dz) / (1 - dz)), want = -Math.sign(ax) * Math.pow(mag, 1.45);
+        ps.steer = approach(ps.steer, want, dt * lerp(9, 5, smoothstep(15, 85, speeds[slot])));
+        const thr = g.buttons[7]?.value ?? 0, brk = g.buttons[6]?.value ?? 0;
+        if (mag > 0 || thr > 0.05 || brk > 0.05) this.usingPad[slot] = true;
+        if (this.usingPad[slot]) { o.steer = clamp(Math.abs(o.steer) > Math.abs(ps.steer) ? o.steer : ps.steer, -1, 1); o.throttle = Math.max(o.throttle, thr); o.brake = Math.max(o.brake, brk); }
+        o.boost ||= btn(0); o.drs ||= btn(5); this.look[slot] ||= btn(1);
+        if (hit(5)) o.shift = 1; if (hit(4)) o.shift = -1;
+        if (hit(2)) this.onAction({ slot, action: 'pit' });
+        if (hit(3)) this.onAction({ slot, action: 'camera' });
+        if (hit(8)) this.onAction({ slot, action: 'reset' });
+        if (hit(9)) this.onAction({ slot, action: 'pause' });
+        if (hit(15)) this.onAction({ slot, action: 'nextTyre' }); if (hit(14)) this.onAction({ slot, action: 'prevTyre' });
+      }
+      ps.prev = g.buttons.map((b) => b.pressed);
+    });
+  }
+
+  /** short controller buzz */
+  rumble(slot: number, strong: number, weak: number, ms: number) {
+    if (!this.usingPad[slot]) return;
+    const live = (navigator.getGamepads?.() ?? []).filter((g): g is Gamepad => !!g && g.connected);
+    const g = this.duel && live.length > 1 ? live[slot] : live[0];
+    const act = (g as any)?.vibrationActuator;
+    act?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: clamp01(strong), weakMagnitude: clamp01(weak) }).catch(() => {});
+  }
+}

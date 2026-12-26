@@ -1,7 +1,15 @@
-import { Rng, clamp } from '../../core/math';
-import type { RaceSession } from '../session';
-import type { Vehicle } from '../vehicle';
+import { Rng, approach, clamp, clamp01, damp, lerp, loopDelta, smoothstep } from '../../core/math';
+import type { CarState } from '../../core/types';
+import { Surface } from '../../track/track';
 import { pedalToward, steerToward } from '../follow';
+import type { RaceSession } from '../session';
+import { CAR, G } from '../spec';
+import { compoundGrip } from '../tyres';
+import type { Vehicle } from '../vehicle';
+import { CAR_LEN, CAR_WID, STEPS, STEP_T, aiField, type AiField } from './field';
+import type { RaceLines } from './lines';
+import { PitWall } from './strategy';
+import { LEVELS, makeStyle, type Level, type Style } from './style';
 
 /** What the session needs from a computer driver. */
 export interface AiDriver {
@@ -13,21 +21,530 @@ export interface AiDriver {
   onPitStop?(): void;
 }
 
-/** Baseline: follows the racing line. Replaced by the race-craft brain. */
-class LineDriver implements AiDriver {
-  private rng: Rng;
-  constructor(private session: RaceSession, private veh: Vehicle) { this.rng = new Rng(session.config.seed * 31 + veh.st.id); }
-  launch() { return { reaction: this.rng.range(0.2, 0.45), grip: this.rng.range(0.92, 1.02) }; }
-  update() {
-    const { track, weather } = this.session, v = this.veh, c = v.st;
-    const pace = 0.88 + 0.08 * c.driver.traits.pace;
-    let want = track.vRef[track.idx(c.s + c.u * 0.06)] * Math.sqrt(v.maxLat(50, weather.wetLine) / v.maxLat(50, 0)) * pace;
-    v.ctl.steer = steerToward(v, track, (i) => track.line[i], weather.wetLine);
-    const p = pedalToward(v, want);
-    v.ctl.throttle = clamp(p, 0, 1); v.ctl.brake = clamp(-p, 0, 1); v.ctl.boost = false; v.ctl.drs = c.drsAllowed;
+/** readable state for commentary, the race engineer, and the test tools */
+export type Mood = 'cruise' | 'chase' | 'attack' | 'defend' | 'beside' | 'yield' | 'recover' | 'limp';
+
+const NB = 8;
+/** lanes the planner may choose from; beyond ±1 the path is pushed to the edge of the road */
+const LANES = [0, 0.5, -0.5, 1, -1, 1.7, -1.7];
+/** how late a pull-out may be delayed to stay in the tow */
+const LATE = 1.05;
+
+/**
+ * Race-craft brain.
+ *
+ *  think()   ~12× a second: simulate a handful of lanes 3.5 s into the future against the published plans of the
+ *            cars around, score them by progress, positions, risk and temperament, and publish the winner.
+ *  control() every step: follow the chosen lane smoothly, keep a car's width from anybody alongside,
+ *            never run into the car ahead, work the pedals.
+ *
+ * No rubber-banding: the driver only ever uses the grip the tyre model gives this car.
+ */
+export class RaceDriver implements AiDriver {
+  readonly style: Style;
+  readonly level: Level;
+  mood: Mood = 'cruise';
+  /** 0..1 how hard somebody is breathing down this driver's neck */
+  pressure = 0;
+  /** id of the car being attacked / defended against, -1 none */
+  target = -1; threat = -1;
+  private readonly rng: Rng;
+  private readonly f: AiField;
+  private readonly L: RaceLines;
+  private readonly wall: PitWall;
+  private readonly id: number;
+
+  // lane state: path(s) = lane(w) + e (what is left of the last lane change) + shift (keeping clear of others)
+  private w = 0; private wS = 0;
+  private e = 0; private ev = 0;
+  private shift = 0;
+  private aimD = 0;
+  private readonly aim = () => this.aimD;
+
+  // neighbours, nearest first
+  private readonly nb = new Int16Array(NB);
+  private nbN = 0;
+  /** distance of each neighbour at the moment of thinking; side of them I pass on in the simulation */
+  private readonly rel = new Float32Array(NB);
+  private readonly side = new Int8Array(NB);
+  private laneT = 9;
+
+  // planner scratch
+  private simX = new Float32Array(STEPS + 1); private simD = new Float32Array(STEPS + 1);
+  private bestX = new Float32Array(STEPS + 1); private bestD = new Float32Array(STEPS + 1);
+
+  private thinkT: number;
+  private grip = 1; private offGrip = 1;
+  private zoneNow = -1; private zoneGrip = 1; private zoneLate = 0;
+  private covered = -1; // zone index for which the one defensive move has been used
+  private slowAhead = 1e9;
+  private boost = false;
+  private lapPush = 1;
+  private lapSeen = -2;
+
+  // mistakes
+  private slip: 'none' | 'lockup' | 'wide' | 'snap' = 'none';
+  private slipT = 0; private slipAmt = 0; private slipOn = false; private slipSide = 1;
+  private settle = 0;
+  // recovery
+  private revT = 0; private lostT = 0; private waitT = 0;
+  // mechanical failure
+  private failAt = Infinity; private limping = false; private limpSide = 1;
+
+  constructor(private readonly session: RaceSession, private readonly veh: Vehicle) {
+    const cfg = session.config, c = veh.st;
+    this.id = c.id;
+    this.rng = new Rng((cfg.seed * 7919 + 104729 * (c.driver.number + 1)) >>> 0);
+    this.level = LEVELS[cfg.difficulty];
+    this.style = makeStyle(c.driver, this.level, this.rng);
+    this.f = aiField(session); this.L = this.f.lines;
+    this.f.shut[this.id] = this.style.shut;
+    this.wall = new PitWall(session, veh, new Rng(cfg.seed * 613 + c.id * 37));
+    this.thinkT = (c.id % 10) * 0.008;
+    // leave the grid on the side of the road the box is on
+    const side = RaceDriver.gridSide(c.id);
+    this.w = this.wS = cfg.mode === 'timetrial' ? 0 : side;
+    // rare mechanical failure, a little less rare for drivers who are hard on the car
+    const p = 0.013 + 0.012 * (1 - c.driver.traits.consistency);
+    if (cfg.mode !== 'timetrial' && this.rng.chance(p)) this.failAt = cfg.laps * session.track.length * this.rng.range(0.25, 0.95);
   }
+
+  private static gridSide(i: number) { return i % 2 === 0 ? 1 : -1; }
+
+  launch() {
+    // the lane reference moves with the car: start from where it stands
+    const c = this.veh.st;
+    this.e = c.d - this.lane(c.ti, this.w); this.ev = 0;
+    const t = this.veh.st.driver.traits, r = this.rng;
+    const nerves = r.chance(0.06 * (1.3 - t.consistency)) ? r.range(0.12, 0.3) : 0;
+    return {
+      reaction: clamp(lerp(0.36, 0.19, t.start) + this.level.react + r.gauss() * 0.03 + nerves, 0.16, 0.9),
+      grip: clamp(lerp(0.93, 1.045, t.start) + r.gauss() * 0.012 - nerves * 0.2, 0.86, 1.06),
+    };
+  }
+  onPitStop() { this.wall.onStop(); this.w = 0; this.e = this.ev = this.shift = 0; }
+
+  update(dt: number) {
+    const c = this.veh.st;
+    this.f.tick();
+    if (this.veh.hold) { this.veh.ctl.throttle = 1; this.veh.ctl.brake = 0; this.veh.ctl.steer = 0; return; }
+    this.thinkT -= dt;
+    if (this.thinkT <= 0) {
+      // closer fights get more attention
+      this.thinkT += this.nbN > 0 && Math.abs(loopDelta(this.session.cars[this.nb[0]].s, c.s, this.session.track.length)) < 14 ? 1 / 15 : 1 / 10;
+      if (this.thinkT < 0) this.thinkT = 0.05;
+      this.think();
+    }
+    if (this.recovering(dt)) return;
+    this.control(dt);
+  }
+
+  // ───────────────────────────────────────────────────────────── thinking
+  private senseGrip() {
+    const v = this.veh, c = v.st, wx = this.session.weather, wl = wx.wetLine;
+    const mu = Math.min(v.axleMu(true, wl), v.axleMu(false, wl) * 1.05) / CAR.mu;
+    let g = mu * this.level.grip * this.style.pace;
+    if (wl > 0.03) g *= lerp(1, this.style.wet, smoothstep(0.03, 0.25, wl)) * (1 - 0.03 * smoothstep(0.5, 0.9, wl));
+    this.grip = g;
+    this.offGrip = compoundGrip(c.compound, wx.wet) / compoundGrip(c.compound, wl);
+  }
+
+  private think() {
+    const { session, veh, L, f, style: st } = this, c = veh.st, track = session.track, len = track.length, cars = session.cars;
+    this.senseGrip();
+    // ── who is around
+    this.nbN = 0; this.slowAhead = 1e9;
+    let ahead = -1, aheadG = 1e9, behind = -1, behindG = 1e9;
+    for (let j = 0; j < cars.length; j++) {
+      if (j === this.id || f.absent[j]) continue;
+      const o = cars[j], rel = loopDelta(o.s, c.s, len);
+      const slow = o.u < 18 && o.u < c.u * 0.6;
+      if (rel > (slow ? 260 : 120) || rel < -45) continue;
+      if (slow && rel > 3) this.slowAhead = Math.min(this.slowAhead, rel);
+      this.insert(j, rel);
+      if (rel > 0 && rel < aheadG) { aheadG = rel; ahead = j; }
+      if (rel <= 0 && -rel < behindG) { behindG = -rel; behind = j; }
+    }
+    for (let q = 0; q < this.nbN; q++) this.rel[q] = loopDelta(cars[this.nb[q]].s, c.s, len);
+    const u = Math.max(c.u, 8), i0 = c.ti;
+    this.threat = behind >= 0 && behindG / u < 0.9 ? behind : -1;
+    const push = this.threat >= 0 ? 0.16 + 0.1 * cars[this.threat].driver.traits.attack : -0.12;
+    this.pressure = clamp01(this.pressure + push * 0.09);
+
+    // lap to lap: pushing in a fight, breathing when alone
+    if (this.lapSeen !== c.lap) { this.lapSeen = c.lap; this.lapPush = 1 + this.rng.gauss() * 0.0035 * (1.5 - c.driver.traits.consistency); }
+
+    this.wall.think();
+    if (this.limping) { this.setLane(this.limpSide * 1.7); this.publishStraight(); return; }
+
+    // ── candidate lanes
+    const zone = L.zone[i0], toBrake = L.toBrake[i0], inside = L.zones.length ? L.zones[zone].dir : 1;
+    const straight = Math.abs(L.curv(i0, 0)) * u * u < 6;
+    const covering = this.threat >= 0 && straight && toBrake > 25 && toBrake < u * 5.5 && this.covered !== zone && st.cover > 0.05
+      && behindG < 9 + u * 0.42 && (cars[behind].u > c.u - 1.5) && c.lap >= 0;
+    let best = -1e9, bestW = this.w, bestLate = false;
+    const pitSoon = this.pitSide();
+    // side by side into a corner: everybody keeps to their own half of the road
+    let besideL = false, besideR = false;
+    for (let q = 0; q < this.nbN; q++) if (Math.abs(this.rel[q]) < CAR_LEN + 0.6) { if (cars[this.nb[q]].d > c.d) besideL = true; else besideR = true; }
+    const corner = toBrake < u * 2.2 || !straight;
+    const tow = ahead >= 0 && aheadG > CAR_LEN && aheadG < 60 && straight;
+    for (let q = 0; q < LANES.length + 1; q++) {
+      const w = q < LANES.length ? (q === 0 ? st.bias : LANES[q]) : this.w;
+      if (q === LANES.length && Math.abs(w) <= 1.7 && (LANES.includes(w) || w === st.bias)) continue;
+      for (let late = 0; late < (tow && Math.abs(w) >= 1 && w !== this.w ? 2 : 1); late++) {
+        let s = this.simulate(w, late ? LATE : 0);
+        // changing one's mind costs a little; changing lanes in the middle of a corner costs a lot
+        s -= Math.abs(w - this.w) * (straight ? 0.9 : 2.6) * (session.time < 9 ? 4 - session.time / 3 : 1) * (this.laneT < 1 ? 2.2 : 1);
+        s -= Math.abs(w) * 0.5;
+        if (covering && w * inside > 0.4 && !late) s += st.cover * (8.5 - 2 * Math.abs(Math.abs(w) - 1));
+        // one move only: having covered, the line is held until the corner
+        if (this.covered === zone && straight && this.threat >= 0) s -= Math.abs(w - this.w) * 6;
+        if (besideL && corner && w > -0.6) s -= 3 + 2 * w;
+        if (besideR && corner && w < 0.6) s -= 3 - 2 * w;
+        if (pitSoon) s -= Math.abs(w - pitSoon) * 8;
+        if (s > best) { best = s; bestW = w; bestLate = late > 0; const x = this.simX, d = this.simD; this.simX = this.bestX; this.simD = this.bestD; this.bestX = x; this.bestD = d; }
+      }
+    }
+    if (covering && !bestLate && bestW * inside > 0.4 && Math.abs(bestW - this.w) > 0.3) this.covered = zone;
+    if (!bestLate) this.setLane(bestW);
+
+    // ── publish and describe
+    const o = this.id * (STEPS + 1);
+    f.planT[this.id] = session.time;
+    for (let k = 0; k <= STEPS; k++) { f.planX[o + k] = this.bestX[k]; f.planD[o + k] = this.bestD[k]; }
+    this.target = ahead >= 0 && aheadG / u < 1.4 ? ahead : -1;
+    const near = Math.min(aheadG, behindG);
+    this.mood = near < CAR_LEN ? 'beside' : this.target >= 0 && Math.abs(this.w) > 0.6 ? 'attack' : this.covered === zone && this.threat >= 0 ? 'defend' : this.target >= 0 ? 'chase' : 'cruise';
+  }
+
+  private insert(j: number, rel: number) {
+    const cars = this.session.cars, len = this.session.track.length, a = Math.abs(rel), s = this.veh.st.s;
+    let k = this.nbN;
+    if (k === NB) { if (Math.abs(loopDelta(cars[this.nb[NB - 1]].s, s, len)) <= a) return; k = NB - 1; } else this.nbN++;
+    while (k > 0 && Math.abs(loopDelta(cars[this.nb[k - 1]].s, s, len)) > a) { this.nb[k] = this.nb[k - 1]; k--; }
+    this.nb[k] = j;
+  }
+
+  /** follow lane w (after `delay` seconds) for 3.5 s in the imagination; returns its worth in metres */
+  private simulate(w: number, delay: number): number {
+    const { session, veh, L, f, style: st } = this, c = veh.st, track = session.track, len = track.length, cars = session.cars;
+    const K = STEPS + 1, X = this.simX, D = this.simD, m = CAR.mass, power = CAR.power * veh.perf.power * this.level.power;
+    let x = 0, u = Math.max(c.u, 1), d = c.d, i = c.ti, cost = 0;
+    let wT = delay > 0 ? this.w : w;
+    let base = this.lane(i, wT);
+    X[0] = 0; D[0] = d;
+    const side = this.side;
+    for (let q = 0; q < this.nbN; q++) side[q] = Math.abs(this.rel[q]) < CAR_LEN + 0.7 ? (c.d >= cars[this.nb[q]].d ? 1 : -1) : 0;
+    for (let k = 1; k <= STEPS; k++) {
+      const t = k * STEP_T;
+      if (delay > 0 && t > delay && wT !== w) { wT = w; base = this.lane(i, wT); }
+      i = track.idx(c.s + x + u * STEP_T);
+      const next = this.lane(i, wT);
+      let rest = d - base;
+      const vl = Math.min(4.8, 0.4 + 0.1 * u) * STEP_T;
+      rest = rest > vl ? rest - vl : rest < -vl ? rest + vl : 0;
+      base = next; d = next + rest;
+      // tow from whoever is in front of me right now
+      let tow = 0;
+      for (let q = 0; q < this.nbN; q++) {
+        const j = this.nb[q], o = cars[j], g = loopDelta(o.s, c.s, len) + f.planX[j * K + k] - x;
+        if (g > 5 && g < 60) { const lat = Math.abs(f.planD[j * K + k] - d); if (lat < 2.6) tow = Math.max(tow, (1 - lat / 2.8) * (1 - g / 75)); }
+      }
+      const off = Math.abs(d - track.line[i]);
+      const vP = L.speed(i, wT, this.grip * (off > 1.3 ? lerp(1, this.offGrip, smoothstep(1.3, 3.6, off)) : 1));
+      const acc = Math.min(power / (m * Math.max(u, 12)), 13) - (CAR.kDrag * (1 - 0.3 * tow) * u * u) / m - G * track.slope[i];
+      let un = u + acc * STEP_T;
+      if (un > vP) un = Math.max(vP, u - 46 * STEP_T);
+      // the inside of a corner is shorter
+      let nx = x + (((u + un) / 2) * STEP_T) / Math.max(0.6, 1 - track.kappa[i] * d);
+
+      for (let q = 0; q < this.nbN; q++) {
+        const j = this.nb[q], o = cars[j], p = j * K + k, r0 = this.rel[q];
+        const ds = r0 + f.planX[p] - nx;
+        if (ds > CAR_LEN + 0.7) { side[q] = 0; continue; }
+        // their path where I am now (both may be crossing the road at an angle)
+        const od = f.planD[p] - clamp(ds, -7, 7) * clamp((f.planD[p] - f.planD[p - 1]) / Math.max(2, f.planX[p] - f.planX[p - 1]), -0.5, 0.5), human = o.player >= 0;
+        const need = CAR_WID + st.gap + (human ? 0.3 : 0) + (o.u < 15 ? 0.6 : 0);
+        if (ds < -CAR_LEN - 0.3) {
+          side[q] = 0;
+          if (ds > -CAR_LEN - 2 - 0.14 * u) {
+            // moving across the nose of a faster car
+            const ou = (f.planX[p] - f.planX[p - 1]) / STEP_T;
+            if (ou > un + 1 && Math.abs(d - od) < need && Math.abs(od - c.d) > CAR_WID) cost += (human ? 5 : 2.2) * (1 - Math.abs(d - od) / need);
+          }
+          continue;
+        }
+        const wasAhead = r0 + f.planX[p - 1] - x > CAR_LEN, dl = d - od;
+        // which side of them am I on? Decided when we draw alongside; nobody drives through anybody.
+        if (side[q] === 0) { const pref = Math.abs(dl) > 0.35 ? dl : next - od; side[q] = pref >= 0 ? 1 : -1; if (wasAhead && Math.abs(pref) < 0.5) { nx = this.behindOf(r0 + f.planX[p], x, u); un = Math.min(un, (f.planX[p] - f.planX[p - 1]) / STEP_T); side[q] = 0; continue; } }
+        const sd = side[q], miss = need - dl * sd;
+        if (miss <= 0) continue;
+        const d2 = od + sd * need, room = sd > 0 ? d2 < L.edgeL[i] + 0.35 : d2 > -L.edgeR[i] - 0.35;
+        if (room && (miss < vl * 1.3 || !wasAhead)) { cost += 0.1 * miss; d = d2; continue; }
+        const lead = -ds, ou = (f.planX[p] - f.planX[p - 1]) / STEP_T;
+        if (wasAhead && lead < -st.dive * (human ? 0.4 : 1)) { nx = this.behindOf(r0 + f.planX[p], x, u); un = Math.min(un, ou); side[q] = 0; continue; }
+        const early = 1.35 - t / (STEPS * STEP_T);
+        if (lead > st.shut + (human ? 2 : 0)) cost += 0.6; // they will have to lift
+        else if (lead > -st.dive * (human ? 0.4 : 1) && -lead < f.shut[j]) {
+          // shared corner: fine if I am keeping to my half of the road, a crash if I turn across
+          const mine = wT * sd >= 0.95;
+          cost += (mine ? 1.3 + (human ? 1.6 : 0) + 1.2 * clamp01(-lead / 4) : 7.5) * early;
+        } else {
+          cost += 2.2 * early;
+          nx = Math.min(nx, this.behindOf(r0 + f.planX[p], x, u)); un = Math.min(un, u - 4);
+        }
+      }
+      x = nx; u = Math.max(0.5, un);
+      X[k] = x; D[k] = d;
+    }
+    // places gained and lost inside the horizon
+    let gain = 0;
+    for (let q = 0; q < this.nbN; q++) {
+      const j = this.nb[q], r0 = this.rel[q], r1 = r0 + f.planX[j * K + STEPS] - x;
+      if (r0 > 0.5 && r1 < 3) gain += st.hunger * clamp01((3 - r1) / 6);
+      else if (r0 < -0.5 && r1 > -3) gain -= st.pride * clamp01((r1 + 3) / 6);
+    }
+    return x + u * 0.28 + gain - cost;
+  }
+
+  /** where I end up when I cannot get past a car that will be at `ahead` */
+  private behindOf(ahead: number, x: number, u: number) { return Math.max(x, ahead - CAR_LEN - 0.5 - 0.012 * u); }
+
+  /** lane centre at a sample, held inside the usable road */
+  private lane(i: number, w: number): number {
+    const d = this.L.d(i, w), a = this.L.edgeL[i], b = -this.L.edgeR[i];
+    return d > a ? a : d < b ? b : d;
+  }
+  private setLane(w: number) {
+    if (w === this.w) return;
+    const c = this.veh.st, i = this.session.track.idx(c.s + 4.5 + 0.24 * Math.max(c.u, 4));
+    this.e += this.lane(i, this.w) - this.lane(i, w);
+    if (Math.abs(w - this.w) > 0.6) this.laneT = 0;
+    this.w = w;
+  }
+  private publishStraight() {
+    const c = this.veh.st, o = this.id * (STEPS + 1);
+    this.f.planT[this.id] = this.session.time;
+    for (let k = 0; k <= STEPS; k++) { this.f.planX[o + k] = c.u * k * STEP_T; this.f.planD[o + k] = c.d; }
+  }
+  /** lane that prepares a pit stop, 0 = not now */
+  private pitSide(): number {
+    const c = this.veh.st, t = this.session.track;
+    if (c.pit.phase !== 'requested') return 0;
+    const to = loopDelta(t.pit.s0, c.s, t.length);
+    return to > 0 && to < 330 ? t.pit.side * 1.2 : 0;
+  }
+
+  // ───────────────────────────────────────────────────────────── driving
+  private control(dt: number) {
+    this.laneT += dt;
+    const { session, veh, L, f, style: st } = this, c = veh.st, track = session.track, len = track.length, cars = session.cars, wx = session.weather;
+    const u = Math.max(c.u, 0), ctl = veh.ctl, i0 = c.ti;
+    const share = (CAR.kDown * u * u) / CAR.mass / (G + (CAR.kDown * u * u) / CAR.mass);
+
+    // ── new braking zone: how well will this one go?
+    const zone = L.zone[i0], toBrake = L.toBrake[i0];
+    if (zone !== this.zoneNow && toBrake < 90 + u) { this.zoneNow = zone; this.rollZone(zone); }
+
+    // ── lateral
+    const La = 4.5 + 0.24 * Math.max(u, 4), iL = track.idx(c.s + La), tL = Math.min(0.6, La / Math.max(u, 8));
+    const load = Math.min(1, Math.abs(c.ay) / Math.max(8, this.grip * CAR.mu * (G + (CAR.kDown * u * u) / CAR.mass)));
+    const aMax = lerp(9, 3.2, load) * Math.min(1, this.grip), W = 2.6;
+    this.ev += clamp(-W * W * this.e - 2 * W * this.ev, -aMax, aMax) * dt;
+    const vl = Math.min(5.4, 0.4 + 0.11 * u);
+    this.ev = clamp(this.ev, -vl, vl);
+    this.e += this.ev * dt;
+    this.wS = damp(this.wS, this.w, 2.4, dt);
+    let D = this.lane(iL, this.w) + this.e;
+    let slipOff = 0;
+    if (this.slip === 'wide' && this.slipOn) slipOff = this.slipSide * this.slipAmt * Math.sin(Math.PI * clamp01(1 - this.slipT / 1.7));
+    D += slipOff;
+    let lo = -L.edgeR[iL] - 0.2, hi = L.edgeL[iL] + 0.2;
+    if (slipOff > 0) hi += 3; else if (slipOff < 0) lo -= 3;
+    let cap = 1e9; // speed cap from traffic
+    const early = session.time < 22 && c.lap < 0 || session.time < 14;
+    for (let q = 0; q < this.nbN; q++) {
+      const j = this.nb[q], o = cars[j];
+      if (f.absent[j]) continue;
+      const raw = loopDelta(o.s, c.s, len), human = o.player >= 0, od = o.d, odv = f.dv[j];
+      // both cars may be crossing the road at an angle: compare their path where I am now
+      const slope = clamp(odv / Math.max(8, o.u), -0.6, 0.6), ds = raw * Math.max(0.6, 1 - track.kappa[i0] * (c.d + od) * 0.5) * Math.sqrt(1 + slope * slope);
+      if (ds < -CAR_LEN - 0.6) continue;
+      const dl = c.d - (od - clamp(raw, -9, 9) * slope), gap = Math.abs(dl) - CAR_WID;
+      const slow = o.u < u * 0.6;
+      if (ds < CAR_LEN + 0.5 && !(ds > 3.9 && gap < 0.12)) {
+        // alongside: hold a car's width, more when the cars are at an angle to each other
+        const need = CAR_WID + (human ? 0.5 : st.gap * 0.75) + (o.u < 15 ? 0.3 : 0) + 1.5 * Math.min(0.5, Math.abs(Math.sin(c.relYaw - o.relYaw)));
+        const side = dl === 0 ? (this.id > j ? 1 : -1) : Math.sign(dl), edge = f.dAt(j, tL - raw / Math.max(12, o.u)) + side * need;
+        if (side > 0) lo = Math.max(lo, edge); else hi = Math.min(hi, edge);
+        // squeezed: whoever is behind lifts
+        const closing = side * (f.dv[this.id] - odv) < -0.4;
+        if (gap < 0.35 && ds > (human ? -2 : 0.4) && (closing || gap < 0.1)) cap = Math.min(cap, o.u - 1.5 - (0.35 - gap) * 6);
+        continue;
+      }
+      if (ds > 40 + (slow ? 220 : 0)) continue;
+      const need = CAR_WID + (human ? 0.5 : st.gap * 0.75) + (o.u < 15 ? 0.5 : 0);
+      // ahead: can I go past on the side my lane takes me?
+      const gb = ds - CAR_LEN, tt = clamp(gb / Math.max(1.5, u - o.u), 0.12, slow ? 3 : 1.3);
+      const iO = track.idx(o.s), mineThere = this.lane(iO, this.w) + (slipOff ? 0 : this.e * Math.exp(-2 * tt)), odThen = od + (slow ? odv * Math.min(tt, 0.45) : 0);
+      const pref = mineThere - odThen, side = Math.sign(pref);
+      if (Math.abs(pref) > 0.7 && (gb < u * 0.5 || slow)) {
+        const edge = f.dAt(j, tL - raw / Math.max(12, o.u)) + side * need, room = side > 0 ? edge < L.edgeL[iL] + 0.5 : edge > -L.edgeR[iL] - 0.5;
+        if (room) { if (side > 0) lo = Math.max(lo, edge); else hi = Math.min(hi, edge); }
+      }
+      const goal = clamp(D, lo, hi), reach = 5 * tt;
+      const dMe = c.d + clamp(goal + (mineThere - this.lane(iL, this.w)) - c.d, -reach, reach);
+      if (Math.abs(dMe - odThen) < CAR_WID + 0.14 + (human ? 0.15 : 0) || (gb < 2 && gap < 0.12)) {
+        // follow: the car ahead will brake for its corner a moment before I do
+        const m0 = (early ? 1.7 : 1.1) + 0.035 * u * (human ? 1.25 : 1) * (load > 0.5 ? 0.6 : 0.35);
+        const vo = Math.min(o.u, o.u + Math.min(0, o.ax) * 0.1, L.speed(track.idx(o.s + o.u * 0.16), 0, Math.max(0.35, this.grip)) * 1.05);
+        const room = gb - m0;
+        const v = room > 0 ? Math.sqrt(vo * vo + 2 * (slow ? 24 : 11) * room) : vo + room * 1.6;
+        cap = Math.min(cap, Math.max(v, 0));
+      }
+    }
+    // nobody drives through a wall of cars
+    if (lo > hi) { const mid = (lo + hi) / 2; lo = hi = clamp(mid, -L.edgeR[iL] - 0.4, L.edgeL[iL] + 0.4); cap = Math.min(cap, u - 2); }
+    lo = Math.min(lo, L.edgeL[iL] + 0.5); hi = Math.max(hi, -L.edgeR[iL] - 0.5);
+    const want = clamp(D, lo, hi) - D;
+    this.shift = approach(this.shift, want, (Math.abs(want) > Math.abs(this.shift) ? 9 : 4.5) * dt);
+    this.aimD = D + this.shift;
+    if (this.limping) this.aimD = this.limpTarget(iL);
+    ctl.steer = steerToward(veh, track, this.aim, wx.wetLine);
+
+    // ── speed
+    let g = this.grip * this.zoneGrip * this.lapPush * (1 - 0.12 * c.dirty * share) * (1 - 0.36 * c.wingDamage * share);
+    if (early) g *= lerp(0.95, 0.985, clamp01(c.driver.traits.attack * 1.3 - 0.4));
+    const off = Math.abs(c.d - track.line[i0]);
+    if (off > 1.3 && wx.wet > 0.01) g *= lerp(1, this.offGrip, smoothstep(1.3, 3.6, off));
+    const iv = track.idx(c.s + u * 0.06 - this.zoneLate);
+    let v = L.speed(iv, this.wS, g);
+    // running wide of the intended path: back out of it a little
+    const kNow = L.curv(iv, 0), out = (this.lane(i0, this.w) + this.e + this.shift - c.d) * Math.sign(kNow);
+    if (Math.abs(kNow) > 0.002 && out > 0.5 && this.slip === 'none') v *= 1 - Math.min(0.16, (out - 0.5) * 0.045);
+    if (this.slip === 'wide' && this.slipOn) v *= 1.05;
+    if (this.slowAhead < 230 && u > 30) v = Math.min(v, Math.max(34, track.vRef[iv] * 0.86));
+    const loose = c.surf[0] >= Surface.Grass || c.surf[1] >= Surface.Grass || c.surf[2] >= Surface.Grass;
+    if (loose) { v = Math.min(v, 46); this.settle = 1.2; }
+    if (this.settle > 0) { this.settle -= dt; v = Math.min(v, L.speed(iv, 0, g * 0.9)); }
+    if (this.pitSide()) v = Math.min(v, 76);
+    if (this.limping) v = Math.min(v, this.limpStop ? 0 : 27);
+    let ped = pedalToward(veh, v);
+    if (cap < v) {
+      // traffic: breathe off the throttle first, brake only when that is not enough
+      const x = cap - u;
+      ped = Math.min(ped, x > 0 ? 0.3 + x * 0.7 : x > -1.8 ? 0 : -clamp((-x - 1.6) * 0.3, 0.06, 1));
+    }
+    ctl.throttle = Math.min(this.level.power, Math.max(0, ped)); ctl.brake = Math.max(0, -ped); ctl.shift = 0;
+    if (loose) ctl.throttle = Math.min(ctl.throttle, 0.55);
+    this.runMistake(dt, u, ped, load);
+
+    // ── wing and battery
+    ctl.drs = c.drsAllowed && ctl.throttle > 0.8 && Math.abs(kNow) * u * u < 9 && toBrake > u * 0.35;
+    this.battery(u, toBrake, load);
+  }
+
+  private battery(u: number, toBrake: number, load: number) {
+    const c = this.veh.st, ctl = this.veh.ctl, lv = this.level.boost, ses = this.session;
+    if (ctl.throttle < 0.92 || u < 18 || load > 0.75 || toBrake < u * 0.9 || this.limping) { this.boost = false; ctl.boost = false; return; }
+    const lastLap = c.lap >= ses.config.laps - 1;
+    const fight = this.mood === 'attack' || this.mood === 'defend' || this.mood === 'beside' || (this.threat >= 0 && this.pressure > 0.4);
+    let floor = lastLap ? 0.02 : fight ? 0.05 : 0.38;
+    if (!fight && u > 68) floor += 0.25; // worth more while the car is still slow
+    floor = lerp(0.8, floor, lv);
+    if (this.boost) floor -= 0.12;
+    this.boost = c.battery > Math.max(0.01, floor) && toBrake > (this.boost ? 0 : 90);
+    ctl.boost = this.boost;
+  }
+
+  // ───────────────────────────────────────────────────────────── mistakes
+  /** dice for the coming corner: how precisely it is hit, and whether it goes wrong */
+  private rollZone(zone: number) {
+    const st = this.style, c = this.veh.st, r = this.rng, wx = this.session.weather, L = this.L;
+    const wear = Math.max(c.wear[0], c.wear[1], c.wear[2], c.wear[3]);
+    const wrongTyre = c.compound !== 'I' && c.compound !== 'W' ? smoothstep(0.12, 0.35, wx.wetLine) : c.compound === 'I' ? smoothstep(0.75, 0.95, wx.wetLine) * 0.5 : 0;
+    this.zoneGrip = clamp(1 + r.gauss() * st.scatter, 1 - 3 * st.scatter, 1 + 1.4 * st.scatter);
+    const attacking = this.mood === 'attack' || this.mood === 'beside';
+    this.zoneLate = attacking ? st.lateBrake : 0;
+    if (this.slip !== 'none' || this.limping || this.session.time < 12) return;
+    let p = st.error * (1 + 1.5 * this.pressure) * (1 + 1.1 * smoothstep(0.6, 1, wear)) * (1 + 2.2 * wrongTyre) * (attacking ? 1.25 : 1);
+    if (wx.rain > 0.03 && wx.wetLine < 0.4) p *= 1.6; // changing conditions
+    if (c.lap < 0) p *= 0.5;
+    const human = this.humanClose();
+    if (human) p *= 0.6;
+    if (!r.chance(Math.min(0.2, p))) return;
+    const q = r.next();
+    this.slip = q < 0.56 ? 'lockup' : q < 0.86 ? 'wide' : 'snap';
+    this.slipOn = false; this.slipSide = -L.zones[zone].dir;
+    this.slipT = 9;
+    this.slipAmt = this.slip === 'lockup' ? r.range(5, 13) : r.range(2.2, 4.6);
+    if (this.slip === 'lockup') this.zoneLate += this.slipAmt;
+  }
+  private humanClose() {
+    const { cars, track } = this.session;
+    for (let q = 0; q < this.nbN; q++) { const o = cars[this.nb[q]]; if (o.player >= 0) { const g = loopDelta(o.s, this.veh.st.s, track.length); if (g > -14 && g < 16) return true; } }
+    return false;
+  }
+  private runMistake(dt: number, u: number, ped: number, load: number) {
+    if (this.slip === 'none') return;
+    const c = this.veh.st, veh = this.veh, ctl = veh.ctl, L = this.L, ses = this.session;
+    this.slipT -= dt;
+    if (!this.slipOn) {
+      if (this.slipT <= 0) { this.slip = 'none'; this.zoneLate = 0; return; }
+      const z = L.zones[this.zoneNow], toApex = loopDelta(z.apexS, c.s, ses.track.length);
+      const go = this.slip === 'lockup' ? ped < -0.55 && u > 24 : this.slip === 'wide' ? toApex < 4 && toApex > -30 : toApex < -6 && toApex > -60 && u < 62 && load > 0.35 && ped > 0.4;
+      if (!go) return;
+      this.slipOn = true;
+      this.slipT = this.slip === 'lockup' ? 0.28 + this.slipAmt * 0.035 : this.slip === 'wide' ? 1.7 : 0.3 + this.slipAmt * 0.07;
+      if (this.slip !== 'snap') ses.events.emit('mistake', { car: this.id, kind: this.slip });
+    }
+    if (this.slip === 'lockup') { veh.assists.abs = false; ctl.brake = 1; ctl.throttle = 0; }
+    if (this.slip === 'snap') {
+      // too much right foot, too early
+      veh.assists.tc = 0; veh.assists.stability = 0.15; ctl.throttle = 1; ctl.brake = 0; ctl.steer = clamp(ctl.steer * 1.35, -1, 1);
+    }
+    if (this.slipT <= 0) {
+      if (this.slip === 'snap' && Math.abs(c.relYaw) > 0.5) ses.events.emit('mistake', { car: this.id, kind: 'spin' });
+      veh.assists.abs = true; veh.assists.tc = 2; veh.assists.stability = 0.9;
+      this.slip = 'none'; this.slipOn = false; this.zoneLate = 0; this.settle = 0.8;
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────── trouble
+  /** facing the wrong way or beached: sort it out like a driver would. Returns true while in charge. */
+  private recovering(dt: number): boolean {
+    const c = this.veh.st, ctl = this.veh.ctl, ses = this.session, t = ses.track, rel = c.relYaw, a = Math.abs(rel);
+    if (c.dist > this.failAt && !this.limping) { this.limping = true; this.limpSide = t.wallL[c.ti] > t.wallR[c.ti] ? 1 : -1; this.mood = 'limp'; }
+    if (this.limping && c.speed < 1.2) { ses.retire(this.id); return true; }
+    const lost = a > 1.05 || (this.lostT > 0 && (a > 0.5 || c.u < 0.5));
+    if (!lost || ses.time < 5) { this.lostT = 0; this.revT = 0; this.waitT = 0; return false; }
+    this.lostT += dt; this.mood = 'recover';
+    this.w = this.style.bias; this.e = this.ev = this.shift = 0;
+    this.veh.assists.abs = true; this.veh.assists.tc = 2; this.veh.assists.stability = 0.9; this.slip = 'none';
+    ctl.boost = ctl.drs = false; ctl.shift = 0;
+    if (c.speed > 8 && c.u > -1) { ctl.brake = 0.75; ctl.throttle = 0; ctl.steer = clamp(-rel * 0.8, -1, 1) * (c.u > 0 ? 1 : 0); return true; }
+    // room in front of the nose?
+    const sn = Math.sin(rel), ahead = sn > 0 ? (t.wallL[c.ti] - c.d) / Math.max(0.1, sn) : (t.wallR[c.ti] + c.d) / Math.max(0.1, -sn);
+    if (this.revT <= 0 && ahead < 5.5 && a > 0.7) this.revT = 1.5;
+    if (this.revT > 0) {
+      this.revT -= dt;
+      ctl.throttle = 0; ctl.brake = 1; ctl.steer = Math.sign(rel);
+      if (a < 0.45) this.revT = 0;
+    } else { ctl.brake = 0; ctl.throttle = c.u < 7 ? 0.5 : 0.1; ctl.steer = -Math.sign(rel); }
+    return true;
+  }
+  /** pulling off the road with a dying car */
+  private limpTarget(i: number): number {
+    const t = this.session.track, c = this.veh.st;
+    const lim = (this.limpSide > 0 ? t.wallL[i] : t.wallR[i]) - 1.5;
+    if (Math.abs(c.d) > Math.min(t.hw[i] + 1.4, lim - 0.4) && c.u < 30) this.limpStop = true;
+    return this.limpSide * Math.min(lim, t.hw[i] + 3.2);
+  }
+  private limpStop = false;
 }
 
 export function createAiDriver(session: RaceSession, veh: Vehicle): AiDriver {
-  return new LineDriver(session, veh);
+  return new RaceDriver(session, veh);
 }
+export type { CarState };
