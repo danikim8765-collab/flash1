@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { DEG, clamp01, lerp, smoothstep } from '../../core/math';
 import type { QualityTier, WeatherState } from '../../core/types';
 import type { ThemeId } from '../../track/circuits';
-import type { Track } from '../../track/track';
+import { blankSample, type Track } from '../../track/track';
 import { buildDecals, DecalAtlas } from './decals';
 import { GROUND_FRAG, GROUND_VERT } from './groundShader';
 import { buildHorizon, buildTerrain, heightTexture, HORIZON_FRAG, HORIZON_VERT, SEA_FRAG, SEA_VERT } from './landscape';
 import { TrackLights, type ReflectedLight } from './lightmaps';
 import { cloneLook, LOOKS, mixLook, type Look, type ThemeLook } from './looks';
+import { mirrorUniforms, type MirrorUniforms } from './mirror';
 import type { TierParams } from './quality';
 import { buildRibbon, prepareRibbon } from './ribbon';
 import { createWorldUniforms, FOG, fogUniforms, type WorldUniforms } from './shared';
@@ -28,10 +29,14 @@ const PALETTES: Record<ThemeId, Palette> = {
 
 export const MAX_CAR_LIGHTS = 8;
 
+/** What a car body needs to mirror the street: same maps and scale as the wet road. Live uniform objects. */
+export interface StreetLight { uNeon: THREE.IUniform; uPool: THREE.IUniform; uStreet: { value: THREE.Vector4 } }
+
 export interface WorldStats { road: number; decals: number; terrain: number; triangles: number }
 
 export class World {
   readonly group = new THREE.Group();
+  private readonly ground = new THREE.Group();
   readonly sun = new THREE.DirectionalLight(0xffffff, 3);
   readonly uniforms: WorldUniforms;
   /** current blended look (exposure, grade …), read by the composite pass */
@@ -46,11 +51,16 @@ export class World {
    */
   readonly carLights: THREE.Vector4[] = Array.from({ length: MAX_CAR_LIGHTS }, () => new THREE.Vector4());
   readonly carLightCount = { value: 0 };
+  /** planar reflection and mirrored mist, written by the engine before each view */
+  readonly mirror: MirrorUniforms = mirrorUniforms();
+  /** neon walls and light pools for the car paint (uStreet = lap length, distance of the walls, strength, light pools) */
+  readonly street: StreetLight;
   readonly stats: WorldStats = { road: 0, decals: 0, terrain: 0, triangles: 0 };
 
   private readonly theme: ThemeLook;
   private readonly rainLook: Look;
   private readonly sky: Sky;
+  private readonly noise: THREE.Texture;
   private readonly lights: TrackLights;
   private readonly trash: { dispose(): void }[] = [];
   private readonly state: SkyState = { zenith: new THREE.Color(), sunRad: new THREE.Color(), cloudLit: new THREE.Color(), cloudShade: new THREE.Color(), ground: new THREE.Color(), cover: 0, stars: 0, flood: 0, night: 0 };
@@ -68,8 +78,11 @@ export class World {
     this.look = cloneLook(this.theme.clear); this.rainLook = this.theme.rain;
     this.group.name = 'world';
     const tex = sharedTextures(params.detailTex, params.anisotropy);
+    this.noise = tex.noise;
     this.sky = new Sky(tex.noise, params.rich, u);
     this.lights = new TrackLights(track);
+    this.street = { uNeon: { value: this.lights.neon }, uPool: { value: this.lights.pool }, uStreet: { value: new THREE.Vector4(track.length, PALETTES[def.theme].canyon, 0, 0) } };
+    u.uAirMap.value = this.lights.air; u.uAirRect.value.copy(this.lights.airRect);
     u.uEnv.value = this.sky.env.texture; u.uEnvMaxLod.value = this.sky.envMaxLod;
     u.uNight.value = this.theme.night;
 
@@ -83,7 +96,8 @@ export class World {
     sh.bias = -0.0006; sh.normalBias = 0.035; sh.radius = 1.6;
     sh.camera.near = 1; sh.camera.far = 420;
     this.applyShadow(params, true);
-    this.group.add(this.sky.mesh, this.sun, this.sun.target);
+    this.ground.name = 'ground'; this.ground.userData.noMirror = true;
+    this.group.add(this.sky.mesh, this.sun, this.sun.target, this.ground);
   }
 
   get envMap(): THREE.Texture { return this.sky.env.texture; }
@@ -115,13 +129,13 @@ export class World {
       uHalf: { value: track.def.halfWidth }, uLen: { value: track.length }, uCanyon: { value: pal.canyon }, uGlow: w.uGlow,
       uPit: { value: new THREE.Vector4(p.s0, p.s1, p.s2, p.s3) }, uPitD: { value: new THREE.Vector4(p.side, p.wallD, p.laneD, p.garageD) },
       uPool: { value: w.lights.pool }, uNeon: { value: w.lights.neon }, uCarLight: { value: w.carLights }, uCarLights: w.carLightCount,
-      uAtlas: { value: atlas.texture },
+      uAtlas: { value: atlas.texture }, ...w.mirror,
     };
     const material = (name: string, defines: Record<string, string>, extra: THREE.ShaderMaterialParameters = {}) => {
       const m = new THREE.ShaderMaterial({
         name, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, lights: true, fog: true,
         uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...fogUniforms(), ...shared },
-        defines: { ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), DAMP: (params.tier === 'low' ? 0 : pal.damp ?? 0).toFixed(3), GROOVE: (pal.groove ?? 1).toFixed(3), SHEEN: (pal.sheen ?? 1).toFixed(3), PUDDLE: (pal.puddle ?? 0.12).toFixed(3), TURF: (pal.turf ?? 1).toFixed(3), ...(pal.streak ? { STREAK: pal.streak.toFixed(3) } : {}), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...defines },
+        defines: { ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), DAMP: (params.tier === 'low' ? 0 : pal.damp ?? 0).toFixed(3), GROOVE: (pal.groove ?? 1).toFixed(3), SHEEN: (pal.sheen ?? 1).toFixed(3), PUDDLE: (pal.puddle ?? 0.12).toFixed(3), TURF: (pal.turf ?? 1).toFixed(3), ...(pal.streak ? { STREAK: pal.streak.toFixed(3) } : {}), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...(params.mirror ? { MIRROR: '' } : {}), ...defines },
         ...extra,
       });
       w.trash.push(m);
@@ -133,7 +147,8 @@ export class World {
     const add = (g: THREE.BufferGeometry, m: THREE.Material, name: string, order: number, receive = true) => {
       const mesh = new THREE.Mesh(g, m);
       mesh.name = name; mesh.renderOrder = order; mesh.receiveShadow = receive; mesh.matrixAutoUpdate = false;
-      w.group.add(mesh); w.trash.push(g);
+      // the ground is what mirrors, so it stays out of the mirrored picture
+      (name === 'horizon' ? w.group : w.ground).add(mesh); w.trash.push(g);
       w.stats.triangles += (g.index?.count ?? 0) / 3;
       return mesh;
     };
@@ -224,6 +239,7 @@ export class World {
       u.uAmbSky.value[c] = up; u.uAmbGround.value[c] = l.ground[q] * 0.8 + l.haze[q] * 0.12;
     }
     this.uFlood.value = l.flood; this.uGlow.value = l.mirror ?? l.flood;
+    const st = this.street.uStreet.value; st.z = l.mirror ?? l.flood; st.w = l.flood;
     u.uExposure.value = l.exposure;
     u.uFogColor.value.setRGB(...l.haze); u.uFogSun.value.setRGB(...l.hazeSun); u.uFogDensity.value = l.fogDensity * (1 + 0.5 * rain);
     FOG[0] = l.haze[0]; FOG[1] = l.haze[1]; FOG[2] = l.haze[2]; FOG[3] = u.uFogDensity.value;
@@ -256,6 +272,28 @@ export class World {
     this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 200);
     this.sun.updateMatrixWorld(); this.sun.target.updateMatrixWorld();
   }
+
+  /** is there enough water on the road for a real mirror image? */
+  get wantsMirror(): boolean { return this.uniforms.uWet.value > 0.02; }
+  /** road plane under the car this view follows */
+  mirrorPlane(index: number, camera: THREE.PerspectiveCamera, p: THREE.Vector3, n: THREE.Vector3): void {
+    const t = this.track, q = this.smp;
+    if (this.focusN > 0) p.copy(this.focus[Math.min(index, this.focusN - 1)]); else p.setFromMatrixPosition(camera.matrixWorld);
+    t.project(p.x, p.z, -1, q); t.at(q.s, 0, q);
+    const b = -Math.sin(q.bank); p.set(q.x, q.y, q.z);
+    n.set(-(q.slope * q.tx + b * q.lx), 1, -(q.slope * q.tz + b * q.lz)).normalize();
+  }
+  /** uniforms of the lit-mist pass (air.ts) */
+  fillMist(u: Record<string, THREE.IUniform>, camera: THREE.PerspectiveCamera): void {
+    const e = camera.matrixWorld.elements, w = this.uniforms;
+    u.uAir.value = this.lights.air; (u.uAirRect.value as THREE.Vector4).copy(this.lights.airRect); u.uNoise.value = this.noise;
+    // level of the street a little way ahead of the lens
+    this.track.project(e[12] - e[8] * 30, e[14] - e[10] * 30, -1, this.smp);
+    u.uGroundY.value = this.groundY = this.groundY + (this.smp.y - this.groundY) * (Math.abs(this.smp.y - this.groundY) > 3 ? 1 : 0.1);
+    u.uDensity.value = this.look.mist * 0.2; u.uTime.value = w.uTime.value; u.uRain.value = w.uRain.value;
+  }
+  private groundY = 0;
+  private readonly smp = blankSample();
 
   dispose(): void {
     this.scene.remove(this.group);

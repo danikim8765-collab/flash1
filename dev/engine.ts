@@ -34,7 +34,7 @@ async function stage() {
   scenery?.dispose(); fleet?.dispose(); fx?.dispose();
   scenery = await buildScenery(track, engine.tier as QualityTier, world); engine.scene.add(scenery.group); world.setLights(scenery.lights);
   session = new RaceSession(track, makeRaceConfig({ circuitId: track.def.id, laps: 5, weather: 'dry', seed: 7, players: [] }));
-  await preloadCars(session.cars, engine.tier); fleet = new CarFleet(engine.scene, session.cars, engine.tier);
+  await preloadCars(session.cars, engine.tier); fleet = new CarFleet(engine.scene, session.cars, engine.tier); fleet.attachTrack(track, world.street);
   if (qs.get('nofx') !== '1') fx = new RaceFx(engine.scene, track, session.cars, engine.tier, world);
 }
 /** onboard cameras (need &full=1): metres of own car in front of them */

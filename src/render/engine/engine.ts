@@ -2,14 +2,15 @@
  * World engine: renderer, views, dynamic resolution, post. See shared.ts for fog/uniform notes for material authors.
  *
  * Per frame: world.update(...) → engine.render(views, dt).
- *  medium+  every view renders into its own HDR target (a corner of a fixed-size buffer when dynamic resolution
+ *  medium+  on a wet road the scene is drawn once more from below the road plane at reduced size (mirror.ts). Then every view renders into its own HDR target (a corner of a fixed-size buffer when dynamic resolution
  *           scales down), then a small bloom pyramid and ONE composite pass draw it to its rectangle on the canvas.
  *  low      views render straight to the canvas with the same tone curve.
  */
 import * as THREE from 'three';
 import type { QualityTier, Settings } from '../../core/types';
 import type { Track } from '../../track/track';
-import { Post, type ViewTarget } from './post';
+import { Mirror } from './mirror';
+import { Post, type PostOptions, type ViewTarget } from './post';
 import { autoCap, gpuName, ResolutionGovernor, resolveTier, setAutoCap, tierBelow, TIER_PARAMS, urlTier, type TierParams } from './quality';
 import './shared';
 import { World } from './world';
@@ -59,6 +60,8 @@ export class Engine {
   private params: TierParams;
   private post: Post | null = null;
   private targets: ViewTarget[] = [];
+  private readonly mirror = new Mirror();
+  private readonly mp = new THREE.Vector3(); private readonly mn = new THREE.Vector3(0, 1, 0);
   private split = 1;
   private readonly gov = new ResolutionGovernor(1, 60);
   private readonly size = new THREE.Vector2(1, 1);
@@ -99,12 +102,13 @@ export class Engine {
   applySettings(s: Settings): void {
     this.settings = { ...s };
     const p = TIER_PARAMS[resolveTier(s, this.renderer.getContext() as WebGL2RenderingContext)];
-    this.params = s.postfx || !p.post ? p : { ...p, bloom: false };
+    this.params = s.postfx || !p.post ? p : { ...p, bloom: false, ao: 0, air: 0 };
     const shadows = s.shadows && p.shadowMap > 0;
     this.renderer.shadowMap.enabled = shadows;
     // HDR path: the curve lives in the composite. Direct path: in every material.
     this.renderer.toneMapping = p.post ? THREE.NoToneMapping : THREE.CustomToneMapping;
-    if (p.post) { if (!this.post) this.post = new Post(p.fxaa); else this.post.setEdgeAA(p.fxaa); }
+    const opt: PostOptions = { edgeAA: p.fxaa, ao: this.params.ao, air: this.params.air };
+    if (p.post) { if (!this.post) this.post = new Post(opt); else { this.dropTargets(); this.post.configure(opt); } }
     else if (this.post) { this.dropTargets(); this.post.dispose(); this.post = null; }
     this.world?.applyShadow(this.shadowParams(), shadows);
     this.gov.configure(Math.min(1, Math.max(0.5, s.renderScale)), s.targetFps, s.dynamicRes);
@@ -209,11 +213,27 @@ export class Engine {
       const [tw, th] = this.viewPixels(v.rect.w, v.rect.h), t = this.target(i, tw, th), k = scale / this.gov.max;
       const uw = Math.max(8, Math.round((t.w * k) / 2) * 2), uh = Math.max(8, Math.round((t.h * k) / 2) * 2);
       const pw = Math.min(uw, t.w), ph = Math.min(uh, t.h);
+      const wet = !v.scene && !!world && this.params.mirror > 0 && (views.length === 1 || this.params.rich) && world.wantsMirror;
+      if (!v.scene && world) {
+        const m = world.mirror; m.uMirrorOn.value = 0;
+        if (wet) {
+          world.mirrorPlane(i, cam, this.mp, this.mn);
+          // follows the dynamic resolution in three coarse steps, a new size means a new target
+          const q = this.params.mirror * (k > 0.84 ? 1 : k > 0.68 ? 0.82 : 0.66);
+          this.mirror.render(r, scene, cam, this.mp, this.mn, t.w * q, t.h * q, m);
+        }
+        // last frame's lit mist is mirrored too
+        m.uAirVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); m.uAirTex.value = t.air?.texture ?? null; m.uAirUv.value.set(t.air && this.airOn ? 1 : 0, 0, 0);
+      }
       t.hdr.viewport.set(0, 0, pw, ph); t.hdr.scissor.set(0, 0, pw, ph); t.hdr.scissorTest = pw < t.w || ph < t.h;
       r.setRenderTarget(t.hdr);
+      // the mirror pass has already brought every matrix up to date
+      const auto = scene.matrixWorldAutoUpdate; if (wet) scene.matrixWorldAutoUpdate = false;
       r.render(scene, cam);
+      scene.matrixWorldAutoUpdate = auto;
       const look = v.scene ? null : world?.look ?? null, ud = scene.userData;
       const exposure = look ? look.exposure : num(ud.exposure, 1);
+      this.airOn = this.depthPasses(v, t, pw, ph);
       this.post.bloom(r, t, pw, ph, exposure);
       this.composite(v, t, pw, ph, exposure, x0, H - y1, cw, ch);
     }
@@ -221,6 +241,29 @@ export class Engine {
     st.calls = r.info.render.calls; st.triangles = r.info.render.triangles;
     st.frameMs = this.emaMs; st.fps = 1000 / this.emaMs; st.scale = this.post ? scale : this.lowScale * this.gov.max;
     if (this.post && this.targets[0]) r.setRenderTarget(this.targets[0].hdr);
+  }
+
+  private airOn = false;
+  /** contact shade and lit mist, both from the resolved depth buffer. Returns whether there is any mist. */
+  private depthPasses(v: ViewSpec, t: ViewTarget, pw: number, ph: number): boolean {
+    const r = this.renderer, post = this.post!, a = post.air, d = t.hdr.depthTexture, world = v.scene ? null : this.world, x = pw / t.w, y = ph / t.h, cam = v.camera;
+    if (!d) return false;
+    if (t.ao) { a.setup(a.ao, d, cam, x, y); post.pass(r, t.rawAo!, a.ao); post.blur(r, t.rawAo!, t.ao, a.blurAo); }
+    if (!t.air || !world) return false;
+    const look = world.look;
+    if (look.mist > 0.01) {
+      const u = a.lamps.uniforms, e = cam.matrixWorld.elements;
+      a.setup(a.lamps, d, cam, x, y); world.fillMist(u, cam);
+      (u.uBasis.value as THREE.Matrix3).set(e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]); (u.uEye.value as THREE.Vector3).set(e[12], e[13], e[14]);
+      post.pass(r, t.rawAir!, a.lamps); post.blur(r, t.rawAir!, t.air, a.blurAir); return true;
+    }
+    const sun = world.sunDisc; if (!sun || look.shafts * world.sunGlare < 0.02) return false;
+    const e = cam.matrixWorld.elements, facing = -(e[8] * sun.x + e[9] * sun.y + e[10] * sun.z); if (facing < 0.12) return false;
+    this.tmp.set(e[12] + sun.x * 1000, e[13] + sun.y * 1000, e[14] + sun.z * 1000).project(cam);
+    a.setup(a.shafts, d, cam, x, y);
+    const u = a.shafts.uniforms, k = look.shafts * world.sunGlare * Math.min(1, (facing - 0.12) * 2.2);
+    (u.uSunPos.value as THREE.Vector2).set(this.tmp.x * 0.5 + 0.5, this.tmp.y * 0.5 + 0.5); (u.uTint.value as THREE.Color).setRGB(look.hazeSun[0] * k, look.hazeSun[1] * k, look.hazeSun[2] * k);
+    post.pass(r, t.rawAir!, a.shafts); post.blur(r, t.rawAir!, t.air, a.blurAir); return true;
   }
 
   private composite(v: ViewSpec, t: ViewTarget, pw: number, ph: number, exposure: number, x: number, y: number, cw: number, ch: number): void {
@@ -231,13 +274,18 @@ export class Engine {
     u.uExposure.value = exposure; u.uTime.value = this.time; u.uAspect.value = cw / ch;
     u.uBloom.value = this.params.bloom ? (look ? look.bloom : num(ud.bloom, 0.05)) : 0;
     u.uSat.value = look ? look.saturation : num(ud.saturation, 1); u.uContrast.value = look ? look.contrast : num(ud.contrast, 1.04);
+    u.tAir.value = t.air?.texture ?? post.black; u.uAir.value = this.airOn ? 1 : 0; if (t.air) (u.uAirTexel.value as THREE.Vector2).set(0.6 / t.air.width, 0.6 / t.air.height);
+    u.uAo.value = t.ao ? (look ? look.shade : num(ud.shade, 0.7)) : 0;
+    if (t.ao) { u.tAo.value = t.ao.texture; u.tDepth.value = t.hdr.depthTexture; (u.uAoTexel.value as THREE.Vector2).set(1 / t.ao.width, 1 / t.ao.height); (u.uProj.value as THREE.Vector4).set(v.camera.near, v.camera.far, 0, 0); }
+    u.uGrain.value = this.settings.postfx ? (look ? look.grain : num(ud.grain, 0.008)) : 0;
+    const bt = u.uBloomTint.value as THREE.Vector3; if (look) bt.set(...look.bloomTint); else bt.set(1, 1, 1);
     const a = u.uShadowTint.value as THREE.Vector3, b = u.uLightTint.value as THREE.Vector3;
     if (look) { a.set(...look.shadowTint); b.set(...look.lightTint); } else { a.set(1, 1, 1); b.set(1, 1, 1); }
     const fx = this.settings.postfx, sp = Math.min(1, Math.max(0, (v.speed - 28) / 62));
     u.uBlur.value = fx && !v.scene ? this.settings.motionBlur * sp * sp * 0.066 : 0;
     u.uOwn.value = v.scene ? 0 : (v.ownCar ?? 0) / 16;
     u.uWetLens.value = fx ? Math.min(1, Math.max(0, v.wetLens)) : 0;
-    u.uVignette.value = (look ? 0.2 : num(ud.vignette, 0.25)) + 0.16 * sp;
+    u.uVignette.value = (look ? look.vignette : num(ud.vignette, 0.25)) + 0.12 * sp;
     // upscaled images want a little more bite
     u.uSharp.value = this.params.msaa >= 4 ? 0.22 : 0.3 + 0.35 * (1 - pw / Math.max(1, cw * this.pr));
     const s = u.uSun.value as THREE.Vector4, c = u.uCentre.value as THREE.Vector2;
@@ -300,7 +348,7 @@ export class Engine {
     this.loadToken++;
     this.canvas.removeEventListener('webglcontextlost', this.onLost); this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
     this.world?.dispose(); this.world = null;
-    this.dropTargets(); this.post?.dispose(); this.post = null;
+    this.dropTargets(); this.post?.dispose(); this.post = null; this.mirror.dispose();
     this.renderer.dispose();
   }
 }

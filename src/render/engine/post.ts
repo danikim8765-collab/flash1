@@ -1,5 +1,6 @@
-/** Post chain: small bloom pyramid + one merged composite (lens rain, speed blur, edge AA, sharpen, bloom, glare, tone curve, grade, vignette). */
+/** Post chain: contact shade and lit mist from the depth buffer (air.ts), a small bloom pyramid, and one merged composite (lens rain, speed blur, edge AA, sharpen, shade, mist, bloom, glare, tone curve, grade, vignette, grain). */
 import * as THREE from 'three';
+import { AirPasses } from './air';
 import { FILMIC_GLSL } from './shared';
 
 const FS_VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }`;
@@ -62,12 +63,15 @@ void main() {
 }`;
 const COMP_FRAG = /* glsl */ `
 varying vec2 vUv; varying vec3 vSun;
-uniform sampler2D tHdr, tBloom;
-uniform vec2 uUv, uTexel, uCentre;
+uniform sampler2D tHdr, tBloom, tAir;
+uniform vec2 uUv, uTexel, uCentre, uAirTexel;
+#ifdef DEPTH_FX
+uniform sampler2D tAo; uniform highp sampler2D tDepth; uniform vec2 uAoTexel; uniform vec4 uProj; uniform float uAo;
+#endif
 uniform vec4 uSun;
 uniform float uOwn; // onboard cameras: everything closer than this (in 16 m units) is the player's own car, 0 = off
-uniform float uExposure, uBloom, uSat, uContrast, uBlur, uWetLens, uTime, uAspect, uVignette, uSharp, uRainy;
-uniform vec3 uShadowTint, uLightTint;
+uniform float uExposure, uBloom, uSat, uContrast, uBlur, uWetLens, uTime, uAspect, uVignette, uSharp, uAir, uGrain;
+uniform vec3 uShadowTint, uLightTint, uBloomTint;
 ${FILMIC_GLSL}
 float lum( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }
 float h12( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
@@ -76,23 +80,25 @@ vec4 src4( vec2 uv ) { return max( texture2D( tHdr, clamp( uv, vec2( 0.0005 ), v
 vec3 src( vec2 uv ) { return src4( uv ).rgb; }
 float notOwn( float a ) { return smoothstep( uOwn, uOwn * 1.35, a ); }
 
-/** water on the lens. xy = how far the picture behind it is bent, z = coverage, w = light: bright glint above, dark lower rim */
+/** water on the lens. xy = how far the picture behind it is bent, z = coverage, w = light: glint above, dark rim */
 vec4 drops( vec2 uv, float amount ) {
 	vec2 p = vec2( uv.x * uAspect, uv.y ); vec4 o = vec4( 0.0 );
 	for ( int k = 0; k < 3; k ++ ) {
-		float sc = k == 0 ? 17.0 : k == 1 ? 31.0 : 53.0;
+		float sc = k == 0 ? 10.0 : k == 1 ? 21.0 : 41.0;
 		vec2 q = p * sc + float( k ) * 3.7, c = floor( q ), f = fract( q ) - 0.5;
-		float h = h12( c + 11.0 ), h2 = h12( c + 3.1 ), h3 = h12( c + 5.7 ), life = fract( uTime * ( 0.10 + 0.14 * h2 ) + h3 * 7.0 );
-		float r = ( 0.10 + 0.21 * h2 * h3 ) * step( 1.0 - amount * ( k == 0 ? 0.34 : 0.62 ), h ) * smoothstep( 0.0, 0.03, life ) * ( 1.0 - smoothstep( 0.5, 1.0, life ) );
-		if ( r < 0.012 ) continue;
-		vec2 v = ( f - ( vec2( h2, h3 ) - 0.5 ) * 0.5 ) / r;
-		v.x *= 1.0 + 0.45 * ( h3 - 0.3 );                                   // no two alike: squashed, sagging, lopsided
-		v += 0.22 * sin( v.yx * vec2( 1.9, 2.3 ) + h * 40.0 );
-		float d2 = dot( v, v );
-		if ( d2 > 1.0 ) continue;
-		float m = 1.0 - smoothstep( 0.55, 1.0, d2 ), edge = d2 * d2;
-		vec2 g = v - vec2( -0.28, 0.42 );
-		o = vec4( v * vec2( 1.0 / uAspect, 1.0 ) * ( 0.35 + edge ) * ( k == 0 ? 0.030 : 0.020 ), max( o.z, m ), m * ( 0.55 * exp( - dot( g, g ) * 14.0 ) + 0.5 * edge * v.y ) );
+		float h = h12( c + 11.0 ), h2 = h12( c + 3.1 ), h3 = h12( c + 5.7 ), life = fract( uTime * ( 0.05 + 0.09 * h2 ) + h3 * 7.0 );
+		// lands in a blink, dries slowly from the rim inward
+		float r = ( 0.13 + 0.15 * h2 ) * step( 1.0 - amount * ( k == 0 ? 0.13 : k == 1 ? 0.20 : 0.30 ), h ) * smoothstep( 0.0, 0.02, life ) * ( 1.0 - 0.9 * smoothstep( 0.35, 1.0, life ) );
+		if ( r < 0.02 ) continue;
+		vec2 v = ( f - ( vec2( h2, h3 ) - 0.5 ) * 0.44 ) / r;
+		v.y *= v.y > 0.0 ? 0.92 - 0.12 * h3 : 1.06;                          // hangs a little: heavier below
+		float wob = 1.0 + 0.10 * sin( atan( v.y, v.x + 1e-5 ) * 3.0 + h * 40.0 ), d = length( v ) * wob;
+		if ( d > 1.0 ) continue;
+		float m = 1.0 - smoothstep( 0.82, 1.0, d );
+		vec2 g = v - vec2( -0.30, 0.42 );
+		// a drop is a tiny fisheye: the whole street upside down inside it
+		vec2 bend = v * r / sc * ( 4.0 + 3.0 * d * d ) * m;
+		o = vec4( bend * vec2( 1.0 / uAspect, 1.0 ), max( o.z, m ), m * ( 0.45 * exp( - dot( g, g ) * 22.0 ) - 0.62 * smoothstep( 0.55, 1.0, d ) * ( 0.75 + 0.25 * v.y ) ) );
 	}
 	if ( uOwn > 0.0 ) {
 		// only a camera bolted to the car sits in the airflow: small beads driven outward
@@ -103,6 +109,19 @@ vec4 drops( vec2 uv, float amount ) {
 	}
 	return o;
 }
+
+#ifdef DEPTH_FX
+/** contact shade, brought up from half size without bleeding over a depth edge */
+float shade( vec2 uv ) {
+	float d = textureLod( tDepth, clamp( uv, vec2( 0.001 ), vec2( 0.999 ) ) * uUv, 0.0 ).r, z = uProj.x * uProj.y / ( uProj.y - d * ( uProj.y - uProj.x ) );
+	float own = log2( min( z, 500.0 ) + 1.0 ) / 9.0, s = 0.0, w = 0.0;
+	for ( int i = 0; i < 4; i ++ ) {
+		vec2 q = texture2D( tAo, uv + vec2( i < 2 ? -1.0 : 1.0, ( i & 1 ) == 0 ? -1.0 : 1.0 ) * 0.5 * uAoTexel ).rg;
+		float k = max( 1.0 - abs( q.g - own ) * 28.0, 0.004 ); s += q.r * k; w += k;
+	}
+	return s / w;
+}
+#endif
 
 void main() {
 	vec2 uv = vUv;
@@ -148,9 +167,17 @@ void main() {
 		col = clamp( col + ( col - av ) * uSharp, mn, mx );
 	}
 
+	#ifdef DEPTH_FX
+		// light sources and their mirror images are not shaded by what stands in front of them
+		if ( uAo > 0.0 ) col *= mix( 1.0, shade( uv ), uAo * ( 1.0 - smoothstep( 0.6, 2.5, lum( col ) * uExposure ) ) );
+	#endif
+	if ( uAir > 0.0 ) {
+		vec3 mist = texture2D( tAir, uv - uAirTexel ).rgb + texture2D( tAir, uv + uAirTexel ).rgb + texture2D( tAir, uv + uAirTexel * vec2( 1.0, -1.0 ) ).rgb + texture2D( tAir, uv + uAirTexel * vec2( -1.0, 1.0 ) ).rgb;
+		col += mist * 0.25 * uAir;
+	}
 	vec3 bl = texture2D( tBloom, uv ).rgb;
-	col += bl * uBloom * ( 1.0 + bead * 1.5 );
-	col *= max( 1.0 + lit, 0.3 );
+	col += bl * uBloomTint * uBloom * ( 1.0 + bead * 0.8 );
+	col *= max( 1.0 + lit, 0.12 );
 	// veil of light and a faint horizontal streak when looking toward the sun
 	vec2 sd = ( vUv - uSun.xy ) * vec2( uAspect, 1.0 ); float sl = length( sd );
 	col += vSun * ( 0.035 * exp( - sl * 2.6 ) + 0.10 * exp( - sl * 9.0 ) + 0.05 * exp( - abs( sd.y ) * 70.0 - abs( sd.x ) * 3.0 ) );
@@ -163,56 +190,76 @@ void main() {
 	col *= uExposure;
 	vec2 vg = ( vUv - 0.5 ) * vec2( mix( 1.0, uAspect, 0.35 ), 1.0 );
 	col *= 1.0 - uVignette * smoothstep( 0.22, 0.95, dot( vg, vg ) * 2.0 );
+	// contrast before the curve, around middle grey in stops: blacks close like film stock instead of being cut off
+	col = 0.18 * pow( max( col, 0.0 ) / 0.18, vec3( uContrast ) );
 	float l = lum( col );
-	col *= mix( uShadowTint, uLightTint, smoothstep( 0.02, 0.6, l ) );
+	col *= mix( uShadowTint, uLightTint, smoothstep( 0.015, 0.55, l ) );
 	col = max( mix( vec3( lum( col ) ), col, uSat ), 0.0 );
-	col = flashFilmic( col );
-	col = mix( vec3( 0.18 ), col, uContrast );
-	col = max( col, 0.0 );
+	col = max( flashFilmic( col ), 0.0 );
 	col = mix( col * 12.92, 1.055 * pow( col, vec3( 1.0 / 2.4 ) ) - 0.055, step( vec3( 0.0031308 ), col ) );
-	col += ( h12( gl_FragCoord.xy + fract( uTime ) * 61.0 ) - 0.5 ) * ( 1.6 / 255.0 );
+	// grain sits in the middle tones, plus the usual dither against banding
+	float g8 = lum( col );
+	col += ( h12( gl_FragCoord.xy + fract( uTime ) * 61.0 ) - 0.5 ) * ( 1.6 / 255.0 + uGrain * smoothstep( 0.0, 0.18, g8 ) * ( 1.0 - 0.8 * smoothstep( 0.35, 0.9, g8 ) ) );
 	gl_FragColor = vec4( col, 1.0 );
 }`;
 
-export interface ViewTarget { hdr: THREE.WebGLRenderTarget; mips: THREE.WebGLRenderTarget[]; w: number; h: number }
+export interface ViewTarget { hdr: THREE.WebGLRenderTarget; mips: THREE.WebGLRenderTarget[]; /** half-size contact shade, quarter-size mist */ ao: THREE.WebGLRenderTarget | null; air: THREE.WebGLRenderTarget | null; /** the same before the pattern is averaged out */ rawAo: THREE.WebGLRenderTarget | null; rawAir: THREE.WebGLRenderTarget | null; w: number; h: number }
+export interface PostOptions { edgeAA: boolean; ao: number; air: number }
 
 export class Post {
   readonly fs = new FullScreen();
   private readonly down: THREE.ShaderMaterial;
   private readonly up: THREE.ShaderMaterial;
   readonly comp: THREE.ShaderMaterial;
-  private readonly black: THREE.DataTexture;
-  constructor(edgeAA: boolean) {
+  readonly black: THREE.DataTexture;
+  air: AirPasses;
+  constructor(private opt: PostOptions) {
+    this.air = new AirPasses(opt.ao, opt.air);
     const base = { vertexShader: FS_VERT, depthTest: false, depthWrite: false } as const;
     this.down = new THREE.ShaderMaterial({ ...base, name: 'flash-down', fragmentShader: DOWN, uniforms: { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uUv: { value: new THREE.Vector2(1, 1) }, uFirst: { value: 0 } } });
     this.up = new THREE.ShaderMaterial({ ...base, name: 'flash-up', fragmentShader: UP, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true, uniforms: { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } } });
     this.comp = new THREE.ShaderMaterial({
-      name: 'flash-composite', vertexShader: COMP_VERT, fragmentShader: COMP_FRAG, depthTest: false, depthWrite: false, defines: edgeAA ? { EDGE_AA: '' } : {},
+      name: 'flash-composite', vertexShader: COMP_VERT, fragmentShader: COMP_FRAG, depthTest: false, depthWrite: false, defines: this.defines(),
       uniforms: {
         tHdr: { value: null }, tBloom: { value: null }, uUv: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() }, uCentre: { value: new THREE.Vector2(0.5, 0.5) },
         uSun: { value: new THREE.Vector4() }, uSunTint: { value: new THREE.Color() }, uExposure: { value: 1 }, uBloom: { value: 0.05 }, uSat: { value: 1 }, uContrast: { value: 1 }, uBlur: { value: 0 }, uOwn: { value: 0 }, uWetLens: { value: 0 },
-        uTime: { value: 0 }, uAspect: { value: 1.78 }, uVignette: { value: 0.2 }, uSharp: { value: 0.25 }, uRainy: { value: 0 }, uShadowTint: { value: new THREE.Vector3(1, 1, 1) }, uLightTint: { value: new THREE.Vector3(1, 1, 1) },
+        uTime: { value: 0 }, uAspect: { value: 1.78 }, uVignette: { value: 0.2 }, uSharp: { value: 0.25 }, uAir: { value: 0 }, uGrain: { value: 0 }, tAir: { value: null }, uAirTexel: { value: new THREE.Vector2() }, tAo: { value: null }, tDepth: { value: null }, uAoTexel: { value: new THREE.Vector2() }, uProj: { value: new THREE.Vector4() }, uAo: { value: 0 }, uBloomTint: { value: new THREE.Vector3(1, 1, 1) }, uShadowTint: { value: new THREE.Vector3(1, 1, 1) }, uLightTint: { value: new THREE.Vector3(1, 1, 1) },
       },
     });
     this.black = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.black.needsUpdate = true;
   }
-  setEdgeAA(on: boolean): void {
-    const has = 'EDGE_AA' in (this.comp.defines ?? {});
-    if (has === on) return;
-    this.comp.defines = on ? { EDGE_AA: '' } : {}; this.comp.needsUpdate = true;
+  private defines(): Record<string, string> { return { ...(this.opt.edgeAA ? { EDGE_AA: '' } : {}), ...(this.opt.ao ? { DEPTH_FX: '' } : {}) }; }
+  /** switch tiers; the caller drops its targets as well */
+  configure(o: PostOptions): void {
+    const p = this.opt; if (p.edgeAA === o.edgeAA && p.ao === o.ao && p.air === o.air) return;
+    this.opt = o; this.air.dispose(); this.air = new AirPasses(o.ao, o.air);
+    this.comp.defines = this.defines(); this.comp.needsUpdate = true;
   }
 
   createTarget(w: number, h: number, samples: number, bloom: boolean): ViewTarget {
     const hdr = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthBuffer: true, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
     hdr.texture.name = 'flash-hdr';
+    const { ao, air } = this.opt;
+    // the passes below read the depth buffer; it is resolved together with the colour
+    if (ao || air) { const d = (hdr.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType)); d.minFilter = d.magFilter = THREE.NearestFilter; }
+    const small = (k: number, type: THREE.TextureDataType, name: string) => {
+      const t = new THREE.WebGLRenderTarget(Math.max(4, Math.round(w / k)), Math.max(4, Math.round(h / k)), { type, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+      t.texture.name = name; return t;
+    };
     const mips: THREE.WebGLRenderTarget[] = [];
     if (bloom) for (let i = 0, a = w >> 2, b = h >> 2; i < 5 && Math.min(a, b) >= 6; i++, a >>= 1, b >>= 1) {
       const m = new THREE.WebGLRenderTarget(Math.max(2, a), Math.max(2, b), { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
       m.texture.name = 'flash-bloom-' + i; mips.push(m);
     }
-    return { hdr, mips, w, h };
+    return { hdr, mips, ao: ao ? small(2, THREE.UnsignedByteType, 'flash-ao') : null, air: air ? small(4, THREE.HalfFloatType, 'flash-air') : null, rawAo: ao ? small(2, THREE.UnsignedByteType, 'flash-ao-raw') : null, rawAir: air ? small(4, THREE.HalfFloatType, 'flash-air-raw') : null, w, h };
   }
-  disposeTarget(t: ViewTarget): void { t.hdr.dispose(); for (const m of t.mips) m.dispose(); }
+  disposeTarget(t: ViewTarget): void { t.hdr.depthTexture?.dispose(); t.hdr.dispose(); t.ao?.dispose(); t.air?.dispose(); t.rawAo?.dispose(); t.rawAir?.dispose(); for (const m of t.mips) m.dispose(); }
+
+  /** one full-screen draw into a small target */
+  pass(r: THREE.WebGLRenderer, to: THREE.WebGLRenderTarget, m: THREE.ShaderMaterial): void { r.setRenderTarget(to); this.fs.draw(r, m); }
+  blur(r: THREE.WebGLRenderer, from: THREE.WebGLRenderTarget, to: THREE.WebGLRenderTarget, m: THREE.ShaderMaterial): void {
+    m.uniforms.tSrc.value = from.texture; (m.uniforms.uTexel.value as THREE.Vector2).set(1 / from.width, 1 / from.height); this.pass(r, to, m);
+  }
 
   /** t.w × t.h pixels are allocated, only the uw × uh corner has been rendered to */
   bloom(r: THREE.WebGLRenderer, t: ViewTarget, uw: number, uh: number, exposure: number): void {
@@ -232,5 +279,5 @@ export class Post {
     r.autoClear = auto;
   }
   bloomTexture(t: ViewTarget): THREE.Texture { return t.mips.length ? t.mips[0].texture : this.black; }
-  dispose(): void { this.fs.dispose(); this.down.dispose(); this.up.dispose(); this.comp.dispose(); this.black.dispose(); }
+  dispose(): void { this.fs.dispose(); this.down.dispose(); this.up.dispose(); this.comp.dispose(); this.air.dispose(); this.black.dispose(); }
 }

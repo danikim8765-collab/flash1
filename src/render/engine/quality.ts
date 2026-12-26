@@ -24,13 +24,19 @@ export interface TierParams {
   roadStep: number;
   /** animated rain rings, second cloud layer, neon mirror … */
   rich: boolean;
+  /** planar reflection of a wet road: size of the mirror picture relative to the view, 0 = lights only (lightmaps.ts) */
+  mirror: number;
+  /** ambient occlusion: pairs of depth probes per pixel at half resolution, 0 = off */
+  ao: number;
+  /** steps through the lit mist (street lamps at night, sun shafts by day) at quarter resolution, 0 = off */
+  air: number;
 }
 
 export const TIER_PARAMS: Record<QualityTier, TierParams> = {
-  low: { tier: 'low', dpr: 1, maxPixels: 1280 * 720 * 1.1, post: false, msaa: 0, fxaa: false, bloom: false, shadowMap: 0, shadowHalf: 0, anisotropy: 4, detailTex: 256, terrainNear: 24, terrainFar: 48, roadStep: 4, rich: false },
-  medium: { tier: 'medium', dpr: 1.25, maxPixels: 1920 * 1080, post: true, msaa: 2, fxaa: true, bloom: true, shadowMap: 1536, shadowHalf: 46, anisotropy: 8, detailTex: 512, terrainNear: 12, terrainFar: 36, roadStep: 2, rich: false },
-  high: { tier: 'high', dpr: 1.5, maxPixels: 2560 * 1440, post: true, msaa: 4, fxaa: false, bloom: true, shadowMap: 2048, shadowHalf: 58, anisotropy: 16, detailTex: 512, terrainNear: 12, terrainFar: 24, roadStep: 2, rich: true },
-  ultra: { tier: 'ultra', dpr: 2, maxPixels: 3840 * 2160, post: true, msaa: 4, fxaa: false, bloom: true, shadowMap: 2048, shadowHalf: 58, anisotropy: 16, detailTex: 512, terrainNear: 8, terrainFar: 24, roadStep: 1, rich: true },
+  low: { tier: 'low', dpr: 1, maxPixels: 1280 * 720 * 1.1, post: false, msaa: 0, fxaa: false, bloom: false, shadowMap: 0, shadowHalf: 0, anisotropy: 4, detailTex: 256, terrainNear: 24, terrainFar: 48, roadStep: 4, rich: false, mirror: 0, ao: 0, air: 0 },
+  medium: { tier: 'medium', dpr: 1.25, maxPixels: 1792 * 1008, post: true, msaa: 2, fxaa: true, bloom: true, shadowMap: 1536, shadowHalf: 46, anisotropy: 8, detailTex: 512, terrainNear: 12, terrainFar: 36, roadStep: 2, rich: false, mirror: 0.34, ao: 3, air: 10 },
+  high: { tier: 'high', dpr: 1.5, maxPixels: 2560 * 1440, post: true, msaa: 4, fxaa: false, bloom: true, shadowMap: 2048, shadowHalf: 58, anisotropy: 16, detailTex: 512, terrainNear: 12, terrainFar: 24, roadStep: 2, rich: true, mirror: 0.5, ao: 4, air: 14 },
+  ultra: { tier: 'ultra', dpr: 2, maxPixels: 3840 * 2160, post: true, msaa: 4, fxaa: false, bloom: true, shadowMap: 2048, shadowHalf: 58, anisotropy: 16, detailTex: 512, terrainNear: 8, terrainFar: 24, roadStep: 1, rich: true, mirror: 0.5, ao: 6, air: 20 },
 };
 
 const TIERS: readonly QualityTier[] = ['low', 'medium', 'high', 'ultra'];

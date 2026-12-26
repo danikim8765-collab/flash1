@@ -22,13 +22,23 @@ export function toGeometry(d: MeshData): THREE.BufferGeometry {
 }
 
 /** Shared per-frame uniforms */
-export interface CarUniforms { uLivery: { value: THREE.DataArrayTexture | null }; uFinish: { value: THREE.Vector4[] }; uDash: { value: THREE.Texture | null }; uTime: { value: number }; uDrops: { value: number } }
+export interface CarUniforms { uLivery: { value: THREE.DataArrayTexture | null }; uFinish: { value: THREE.Vector4[] }; uDash: { value: THREE.Texture | null }; uTime: { value: number }; uDrops: { value: number };
+  /** light of the street (engine/lightmaps.ts): walls of signs, pools under the lamps, (lap length, distance of the walls, strength of the walls, of the pools) */
+  uNeon: THREE.IUniform; uPool: THREE.IUniform; uStreet: { value: THREE.Vector4 } }
+let dark: { neon: THREE.DataArrayTexture; pool: THREE.DataTexture } | null = null;
+/** no street around the car: black textures of the right kind, strength 0 */
+export function streetUniforms(): Pick<CarUniforms, 'uNeon' | 'uPool' | 'uStreet'> {
+  if (!dark) { dark = { neon: new THREE.DataArrayTexture(new Uint8Array(8), 1, 1, 2), pool: new THREE.DataTexture(new Uint8Array(4), 1, 1) }; dark.neon.needsUpdate = dark.pool.needsUpdate = true; }
+  return { uNeon: { value: dark.neon }, uPool: { value: dark.pool }, uStreet: { value: new THREE.Vector4(1, 13, 0, 0) } };
+}
 
 const BODY_VERT_HEAD = /* glsl */ `
 attribute vec4 aUv; attribute vec4 aMat; attribute vec4 aPart;
 attribute vec4 iA; // livery layer, seat, drs 0..1, steering wheel angle
 attribute vec4 iB; // wing damage, hide mask (1 = head), wet, dirt
 attribute vec4 iC; // rain light, rpm 0..1, gear + 16 * km/h + 8192 * lap, battery
+attribute vec4 iD; // lap distance, offset from the centre line, direction of the road (x, z)
+varying vec4 vD; varying float vH;
 uniform vec4 uFinish[10];
 varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON;
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.0-c); }
@@ -59,6 +69,7 @@ const bodyNor = /* glsl */ `
 
 const BODY_FRAG_HEAD = /* glsl */ `
 precision highp sampler2DArray;
+uniform sampler2DArray uNeon; uniform sampler2D uPool; uniform vec4 uStreet; varying vec4 vD; varying float vH;
 uniform sampler2DArray uLivery; uniform sampler2D uDash; uniform float uTime; uniform float uDrops;
 varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON;
 float cAO; vec3 cGlow; float cCoat;
@@ -67,6 +78,24 @@ float dashIdx(float d){ return d < 0.5 ? 10.0 : d; }
 vec3 dashDigit(vec2 q, vec2 o, vec2 s, float i, vec2 dx, vec2 dy){
   vec2 g = (q - o) / s; if (g.x < 0.0 || g.x > 1.0 || g.y < 0.0 || g.y > 1.0) return vec3(0.0);
   vec2 k = vec2(0.0703125, 0.375); return textureGrad(uDash, vec2((clamp(i, 0.0, 10.0) + g.x) * k.x, 0.5859 + g.y * k.y), dx / s * k, dy / s * k).rgb;
+}
+/** the walls of light along the street as area lights: what a ray in track space (left, up, along) meets */
+vec3 wallLight(vec3 r, float h, float lod){
+  float sg = r.x > 0.0 ? 1.0 : -1.0, k = min((uStreet.y - sg * vD.y) / max(abs(r.x), 0.03), 240.0), y = (h + r.y * k) / 32.0;
+  vec3 q = textureLod(uNeon, vec3((vD.x + r.z * k) / uStreet.x, max(y, 0.02), sg > 0.0 ? 0.0 : 1.0), lod).rgb;
+  return q * q * 30.0 * (1.0 - smoothstep(0.7, 1.0, y)) * smoothstep(-0.06, 0.02, y) * (1.0 - smoothstep(110.0, 240.0, k));
+}
+vec3 street(vec3 n, vec3 v, float rough, float metal, float coat, vec3 alb){
+  vec3 T = vec3(vD.z, 0.0, vD.w), B = vec3(vD.w, 0.0, -vD.z), R = reflect(-v, n);
+  vec3 nt = vec3(dot(n, B), n.y, dot(n, T)), rt = vec3(dot(R, B), R.y, dot(R, T)); float ndv = max(dot(n, v), 0.0), fr = pow(1.0 - ndv, 5.0);
+  vec3 pool = texture2D(uPool, vec2(vD.x / uStreet.x, vD.y / 96.0 + 0.5)).rgb * uStreet.w;
+  // whole wall, blurred, for the matt part; its picture for the lacquer
+  vec3 dif = wallLight(normalize(nt + vec3(0.0, 0.12, 0.0)), vH, 5.5) * uStreet.z * 0.16 * (0.25 + 0.75 * abs(nt.x)) + pool * (0.22 + 0.58 * max(n.y, 0.0));
+  float lodB = 1.5 + rough * 6.0; vec3 F0 = mix(vec3(0.04), alb, metal), F = F0 + (1.0 - F0) * fr * (1.0 - rough);
+  vec3 spec = wallLight(rt, vH, lodB) * F * mix(1.0, 0.35, rough);
+  if (coat > 0.01) spec += wallLight(rt, vH, 1.0) * (0.045 + 0.955 * fr) * coat;
+  spec /= 1.0 + 0.35 * max(spec.r, max(spec.g, spec.b));
+  return alb * (1.0 - metal) * dif + spec * uStreet.z * 0.8;
 }
 vec2 carPlane(){ vec3 a = abs(vON); return a.y > a.x && a.y > a.z ? vO.xz : a.x > a.z ? vO.zy : vO.xy; }
 `;
@@ -141,8 +170,9 @@ export function bodyMaterial(tier: QualityTier, u: CarUniforms, opts: { coat?: b
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + BODY_VERT_HEAD)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal;' + bodyNor + '\nvON = objectNormal;')
       .replace('#include <begin_vertex>', `vec3 transformed = position;${bodyPos}
-vO = transformed; vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : 0.0, 0.0); vC = iC;`);
+vO = transformed; vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : 0.0, 0.0); vC = iC; vD = iD; vH = transformed.y; { vec2 fw = normalize(vec2(instanceMatrix[2].x, instanceMatrix[2].z)); vec2 o = fw * transformed.z + vec2(fw.y, -fw.x) * transformed.x; vD.x += dot(o, iD.zw); vD.y += dot(o, vec2(iD.w, -iD.z)); }`);
     s.fragmentShader = patchFrag(s.fragmentShader, BODY_FRAG_HEAD, BODY_MAP, DROPS)
+      .replace('totalEmissiveRadiance = cGlow;', 'totalEmissiveRadiance = cGlow;\nif (uStreet.z + uStreet.w > 0.01) totalEmissiveRadiance += street(inverseTransformDirection(normal, viewMatrix), inverseTransformDirection(normalize(vViewPosition), viewMatrix), clamp(cRough, 0.05, 1.0), cMetal, cCoat, diffuseColor.rgb) * mix(0.25, 1.0, cAO);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = cCoat;\n#endif');
   };
   m.customProgramCacheKey = () => 'flash-car-body-' + coat + '-' + tier;

@@ -52,6 +52,9 @@ export interface WorldUniforms {
   /** prefiltered sky cube (three PMREM cube layout); null until the first frame */
   uEnv: U<THREE.Texture | null>;
   uEnvMaxLod: U<number>;
+  /** light of the street seen from above (lightmaps.ts); rect = min x, min z, 1 / width, 1 / depth */
+  uAirMap: U<THREE.Texture | null>;
+  uAirRect: U<THREE.Vector4>;
 }
 
 /** [0] rgb haze away from the sun, density · [1] rgb haze toward the sun, height falloff 1/m · [2] sun direction, base height */
@@ -178,6 +181,6 @@ export function createWorldUniforms(): WorldUniforms {
     uFogColor: { value: new THREE.Color(0.6, 0.7, 0.8) }, uFogSun: { value: new THREE.Color(0.9, 0.8, 0.6) }, uFogDensity: { value: 0.0004 },
     uAmbSky, uAmbGround, uSkyColor: uAmbSky, uGroundColor: uAmbGround,
     uWind: { value: new THREE.Vector2(2, 1) }, uExposure: { value: 1 },
-    uEnv: { value: null }, uEnvMaxLod: { value: 5 },
+    uEnv: { value: null }, uEnvMaxLod: { value: 5 }, uAirMap: { value: null }, uAirRect: { value: new THREE.Vector4(0, 0, 1, 1) },
   };
 }

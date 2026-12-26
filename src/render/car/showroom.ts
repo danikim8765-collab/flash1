@@ -5,7 +5,7 @@ import { teamById } from '../../data/teams';
 import type { QualityTier } from '../../core/types';
 import { CAR } from '../../sim/spec';
 import { blobTexture, bodyData, dashTexture, finishOf, livery, loadFonts, wheelData, wheelTextures } from './assets';
-import { bodyMaterial, toGeometry, wheelMaterial, type CarUniforms } from './material';
+import { bodyMaterial, streetUniforms, toGeometry, wheelMaterial, type CarUniforms } from './material';
 import { WHEEL_HW } from './wheel';
 
 const one = (v: number[]) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(v), 4); a.setUsage(THREE.DynamicDrawUsage); return a; };
@@ -21,7 +21,7 @@ export class ShowroomCar {
   constructor(tier: QualityTier = 'high') {
     const S = (this.size = tier === 'low' ? 1024 : 1536);
     this.array = new THREE.DataArrayTexture(new Uint8Array(S * S * 4), S, S, 1); const t = this.array; t.format = THREE.RGBAFormat; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8;
-    this.u = { uLivery: { value: t }, uFinish: { value: Array.from({ length: 10 }, () => new THREE.Vector4(.26, 0, 1, 0)) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 } };
+    this.u = { uLivery: { value: t }, uFinish: { value: Array.from({ length: 10 }, () => new THREE.Vector4(.26, 0, 1, 0)) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 }, ...streetUniforms() };
     const bm = bodyMaterial(tier === 'low' ? 'medium' : 'ultra', this.u, { coat: tier !== 'low' }), wt = wheelTextures(tier === 'low' ? 'medium' : 'high'), wm = wheelMaterial({ uWheel: { value: wt.map }, uWheelAvg: { value: wt.avg } });
     const bg = toGeometry(bodyData(0)), wg = toGeometry(wheelData(0));
     bg.setAttribute('iA', (this.a = one([0, 0, 0, 0]))); bg.setAttribute('iB', one([0, 0, 0, 0])); bg.setAttribute('iC', (this.c = one([.55, .8, 1, .86])));

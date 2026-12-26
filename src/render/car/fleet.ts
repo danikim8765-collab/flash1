@@ -8,7 +8,8 @@ import { atlasSize, blobTexture, bodyData, dashTexture, finishOf, livery, livery
 import type { Lod } from './body';
 import { PitCrew } from './crew';
 import { Ghost, type GhostPose } from './ghost';
-import { bodyMaterial, toGeometry, wheelMaterial, type CarUniforms, type WheelUniforms } from './material';
+import type { StreetLight } from '../engine/world';
+import { bodyMaterial, streetUniforms, toGeometry, wheelMaterial, type CarUniforms, type WheelUniforms } from './material';
 import { WHEEL_HW } from './wheel';
 
 const RF = CAR.wheelRadiusF;
@@ -18,15 +19,16 @@ const BUDGET: Record<QualityTier, [number, number, number, number, number]> = { 
 
 /** One instanced mesh with per-instance vec4 channels, rewritten for every view. */
 class Batch {
-  readonly mesh: THREE.InstancedMesh; readonly a: Float32Array; readonly b: Float32Array; readonly c: Float32Array; private at: THREE.InstancedBufferAttribute[]; n = 0;
-  constructor(g: THREE.BufferGeometry, m: THREE.Material, readonly cap: number) {
+  readonly mesh: THREE.InstancedMesh; readonly a: Float32Array; readonly b: Float32Array; readonly c: Float32Array; private dd: Float32Array | null = null; private at: THREE.InstancedBufferAttribute[]; n = 0;
+  constructor(g: THREE.BufferGeometry, m: THREE.Material, readonly cap: number, where = false) {
     this.mesh = new THREE.InstancedMesh(g, m, cap); this.mesh.frustumCulled = false; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.matrixAutoUpdate = false;
-    this.at = ['iA', 'iB', 'iC'].map((k) => { const q = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); q.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, q); return q; });
-    [this.a, this.b, this.c] = this.at.map((q) => q.array as Float32Array); this.mesh.count = 0;
+    this.at = (where ? ['iA', 'iB', 'iC', 'iD'] : ['iA', 'iB', 'iC']).map((k) => { const q = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); q.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, q); return q; });
+    [this.a, this.b, this.c] = this.at.map((q) => q.array as Float32Array); if (where) this.dd = this.at[3].array as Float32Array; this.mesh.count = 0;
   }
-  push(m: Float32Array, mo: number, a: Float32Array, b: Float32Array, c: Float32Array, o: number) {
+  push(m: Float32Array, mo: number, a: Float32Array, b: Float32Array, c: Float32Array, o: number, where?: Float32Array) {
     if (this.n >= this.cap) return;
     const i = this.n++, d = this.mesh.instanceMatrix.array as Float32Array; for (let k = 0; k < 16; k++) d[i * 16 + k] = m[mo + k];
+    if (where && this.dd) for (let k = 0; k < 4; k++) this.dd[i * 4 + k] = where[o + k];
     for (let k = 0; k < 4; k++) { this.a[i * 4 + k] = a[o + k]; this.b[i * 4 + k] = b[o + k]; this.c[i * 4 + k] = c[o + k]; }
   }
   commit() {
@@ -67,7 +69,7 @@ export class CarFleet {
   readonly group = new THREE.Group();
   private readonly n: number;
   private bodyM: Float32Array; private wheelM: Float32Array; private blobM: Float32Array;
-  private A: Float32Array; private B: Float32Array; private C: Float32Array; private wA: Float32Array; private wB: Float32Array; private wC: Float32Array;
+  private A: Float32Array; private B: Float32Array; private C: Float32Array; private D: Float32Array; private wA: Float32Array; private wB: Float32Array; private wC: Float32Array;
   private bodies: Batch[] = []; private wheels: Batch[] = []; private shBody: Batch[] = []; private shWheel: Batch[] = []; private blob: THREE.InstancedMesh;
   private lod: Int8Array; private order: Int16Array; private distSq: Float32Array;
   private glow: Float32Array; private flap: Float32Array; private dirt: Float32Array; private steer: Float32Array; private blurW: Float32Array;
@@ -78,7 +80,7 @@ export class CarFleet {
   constructor(private scene: THREE.Scene, private cars: CarState[], readonly tier: QualityTier) {
     const n = (this.n = cars.length), slots = teamSlots(cars);
     this.array = liveryArray(slots, atlasSize(tier), tier === 'low' ? 1 : tier === 'medium' ? 4 : 8);
-    this.u = { uLivery: { value: this.array }, uFinish: { value: Array.from({ length: 10 }, (_, i) => (slots[i] ? finishOf(slots[i].team) : new THREE.Vector4(.3, 0, 1, 0))) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 } };
+    this.u = { uLivery: { value: this.array }, uFinish: { value: Array.from({ length: 10 }, (_, i) => (slots[i] ? finishOf(slots[i].team) : new THREE.Vector4(.3, 0, 1, 0))) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 }, ...streetUniforms() };
     const wt = wheelTextures(tier); this.wu = { uWheel: { value: wt.map }, uWheelAvg: { value: wt.avg } };
     const bm = bodyMaterial(tier, this.u), wm = wheelMaterial(this.wu); this.mats.push(bm, wm);
     // LOD1/2 never show enough surface for a second specular lobe
@@ -86,7 +88,7 @@ export class CarFleet {
     const geo = (d: ReturnType<typeof bodyData>) => { const g = toGeometry(d); this.geos.push(g); return g; };
     const recv = tier !== 'low', bg = BUDGET[tier];
     for (const l of [0, 1, 2] as Lod[]) {
-      const b = new Batch(geo(bodyData(l)), l === 0 ? bm : bmFar, l === 0 ? Math.min(n, bg[1] + 2) : n); b.mesh.receiveShadow = recv && l < 2; b.mesh.name = 'car-body-' + l; this.bodies.push(b); this.group.add(b.mesh);
+      const b = new Batch(geo(bodyData(l)), l === 0 ? bm : bmFar, l === 0 ? Math.min(n, bg[1] + 2) : n, true); b.mesh.receiveShadow = recv && l < 2; b.mesh.name = 'car-body-' + l; this.bodies.push(b); this.group.add(b.mesh);
       const w = new Batch(geo(wheelData(l)), wm, (l === 0 ? Math.min(n, bg[1] + 2) : n) * 4 + (l === 1 ? 12 : 0)); w.mesh.receiveShadow = recv && l < 2; w.mesh.name = 'car-wheel-' + l; this.wheels.push(w); this.group.add(w.mesh);
     }
     if (bg[4]) for (const l of [1, 2] as Lod[]) {
@@ -96,10 +98,10 @@ export class CarFleet {
     // contact shadow
     const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1.35, 0, 3.35, 1.35, 0, 3.35, 1.35, 0, -2.75, -1.35, 0, -2.75]), 3)); q.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2)); q.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), 3)); q.setIndex([0, 2, 1, 0, 3, 2].reverse()); this.geos.push(q);
     const sm = new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, opacity: tier === 'low' ? .92 : .8, side: THREE.DoubleSide }); this.mats.push(sm);
-    this.blob = new THREE.InstancedMesh(q, sm, n); this.blob.frustumCulled = false; this.blob.renderOrder = 2; this.blob.matrixAutoUpdate = false; this.blob.name = 'car-contact'; this.blob.count = 0; this.group.add(this.blob);
+    this.blob = new THREE.InstancedMesh(q, sm, n); this.blob.frustumCulled = false; this.blob.renderOrder = 2; this.blob.matrixAutoUpdate = false; this.blob.name = 'car-contact'; this.blob.userData.noMirror = true; this.blob.count = 0; this.group.add(this.blob);
 
     const f = (k: number) => new Float32Array(n * k);
-    this.bodyM = f(16); this.wheelM = f(64); this.blobM = f(16); this.A = f(4); this.B = f(4); this.C = f(4); this.wA = f(16); this.wB = f(16); this.wC = f(16);
+    this.bodyM = f(16); this.wheelM = f(64); this.blobM = f(16); this.A = f(4); this.B = f(4); this.C = f(4); this.D = f(4); this.wA = f(16); this.wB = f(16); this.wC = f(16);
     this.glow = f(2); this.flap = f(1); this.dirt = f(1); this.steer = f(1); this.blurW = f(4); this.distSq = f(1); this.order = new Int16Array(n); this.lod = new Int8Array((n + 1) * n).fill(2);
     const rgb = (h: string): [number, number, number] => { col.set(h); return [col.r, col.g, col.b]; };
     this.compoundRGB = { S: rgb(COMPOUNDS.S.color), M: rgb(COMPOUNDS.M.color), H: rgb(COMPOUNDS.H.color), I: rgb(COMPOUNDS.I.color), W: rgb(COMPOUNDS.W.color) };
@@ -118,6 +120,7 @@ export class CarFleet {
     const wetTrack = Math.max(weather.wet * .8, weather.wetLine);
     for (let i = 0; i < this.n; i++) {
       const c = this.cars[i], o4 = i * 4, A = this.A, B = this.B, C = this.C;
+      if (this.track) { const t = this.track, k = t.idx(c.s); this.D[o4] = c.s; this.D[o4 + 1] = c.d; this.D[o4 + 2] = t.tx[k]; this.D[o4 + 3] = t.tz[k]; }
       this.pose(c, i);
       // ── body channels
       this.flap[i] = damp(this.flap[i], c.drsOpen ? 1 : 0, 16, dt); A[o4 + 2] = this.flap[i];
@@ -175,7 +178,7 @@ export class CarFleet {
       sphere.center.set(c.x, c.y + .4, c.z); if (!frustum.intersectsSphere(sphere)) continue;
       const cur = this.lod[base + i]; let l = d < bg[0] * (cur === 0 ? 1.12 : 1) ? 0 : d < bg[2] * (cur <= 1 ? 1.1 : 1) ? 1 : 2; if (l === 0 && near >= bg[1] && i !== focusCar) l = 1; if (l === 0) near++; this.lod[base + i] = l;
       this.B[i * 4 + 1] = onboard && i === focusCar ? 1 : 0;
-      this.bodies[l].push(this.bodyM, i * 16, this.A, this.B, this.C, i * 4);
+      this.bodies[l].push(this.bodyM, i * 16, this.A, this.B, this.C, i * 4, this.D);
       const wl = this.wheels[l]; for (let w = 0; w < 4; w++) wl.push(this.wheelM, (i * 4 + w) * 16, this.wA, this.wB, this.wC, (i * 4 + w) * 4);
       if (d2 < 260 * 260) { for (let q = 0; q < 16; q++) bm[nb * 16 + q] = this.blobM[i * 16 + q]; nb++; }
     }
@@ -191,8 +194,12 @@ export class CarFleet {
     outPos.applyMatrix4(tmpM); outQuat.setFromRotationMatrix(tmpM).multiply(tmpQ.setFromEuler(tmpE));
   }
 
-  /** optional: tells the pit crew where the boxes are so they are in position before their car arrives */
-  attachTrack(track: Track): void { this.crew.attachTrack(track); }
+  /** optional: tells the pit crew where the boxes are so they are in position before their car arrives, and the paint which street it mirrors */
+  attachTrack(track: Track, street?: StreetLight): void {
+    this.crew.attachTrack(track); this.track = track;
+    if (street) { this.u.uNeon.value = street.uNeon.value; this.u.uPool.value = street.uPool.value; this.u.uStreet.value = street.uStreet.value; }
+  }
+  private track: Track | null = null;
 
   setGhost(pose: GhostPose | null): void {
     if (!pose) { this.ghost?.hide(); return; }

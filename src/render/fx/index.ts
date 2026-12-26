@@ -100,6 +100,7 @@ export class RaceFx {
     this.spk = new Sparks(s.sparks, this.env);
     this.rain = new Rain(s.drops, this.env);
     this.group.add(this.skids.mesh, this.parts.mesh, this.spk.mesh, this.rain.mesh);
+    this.skids.mesh.userData.noMirror = this.rain.mesh.userData.noMirror = this.parts.mesh.userData.noMirror = true;
     // the pixel height of the current viewport is only known when the draw happens
     const size = (r: THREE.WebGLRenderer) => { r.getCurrentViewport(this.v4); this.env.uViewport.value.set(this.v4.z, this.v4.w); };
     this.spk.mesh.onBeforeRender = size; this.rain.mesh.onBeforeRender = size;

@@ -3,6 +3,8 @@
  *   RIBBON  road, kerbs, run-off, verge: works in track space (s, d)
  *   DECAL   paint on top of the ribbon: colour from a mask atlas, everything else (rubber, water, light) identical
  *   TERRAIN landscape beyond the verge: works in world space
+ * MIRROR (medium and up): a wet road shows the real mirrored scene (mirror.ts); without it, or on a merely damp road, the
+ * walls of light from lightmaps.ts stand in for it.
  * plus THEME_COAST | THEME_FOREST | THEME_DESERT | THEME_CITY, and RICH on high tiers, CHEAP on low.
  */
 import { HAZE_GLSL } from './shared';
@@ -69,6 +71,16 @@ uniform vec3 uGrassA, uGrassB, uSoil, uRock, uGravelC, uBandA, uBandB, uKerbA, u
 	uniform vec4 uCarLight[ 8 ];
 	uniform int uCarLights;
 #endif
+#if defined( MIRROR ) && ! defined( TERRAIN )
+	#define REAL_MIRROR
+	uniform sampler2D uMirror, uAirTex; uniform mat4 uMirrorVP, uAirVP; uniform float uMirrorOn, uMirrorLod; uniform vec3 uAirUv;
+	/** what the mirrored picture shows in a direction */
+	vec3 mirrored( vec3 R, float lod ) {
+		vec4 q = uMirrorVP * vec4( R, 0.0 );
+		vec3 c = textureLod( uMirror, clamp( q.xy / max( q.w, 0.02 ) * 0.5 + 0.5, 0.004, 0.996 ), lod ).rgb;
+		return c;
+	}
+#endif
 #ifdef DECAL
 	uniform sampler2D uAtlas;
 	varying vec4 vCol; varying vec2 vUvD;
@@ -83,7 +95,9 @@ float stripes( float x, float duty, float w ) {
 }
 #ifdef RICH
 	#define NEON_TAPS 6
+	#define MIRROR_TAPS 5
 #else
+	#define MIRROR_TAPS 3
 	#define NEON_TAPS 4
 #endif
 /** antialiased line of half width h around c */
@@ -139,6 +153,7 @@ vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out
 		#endif
 		float steep = ( 1.0 - smoothstep( 0.66 - ROCK_UP, 0.82 - ROCK_UP, up + ( lo.r - 0.5 ) * 0.10 + ( mi.r - 0.5 ) * 0.05 ) );
 		c = mix( c, uRock * ( 0.8 + 0.4 * mi.g ), steep );
+		c *= ( 0.74 + 0.52 * mi.g ) * ( 0.88 + 0.24 * lo.b );
 		if ( steep + bare > 0.7 ) layer = 2.0;
 		#ifdef THEME_COAST
 			float beach = ( 1.0 - smoothstep( 1.2, 2.6, height + ( mi.r - 0.5 ) * 1.4 ) );
@@ -353,7 +368,7 @@ void main() {
 	vec3 N = normalize( N0 + T * dn.x + B * dn.y + nAdd * ( 1.0 - water ) );
 
 	// ---- wet look: water fills the pores, the ground turns dark and saturated
-	alb = mix( alb, pow( max( alb, 0.0 ), vec3( 1.12 ) ) * 0.46, film );
+	alb = mix( alb, pow( max( alb, 0.0 ), vec3( 1.12 ) ) * mix( 0.46, 0.34, uNight ), film );
 	alb *= 1.0 - water * 0.28;
 
 	// ---- light
@@ -397,10 +412,43 @@ void main() {
 		if ( uRain * water > 0.001 ) rn += ( textureLod( uNoise, vWP.xz * 0.9 + uTime * vec2( 0.13, 0.31 ), 0.0 ).rb - 0.5 ) * 0.05 * uRain * water;
 		vec3 Nw = normalize( N0 + T * ( rn.x + dn.x * 0.35 ) + B * ( rn.y + dn.y * 0.35 ) );
 		float nvw = max( dot( Nw, V ), 0.02 );
-		float F = ( 0.02 + 0.98 * pow( 1.0 - nvw, 5.0 ) ) * mix( 0.62, 1.0, water ) * film;
+		#ifdef REAL_MIRROR
+			float F = ( 0.025 + 0.975 * pow( 1.0 - nvw, mix( 5.0, 3.7, uMirrorOn ) ) ) * mix( mix( 0.62, 0.84, uMirrorOn ), 1.0, water ) * film;
+		#else
+			float F = ( 0.02 + 0.98 * pow( 1.0 - nvw, 5.0 ) ) * mix( 0.62, 1.0, water ) * film;
+		#endif
 		F = max( F - 0.01, 0.0 );       // looking straight down there is nothing to see: skip the mirror
 		vec3 refl = vec3( 0.0 );
 		if ( F > 0.0 ) {
+		#ifdef REAL_MIRROR
+		if ( uMirrorOn > 0.5 ) {
+			// the film follows the grain of the asphalt: every facet sees the lamp at another height, which draws the image out into a
+			// broken column. Rain and wind keep the water moving.
+			float stir = 0.35 + 0.65 * uRain;
+			vec2 w1 = texture2D( uNoise, vWP.xz * vec2( 0.34, 0.41 ) + uTime * vec2( 0.021, 0.034 ) * stir ).rb - 0.5, w2 = texture2D( uNoise, vWP.zx * 1.63 - uTime * vec2( 0.09, 0.07 ) * stir ).rb - 0.5;
+			vec2 wv = ( w1 * 0.050 + w2 * mix( 0.105, 0.050, water ) ) * ( 0.55 + 0.45 * uRain );
+			vec3 fw = vec3( - V.x, 0.0, - V.z ) / max( length( V.xz ), 1e-3 ), sw = vec3( - fw.z, 0.0, fw.x );
+			vec2 gr = dn * mix( 0.42, 0.06, water );
+			vec3 Nm = Nw + fw * ( wv.x + gr.x ) + sw * ( wv.y + gr.y ) * 0.16;           // sideways an image hardly moves: distances are long, the camera is low
+			float far = smoothstep( 6.0, 90.0, dist );
+			float spread = mix( 0.050 + 0.045 * far, 0.010, water ), lod = uMirrorLod + mix( 1.5 + 0.6 * far, 0.5, water );
+			float jit = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+			float gw = 0.0;
+			for ( int i = 0; i < MIRROR_TAPS; i ++ ) {
+				float e = ( float( i ) + jit ) / float( MIRROR_TAPS ) * 2.0 - 1.0, w = 1.0 - 0.7 * e * e;
+				vec3 R = reflect( - V, normalize( Nm + fw * e * spread ) ); R.y = abs( R.y ) + 0.002;
+				vec3 c = mirrored( R, lod );
+				c /= 1.0 + 0.05 * max( c.r, max( c.g, c.b ) );
+				refl += c * w; gw += w;
+			}
+			refl /= gw;
+			if ( uAirUv.x > 0.5 ) {
+				vec3 R = reflect( - V, normalize( Nw + fw * wv.x ) ); R.y = abs( R.y );
+				vec4 q = uAirVP * vec4( R, 0.0 ); vec2 a = q.xy / max( q.w, 0.02 ) * 0.5 + 0.5;
+				refl += texture2D( uAirTex, clamp( a, 0.0, 1.0 ) ).rgb * step( a.y, 1.0 ) * 0.8;
+			}
+		} else {
+		#endif
 		vec3 R = reflect( - V, Nw ); R.y = abs( R.y ) + 0.004;
 		if ( uWet < 0.01 ) refl = envDry; else refl = textureLod( uEnv, normalize( R ), envLod( max( wr, 0.42 * uNight ) ) ).rgb;   // lamps come from uNeon, the env only adds their glow
 		#if defined( THEME_COAST ) || defined( THEME_FOREST )
@@ -441,11 +489,17 @@ void main() {
 			g *= 30.0 / gw; refl += g / ( 1.0 + ( 0.30 + 0.22 * water ) * max( g.r, max( g.g, g.b ) ) ) * uGlow * seen * ( 1.0 - smoothstep( 260.0, 520.0, kk ) );
 		}
 		#endif
+			#ifdef REAL_MIRROR
+		}
+		#endif
 		}
 		#ifndef TERRAIN
 		for ( int i = 0; i < 8; i ++ ) {
 			if ( i >= uCarLights ) break;
 			vec4 cl = uCarLight[ i ];
+			#ifdef REAL_MIRROR
+				if ( uMirrorOn > 0.5 ) { if ( i > 2 ) break; cl.w *= 0.35; }        // the lamps themselves are in the mirror, this is only their glow
+			#endif
 			vec3 lv = cl.xyz - vWP; float l2 = dot( lv, lv );
 			if ( l2 > 1600.0 ) continue;
 			lv *= inversesqrt( max( l2, 1e-3 ) );

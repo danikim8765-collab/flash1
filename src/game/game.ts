@@ -212,7 +212,7 @@ export class Game implements UIHost {
       if (tt) { const c = session.vehicles[0]; c.st.temp.fill(98); }
       await preloadCars(session.cars, this.engine.tier, (p) => this.ui.setLoading(0.82 + p * 0.05, '차량 배치'));
       if (stale()) return;
-      this.fleet = new CarFleet(this.engine.scene, session.cars, this.engine.tier); this.fleet.attachTrack(track);
+      this.fleet = new CarFleet(this.engine.scene, session.cars, this.engine.tier); this.fleet.attachTrack(track, this.world?.street);
       this.fx = new RaceFx(this.engine.scene, track, session.cars, this.engine.tier, world);
       this.rigs = req.players.map(() => new CameraRig(track, () => this.settings));
       const savedCam = load<CameraMode>('camera'); if (savedCam) this.rigs.forEach((r) => (r.mode = savedCam));
@@ -263,7 +263,7 @@ export class Game implements UIHost {
     this.showroom?.invalidate();
     const s = this.session, f = this.fleet; if (!s || !f) return;
     await preloadCars(s.cars, this.engine.tier); if (this.session !== s || this.fleet !== f) return;
-    f.dispose(); this.fleet = new CarFleet(this.engine.scene, s.cars, this.engine.tier); this.fleet.attachTrack(s.track);
+    f.dispose(); this.fleet = new CarFleet(this.engine.scene, s.cars, this.engine.tier); this.fleet.attachTrack(s.track, this.world?.street);
     this.fleet.update(1 / 60, s.weather, s.track.def.night);
   }
   private toGrid() {

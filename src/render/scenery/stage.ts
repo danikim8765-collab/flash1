@@ -32,6 +32,16 @@ export class ViewLod extends THREE.LOD {
   }
   override update(camera: THREE.Camera): void {
     const e = camera.matrixWorld.elements, x = e[12], y = e[13], z = e[14], two = this.duel;
+    if (camera.userData.mirror) {
+      // the picture in the wet road is small and broken up: near things only, no fences, no people; plants as the last view left them
+      for (let i = 0; i < this.items.length; i++) {
+        const q = this.items[i], dx = q.c.x - x, dy = q.c.y - y, dz = q.c.z - z, m = (q.full > 1500 ? 700 : 150) + q.r;
+        q.o.visible = q.o.name !== 'fence' && q.o.name !== 'crowd' && dx * dx + dy * dy + dz * dz < m * m;
+      }
+      if (two) for (const f of this.fields) for (const s of f.slots) s.im.visible = false;
+      for (const f of this.fields) if (f.name === 'tufts') for (const s of f.slots) s.im.visible = false;
+      return;
+    }
     for (let i = 0; i < this.items.length; i++) {
       const q = this.items[i], dx = q.c.x - x, dy = q.c.y - y, dz = q.c.z - z, m = (two ? q.duel : q.full) + q.r;
       q.o.visible = dx * dx + dy * dy + dz * dz < m * m;
@@ -67,6 +77,7 @@ export interface PlantKind {
   /** height of the near geometry in metres at scale 1 and width/height of the card */
   height: number; aspect: number;
 }
+interface PropKind { geo: Geo; m: number[]; c: number[]; far: number }
 interface PlantCell { m: number[]; c: number[] }
 
 /** split screen: share of the trees that stay, and how far their full geometry reaches */
@@ -124,6 +135,13 @@ export class Stage {
   tuft(x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number]) {
     const c = this.tufts, co = Math.cos(yaw) * scale, si = Math.sin(yaw) * scale; c.m.push(co, 0, -si, 0, 0, scale, 0, 0, si, 0, co, 0, x, y, z, 1); c.c.push(tint[0], tint[1], tint[2]);
   }
+  private props = new Map<string, PropKind>();
+  /** a shape that will be repeated all over the circuit: one instanced draw per kind, only the copies near the camera (Field) */
+  propKind(name: string, far: number, build: (g: Geo) => void) { const geo = this.geo(400); geo.frame(0, 0, 0); build(geo); this.props.set(name, { geo, m: [], c: [], far }); }
+  prop(name: string, x: number, y: number, z: number, yaw: number, sx = 1, sy = 1, sz = 1, shade = 1) {
+    const k = this.props.get(name); if (!k) return;
+    const c = Math.cos(yaw), s = Math.sin(yaw); k.m.push(c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1); k.c.push(shade, shade, shade);
+  }
   /** a moving part with its own transform, hidden beyond `far` metres from where it is now */
   part(g: Geo, far: number): THREE.Mesh { const o = new THREE.Mesh(g.build(), this.mats.solid), b = (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere!); o.castShadow = this.spec.shadows; o.name = 'part'; this.casters.push(o); this.geos.push(o.geometry); this.meshes.push(o); this.lod.track(o, o.position, b.radius + b.center.length(), far, far * 0.55); return o; }
   partInst(g: Geo, n: number, _far: number): THREE.InstancedMesh { const o = new THREE.InstancedMesh(g.build(), this.mats.solid, n); o.frustumCulled = false; this.adopt(o); return o; }
@@ -162,7 +180,8 @@ export class Stage {
   }
   person(s: number, x: number, y: number, z: number, h: number, u: number, v: number, asp: number, phase: number, r: number, g: number, b: number, self: number) {
     const c = this.crowds[this.chunk(s)], l = (r + g + b) / 3; // real crowds are duller than their team shirts
-    r = (r + (l - r) * 0.46) * 0.8; g = (g + (l - g) * 0.46) * 0.8; b = (b + (l - b) * 0.46) * 0.8;
+    const night = this.track.def.night, k = night ? 0.7 : 0.46, q = night ? 0.26 : 0.8; if (night) self *= 0.4;
+    r = (r + (l - r) * k) * q; g = (g + (l - g) * k) * q; b = (b + (l - b) * k) * q;
     c.pos.push(x, y, z, h); c.spr.push(u, v, asp, phase); c.tin.push(r, g, b, self);
   }
   plant(kind: PlantKind, x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number], self = 0, stretch = 1) {
@@ -213,6 +232,12 @@ export class Stage {
     const slice = async () => { if (performance.now() - t > 14) { await breathe(); t = performance.now(); } };
     for (const g of this.near) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, spec.detailFar, true, true, spec.detailFar * 0.5).name = 'near'; await slice(); }
     for (const g of this.cells.values()) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, 2600, true, true, 850).name = 'big'; await slice(); }
+    for (const [name, k] of this.props) if (k.c.length) {
+      const g = k.geo.build(), o = order(k.c.length / 3, 5); this.geos.push(g);
+      const f = new Field(g, mats.solid, sorted(k.m, 16, o), sorted(k.c, 3, o), k.far, false, name); this.lod.fields.push(f); this.trees.push({ f, full: f.n, duel: Math.round(f.n * 0.7), tall: false });
+      await slice();
+    }
+    this.props.clear();
     for (const f of this.fences) if (f.idx.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(f.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(f.uv, 2)); g.setIndex(f.idx); g.computeBoundingSphere();

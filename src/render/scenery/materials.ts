@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { WeatherState } from '../../core/types';
 import { fenceTexture, grungeTexture, type Atlas } from './atlas';
+import { surfaceTexture } from './surface';
 import type { TierSpec, WorldLike } from './types';
 
 interface U<T> { value: T }
 export interface SharedU {
   uTime: U<number>; uWet: U<number>; uNight: U<number>; uLit: U<number>; uFogD: U<number>;
   uNear: U<number>; uFlag: U<number>; uLights: U<number>; uWind: U<number>; uGrunge: U<THREE.Texture | null>; uExcite: U<number>;
+  uSurf: U<THREE.Texture | null>; uAirMap: U<THREE.Texture | null>; uAirRect: U<THREE.Vector4>;
 }
 /** with multisampling the leaf edge becomes coverage, centred on the test value; without it a plain cut */
 const ALPHA = (keep: string) => /* glsl */ `
@@ -30,6 +32,7 @@ export class Mats {
   readonly u: SharedU = {
     uTime: { value: 0 }, uWet: { value: 0 }, uNight: { value: 0 }, uLit: { value: 1 }, uFogD: { value: 0.0006 },
     uNear: { value: 110 }, uFlag: { value: 0 }, uLights: { value: 0 }, uWind: { value: 0.3 }, uGrunge: { value: null }, uExcite: { value: 0.35 },
+    uSurf: { value: null }, uAirMap: { value: null }, uAirRect: { value: new THREE.Vector4(0, 0, 1, 1) },
   };
   readonly solid: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
   readonly fence: THREE.MeshBasicMaterial;
@@ -49,6 +52,9 @@ export class Mats {
     if (typeof W.uFogDensity?.value === 'number') this.fogU = W.uFogDensity as U<number>;
     if (typeof W.uNight?.value === 'number') this.nightU = W.uNight as U<number>;
 
+    if (W.uAirMap && W.uAirRect) { u.uAirMap = W.uAirMap as U<THREE.Texture | null>; u.uAirRect = W.uAirRect as U<THREE.Vector4>; }
+    if (spec.pbr) u.uSurf.value = surfaceTexture(spec.tier === 'medium' ? 256 : 512);
+
     const grunge = grungeTexture(); u.uGrunge.value = grunge;
     const ftex = fenceTexture(spec.tier === 'low' ? 128 : 256);
     this.bag.push(atlas.texture, grunge, ftex);
@@ -56,12 +62,21 @@ export class Mats {
     // ── everything opaque and static ──
     const solid = spec.pbr ? new THREE.MeshStandardMaterial({ map: atlas.texture }) : new THREE.MeshLambertMaterial({ map: atlas.texture });
     hook(solid, 'solid' + (spec.pbr ? 'P' : 'L'), (s) => {
-      Object.assign(s.uniforms, { uTime: u.uTime, uWet: u.uWet, uLit: u.uLit, uGrunge: u.uGrunge });
+      Object.assign(s.uniforms, { uTime: u.uTime, uWet: u.uWet, uLit: u.uLit, uGrunge: u.uGrunge, uSurf: u.uSurf, uAirMap: u.uAirMap, uAirRect: u.uAirRect });
       s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `#include <common>
         attribute vec4 aCol, aAux; attribute vec4 aLit; uniform float uTime;
+        #ifdef USE_INSTANCING
+        uniform sampler2D uAirMap; uniform vec4 uAirRect;
+        #endif
         varying vec4 vTint, vAux; varying vec3 vLitC; varying vec2 vGr; ${sRGB}`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         vTint = vec4(sDec(aCol.rgb), aCol.a); vAux = vec4(aAux.x * aAux.x * 16.0, aAux.yzw); vLitC = aLit.rgb * aLit.rgb * 6.0;
+        #ifdef USE_INSTANCING
+        { // copies carry no baked light: the lamp map says what reaches them
+          vec4 wq = instanceMatrix * vec4(position + normal * 1.5, 1.0); vec3 nI = normalize(mat3(instanceMatrix) * normal);
+          vLitC += textureLod(uAirMap, (wq.xz - uAirRect.xy) * uAirRect.zw, 2.6).rgb * 9.0 * exp(-max(wq.y - 14.0, 0.0) * 0.1) * (0.75 - 0.35 * nI.y);
+        }
+        #endif
         vGr = abs(normal.y) > 0.72 ? position.xz : vec2(dot(position.xz, vec2(-normal.z, normal.x)), position.y);
         if (aAux.w > 0.01) { // floating things bob and rock with the swell
           float ph = uTime * 0.9 + position.x * 0.012 + position.z * 0.017;
@@ -69,16 +84,26 @@ export class Mats {
           transformed.x += sin(ph * 0.83 + 1.0) * h * 0.022; transformed.z += cos(ph * 0.71) * h * 0.016;
         }`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */ `#include <common>
-        varying vec4 vTint, vAux; varying vec3 vLitC; varying vec2 vGr; uniform float uWet, uLit; uniform sampler2D uGrunge;`)
+        varying vec4 vTint, vAux; varying vec3 vLitC; varying vec2 vGr; uniform float uWet, uLit; uniform sampler2D uGrunge; ${spec.pbr ? 'uniform highp sampler2DArray uSurf;' : ''}`)
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
         diffuseColor.rgb *= vTint.rgb;
         vec2 gr = texture2D(uGrunge, vGr * 0.21).rg;
         float grK = (gr.x * 0.55 + gr.y * 0.75 - 0.62) * vTint.a;
         diffuseColor.rgb *= 1.0 + grK * 0.7;
         diffuseColor.rgb *= 1.0 - 0.32 * uWet * vTint.a;`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vAux.y + grK * 0.35, 0.03, 1.0) * (1.0 - 0.55 * uWet * vTint.a);')
+        .replace('#include <roughnessmap_fragment>', /* glsl */ `
+        // the same patch of concrete or sheet metal gives colour, roughness and relief
+        float worn = min(vTint.a * 1.4, 1.0) * (1.0 - smoothstep(0.02, 0.2, vAux.x)); vec4 srf = texture(uSurf, vec3(vGr * 0.5, vAux.z > 0.25 ? 2.0 : 1.0));
+        diffuseColor.rgb *= mix(1.0, srf.b * 2.0, worn * 0.85);
+        float roughnessFactor = clamp((vAux.y + grK * 0.35) * mix(1.0, srf.a * 2.0, worn), 0.03, 1.0) * (1.0 - 0.55 * uWet * vTint.a);`)
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vAux.z;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * (vLitC * uLit + vAux.x);');
+      if (spec.pbr) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
+        if (worn > 0.02) {
+          vec3 nW = inverseTransformDirection(normal, viewMatrix); bool flat_ = abs(nW.y) > 0.72; vec2 sn = (srf.rg * 2.0 - 1.0) * worn;
+          vec3 tW = flat_ ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-nW.z, 0.0, nW.x) + vec3(1e-5, 0.0, 0.0)), bW = flat_ ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+          normal = normalize(normal + (viewMatrix * vec4(tW * sn.x + bW * sn.y, 0.0)).xyz);
+        }`);
     });
     this.solid = solid;
 
@@ -115,8 +140,8 @@ export class Mats {
         }
         else if (ty < 3.5) {                                                                        // slow colour waves
           float a = sin(p.x * 3.0 * asp + t * 0.35 + pr * 6.0) + sin(p.y * 5.0 - t * 0.5 + pr * 11.0) + sin((p.x * asp + p.y) * 4.0 + t * 0.27);
-          vec3 c2 = vec3(c.b * 0.9 + 0.08, c.r * 0.35 + 0.05, c.g * 0.6 + 0.45);
-          c = mix(c, c2, smoothstep(-1.6, 1.6, a)) * (0.35 + 0.65 * smoothstep(-0.6, 1.4, sin(a * 2.2 + t * 0.4)));
+          vec3 c2 = mix(c, vec3(0.9, 0.62, 0.34), 0.55) * vec3(0.55, 0.62, 0.8);
+          c = 0.7 * mix(c, c2, smoothstep(-1.6, 1.6, a)) * (0.35 + 0.65 * smoothstep(-0.6, 1.4, sin(a * 2.2 + t * 0.4)));
           c *= dots(p, vec2(40.0 * asp, 40.0));
         }
         else if (ty < 4.5) { float x = fract(p.x * asp / 8.0 * pr + t * 0.045);                      // running text band

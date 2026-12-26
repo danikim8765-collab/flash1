@@ -180,7 +180,7 @@ function roofs(g: Geo, theme: ThemeId, look: PitLook, cx: number, w: number, y: 
     g.paint('#b08a5c', 0.7).ao(1, 1); for (let X = cx - w / 2; X <= cx + w / 2; X += w / 2) g.box(X, y - 3.5, 2.5, 0.14, 3.7, 0.14);
   } else { // city: floating slab with LED edge
     g.paint(look.roof, 0.5, 0.2, 0, 0.5).ao(1, 1); g.box(cx, y + 0.5, -DEP / 2 + 1.4, w, 0.55, DEP + 3.4, Face.All);
-    g.paint(i % 2 ? '#ff3b8a' : '#38c8ff', 0.5, 0, 4.5, 0); g.box(cx, y + 0.62, 3.13, w, 0.16, 0.06, Face.F | Face.T | Face.D);
+    g.paint(i % 2 ? '#ffb45e' : '#ffe6c4', 0.5, 0, 3.2, 0); g.box(cx, y + 0.62, 3.13, w, 0.16, 0.06, Face.F | Face.T | Face.D);
     g.paint('#fff2dc', 0.5, 0, 2.6, 0); if (!low) for (let X = cx - w / 2 + 3; X < cx + w / 2; X += 5.2) g.box(X, y + 0.47, 1.4, 2.2, 0.03, 0.16, Face.D);
     g.paint('#8d95a3', 0.4, 0.6).ao(1, 1); for (let X = cx - w / 2 + 1; X < cx + w / 2; X += low ? 15 : 10.4) g.box(X, y - 3.8, 2.6, 0.18, 4.3, 0.18);
   }

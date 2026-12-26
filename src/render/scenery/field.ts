@@ -15,7 +15,7 @@ export class Field {
   shadowR = 80;
   readonly slots: Slot[] = [];
   private px: Float32Array; private pz: Float32Array;
-  constructor(private geo: THREE.BufferGeometry, private mat: THREE.Material, private m: Float32Array, private c: Float32Array, far: number, private cast: boolean, private name: string) {
+  constructor(private geo: THREE.BufferGeometry, private mat: THREE.Material, private m: Float32Array, private c: Float32Array, far: number, private cast: boolean, readonly name: string) {
     this.n = m.length / 16; this.far = far; this.px = new Float32Array(this.n); this.pz = new Float32Array(this.n);
     for (let i = 0; i < this.n; i++) { this.px[i] = m[i * 16 + 12]; this.pz[i] = m[i * 16 + 14]; }
   }

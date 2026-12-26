@@ -2,6 +2,7 @@ import { mod } from '../../core/math';
 import type { Edge } from './barriers';
 import { HERO_COUNT, SHOPS, VSHOPS } from './atlas';
 import type { PlantSet } from './foliage';
+import { clutterKinds, dressFacade, overheadCables } from './clutter';
 import { Face, type Geo } from './geo';
 import { Occ } from './site';
 import type { Stage } from './stage';
@@ -9,7 +10,9 @@ import { Fac, Towers } from './towers';
 import { vehicle } from './props';
 
 type Edges = Record<1 | -1, Edge>;
-const NEON = ['#ff2f7d', '#38c8ff', '#ffb020', '#9b5cff', '#2effb0', '#ff5a2a'];
+const NEON = ['#ff3b5c', '#4fc4e8', '#ffb020', '#ffd9a0', '#3fd9a8', '#ff5a2a'];
+/** light strips along roofs and corners: mostly the white and amber of real buildings, colour is left to the signs */
+const STRIP = ['#ffd3a0', '#fff0d8', '#ffb45e', '#ffe2bc', '#8fd4ea', '#ff6a48'];
 const WALLS = ['#3b3d47', '#4a4440', '#2f3440', '#544b45', '#3a4350', '#5a5550', '#2b2d36', '#46424c'];
 const TOWN = ['#2a2e3a', '#343843', '#23262f', '#3a3733', '#2c3440', '#41414a'];
 
@@ -17,6 +20,7 @@ export async function dressHanbit(st: Stage, edges: Edges, plants: PlantSet, bre
   const { track, site, spec, atlas } = st, L = track.length, rng = site.rng, low = spec.tier === 'low', tw = new Towers();
   let seed = 0; const nextSeed = () => (seed = (seed + 0.6180339) % 1) * 7 + rng.next();
 
+  if (!low) { clutterKinds(st); overheadCables(st, edges); }
   landmark(st, tw);
   flyover(st, edges);
   await breathe();
@@ -38,13 +42,13 @@ export async function dressHanbit(st: Stage, edges: Edges, plants: PlantSet, bre
   let li = 0;
   for (let s = 9; s < L; s += low ? 40 : 26) {
     const side = (li++ % 2 ? 1 : -1) as 1 | -1, e = edges[side], i = track.idx(s); if (site.pitSide(s, side, 0) || !e.kind[i]) continue;
-    const x = e.x[i] + e.ox[i] * 0.75, z = e.z[i] + e.oz[i] * 0.75, y = e.y[i], g = st.nearAt(s), hex = side > 0 ? '#ffd9a6' : '#e6f0ff', H = 9;
+    const x = e.x[i] + e.ox[i] * 0.75, z = e.z[i] + e.oz[i] * 0.75, y = e.y[i], g = st.nearAt(s), hex = side > 0 ? '#ffcb86' : '#ffdcab', H = 9;
     if (!site.free(x + e.ox[i], z + e.oz[i], 1, Occ.Built)) continue;
     g.frame(x, y, z, e.yaw(i)); g.paint('#30343d', 0.5, 0.5, 0, 0.3).ao(0.8, 1); g.cyl(0, 0, 0, 0.14, 0.07, H, low ? 4 : 6, false); g.box(0, 0, 0, 0.42, 0.9, 0.42);
     g.beam(0, H - 0.05, 0, 0, H + 0.75, 3.4, 0.09, 0.12); g.box(0, H + 0.62, 3.7, 0.36, 0.14, 1.3, Face.All);
     g.paint(hex, 0.4, 0, 9, 0); g.quad(-0.15, H + 0.61, 3.1, 0.15, H + 0.61, 3.1, 0.15, H + 0.61, 4.3, -0.15, H + 0.61, 4.3); g.quad(-0.15, H + 0.61, 4.3, 0.15, H + 0.61, 4.3, 0.15, H + 0.61, 3.1, -0.15, H + 0.61, 3.1);
     const lx = x - e.ox[i] * 3.7, lz = z - e.oz[i] * 3.7;
-    st.light(lx, y + H + 0.4, lz, hex, 2.6, 24, 'lamp'); st.halo(lx, y + H + 0.45, lz, hex, 1.5, 0.75); if (!low) st.cone(lx, y + H + 0.5, lz, hex, H, 0.25, 3.8, 0.28);
+    st.light(lx, y + H + 0.4, lz, hex, 2.6, 24, 'lamp'); st.halo(lx, y + H + 0.45, lz, hex, 1.5, 0.75); if (!low) st.cone(lx, y + H + 0.5, lz, hex, H, 0.25, 3.8, 0.12);
     // banner on the pole
     if (!low && li % 3) { const n = NEON[li % NEON.length]; g.paint(n, 0.6, 0, 0.35, 0.1).ao(1, 1); for (const f of [Math.PI / 2, -Math.PI / 2]) g.sub(0, 0, 0, f, () => g.panel(0.62, 5.1, 0.02, 0.85, 2.2)); }
   }
@@ -73,7 +77,7 @@ export async function dressHanbit(st: Stage, edges: Edges, plants: PlantSet, bre
     for (let s = side > 0 ? 6 : 14; s < L; s += (low ? 24 : 15) + rng.range(0, 5)) {
       const i = track.idx(s), x = e.x[i] + e.ox[i] * 4.6, z = e.z[i] + e.oz[i] * 4.6; if (!e.kind[i] || site.pitSide(s, side, 6) || !site.free(x, z, 1.2, Occ.Road | Occ.Built)) continue;
       const k = rng.range(0.72, 0.98), y = e.y[i] + 0.14, f = rng.range(0.85, 1.15);
-      st.plant(rng.chance(0.8) ? plants.kinds.plane : plants.kinds.birch, x, y, z, k, rng.range(0, 6.28), [0.62 * f, 0.5 * f, 0.44 * f], 0.14);
+      st.plant(rng.chance(0.8) ? plants.kinds.plane : plants.kinds.birch, x, y, z, k, rng.range(0, 6.28), [0.40 * f, 0.33 * f, 0.27 * f], 0.05);
       site.claim(x, z, 1);
       const g = st.nearAt(s); g.frame(x, y, z, yawOf(e, i)); g.paint('#3a3c42', 0.8).ao(0.8, 1); g.box(0, -0.2, 0, 1.5, 0.4, 1.5);
       if (!low) for (let q = 0; q < 7; q++) { const a = q * 2.4 + rng.next(), r = 2.1 * k * Math.sqrt(rng.next()), h = y + k * rng.range(3.9, 8.0); st.halo(x + Math.sin(a) * r, h, z + Math.cos(a) * r, q % 3 ? '#ffc277' : '#ffe9c4', 0.2, 1.5); }
@@ -126,7 +130,7 @@ export async function dressHanbit(st: Stage, edges: Edges, plants: PlantSet, bre
 const yawOf = (e: Edge, i: number) => e.yaw(i);
 
 function tower(tw: Towers, x: number, y: number, z: number, yaw: number, w: number, d: number, h: number, seed: number, r: number, c: number, low: boolean) {
-  const wall = TOWN[c % TOWN.length], neon = NEON[(c * 7 + Math.floor(r * 13)) % NEON.length], style = h > 85 ? (r < 0.55 ? Fac.Glass : Fac.Office) : r < 0.5 ? Fac.Flats : r < 0.85 ? Fac.Office : Fac.Dark, edge = h > 100 ? 1 + Math.floor(r * 2.99) : r > 0.78 ? 3 : 0;
+  const wall = TOWN[c % TOWN.length], neon = STRIP[(c * 7 + Math.floor(r * 13)) % STRIP.length], style = h > 85 ? (r < 0.55 ? Fac.Glass : Fac.Office) : r < 0.5 ? Fac.Flats : r < 0.85 ? Fac.Office : Fac.Dark, edge = h > 100 ? 1 + Math.floor(r * 2.99) : r > 0.78 ? 3 : 0;
   if (low || h < 34) { tw.box(x, y, z, yaw, w, h, d, style, wall, neon, seed, edge); if (!low) tw.box(x + 2, y + h, z - 1, yaw, w * 0.3, 3, d * 0.35, Fac.Dark, '#1c1e25', neon, seed); return; }
   const h1 = h * (r < 0.4 ? 0.62 : 0.8);
   tw.box(x, y, z, yaw, w * 1.12, Math.min(16, h * 0.2), d * 1.12, Fac.Office, wall, neon, seed + 3, 3);
@@ -147,17 +151,20 @@ function facadeScreen(st: Stage, x: number, z: number, yaw: number, w: number, d
 
 /** a building on the race route: shop floor, stacked signs, windows above, clutter on the roof */
 function frontBuilding(st: Stage, tw: Towers, x: number, y: number, z: number, yaw: number, w: number, d: number, k: number, s: number, seed: number, low: boolean) {
-  const { atlas, site } = st, rng = site.rng, tall = rng.chance(0.2), floors = tall ? rng.int(11, 21) : rng.int(3, 8), h = 4.4 + floors * 3.2, wall = WALLS[k % WALLS.length], g = st.nearAt(s), neon = NEON[(k * 3) % NEON.length];
+  const { atlas, site } = st, rng = site.rng, tall = rng.chance(0.2), floors = tall ? rng.int(11, 21) : rng.int(3, 8), h = 4.4 + floors * 3.2, wall = WALLS[k % WALLS.length], g = st.nearAt(s), neon = NEON[(k * 5) % NEON.length], strip = STRIP[(k * 5) % STRIP.length];
   // the window shader draws the upper storeys; two-step massing for the tall ones
-  if (tall) { tw.box(x, y + 4.4, z, yaw, w, 13, d, Fac.Flats, wall, neon, seed, 0); tw.box(x, y + 17.4, z, yaw, w * 0.84, h - 17.4, d * 0.84, k % 2 ? Fac.Glass : Fac.Office, wall, neon, seed + 1, 1 + (k % 3)); }
-  else tw.box(x, y + 4.4, z, yaw, w, h - 4.4, d, rng.chance(0.65) ? Fac.Flats : Fac.Office, wall, neon, seed, k % 4 === 0 ? 1 : k % 5 === 0 ? 3 : 0);
+  if (tall) { tw.box(x, y + 4.4, z, yaw, w, 13, d, Fac.Flats, wall, strip, seed, 0); tw.box(x, y + 17.4, z, yaw, w * 0.84, h - 17.4, d * 0.84, k % 2 ? Fac.Glass : Fac.Office, wall, strip, seed + 1, 1 + (k % 3)); }
+  const office = !tall && !rng.chance(0.65);
+  if (!tall) tw.box(x, y + 4.4, z, yaw, w, h - 4.4, d, office ? Fac.Office : Fac.Flats, wall, strip, seed, k % 4 === 0 ? 1 : k % 5 === 0 ? 3 : 0);
   g.frame(x, y, z, yaw); const zf = d / 2;
   g.paint(wall, 0.8, 0, 0, 1).ao(0.7, 1); g.box(0, -1.5, 0, w, 5.9, d, Face.L | Face.R | Face.B); g.quad(-w / 2, -1.5, zf, w / 2, -1.5, zf, w / 2, 0.02, zf, -w / 2, 0.02, zf); g.quad(-w / 2, 3.1, zf, w / 2, 3.1, zf, w / 2, 4.45, zf, -w / 2, 4.45, zf);
-  const n = Math.max(2, Math.round(w / 5.4)), m = w / n;
+  const n = Math.max(2, Math.round(w / 5.4)), m = w / n, deep = st.spec.pbr;
+  // shop windows you can look into: one box of the tower mesh behind the pillars
+  if (deep) tw.box(x, y + 0.02, z, yaw, w - 0.04, 3.1, d - 0.1, Fac.Shop, wall, neon, seed + 5);
   for (let u = 0; u < n; u++) {
     const X = -w / 2 + m * (u + 0.5), shut = rng.chance(0.13), si = (k * 5 + u * 7) % SHOPS.length;
     if (shut) { g.paint('#a8adb4', 0.6, 0.2).ao(0.8, 1); g.panel(X, 0.02, zf - 0.05, m - 0.25, 3.1, atlas.get('shutter')); }
-    else { g.paint('#ffffff', 0.4, 0, 1.55, 0.05).ao(1, 1); g.panel(X, 0.02, zf - 0.05, m - 0.25, 3.1, atlas.get(`front${(k + u * 2) % 6}`)); }
+    else if (!deep) { g.paint('#ffffff', 0.4, 0, 1.55, 0.05).ao(1, 1); g.panel(X, 0.02, zf - 0.05, m - 0.25, 3.1, atlas.get(`front${(k + u * 2) % 6}`)); }
     g.paint(wall, 0.8).ao(0.8, 1); g.box(X - m / 2, 0, zf, 0.28, 3.2, 0.22, Face.F | Face.L | Face.R);
     // sign box
     g.paint('#17181d', 0.6).ao(1, 1); g.box(X, 3.12, zf + 0.12, m - 0.3, 1.22, 0.26, Face.L | Face.R | Face.T | Face.D);
@@ -166,6 +173,12 @@ function frontBuilding(st: Stage, tw: Towers, x: number, y: number, z: number, y
   }
   const c = Math.cos(yaw), q = Math.sin(yaw), W = (lx: number, lz: number): [number, number] => [x + c * lx + q * lz, z - q * lx + c * lz];
   { const [lx, lz] = W(0, zf + 1.6), sh = SHOPS[(k * 5) % SHOPS.length]; st.light(lx, y + 3.4, lz, '#ffd6a0', 1.5, 13, 'sign'); st.light(...((): [number, number, number] => { const [a, b] = W(w * 0.3, zf + 1.2); return [a, y + 5, b]; })(), sh[1] === '#ffffff' ? sh[3] : sh[1], 1.3, 14, 'sign'); }
+  if (!low) {
+    dressFacade(st, W, y, yaw, w, zf, 4.4, tall ? 4 : floors, !office, k);
+    // ledges give the front a profile when it is seen along the street
+    g.paint(wall, 0.85, 0, 0, 1).ao(0.75, 1); for (let v = k % 2; v < (tall ? 4 : floors); v += k % 3 ? 2 : 1) g.box(0, 4.4 + v * 3.2 - 0.1, zf + 0.14, w + 0.1, 0.2, 0.3, Face.F | Face.T | Face.D | Face.L | Face.R);
+    if (rng.chance(0.55)) { const [a, b] = W(rng.range(-w / 3, w / 3), rng.range(-d / 4, d / 4)); st.prop('aerial', a, y + h + 0.5, b, rng.range(0, 6)); }
+  }
   // projecting vertical signs, read from both directions of the street
   const cols = low ? 1 : rng.int(1, 3);
   for (let v = 0; v < cols; v++) {

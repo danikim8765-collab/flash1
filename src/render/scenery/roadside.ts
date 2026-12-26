@@ -48,12 +48,12 @@ function verge(st: Stage, look: Look) {
       g.frame(0, 0, 0).paint(look.bars[q % 2], 0.75, 0, 0, 1).ao(1, 1); if (side > 0) g.quad(...c[0], ...c[3], ...c[2], ...c[1]); else g.quad(...c[0], ...c[1], ...c[2], ...c[3]);
     }
     // ── grass tussocks and stones between the white line and the barrier, thick near the road where they rush by ──
-    const step = (low ? 3.4 : 1.5) / look.dense;
+    const step = (low ? 3.4 : spec.tier === 'medium' ? 0.75 : 0.45) / look.dense;
     for (let s = 0; s < L; s += step) for (let row = 0; row < (low ? 1 : 2); row++) {
       const ss = mod(s + rng.range(-1.2, 1.2), L), i = t.idx(ss); if (!grass(i, side) || site.pitSide(ss, side, 24)) { rng.next(); continue; }
       const e = side0(t, i, side), a = t.hw[i] + kerbNear(t, i, side, 4) + 1.5, span = e.wall - 0.8 - a; if (span < 0.6) continue;
       const d = a + (row ? 3 + rng.next() * Math.max(0, span - 3) : Math.min(span, rng.next() * 3.2)); if (d > e.wall - 0.6) continue;
-      t.at(ss, side * d, p); st.tuft(p.x, p.y, p.z, (0.38 + 0.62 * rng.next() ** 1.7) * (d > a + 4 ? 1.35 : 1), rng.range(0, 6.28), rng.pick(look.tuft));
+      t.at(ss, side * d, p); st.tuft(p.x, p.y, p.z, (low ? 0.38 + 0.62 * rng.next() ** 1.7 : 0.26 + 0.6 * rng.next() ** 2.6) * (d > a + 4 ? 1.35 : 1), rng.range(0, 6.28), rng.pick(look.tuft));
     }
     for (let s = 0; s < L; s += low ? 24 : 9) {
       const ss = mod(s + rng.range(-4, 4), L), i = t.idx(ss); if (!grass(i, side) || site.pitSide(ss, side, 24)) continue;
