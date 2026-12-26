@@ -8,6 +8,7 @@ import { defaultPlayer } from '../src/sim/setup';
 import { PLAYER_ASSISTS } from '../src/sim/vehicle';
 import { pedalToward, steerToward } from '../src/sim/follow';
 import { gearLap } from '../tools/gears';
+import { PRESET, presetAssists, presetOf } from '../src/ui/settings';
 import { attend, lessonSession, schoolTrack } from '../tools/school';
 
 const rank = { gold: 3, silver: 2, bronze: 1 } as const, val = (m: keyof typeof rank | null) => (m ? rank[m] : 0);
@@ -46,6 +47,15 @@ describe('manual gearbox', () => {
     expect(good.lap).toBeLessThan(auto - 0.2); expect(good.lap).toBeGreaterThan(auto - 0.8);
     expect(lazy.lap).toBeGreaterThan(auto + 0.4);
     expect(good.clean / good.ups).toBeGreaterThan(0.9); expect(good.off).toBeLessThan(0.3);
+  });
+});
+
+describe('help levels and the gearbox', () => {
+  it('a manual driver keeps the gearbox when changing the level, and gets the automatic back after "everything myself"', () => {
+    const auto = { ...PRESET[1].a }, hand = { ...auto, autoGear: false };
+    expect(presetOf(hand)).toBe(1); expect(presetAssists(0, hand).autoGear).toBe(false); expect(presetAssists(2, auto).autoGear).toBe(true);
+    const all = presetAssists(3, auto); expect(all.autoGear).toBe(false); expect(presetOf(all)).toBe(3); expect(presetAssists(2, all).autoGear).toBe(true);
+    expect(presetAssists(1, presetAssists(3, hand)).autoGear).toBe(false);
   });
 });
 

@@ -3,18 +3,19 @@ import '../styles/fonts.css';
 import '../styles/base.css';
 import '../styles/menu.css';
 import '../styles/hud.css';
-import type { GameMode, SessionLike, WeatherMode } from '../core/types';
-import type { ResultsExtra, UIHost } from './contract';
+import { isRace, type GameMode, type SessionLike, type WeatherMode } from '../core/types';
+import type { LessonReport, ResultsExtra, UIHost } from './contract';
 import type { Ctx } from './ctx';
 import { div, reducedMotion, span } from './dom';
 import { HudView, type HudSession, type Split } from './hud';
 import { Loading, ReplayBar, introPage, pausePage, resultsPage } from './flow';
 import { mainPage, seasonPage, titlePage } from './menus';
+import { lessonResults, schoolPage } from './lessons';
 import { Nav, type NavDir, type Page } from './nav';
 import { emblem } from './parts';
 import { loadProfile, saveProfile } from './profile';
 import { controlsPage, settingsPage } from './settings';
-export type { ResultsExtra, SeasonState, StartRequest, UIHost, UiSound } from './contract';
+export type { LessonReport, ResultsExtra, SchoolRecords, SeasonState, StartRequest, UIHost, UiSound } from './contract';
 export type { NavDir } from './nav';
 
 export class UI {
@@ -65,11 +66,11 @@ export class UI {
 
   /** opening titles; any key goes on to the main menu */
   showTitle(): void { this.dropHud(); this.dropReplay(); this.open(titlePage(this.ctx)); }
-  showMenu(screen: 'main' | 'season' = 'main'): void {
+  showMenu(screen: 'main' | 'season' | 'school' = 'main'): void {
     this.dropHud(); this.dropReplay(); this.session = null;
-    this.open(screen === 'season' ? seasonPage(this.ctx) : mainPage(this.ctx));
+    this.open(screen === 'season' ? seasonPage(this.ctx) : screen === 'school' ? schoolPage(this.ctx) : mainPage(this.ctx));
   }
-  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode }): void {
+  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string }): void {
     this.dropHud(); this.dropReplay();
     const l = new Loading(circuitId, cfg);
     this.open({ id: 'loading', el: l.el }); this.loading = l;
@@ -90,7 +91,7 @@ export class UI {
     const s = this.session as HudSession, first = this.ctx.profile.done[UI.kind(s)] === 0;
     return new HudView(this.host, s, slot, split, this.ctx.profile, help && first, this.root.dataset.device === 'pad');
   }
-  private static kind = (s: SessionLike) => (s.config.mode === 'duel' ? 'duel' : s.config.mode === 'timetrial' ? 'tt' : 'race');
+  private static kind = (s: SessionLike) => (s.config.mode === 'duel' ? 'duel' : isRace(s.config.mode) ? 'race' : 'tt');
   /** lay the running HUD out for another split; safe to call at any time, does nothing unless two players are racing */
   setSplit(split: Exclude<Split, null>): void {
     if (this.views.length !== 2 || this.layer.hud.dataset.split === split) return;
@@ -105,7 +106,7 @@ export class UI {
   private afterFlag() {
     if (this.flagged) return;
     const s = this.session as HudSession, me = this.views.map((v) => s.cars.find((c) => c.player === v.slot)!);
-    if (s.config.mode === 'timetrial' || !(s.over || me.every((c) => c.finished || c.retired))) return;
+    if (!isRace(s.config.mode) || !(s.over || me.every((c) => c.finished || c.retired))) return;
     this.flagged = true;
     if (this.views.length === 1) { this.views[0].toTv(); return; }
     const best = s.standings.find((q) => s.cars[q.car].player >= 0)!, slot = s.cars[best.car].player, old = this.views;
@@ -128,6 +129,8 @@ export class UI {
     }
     this.dropHud(); this.dropReplay(); this.session = session; this.open(resultsPage(this.ctx, session, extra)); this.wipe(); }
 
+  /** the verdict on a lesson; the car drives on behind it */
+  showLesson(session: SessionLike, report: LessonReport): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(lessonResults(this.ctx, session, report)); this.wipe(); }
   showReplayBar(label: string | null): void {
     if (label === null) { if (this.replay_) { this.dropReplay(); if (this.nav_.page?.id === 'replay') this.open(null); this.wipe(); } return; }
     if (!this.replay_) {

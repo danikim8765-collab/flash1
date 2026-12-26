@@ -1,8 +1,10 @@
 /**
- * UI test page.  ?screen=title|main|gp|team|season|newseason|champion|tt|duel|settings|controls|loading|intro|pause|results|ttres|duelres|seasonres|replay|hud
+ * UI test page.  ?screen=title|main|gp|team|season|newseason|champion|tt|duel|settings|controls|loading|intro|pause|results|ttres|duelres|seasonres|replay|hud|first|school|practice|lesson (&l=brake&at=done|roll|drive)
  *  hud: &t=seconds &split=horizontal|vertical &w=dry|dynamic|rain|storm &bg=day|night|studio &hud=minimal &fx=radio|battle|start|pit|yellow|call|finish|wrong|limits … &live=1
  */
 import { UI, type ResultsExtra, type SeasonState, type UIHost } from '../src/ui';
+import { practicePage, schoolPage } from '../src/ui/lessons';
+import { attend, lessonSession } from '../tools/school';
 import { gpPage, teamPage, duelPage, timeTrialPage } from '../src/ui/menus';
 import { DEFAULT_SETTINGS, medalFor, medalTimes, POINTS } from '../src/game/store';
 import { TEAMS } from '../src/data/teams';
@@ -33,6 +35,7 @@ const host: UIHost = {
   updateSettings: (p) => { Object.assign(settings, p); L('settings')(p); },
   startRace: L('startRace'), resume: () => { L('resume')(); ui.hidePause(); }, restart: L('restart'), quitToMenu: () => { L('quit')(); ui.showMenu(); }, skip: L('skip'), watchReplay: L('replay'), nextSeasonRace: L('nextSeasonRace'),
   showCar: (t, s) => { L('showCar')(t, s); paint(t); }, uiSound: L('snd'), requestPit: L('pit'),
+  lessons: () => (qs.has('norec') ? {} : { brake: { medal: 'gold', score: 0.21 }, line: { medal: 'silver', score: 0.74 }, up: { medal: 'bronze', score: 4 } }),
   season: () => ses, newSeason: (p) => { ses = { ...season(0), results: [] }; ses.drivers.forEach((d) => { d.points = 0; d.wins = 0; }); ses.teams.forEach((d) => (d.points = 0)); L('newSeason')(p); },
   records: (id, w = 'dry') => (qs.has('norec') ? null : { best: mapOf(id).ref * (w === 'dry' ? 1.07 : 1.21), medal: medalFor(mapOf(id).ref * 1.07, medalTimes(circuitById(id), mapOf(id).ref)), team: 'mirae' }),
   medalTimes: (id) => medalTimes(circuitById(id), mapOf(id).ref),
@@ -85,6 +88,18 @@ switch (screen) {
   case 'gp': ctx.profile.circuit = qs.get('c') ?? 'marea'; open(gpPage(ctx)); break;
   case 'team': ctx.profile.players[0].teamId = qs.get('team') ?? 'mirae'; open(teamPage(ctx, 0, () => ctx.main())); break;
   case 'tt': ctx.profile.ttCircuit = qs.get('c') ?? 'marea'; open(timeTrialPage(ctx)); break;
+  case 'school': open(schoolPage(ctx, qs.get('l') ?? '')); break;
+  case 'practice': open(practicePage(ctx)); break;
+  case 'first': ctx.profile.asked = false; ui.showTitle(); break;
+  case 'lesson': {
+    const run = lessonSession(qs.get('l') ?? 'brake'), s = run.s, at = qs.get('at') ?? 'done', w = { lag: 0.1, sharp: true, pace: +(qs.get('pace') ?? 0.86), shift: 0.12, spread: 0.12, seed: +(qs.get('seed') ?? 11) };
+    if (run.lesson.assists.autoGear === false) settings.assists.autoGear = false;
+    if (at === 'done') { const res = attend(run, w)[0]; ui.showLesson(s, { run, best: !!res.medal, before: qs.has('before') ? { medal: 'bronze', score: 1.62 } : null }); break; }
+    ui.startHud(s, null); run.restart(); const goal = at === 'roll' ? -1 : +(qs.get('p') ?? 200); (window as any).run = run;
+    // the instructor's own hands for the picture
+    for (let i = 0; i < 6000 && run.p < (at === 'roll' ? -run.coach.u0 * 1.4 : goal); i++) { if (run.phase === 'drive') { const r = run.coach.trace, k = r.k(run.p); s.setControls(0, { steer: 0, throttle: r.thr[k], brake: qs.has('late') ? 0 : r.brk[k], boost: false, drs: false, shift: run.v.gearRatio(run.v.st.gear) > 0.97 && run.v.st.gear < 8 ? 1 : 0 }); } s.update(1 / 60); ui.updateHud(1 / 60); }
+    break;
+  }
   case 'duel': open(duelPage(ctx)); break;
   case 'settings': ui.showMenu(); ctx.settings(() => ctx.main()); break;
   case 'controls': ctx.controls(() => ctx.main()); break;

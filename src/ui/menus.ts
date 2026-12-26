@@ -11,7 +11,9 @@ import { climb, mapOf, mapSvg, profileSvg } from './maps';
 import type { Focusable, Page } from './nav';
 import { H_ADJ, H_ALL, H_BACK, H_MOVE, H_OK, brand, button, cap, choice, emblem, field, fit, goButton, hints, meter, page, teamLogo, teamVar, toggle, tyreDot, type Row } from './parts';
 import { LAPS } from './profile';
-import { PRESET, presetOf } from './settings';
+import { gearNote, medalCount, schoolPage } from './lessons';
+import { PRESET, gearRow, presetAssists, presetOf } from './settings';
+import { LESSONS } from '../sim/school';
 import { COMPOUND_LIST, COMPOUND_NOTE, DIFFICULTY, MEDAL_NAME, WEATHER, WEATHER_MODES, difficultyName, gapText, rainOdds } from './text';
 
 const DIFFS = [0, 1, 2, 3] as const;
@@ -50,13 +52,14 @@ function firstPage(c: Ctx): Page {
   const opts: [string, string, string][] = [
     ['편하게', '코너 앞에서 차가 알아서 속도를 줄인다. 상대도 여유 있게 달린다.', '추천'],
     ['보통', '브레이크는 직접 밟는다. 미끄러짐은 차가 잡아 준다.', ''],
+    ['스쿨부터', '짧은 레슨으로 브레이크와 코너부터 익힌다.', ''],
   ];
   const rows = opts.map(([k, n, tag], i) => {
     const r = div('ask1 f', div('ask1__h', span('ask1__k', k), tag ? span('ask1__tag', tag) : null), span('ask1__n', n), lamps(5, 'btn__l'));
     r.tabIndex = 0; r.setAttribute('role', 'button'); r.setAttribute('aria-label', `${k}. ${n}`);
     r.addEventListener('click', () => {
-      host.updateSettings({ assists: { ...PRESET[i].a }, difficulty: i as 0 | 1 });
-      p.asked = true; c.save(); host.uiSound('select'); c.main();
+      const school = i === 2; host.updateSettings({ assists: { ...PRESET[school ? 1 : i].a }, difficulty: school ? 0 : (i as 0 | 1) });
+      p.asked = true; c.save(); host.uiSound('select'); if (school) c.open(schoolPage(c)); else c.main();
     });
     return r;
   });
@@ -69,11 +72,13 @@ function firstPage(c: Ctx): Page {
 export function mainPage(c: Ctx): Page {
   const { host, profile: p } = c, s = host.season(), me = p.players[0], team = teamById(me.teamId);
   const tt = host.records(p.ttCircuit, p.ttWet ? 'rain' : 'dry');
+  const got = medalCount(host.lessons());
   const quality = { auto: '자동', low: '낮음', medium: '중간', high: '높음', ultra: '최고' }[host.settings.quality];
   const rows: [string, string, string, () => void][] = [
     ['그랑프리', `${circuitById(p.circuit).nameKo}, ${p.laps}랩`, '스무 대가 한꺼번에 출발하는 단판 레이스', () => c.open(gpPage(c))],
     ['시즌', s && !s.done ? `${s.round + 1} / ${s.rounds.length} 라운드` : '새로 시작', '모든 서킷을 돌며 포인트를 쌓아 챔피언에 도전', () => c.season()],
     ['타임 어택', tt ? (p.ttWet ? '젖은 노면 ' : '') + formatTime(tt.best) : '기록 없음', '혼자 달리는 한 바퀴. 내 고스트가 상대', () => c.open(timeTrialPage(c))],
+    ['드라이빙 스쿨', got ? `메달 ${got} / ${LESSONS.length}` : '처음이라면 여기부터', '30초짜리 레슨 일곱 개와, 되감을 수 있는 자유 연습', () => c.open(schoolPage(c))],
     ['2인 대결', '화면 분할', '노트북 하나로 친구와 나란히 달린다', () => c.open(duelPage(c))],
     ['설정', `화질 ${quality}`, '화질, 조작 보조, 소리, HUD', () => c.settings(() => c.main())],
     ['조작법', '', '키보드와 게임패드 배치', () => c.controls(() => c.main())],
@@ -147,17 +152,18 @@ export function gpPage(c: Ctx, focusTeam = false): Page {
     N(choice(host, { label: '서킷', values: CIRCUITS.map((q) => q.id), wrap: true, get: () => p.circuit, set: (v) => { p.circuit = v; poster.show(v); again(); }, show: (v) => circuitById(v).nameKo }), () => circuitById(p.circuit).character.split(' · ').join(', ') + '에서 차이가 난다.'),
     N(choice(host, { label: '랩', values: LAPS, get: () => p.laps, set: (v) => { p.laps = v; again(); }, show: (v) => `${v}랩` }), () => `약 ${minutes(p.circuit, p.laps)}분. 랩이 적으면 타이어도 그만큼 빨리 닳는다. 짧은 레이스에도 피트 고민은 있다.`),
     N(choice(host, { label: '난이도', values: DIFFS, get: () => host.settings.difficulty, set: (v) => { host.updateSettings({ difficulty: v }); again(); }, show: (v) => difficultyName(v) }), () => DIFFICULTY[host.settings.difficulty].note),
-    N(choice(host, { label: '조작 보조', values: presetOf(host.settings.assists) < 0 ? [0, 1, 2, 3, -1] : [0, 1, 2, 3], get: () => presetOf(host.settings.assists), set: (v) => { if (v >= 0) host.updateSettings({ assists: { ...PRESET[v].a } }); again(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name) }), () => PRESET[presetOf(host.settings.assists)]?.note ?? '설정에서 하나씩 맞춘 상태.'),
+    N(choice(host, { label: '조작 보조', values: presetOf(host.settings.assists) < 0 ? [0, 1, 2, 3, -1] : [0, 1, 2, 3], get: () => presetOf(host.settings.assists), set: (v) => { if (v >= 0) host.updateSettings({ assists: presetAssists(v, host.settings.assists) }); again(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name) }), () => PRESET[presetOf(host.settings.assists)]?.note ?? '설정에서 하나씩 맞춘 상태.'),
+    N(gearRow(c, again), () => gearNote(c)),
     N(choice(host, { label: '날씨', values: WEATHER_MODES, get: () => p.weather, set: (v: WeatherMode) => { p.weather = v; again(); }, show: (v) => WEATHER[v].name }), () => WEATHER[p.weather].note),
     N(choice(host, { label: '출발 순위', values: [0, 1, 5, 10, 15, 20], get: () => p.grid, set: (v) => { p.grid = v; again(); }, show: (v) => (v === 0 ? '중위권 무작위' : v === 1 ? '폴 포지션' : v === 20 ? '맨 뒤' : `${v}번째`) }), () => (p.grid === 1 ? '앞에 아무도 없다. 1번 코너까지 지키는 게 일이다.' : p.grid === 20 ? '스무 번째에서 시작한다. 추월할 차가 열아홉 대.' : '앞뒤로 차가 꽉 찬 자리에서 출발한다.')),
     N(tyreRow(c, me, again), () => `${COMPOUND_NOTE[me.compound]}. 레이스 중에는 숫자 키로 다음 타이어를 고른다.`),
     N(team, () => { const t = teamById(me.teamId); return `${t.nameKo}, “${t.motto}”`; }),
   ], notes);
   host.showCar(null, 0);
-  const e = page('setup', '그랑프리', [H_MOVE, H_ADJ, H_OK, H_BACK], div('setup__l', list.el, start, list.note), poster.el);
+  const e = page('setup setup--gp', '그랑프리', [H_MOVE, H_ADJ, H_OK, H_BACK], div('setup__l', list.el, start, list.note), poster.el);
   return { id: 'gp', el: e, first: () => (focusTeam ? team.el : start), back: () => c.main(), start: () => start.click() };
 }
-const player = (c: Ctx, slot: 0 | 1): PlayerConfig => {
+export const player = (c: Ctx, slot: 0 | 1): PlayerConfig => {
   const q = c.profile.players[slot];
   return { ...q, name: q.name || (slot ? '플레이어 2' : '플레이어'), code: (q.code || (slot ? 'PL2' : 'YOU')).padEnd(3, 'X'), assists: { ...c.host.settings.assists } };
 };
@@ -240,6 +246,7 @@ export function timeTrialPage(c: Ctx, focusTeam = false): Page {
   const list = optionList([
     N(choice(host, { label: '서킷', values: CIRCUITS.map((q) => q.id), wrap: true, get: () => p.ttCircuit, set: (v) => { p.ttCircuit = v; poster.show(v); again(); }, show: (v) => circuitById(v).nameKo }), () => '달리던 속도 그대로 출발선을 지나는 순간 기록이 시작된다.'),
     N(toggle(host, { label: '노면', get: () => p.ttWet, set: (v) => { p.ttWet = v; again(); }, on: '젖음', off: '마름' }), () => (p.ttWet ? '비 오는 트랙을 인터로 달린다. 기록과 고스트는 따로 남고, 메달은 마른 노면 기준.' : '마른 노면, 새 소프트 타이어.')),
+    N(gearRow(c, again), () => gearNote(c)),
     N(team, () => '타임 어택에서는 모든 팀 차의 성능이 같다. 색만 고르면 된다.'),
   ], notes);
   void me; fill(); host.showCar(null, 0);

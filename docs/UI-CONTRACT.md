@@ -16,11 +16,12 @@ export interface UIHost {                       // implemented by the game
   season(): SeasonState | null; newSeason(p: PlayerConfig, difficulty: Difficulty, laps: number): void; 
   records(circuitId: string): { best: number; medal: 'gold' | 'silver' | 'bronze' | null; team?: string } | null;
   medalTimes(circuitId: string): [number, number, number];
+  lessons(): SchoolRecords;                     // best result per driving-school lesson
 }
 export class UI {
   constructor(root: HTMLElement, host: UIHost);
   showTitle(): void;                            // "press any key", unlocks audio via first gesture (host listens itself)
-  showMenu(screen?: 'main' | 'season'): void;
+  showMenu(screen?: 'main' | 'season' | 'school'): void;
   showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode }): void;
   setLoading(p: number, label: string): void;
   showIntro(session: SessionLike): void;        // broadcast lower-thirds over the fly-by: circuit, weather, grid order
@@ -28,6 +29,7 @@ export class UI {
   updateHud(dt: number): void;                  // every frame; must be cheap (write DOM only when text changes)
   showPause(): void; hidePause(): void;
   showResults(session: SessionLike, extra: ResultsExtra): void;
+  showLesson(session: SessionLike, report: LessonReport): void; // verdict on a lesson: medal, advice, speed chart
   showReplayBar(label: string | null): void;    // broadcast "HIGHLIGHT REPLAY" bug + caption; null hides
   toast(text: string): void;
   hideAll(): void;

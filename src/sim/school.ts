@@ -144,6 +144,17 @@ export function coachRun(track: Track, l: Lesson, wet: number, wetLine: number, 
   return { trace, u0, profile };
 }
 
+export interface Plan { w: Stretch; coach: Coach; /** where the instructor brakes and gets back on the throttle, metres since the hand-over; -1 = nowhere */ brakeP: number; gasP: number; gates: { p: number; d: number; half: number }[] }
+/** everything about a lesson that is known before anybody drives */
+export function planOf(track: Track, l: Lesson, wet: number, wetLine: number): Plan {
+  const w = stretchOf(track, l), coach = coachRun(track, l, wet, wetLine), r = coach.trace, corner = !!w.corner && l.kind !== 'shift';
+  const brakeP = corner ? r.press('brk', 0, w.apex, 0.3) : -1;
+  return {
+    w, coach, brakeP, gasP: corner ? r.press('thr', r.slowest(Math.max(0, brakeP), w.out), Math.min(w.span, w.out + 60), 0.85) : -1,
+    gates: l.kind === 'gates' ? [w.in - 6, w.apex, w.out + 34].map((p) => ({ p, d: r.d[r.k(p)], half: 1.7 })) : [],
+  };
+}
+
 export interface Advice { good: boolean; text: string }
 export interface LessonResult {
   medal: LessonMedal;
@@ -174,11 +185,8 @@ export class LessonRun implements Tutor {
 
   constructor(readonly s: RaceSession, readonly lesson: Lesson) {
     const t = s.track; this.v = s.playerCar(0)!; this.rival = s.vehicles.find((q) => q.st.player < 0) ?? null;
-    this.w = stretchOf(t, lesson); this.coach = coachRun(t, lesson, s.weather.wet, s.weather.wetLine); this.me = new Trace(this.w.span);
-    const r = this.coach.trace, w = this.w, corner = !!w.corner && lesson.kind !== 'shift';
-    this.brakeP = corner ? r.press('brk', 0, w.apex, 0.3) : -1;
-    this.gasP = corner ? r.press('thr', r.slowest(Math.max(0, this.brakeP), w.out), Math.min(w.span, w.out + 60), 0.85) : -1;
-    if (lesson.kind === 'gates') for (const p of [w.in - 6, w.apex, w.out + 34]) this.gates.push({ p, d: r.d[r.k(p)], half: 1.7, state: 'open' });
+    const plan = planOf(t, lesson, s.weather.wet, s.weather.wetLine), w = (this.w = plan.w); this.coach = plan.coach; this.brakeP = plan.brakeP; this.gasP = plan.gasP; this.me = new Trace(w.span);
+    for (const g of plan.gates) this.gates.push({ ...g, state: 'open' });
     if (this.brakeP > 0 && lesson.id !== 'exit') this.marks.push({ p: this.brakeP, kind: 'brake' });
     if (this.gasP > 0 && lesson.id === 'exit') this.marks.push({ p: this.gasP, kind: 'gas' });
     this.marks.push({ p: w.span, kind: 'end' });
@@ -194,9 +202,9 @@ export class LessonRun implements Tutor {
 
   /** try again (or for the first time): instant, nothing is loaded */
   restart() {
-    this.reset(); this.tries++; this.said = 0;
+    const judged = !!this.result; this.reset(); this.tries++; this.said = 0;
     this.s.events.emit('lesson', { phase: 'roll' });
-    this.s.events.emit('radio', { player: 0, text: this.tries === 1 ? this.lesson.say : AGAIN[(this.tries - 2) % AGAIN.length], tone: 'info' });
+    this.s.events.emit('radio', { player: 0, text: this.tries === 1 ? this.lesson.say : !judged ? '처음부터 다시.' : AGAIN[(this.tries - 2) % AGAIN.length], tone: 'info' });
   }
   private said = 0;
   private reset() {
@@ -258,14 +266,14 @@ export class LessonRun implements Tutor {
     this.me.time = this.t; this.phase = 'done'; this.cue = '';
     this.result = there ? grade(this) : { medal: null, score: NaN, time: this.t, title: '시간 초과', advice: [{ good: false, text: '멈췄거나 너무 천천히 달렸다. R을 누르면 바로 다시 시작한다.' }] };
     if (this.result.medal) this.help = false;
-    this.s.events.emit('lesson', { phase: 'done' });
+    this.s.events.emit('lesson', { phase: 'done', medal: this.result.medal });
   }
   /** for the pass: how the run was put together */
   get tally() { return { tow: this.inTow, boost: this.boosted }; }
 }
 /** the car to pass: an empty battery, a little stronger than ours so that its slipstream alone is not enough */
 export const PREY = { gap: 28, power: 1.05 };
-const AGAIN = ['다시 가자. 방금 들은 것만 고쳐 봐.', '한 번 더. 서두르지 말고.', '좋아, 다시. 하나씩만 바꿔 보자.'];
+const AGAIN = ['다시 가자. 방금 말한 것만 고쳐 봐.', '한 번 더. 서두르지 말고.', '좋아, 다시. 하나씩만 바꿔 보자.'];
 
 const kmh = (u: number) => Math.round(u * 3.6);
 /** "just after the 100 m board": the boards stand 200/150/100/50 m before the corner */

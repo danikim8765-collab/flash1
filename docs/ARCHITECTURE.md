@@ -126,3 +126,16 @@ Load time to first race ≤ ~4 s of CPU on a laptop; build heavy things in slice
 - `node_modules` is installed. Run your own dev server on **your assigned port**: `npx vite --port <port> --strictPort` (background) and kill only that process when done. HMR is off.
 - Put your test page in `dev/<area>.html` + `dev/<area>.ts` (use `dev/harness.ts` for a real running race). Set `window.__ready = true` when a frame has been rendered. Screenshot with `node tools/shot.cjs "http://127.0.0.1:<port>/dev/<area>.html?..." shots/<area>-x.png` then **look at the PNG with the Read tool and iterate**. This machine has no GPU (SwiftShader software rendering, 4 shared cores), so a frame may take seconds: render few frames, keep viewport ≤1280×720, never judge fps here; judge draw calls/triangles/shader cost instead.
 - Several other agents are working in the same tree at the same time: never run git commands that change state, never touch files you don't own, ignore type errors in other people's folders.
+
+## Gears by hand
+- `SHIFT` in `src/sim/vehicle.ts` holds every number. The automatic is the default and must not change: manual rules run only when `!assists.autoGear`, so AI cars and automatic players stay numerically the same (`npx tsx tools/gears.ts`, `tests/school.test.ts`).
+- An upshift is graded into `CarState.shiftGrade` (`clean` = fifth lamp lit, not yet stuck on the limiter). Clean shifts keep the drive; early and late ones lose it. A downshift the engine would not survive waits 0.2 s, then is refused (`denyT = 0`).
+- Goal: good hands gain 0.2 to 0.5 s a lap, careless ones lose about 1 to 2 s. Lamps use `revsOf(car)`, not `rpm`, because wheelspin must not light them.
+
+## Driving school (`src/sim/school.ts`, `src/sim/rewind.ts`)
+- `GameMode` `school` = one lesson, `practice` = alone with rewind. `isRace(mode)` tells them (and the time trial) from races; use it instead of comparing with `'timetrial'`.
+- Both plug into the session as a `Tutor` (`RaceSession.tutor`): it may take the wheel (`drives`/`drive`) and is called after every step (`after`).
+- `LESSONS` is data. `planOf()` lets the instructor (a bot in the same car on the same road) drive the stretch: his `Trace` is the yardstick for medals, advice, the road marks (`src/render/marks.ts`), the ghost, the map on the school page and the chart in the verdict. Change a lesson and all of these follow.
+- `grade()` writes the verdict: what cost most first, always in metres, seconds or km/h, and something that went right if anything did.
+- Check difficulty with `npx tsx tools/school.ts [lesson]`: simulated students with human reaction times on keys. Gold must be possible, a beginner should get something on most lessons.
+- Screens: `src/ui/lessons.ts` (`dev/ui.html?screen=school|practice|lesson&l=brake&at=roll|drive|done`). In the real game: `?auto=school&l=brake&bot=0.95`. Best results are in localStorage `flash-one/school`.

@@ -66,10 +66,11 @@ export class CarVoice {
     this.limRev = new LoopLayer(ctx, bank, 'cutRev', this.cut.gain); this.limPit = new LoopLayer(ctx, bank, 'cutPit', this.cut.gain);
   }
 
+  private lastDeny = 9;
   /** follow another car (or the same car after a camera cut) without carrying old events over */
   attach(c: CarState) {
     if (this.car === c) return;
-    this.car = c; this.lastGear = c.gear; this.rpm = c.rpm; this.load = c.throttle; this.slope = c.roadPitch; this.boxT = -1; this.liftT = 9; this.wasThrottle = c.throttle;
+    this.car = c; this.lastDeny = c.denyT; this.lastGear = c.gear; this.rpm = c.rpm; this.load = c.throttle; this.slope = c.roadPitch; this.boxT = -1; this.liftT = 9; this.wasThrottle = c.throttle;
   }
 
   /** heard = null when riding with the car, else position of the car relative to a trackside microphone */
@@ -86,6 +87,9 @@ export class CarVoice {
       if (c.gear > this.lastGear) this.upshift(t, near, M.gain); else this.downshift(t, near, pedal);
       this.lastGear = c.gear;
     }
+    // the box refuses a gear: a dry tick, and the lever is back where it was
+    if (c.denyT < this.lastDeny) this.shots.play('clunk', this.engineOut, { gain: 0.26 * near, rate: 1.9, at: t });
+    this.lastDeny = c.denyT;
     if (pedal < 0.12 && this.wasThrottle >= 0.12) this.liftT = 0;
     this.wasThrottle = pedal; this.liftT += dt; this.blip = Math.max(0, this.blip - dt);
 
@@ -139,6 +143,12 @@ export class CarVoice {
 
   private upshift(t: number, near: number, gain: number) {
     const g = this.cut.gain;
+    // timed by hand to the last lamp: the drive never breaks, only a hard dry crack
+    if (this.car?.shiftGrade === 'clean') {
+      g.setTargetAtTime(0.55, t, 0.002); g.setTargetAtTime(1.22, t + 0.016, 0.004); g.setTargetAtTime(1, t + 0.07, 0.03);
+      this.shots.play(`crack${(Math.random() * 3) | 0}`, this.engineOut, { gain: 0.46 * near * gain * (0.55 + 0.45 * this.load), rate: 1.12 + Math.random() * 0.06, at: t + 0.004 });
+      return;
+    }
     // ignition cut 35 ms, then the charge lights again
     g.setTargetAtTime(0.14, t, 0.0025); g.setTargetAtTime(1.16, t + 0.034, 0.005); g.setTargetAtTime(1, t + 0.075, 0.03);
     this.shots.play(`crack${(Math.random() * 3) | 0}`, this.engineOut, { gain: 0.34 * near * gain * (0.55 + 0.45 * this.load), rate: 0.94 + Math.random() * 0.12, at: t + 0.012 });

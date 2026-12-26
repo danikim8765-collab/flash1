@@ -136,3 +136,27 @@
 .hud--vertical .hud__c { top: 11.2rem; } .hud--vertical .hud__rt:has(.rad.on) .sky { display: none; } .hud--vertical .rad:not(.on) { position: absolute; } .hud--vertical .hud__b { left: 0; right: 0; bottom: 19rem; } .hud--vertical .call { margin-top: 3.4rem; } .hud--vertical .hintr.on, .hud--vertical .wrong.on { margin-top: 0; }
 .hud--vertical .hud__rb { display: contents; } .hud--vertical .clu { position: absolute; right: var(--m); bottom: var(--m); width: 13rem; } .hud--vertical .tyrbox { position: absolute; left: var(--m); bottom: 7.3rem; width: 11.2rem; } .hud--vertical .tyr__key, .hud--vertical .tyr.one:not(.quiet) .tyr__car { display: none; }
 .hud--vertical .pit__h { flex-wrap: wrap; height: auto; min-height: 1.9rem; padding: .28rem .5rem; gap: .1rem .4rem; } .hud--vertical .pit__re:not(:empty) { flex-basis: 100%; margin-left: 0; } .hud--vertical .pit__os { padding: .9rem .35rem .4rem; }
+
+/* gears by hand: five lamps and the gear, low in the middle */
+.sft { position: absolute; left: 50%; bottom: var(--m); display: none; align-items: center; gap: .8rem; padding: .45rem .55rem .45rem .9rem; background: var(--pan); transform: translateX(-50%); } .sft.on { display: flex; }
+.hud.hand .hud__b { bottom: calc(var(--m) + 3.6rem); }
+.sft__l { font-size: 1.5rem; } .sft__g { min-width: 2.1rem; padding: .32rem 0; text-align: center; background: var(--flash); color: var(--ink); font: 900 1.9rem/.9 var(--lat); letter-spacing: -.04em; }
+.sft.cut .sft__l i.on { animation: cut .11s steps(2, jump-none) infinite; } .sft.good .sft__l i { background: var(--green); } .sft.good .sft__g { background: var(--green); } .sft.no .sft__g { background: var(--signal); }
+@keyframes cut { from { background: var(--signal); } to { background: var(--flash); } }
+.sft__tip { position: absolute; left: 100%; top: 0; bottom: 0; display: flex; align-items: center; } .sft__tip > span { display: none; align-items: center; gap: .4rem; height: 100%; padding: 0 .9rem 0 .3rem; background: var(--pan); font-weight: 800; font-size: 1.05rem; letter-spacing: -.04em; white-space: nowrap; }
+.sft__tip.up .sft__up, .sft__tip.dn .sft__dn, .sft__tip.no .sft__no { display: flex; } .sft__tip.no .sft__no { background: var(--signal); color: var(--ink); padding: 0 .9rem; }
+
+/* driving school */
+.hud--school .tim, .hud--school .sky, .hud--school .mini, .hud--school .tyrbox { display: none; }
+.lsp { padding-bottom: 0; } .lsp .ttp__h { padding-bottom: .25rem; font-size: 1.15rem; font-weight: 900; } .lsp__goal { padding: 0 .6rem .55rem !important; color: #d3d8df; font-size: .92rem !important; line-height: 1.35 !important; font-weight: 500 !important; } .ttp__v--ko { font-family: var(--kor); font-weight: 700; letter-spacing: -.03em; }
+.lsp__r { display: flex; align-items: center; gap: .5rem; margin-top: .4rem; padding: .5rem .6rem; background: var(--ink2); font-weight: 700; font-size: .92rem; letter-spacing: -.03em; }
+.shfs { margin-top: .4rem; padding: .35rem 0; background: var(--ink2); } .shf { display: grid; grid-template-columns: 2.4rem 1rem 1fr; align-items: center; gap: .4rem; height: 1.35rem; padding: 0 .6rem; font-weight: 700; font-size: .86rem; } .shf__g { font: 700 .86rem/1 var(--lat); } .shf i { width: .8rem; height: .8rem; border-radius: 50%; background: var(--ink3); }
+.shf.clean i { background: var(--green); } .shf.ok i { background: var(--yellow); } .shf.early i, .shf.late i { background: var(--signal); }
+.sch { display: grid; justify-items: center; gap: .5rem; } .sch__b { display: none; align-items: stretch; background: var(--pan); white-space: nowrap; } .sch__b.on { display: flex; animation: ntcIn .24s var(--out); }
+.sch__n { display: grid; place-items: center; min-width: 3.6rem; padding: 0 .8rem; background: var(--flash); color: var(--ink); font: 900 2.7rem/1 var(--lat); letter-spacing: -.05em; } .sch__n:empty { display: none; } .sch__t { display: grid; place-items: center; min-height: 3.4rem; padding: 0 1.3rem; font-weight: 800; font-size: 1.4rem; letter-spacing: -.045em; }
+.sch__b.go { background: var(--green); color: var(--ink); } .sch__b.m-gold { background: var(--gold); color: var(--ink); } .sch__b.m-silver { background: var(--silver); color: var(--ink); } .sch__b.m-bronze { background: var(--bronze); color: var(--ink); } .sch__b[class*='m-'] .sch__t { font-weight: 900; font-size: 1.9rem; }
+.gts { font-size: 1.15rem; } .gts i { background: rgba(11, 13, 17, .6); box-shadow: inset 0 0 0 .14rem var(--flash); } .gts i.hit { background: var(--green); box-shadow: none; } .gts i.miss { background: var(--signal); box-shadow: none; }
+.bigd.mid { background: var(--pan); font-family: var(--kor); } .hud--school .bigd { font-family: var(--kor); font-variant-numeric: tabular-nums; } .hud--school .bigd.none { display: none; }
+.cue { margin-bottom: .6rem; } .cue__q { display: none; align-items: center; gap: .6rem; padding: .7rem 1.4rem; background: var(--flash); color: var(--ink); font-weight: 900; font-size: 2rem; line-height: 1; letter-spacing: -.05em; white-space: nowrap; animation: ntcIn .12s var(--out); } .cue__q .cap, .cue__q .padk { color: var(--flash); }
+.cue.brake .cue__q--brake { display: flex; background: var(--signal); } .cue.gas .cue__q--gas { display: flex; background: var(--green); } .cue.down .cue__q--down, .cue.boost .cue__q--boost { display: flex; }
+.hud-minimal.hud--school .hud__l { display: block; }

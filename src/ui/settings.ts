@@ -24,8 +24,18 @@ export const PRESET: { name: string; note: string; a: Assists }[] = [
   { name: '익숙함', note: '도움을 줄인 만큼 한계까지 쓸 수 있다.', a: { steer: 0.8, abs: true, tc: 1, stability: 0.4, autoGear: true, autoBrake: false, autoDrs: false } },
   { name: '전부 직접', note: '잠기고, 돌고, 변속까지 내 몫. 가장 빠르고 가장 어렵다.', a: { steer: 0.6, abs: false, tc: 0, stability: 0.1, autoGear: false, autoBrake: false, autoDrs: false } },
 ];
-export const presetOf = (a: Assists) => PRESET.findIndex((p) => same(p.a, a));
-const same = (a: Assists, b: Assists) => (Object.keys(a) as (keyof Assists)[]).every((k) => a[k] === b[k]);
+/** shifting by hand is a choice of its own: it goes with every level, only the last one insists on it */
+export const presetOf = (a: Assists) => PRESET.findIndex((p, i) => (Object.keys(p.a) as (keyof Assists)[]).every((k) => p.a[k] === a[k] || (k === 'autoGear' && i < 3)));
+let keptAuto = true;
+/** what choosing a level changes; the gearbox stays as the player had it */
+export function presetAssists(i: number, now: Assists): Assists {
+  const from3 = presetOf(now) === 3; if (i === 3 && !from3) keptAuto = now.autoGear;
+  return { ...PRESET[i].a, autoGear: i === 3 ? false : from3 ? keptAuto : now.autoGear };
+}
+export function gearRow(c: Ctx, again: () => void): Row {
+  const { host } = c;
+  return toggle(host, { label: '변속', get: () => host.settings.assists.autoGear, set: (v) => { host.updateSettings({ assists: { ...host.settings.assists, autoGear: v } }); again(); }, on: '자동', off: '수동' });
+}
 
 export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
   const { host } = c, S = host.settings, put = (p: Partial<Settings>) => host.updateSettings(p);
@@ -45,13 +55,13 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
       R(slider(host, { label: '시야각', min: 60, max: 100, step: 2, get: () => host.settings.fov, set: (v) => put({ fov: v }), show: (v) => `${v}°` }), '넓을수록 빨라 보이고, 좁을수록 앞이 크게 보인다.'),
     ] },
     { name: '조작 보조', keys: ['assists', 'keySteer', 'racingLine', 'difficulty'], rows: [
-      R(choice(host, { label: '한 번에 고르기', values: [0, 1, 2, 3, -1], get: () => PRESET.findIndex((p) => same(p.a, host.settings.assists)), set: (v) => { asst(PRESET[v < 0 ? 1 : v].a); syncAll(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name), marks: false, wrap: true }), () => PRESET.find((p) => same(p.a, host.settings.assists))?.note ?? '아래 항목을 하나씩 맞춘 상태.'),
+      R(choice(host, { label: '한 번에 고르기', values: [0, 1, 2, 3, -1], get: () => presetOf(host.settings.assists), set: (v) => { asst(presetAssists(v < 0 ? 1 : v, host.settings.assists)); syncAll(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name), marks: false, wrap: true }), () => PRESET[presetOf(host.settings.assists)]?.note ?? '아래 항목을 하나씩 맞춘 상태.'),
       R(slider(host, { label: '방향키 반응', min: 0.6, max: 1.6, step: 0.1, get: () => host.settings.keySteer, set: (v) => put({ keySteer: v }), show: pct }), '낮으면 묵직하고 차분하게, 높으면 바로바로 꺾인다. 키보드에만 쓰인다.'),
       R(slider(host, { label: '조향 보정', min: 0, max: 1, step: 0.1, get: () => host.settings.assists.steer, set: (v) => { asst({ steer: v }); syncAll(); }, show: pct }), '키보드로 꺾어도 타이어가 버티는 만큼만 바퀴를 돌린다.'),
       R(toggle(host, { label: '잠김 방지 브레이크', get: () => host.settings.assists.abs, set: (v) => { asst({ abs: v }); syncAll(); } }), '끄면 세게 밟을 때 앞바퀴가 잠겨 연기를 낸다.'),
       R(choice(host, { label: '헛바퀴 방지', values: [0, 1, 2] as const, get: () => host.settings.assists.tc, set: (v) => { asst({ tc: v }); syncAll(); }, show: (v) => ['끔', '약하게', '충분히'][v] }), '코너를 나오며 가속할 때 뒤가 도는 것을 막는다.'),
       R(slider(host, { label: '차체 안정', min: 0, max: 1, step: 0.05, get: () => host.settings.assists.stability, set: (v) => { asst({ stability: v }); syncAll(); }, show: pct }), '높으면 스핀이 잘 안 나고, 낮으면 더 날카롭게 꺾인다.'),
-      R(toggle(host, { label: '자동 변속', get: () => host.settings.assists.autoGear, set: (v) => { asst({ autoGear: v }); syncAll(); } }), '끄면 Q로 내리고 E로 올린다.'),
+      R(toggle(host, { label: '자동 변속', get: () => host.settings.assists.autoGear, set: (v) => { asst({ autoGear: v }); syncAll(); } }), '끄면 E로 올리고 Q로 내린다. 램프 다섯 개가 다 켜졌을 때 올리면 자동보다 빠르다.'),
       R(toggle(host, { label: '자동 브레이크', get: () => host.settings.assists.autoBrake, set: (v) => { asst({ autoBrake: v }); syncAll(); } }), '코너 앞에서 브레이크를 대신 밟아 준다. 익숙해지면 끄는 쪽이 빠르다.'),
       R(toggle(host, { label: '자동 DRS', get: () => host.settings.assists.autoDrs, set: (v) => { asst({ autoDrs: v }); syncAll(); } }), '열 수 있는 구간에서 뒷날개를 알아서 연다. 끄면 Space로 연다.'),
       R(choice(host, { label: '주행선 표시', values: ['off', 'corners', 'full'] as const, get: () => host.settings.racingLine, set: (v) => put({ racingLine: v }), show: (v) => ({ off: '끔', corners: '코너만', full: '전체' })[v] }), '트랙 위에 이상적인 길을 그린다. 붉어지면 브레이크를 밟을 때.'),
@@ -120,7 +130,7 @@ const BOARD: K[][] = [
   [['ShiftLeft', 'Shift', 2.25], ['KeyZ', 'Z'], ['KeyX', 'X'], ['KeyC', 'C'], ['KeyV', 'V'], ['KeyB', 'B'], ['KeyN', 'N'], ['KeyM', 'M'], ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['ShiftRight', 'Shift', 2.75]],
   [['ControlLeft', '', 1.25], ['MetaLeft', '', 1.25], ['AltLeft', '', 1.25], ['Space', 'Space', 6.25], ['AltRight', '', 1.25], ['MetaRight', '', 1.25], ['ContextMenu', '', 1.25], ['ControlRight', '', 1.25]],
 ];
-const SOLO_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftLeft: '배터리', ShiftRight: '배터리', KeyF: '배터리', Space: 'DRS', KeyP: '피트 요청', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '트랙 복귀', KeyQ: '기어 −', KeyE: '기어 +', KeyH: 'HUD', Escape: '일시정지', Digit1: '소프트', Digit2: '미디엄', Digit3: '하드', Digit4: '인터', Digit5: '웨트' };
+const SOLO_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftLeft: '배터리', ShiftRight: '배터리', KeyF: '배터리', Space: 'DRS', KeyP: '피트 요청', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '트랙 복귀', KeyQ: '기어 −', KeyE: '기어 +', Comma: '기어 −', Period: '기어 +', KeyH: 'HUD', Escape: '일시정지', Digit1: '소프트', Digit2: '미디엄', Digit3: '하드', Digit4: '인터', Digit5: '웨트' };
 const P1_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ShiftLeft: '배터리', KeyF: '배터리', KeyQ: '피트', KeyZ: '타이어', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '복귀' };
 const P2_USE: Record<string, string> = { ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftRight: '배터리', Slash: '배터리', Enter: '피트', Period: '타이어', KeyM: '카메라', Comma: '뒤 보기', Backspace: '복귀' };
 

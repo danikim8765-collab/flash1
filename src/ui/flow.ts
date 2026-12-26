@@ -1,5 +1,5 @@
 /** Loading, fly-by graphics, pause, results, replay bug. */
-import type { GameMode, SessionLike, Standing, WeatherMode } from '../core/types';
+import { isRace, type GameMode, type SessionLike, type Standing, type WeatherMode } from '../core/types';
 import { formatTime } from '../core/math';
 import { COMPOUNDS } from '../data/teams';
 import { circuitById } from '../track/circuits';
@@ -11,6 +11,7 @@ import { mapSvg } from './maps';
 import type { Page } from './nav';
 import { H_ALL, H_MOVE, H_OK, button, emblem, fit, goButton, hints, page, teamLogo, teamVar, tyreDot, type Hint } from './parts';
 import { seasonTyre, standingsTable } from './menus';
+import { lessonById } from '../sim/school';
 import { MEDAL_NAME, WEATHER, difficultyName, gapText, josa, skyName, rainOdds } from './text';
 
 // ───────────────────────── loading
@@ -30,10 +31,10 @@ const MODE: Record<GameMode, string> = { gp: '그랑프리', season: '시즌', t
 export class Loading {
   readonly el: HTMLElement;
   private l = lamps(5, 'load__lamps'); private label = new Txt(span('load__label')); private road: SVGPathElement | null; private p = 0;
-  constructor(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode }) {
+  constructor(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string }) {
     const d = circuitById(circuitId), name = div('load__name', d.name), map = raw(mapSvg(circuitId, { drs: false, corners: false, pad: 60 }), 'load__map');
     this.road = map.querySelector('.map__road');
-    const facts = cfg.mode === 'timetrial' ? [MODE[cfg.mode]] : [MODE[cfg.mode], `${cfg.laps}랩`, WEATHER[cfg.weather].name];
+    const facts = !isRace(cfg.mode) ? [MODE[cfg.mode], ...(cfg.lesson ? [cfg.lesson] : [])] : [MODE[cfg.mode], `${cfg.laps}랩`, WEATHER[cfg.weather].name];
     this.el = div('scr load poster--' + d.theme, map, div('load__txt', div('load__fit', name), div('load__sub', el('strong', '', d.nameKo), ...facts.map((f) => span('', f)))),
       div('load__foot', this.l, this.label.el, el('p', 'load__tip', TIPS[Math.floor(Math.random() * TIPS.length)])));
     fit(name, 9);
@@ -49,7 +50,7 @@ export class Loading {
 
 // ───────────────────────── fly-by
 export function introPage(c: Ctx, s: SessionLike): Page {
-  const d = s.track.def, cfg = s.config, w = s.weather, tt = cfg.mode === 'timetrial';
+  const d = s.track.def, cfg = s.config, w = s.weather, tt = !isRace(cfg.mode);
   const name = div('intro__name', d.name);
   const rainy = w.forecast.some((q) => q > 0.05);
   const sky = skyName(w, d.night), outlook = cfg.weather === 'dry' || (!rainy && w.wet < 0.05 && cfg.weather !== 'dynamic') ? '비 소식 없음' : w.rain > 0.05 ? `노면 ${Math.round(w.wetLine * 100)}% 젖음` : w.nextKind === 'rain' && isFinite(w.nextChange) ? (w.nextChange > 180 ? '비 예보' : '곧 비') : rainOdds(d.rainChance);
@@ -71,13 +72,14 @@ export function introPage(c: Ctx, s: SessionLike): Page {
 /** coming back from settings or controls lands on the row that led there */
 const lastRow = new WeakMap<object, number>();
 export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Page {
-  const { host } = c; let armed: HTMLElement | null = null; const at = s ? (lastRow.get(s) ?? 0) : 0;
+  const { host } = c; let armed: HTMLElement | null = null; const at = s ? (lastRow.get(s) ?? 0) : 0, alone = s?.config.mode === 'school' || s?.config.mode === 'practice';
   const rows: [string, () => void, string?][] = [
     ['계속 달리기', () => host.resume()],
     ['설정', () => { if (s) lastRow.set(s, 1); c.settings(again); }],
     ['조작법', () => { if (s) lastRow.set(s, 2); c.controls(again); }],
-    ['처음부터 다시', () => host.restart(), '정말 다시 시작할까?'],
-    ['메뉴로 나가기', () => host.quitToMenu(), '이 레이스를 포기할까?'],
+    // alone on the road there is nothing to lose, so nothing to ask
+    ['처음부터 다시', () => host.restart(), alone ? undefined : '정말 다시 시작할까?'],
+    [alone ? '스쿨로 나가기' : '메뉴로 나가기', () => host.quitToMenu(), alone ? undefined : '이 레이스를 포기할까?'],
   ];
   const list = div('main__list', ...rows.map(([k, f, ask]) => {
     const kEl = span('mrow__k', k), r = div('mrow f', span('mrow__lamp'), kEl); r.tabIndex = 0; r.setAttribute('role', 'button');
@@ -93,7 +95,8 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
     const d = s.track.def, me = s.cars.filter((q) => q.player >= 0).sort((a, b) => a.player - b.player);
     info.push(div('pause__where', d.nameKo));
     for (const car of me) {
-      const st = s.standings.find((q) => q.car === car.id)!, tt = s.config.mode === 'timetrial';
+      const st = s.standings.find((q) => q.car === car.id)!, tt = !isRace(s.config.mode);
+      if (s.config.mode === 'school') { info.push(div('pause__me', span('pause__v', lessonById(s.config.lesson).name))); continue; }
       info.push(teamVar(div('pause__me', span('stand__bar'), span('pause__code', car.driver.code), tt ? span('pause__v', formatTime(s.laps[car.id].best)) : span('pause__v', `${st.pos}위`), span('pause__s', tt ? '베스트' : `${Math.min(s.config.laps, Math.max(1, car.lap + 1))} / ${s.config.laps}랩`)), car.team.id));
     }
   }

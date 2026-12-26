@@ -4,21 +4,26 @@
  * Rules: lamps (circles) are states, slabs are values, a white slab is me.
  */
 import type { Emitter } from '../core/events';
-import type { CarState, Compound, RaceEvents, SessionLike, Standing } from '../core/types';
+import { isRace, type CarState, type Compound, type RaceEvents, type SessionLike, type Standing } from '../core/types';
 import { clamp01, formatTime, mod } from '../core/math';
 import { COMPOUNDS } from '../data/teams';
 import { CAR } from '../sim/spec';
+import { Rewind } from '../sim/rewind';
+import { LessonRun } from '../sim/school';
+import { revsOf } from '../sim/vehicle';
 import type { UIHost } from './contract';
 import { Bar, Cls, Flag, Sty, Txt, div, el, lamps, raw, replay, setLamps, span } from './dom';
 import { ICON, skyIcon, type IconName } from './icons';
 import { MiniMap } from './minimap';
 import { cap, teamLogo, teamVar } from './parts';
-import { Coach, keyOr, keysOf, padBusy, padOf } from './coach';
+import { GearLight, revLamps } from './gearlight';
+import { LessonCenter, LessonPanel, PracticePanel, lessonFigure } from './lessons';
+import { Coach, RESET_TEXT, keyOr, keysOf, padBusy, padOf } from './coach';
 import { COMPOUND_LIST, CROSS_INTER, CROSS_WET, EXACT, MEDAL_NAME, gapText, josa, kmh, signed, skyName, skyNext, treadOf, wantedTread } from './text';
 import { Tower } from './tower';
 import type { Profile } from './profile';
 
-export type HudSession = SessionLike & { events: Emitter<RaceEvents>; readonly over?: boolean };
+export type HudSession = SessionLike & { events: Emitter<RaceEvents>; readonly over?: boolean; readonly tutor?: unknown };
 export type Split = null | 'horizontal' | 'vertical';
 
 interface Note { id: string; k: 'info' | 'warn' | 'white' | 'purple' | 'yellow' | 'rain' | 'green'; t: string; sub?: string; icon?: IconName; lamps?: [number, number]; ms?: number; pr?: number }
@@ -52,7 +57,7 @@ class Cluster {
   private gear = new Txt(span('clu__gear')); private spd = new Txt(span('clu__spd')); private unit = new Txt(span('clu__unit'));
   private thr: Bar; private brk: Bar; private bat: Bar; private low: Flag; private boost: Flag; private drs: Cls; private drsT: Txt; private tow: Flag;
   private tr = el('canvas', 'clu__trace'); private g = this.tr.getContext('2d')!; private tw = 0; private th = 0;
-  constructor(private c: CarState, private host: UIHost, private trace: boolean, key: boolean) {
+  constructor(private c: CarState, private host: UIHost, private trace: boolean, key: boolean, private auto: () => boolean) {
     const thr = el('b', 'p-thr'), brk = el('b', 'p-brk'), bat = el('b'), drs = div('clu__drs'), batBox = div('clu__bat', raw(ICON.bolt, 'clu__bolt'), key ? keyOr(['Shift'], 'A') : null, span('clu__batb', bat));
     this.thr = new Bar(thr, 'Y', 40); this.brk = new Bar(brk, 'Y', 40); this.bat = new Bar(bat, 'X', 100);
     this.drsT = new Txt(drs); this.drsT.set('DRS');
@@ -61,9 +66,9 @@ class Cluster {
     this.cut = new Flag(this.rev, 'cut'); this.low = new Flag(batBox, 'low'); this.boost = new Flag(batBox, 'on'); this.drs = new Cls(drs); this.tow = new Flag(this.unit.el.parentElement!, 'tow');
   }
   update() {
-    const c = this.c, x = c.rpm / CAR.redline, n = x > 0.945 ? 5 : x > 0.91 ? 4 : x > 0.875 ? 3 : x > 0.835 ? 2 : x > 0.79 ? 1 : 0;
+    const c = this.c, hand = !this.auto(), x = hand ? revsOf(c) : c.rpm / CAR.redline, n = revLamps(x);
     if (n !== this.revN) { this.revN = n; setLamps(this.rev, n); }
-    this.cut.set(x > 0.953 && c.throttle > 0.5);
+    this.cut.set(x > (hand ? 0.985 : 0.953) && c.throttle > 0.5);
     this.gear.set(c.gear === 0 ? 'N' : String(c.gear)); this.spd.set(String(kmh(Math.abs(c.u), this.host.settings.units)));
     this.unit.set(this.host.settings.units === 'mph' ? 'mph' : 'km/h');
     this.thr.set(c.throttle); this.brk.set(c.brake); this.bat.set(c.battery); this.low.set(c.battery < 0.12); this.boost.set(c.boosting);
@@ -169,10 +174,10 @@ class Tyres {
     const head = div('pit__h', keyOr([key], 'X'), this.pitT.el, this.rejoin.el, this.next.el);
     head.addEventListener('click', () => host.requestPit(c.player, c.pit.phase !== 'requested'));
     this.pit = div('pit', head, div('pit__os', ...this.opts.map((o) => o.e), duel ? span('pit__cy', cap(c.player ? '.' : 'Z')) : null)); this.pitS = new Cls(this.pit); this.open = new Flag(this.pit, 'open');
-    const hint = s.config.mode === 'timetrial' ? null : div('tyr__key', keyOr([key], 'X'), '피트'); hint?.addEventListener('click', () => host.requestPit(c.player, true));
+    const hint = !isRace(s.config.mode) ? null : div('tyr__key', keyOr([key], 'X'), '피트'); hint?.addEventListener('click', () => host.requestPit(c.player, true));
     const top = div('tyr', wheels, this.worst.el, this.brief.el, hint, div('tyr__i', div('tyr__h', this.dot.el, this.name.el), this.age.el, this.why.el));
     this.state = new Cls(top); this.one = new Flag(top, 'one'); this.quiet = new Flag(top, 'quiet');
-    this.el = div('tyrbox', top, s.config.mode === 'timetrial' ? null : this.pit);
+    this.el = div('tyrbox', top, isRace(s.config.mode) ? this.pit : null);
   }
   update(st: Standing, now: number) {
     const c = this.c, s = this.s, w = s.weather; let worst = 0, hot = 0, cold = 0;
@@ -197,9 +202,9 @@ class Tyres {
     const ph = c.pit.phase;
     // rain on the way with slicks on, or a road that is drying under the treads: the choice is laid out before the wall makes the call
     const slick = treadOf(c.compound) === 'slick', dilemma = racing && s.phase === 'race' && left > 1 && (slick ? w.rain > 0.05 || (w.nextKind === 'rain' && w.nextChange < 45) : w.rain < 0.03 && w.wetLine < CROSS_INTER + 0.1);
-    const loud = s.config.mode !== 'timetrial' && (ph !== 'none' || dilemma || (racing && s.phase === 'race' && left > 1 && (wrong || limit)));
+    const loud = isRace(s.config.mode) && (ph !== 'none' || dilemma || (racing && s.phase === 'race' && left > 1 && (wrong || limit)));
     this.one.set(this.small || !(loud || now < this.loudT)); this.quiet.set(!short && !loud && now >= this.peek);
-    if (s.config.mode === 'timetrial') return;
+    if (!isRace(s.config.mode)) return;
     const p = c.pit.phase, asked = p === 'requested', inPit = p !== 'none' && !asked, last = left <= 1, advise = racing && s.phase === 'race' && !last && !inPit && (wrong || limit);
     this.pitS.set(inPit ? 'in' : asked ? 'asked' : advise ? 'advise' : ''); this.open.set(loud || now < this.peek);
     this.pitT.set(inPit ? '피트 레인' : asked ? '이번 랩 피트인' : last && racing ? '마지막 랩' : advise ? '피트인 추천' : '피트 요청');
@@ -214,9 +219,9 @@ const CPS = 20;
 /** Race engineer card. The whole text is laid out at once and revealed, so lines never jump. */
 class Radio {
   readonly el = div('rad'); private a = el('span'); private b = el('span', 'rad__h'); private full = ''; private t = 0; private end = 0; private n = 0; private on: Flag; private tone: Cls;
-  constructor(c: CarState) {
+  constructor(c: CarState, who = '무전') {
     teamVar(this.el, c.team.id);
-    this.el.append(div('rad__top', teamLogo(c.team, undefined, 'rad__logo'), span('rad__who', '무전'), span('rad__wave', el('i'), el('i'), el('i'), el('i'), el('i'))), el('p', 'rad__t', this.a, this.b));
+    this.el.append(div('rad__top', teamLogo(c.team, undefined, 'rad__logo'), span('rad__who', who), span('rad__wave', el('i'), el('i'), el('i'), el('i'), el('i'))), el('p', 'rad__t', this.a, this.b));
     this.on = new Flag(this.el, 'on'); this.tone = new Cls(this.el);
   }
   say(text: string, tone: string, now: number) { this.full = text; this.t = now; this.n = -1; this.end = now + Math.max(2.4, text.length / CPS + 1.5); this.tone.set('t-' + tone); this.on.set(true); this.type(0); }
@@ -235,27 +240,30 @@ const who = (c: CarState, sub: string, pos?: number, tag = '') => teamVar(div('l
 export class HudView {
   readonly el: HTMLElement;
   private car: CarState; private tower: Tower | null = null; private map: MiniMap; private clu: Cluster; private tim: Timing; private sky: Sky; private tyr: Tyres; private rad: Radio; private l3 = new LowerThird(); private l3off = new Flag(this.l3.el, 'off'); private ntc = new Notices();
-  private lights: HTMLElement; private lightL: HTMLElement; private launch = div('launch'); private big = div('fin'); private tv = false; private wrong: Flag; private hint: Flag; private ttp: TimeTrialPanel | null = null; private bigD: { t: Txt; c: Cls } | null = null; private flag: HTMLElement; private flagT: Txt; private flagOn: Flag; private stop: HTMLElement; private stopT: Txt; private stopOn: Flag; private stopS: Txt; private stopL: HTMLElement; private call = div('call');
+  private lights: HTMLElement; private lightL: HTMLElement; private launch = div('launch'); private big = div('fin'); private tv = false; private wrong: Flag; private hint: Flag; private ttp: TimeTrialPanel | PracticePanel | LessonPanel | null = null; private les: LessonCenter | null = null; private run: LessonRun | null = null; private rew: Rewind | null = null; private back: { on: Flag; t: Txt } | null = null; private light: GearLight; private handOn: Flag; private bigD: { t: Txt; c: Cls } | null = null; private flag: HTMLElement; private flagT: Txt; private flagOn: Flag; private stop: HTMLElement; private stopT: Txt; private stopOn: Flag; private stopS: Txt; private stopL: HTMLElement; private call = div('call');
   private now = 0; private clock = 0; private tick = 0; private off: (() => void)[] = []; private mode: Cls; private said = 0; private sayT = 0; private lastCall = -9; private passed: CarState | null = null; private battleT = 0; private battleAt = new Map<number, number>(); private wrongT = 0; private stuckT = 0; private st: Standing; private drsHinted = false; private coach: Coach | null = null; private padOn: Flag;
   constructor(private host: UIHost, private s: HudSession, readonly slot: number, private split: Split, profile: Profile, help = false, private pad = false) {
-    const car = (this.car = s.cars.find((c) => c.player === slot) ?? s.cars[0]), tt = s.config.mode === 'timetrial', small = split !== null;
+    const car = (this.car = s.cars.find((c) => c.player === slot) ?? s.cars[0]), tt = !isRace(s.config.mode), small = split !== null;
     this.st = s.standings.find((q) => q.car === car.id)!;
-    this.map = new MiniMap(s, car.id); this.clu = new Cluster(car, host, !small, help); const duel = s.config.mode === 'duel', keys = keysOf(duel, slot);
-    if (help) this.coach = new Coach(s, car, keys, () => host.settings.assists.autoBrake); this.tim = new Timing(s, car, tt); this.sky = new Sky(s); this.rad = new Radio(car);
+    this.map = new MiniMap(s, car.id); const duel = s.config.mode === 'duel', keys = keysOf(duel, slot);     this.run = s.tutor instanceof LessonRun ? s.tutor : null; this.rew = s.tutor instanceof Rewind ? s.tutor : null; const run = this.run, auto = () => duel || (run?.lesson.assists.autoGear ?? host.settings.assists.autoGear);
+    this.clu = new Cluster(car, host, !small, help, auto); this.light = new GearLight(car, auto);
+    if (help && !run) this.coach = new Coach(s, car, keys, () => host.settings.assists.autoBrake, !auto()); this.tim = new Timing(s, car, tt); this.sky = new Sky(s); this.rad = new Radio(car, run ? '교관' : undefined);
     const p = s.track.pit, lane = mod(p.s2 - p.s1, s.track.length), loss = lane / p.speedLimit - lane / 74 + 2.4 + 2.6;
     this.tyr = new Tyres(s, car, host, s.config.mode === 'duel', loss, small);
     if (!tt) this.tower = new Tower(s, car.id, split ? 6 : 0, () => profile.tower === 'full');
-    else this.ttp = new TimeTrialPanel(s, car, host);
+    else if (run) { this.ttp = new LessonPanel(run, () => host.lessons(), keys.reset); this.les = new LessonCenter(run, keys, auto); }
+    else this.ttp = this.rew ? new PracticePanel(s, car, keys.reset) : new TimeTrialPanel(s, car, host);
     this.lightL = el('div', 'lts__l', ...[0, 1, 2, 3, 4].map(() => span('lts__pod', el('i')))); this.lights = div('lts', this.lightL);
     this.flagT = new Txt(div('flg')); this.flag = this.flagT.el; this.flagOn = new Flag(this.flag, 'on');
     this.stopT = new Txt(span('stp__t')); this.stopS = new Txt(span('stp__s')); this.stopL = lamps(4, 'stp__l'); this.stop = teamVar(div('stp', teamLogo(car.team, undefined, 'stp__logo'), this.stopS.el, this.stopL, this.stopT.el), car.team.id); this.stopOn = new Flag(this.stop, 'on');
-    const wrong = div('wrong', raw(ICON.uturn, 'wrong__i'), span('', '반대 방향')), hint = div('hintr', keyOr(keys.reset, 'Back'), span('', '트랙으로 복귀'));
+    const wrong = div('wrong', raw(ICON.uturn, 'wrong__i'), span('', '반대 방향')), hint = div('hintr', keyOr(keys.reset, 'Back'), span('', RESET_TEXT[s.config.mode] ?? '트랙으로 복귀'));
     this.wrong = new Flag(wrong, 'on'); this.hint = new Flag(hint, 'on');
     if (tt) { const t = new Txt(span('bigd__t')); const b = div('bigd', t.el); this.bigD = { t, c: new Cls(b) }; }
-    this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
+    if (this.rew) { const t = new Txt(span('sch__t')), b = div('sch__b', t.el); this.back = { on: new Flag(b, 'on'), t }; }
+    this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (run ? ' hud--school' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
       div('hud__l', this.tower?.el ?? this.ttp!.el, this.flag, this.map.el), div('hud__rt', this.tim.el, this.sky.el, this.rad.el), div('hud__rb', this.tyr.el, this.clu.el),
-      div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.ntc.el, this.launch, this.call, wrong, hint), div('hud__b', this.coach?.brake ?? null, this.coach?.strip ?? null, this.stop, this.l3.el), this.big), car.team.id);
-    this.mode = new Cls(this.el); this.padOn = new Flag(this.el, 'pad'); this.device();
+      div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.call, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.strip ?? null, this.stop, this.l3.el), this.light.el, this.big), car.team.id);
+    this.mode = new Cls(this.el); this.handOn = new Flag(this.el, 'hand'); this.padOn = new Flag(this.el, 'pad'); this.device();
     if (!duel) { const f = () => { this.pad = false; this.padOn.set(false); }; window.addEventListener('keydown', f); this.off.push(() => window.removeEventListener('keydown', f)); }
     this.listen(); this.said = this.st.pos; this.clock = s.time;
     // filled in before the first frame, the turns below take over from there
@@ -285,10 +293,11 @@ export class HudView {
       const b = div('launch__b ' + k, e.quality === 'early' ? null : span('launch__n', e.reaction.toFixed(3)), span('launch__t', t)); this.launch.replaceChildren(b); setTimeout(() => { b.classList.add('bye'); setTimeout(() => b.remove(), 240); }, 2300);
     });
     on('sector', (e) => { if (e.car === me) this.tim.sector(e.sector, e.color); });
-    on('lap', (e) => { if (e.car !== me) return; this.tim.lapDone(e.time, !e.valid ? 'void' : e.fastest && s.time > 100 ? 'purple' : e.best ? 'green' : 'yellow', this.now); this.ttp?.lap(e.lap, e.time, e.valid, e.best); });
+    on('lap', (e) => { if (e.car !== me) return; this.tim.lapDone(e.time, !e.valid ? 'void' : e.fastest && s.time > 100 ? 'purple' : e.best ? 'green' : 'yellow', this.now); if (this.ttp && 'lap' in this.ttp) this.ttp.lap(e.lap, e.time, e.valid, e.best); });
+    on('lesson', (e) => { this.les?.event(e); if (e.phase === 'roll') this.ntc.clear(); });
     on('fastestLap', (e) => { if (this.tower) this.tower.fastest = e.car; const c = cars[e.car]; N({ id: 'fast', k: 'purple', t: e.car === me ? `내가 가장 빠른 랩을 기록` : `${c.driver.code} 가장 빠른 랩`, sub: formatTime(e.time), pr: e.car === me ? 3 : 1, ms: 3.4 }); });
     on('penalty', (e) => { if (e.car === me) N({ id: 'pen', k: 'warn', icon: 'flag', t: `${e.seconds}초 페널티`, sub: e.reason, pr: 5, ms: 4 }); });
-    on('trackLimits', (e) => { if (e.car === me) N({ id: 'lim', k: 'info', t: '트랙 이탈', sub: s.config.mode === 'timetrial' ? '이 랩은 기록되지 않는다' : e.count >= 3 ? '한 번 더 나가면 5초 페널티' : '이 랩은 기록에서 빠진다', lamps: s.config.mode === 'timetrial' ? undefined : [Math.min(4, e.count), 4], pr: 3, ms: 2.8 }); });
+    on('trackLimits', (e) => { if (e.car === me) N({ id: 'lim', k: 'info', t: '트랙 이탈', sub: !isRace(s.config.mode) ? '이 랩은 기록되지 않는다' : e.count >= 3 ? '한 번 더 나가면 5초 페널티' : '이 랩은 기록에서 빠진다', lamps: !isRace(s.config.mode) ? undefined : [Math.min(4, e.count), 4], pr: 3, ms: 2.8 }); });
     on('overtake', (e) => {
       if (e.car === me) this.passed = cars[e.passed]; else if (e.passed === me) this.passed = cars[e.car];
       else if (e.pos <= 3 && s.time > 25 && !this.l3.busy && !this.split) { const n = e.corner !== null ? s.track.corners.find((q) => q.index === e.corner) : null; this.l3.show(this.now, 4, who(cars[e.car], `${cars[e.passed].driver.code} 추월${n ? `, ${n.number}번 코너` : ''}`, e.pos)); }
@@ -332,7 +341,8 @@ export class HudView {
     const now = (this.now += ran > dt ? ran : dt), k = this.tick++, c = this.car, h = this.host.settings.hud;
     this.mode.set(h === 'full' ? '' : 'hud-' + h);
     if (h === 'off') { if (k % 6 === 0) this.ntc.update(now); return; }
-    this.clu.update(); if (k % 2 === 0) this.coach?.update();
+    this.clu.update(); this.light.update(dt); this.handOn.set(this.light.shown); this.les?.update(dt); if (k % 2 === 0) this.coach?.update();
+    if (this.back) { const w = this.rew!.wait; this.back.on.set(w > 0); if (w > 0) this.back.t.set(w > 0.45 ? '되감는 중' : '지금부터 내 차례'); }
     // everything else takes turns, so no frame carries more than one heavy part
     const f = k % 6;
     if (this.split ? k % 5 === this.slot * 2 : k % 3 === 0) { if (h === 'full') this.map.draw(); }
@@ -351,7 +361,8 @@ export class HudView {
     if (this.tick % 30 < 6) this.device();
     this.ntc.update(now); this.l3.update(now); this.l3off.set(c.pit.phase !== 'none' && c.pit.phase !== 'requested');
     this.tim.pos.set(String(st.pos)); this.tim.wide.set(st.pos > 9); this.tim.lap.set(`${Math.min(s.config.laps, Math.max(1, c.lap + 1))}/${s.config.laps}랩`);
-    if (this.bigD) { const d = s.laps[c.id].delta; this.bigD.t.set(isFinite(d) ? signed(d) : ''); this.bigD.c.set(!isFinite(d) ? 'none' : d < 0 ? 'fast' : 'slow'); }
+    if (this.bigD && this.run) { const [t, q] = lessonFigure(this.run); this.bigD.t.set(t); this.bigD.c.set(q); }
+    else if (this.bigD) { const d = s.laps[c.id].delta; this.bigD.t.set(isFinite(d) ? signed(d) : ''); this.bigD.c.set(!isFinite(d) ? 'none' : d < 0 ? 'fast' : 'slow'); }
     if (c.pit.phase === 'box') this.ntc.drop('pit', now);
     const p = c.pit.phase, inPit = p === 'lane' || p === 'box' || p === 'release' || p === 'exit';
     this.stopOn.set(inPit);
@@ -362,7 +373,7 @@ export class HudView {
     // the same conditions as RaceSession.resetCar: never offer a key that would do nothing
     const works = racing && free && s.time >= 5 && (c.speed <= 10 || c.offTrack || Math.abs(c.relYaw) >= 1);
     this.hint.set(works && (this.stuckT > 1.6 || this.wrongT > 2.5));
-    if (!racing || s.config.mode === 'timetrial') return;
+    if (!racing || !isRace(s.config.mode)) return;
     // position call-out, once the change has settled
     if (st.pos !== this.said && !inPit) { this.sayT += dt; if (this.sayT > 0.6 && now - this.lastCall > 1.6 && s.time > 3) { const up = st.pos < this.said, o = this.passed; this.callout(st.pos, up, o); this.said = st.pos; this.lastCall = now; this.sayT = 0; this.passed = null; } } else this.sayT = 0;
     if (!this.drsHinted && c.drsAllowed && !c.drsOpen && !this.split) { this.drsHinted = true; this.ntc.push({ id: 'drs', k: 'green', t: 'DRS 사용 가능', sub: this.host.settings.assists.autoDrs ? '뒷날개가 자동으로 열린다' : `${this.pad ? 'RB를' : 'Space를'} 누르면 뒷날개가 열린다`, ms: 2.6 }, now); }

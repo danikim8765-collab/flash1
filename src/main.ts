@@ -1,5 +1,6 @@
 import { Game } from './game/game';
 import { defaultPlayer } from './sim/setup';
+import type { LessonId } from './sim/school';
 import type { Compound, WeatherMode } from './core/types';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -22,6 +23,6 @@ else {
     const mode = q.get('auto') as any, duel = mode === 'duel';
     const p = [0, 1].slice(0, duel ? 2 : 1).map((i) => ({ ...defaultPlayer(i), compound: (q.get('tyre') as Compound) ?? 'S' }));
     game.bot = +(q.get('bot') ?? 0);
-    game.startRace({ mode, circuitId: q.get('c') ?? 'marea', laps: +(q.get('laps') ?? 3), difficulty: +(q.get('d') ?? 1) as any, weather: (q.get('w') as WeatherMode) ?? 'dry', grid: +(q.get('grid') ?? 10), cars: +(q.get('cars') ?? 20), players: p });
+    game.startRace({ mode, circuitId: q.get('c') ?? 'marea', laps: +(q.get('laps') ?? 3), difficulty: +(q.get('d') ?? 1) as any, weather: (q.get('w') as WeatherMode) ?? 'dry', grid: +(q.get('grid') ?? 10), cars: +(q.get('cars') ?? 20), players: p, lesson: (q.get('l') as LessonId) ?? undefined });
   }
 }

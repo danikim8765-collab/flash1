@@ -55,7 +55,7 @@ export const STUDENTS: Record<string, Student> = {
   expert: { lag: 0.05, sharp: true, pace: 0.93, shift: 0.03, spread: 0.03 },
   practised: { lag: 0.12, pace: 0.93, shift: 0.05, spread: 0.05 }, learner: { lag: 0.18, pace: 0.84, shift: 0.12, spread: 0.12 }, first: { lag: 0.24, pace: 0.7, shift: 0.25, spread: 0.25 },
 };
-if (process.argv[1]?.endsWith('school.ts')) for (const l of LESSONS) {
+if (typeof process !== 'undefined' && process.argv[1]?.endsWith('school.ts')) for (const l of LESSONS) {
   if (process.argv[2] && process.argv[2] !== l.id) continue;
   const run = lessonSession(l.id), r = run.coach.trace;
   console.log(`\n■ ${l.name}: instructor ${r.time.toFixed(2)}s from ${(run.coach.u0 * 3.6).toFixed(0)}km/h, brake ${run.brakeP} (corner in ${run.w.in.toFixed(0)} apex ${run.w.apex.toFixed(0)} span ${run.w.span.toFixed(0)}), gas ${run.gasP}, end ${(r.u[r.last] * 3.6).toFixed(0)}km/h gear ${r.gear[r.last]}`);

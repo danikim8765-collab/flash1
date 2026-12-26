@@ -1,6 +1,6 @@
 /** First-race help: which keys drive, when to go, when to brake. It disappears for good once a race has been finished. */
 import { compoundGrip } from '../sim/tyres';
-import type { CarState, SessionLike } from '../core/types';
+import { isRace, type CarState, type GameMode, type SessionLike } from '../core/types';
 import { clamp01 } from '../core/math';
 import { Flag, div, span } from './dom';
 import { cap } from './parts';
@@ -9,6 +9,8 @@ import { cap } from './parts';
 export const keyOr = (keys: string[], pad: string) => span('ko', span('ko__k', ...keys.map((k) => cap(k, k.length > 1))), span('ko__p', span('padk' + (pad.length > 2 ? ' padk--start' : ''), pad)));
 
 export interface KeySet { thr: string[]; brk: string[]; steer: string[]; boost: string[]; pit: string[]; reset: string[] }
+/** the reset key does something else when driving alone */
+export const RESET_TEXT: Partial<Record<GameMode, string>> = { practice: '코너 앞으로', school: '처음부터 다시' };
 export const keysOf = (duel: boolean, slot: number): KeySet =>
   !duel ? { thr: ['↑', 'W'], brk: ['↓', 'S'], steer: ['←', '→'], boost: ['Shift'], pit: ['P'], reset: ['R'] }
     : slot === 0 ? { thr: ['W'], brk: ['S'], steer: ['A', 'D'], boost: ['왼쪽 Shift'], pit: ['Q'], reset: ['R'] }
@@ -28,17 +30,17 @@ export class Coach {
   readonly strip: HTMLElement;
   readonly brake: HTMLElement;
   private goOn: Flag; private stripOn: Flag; private brakeOn: Flag; private knows = false; private shown = 0;
-  constructor(private s: SessionLike, private c: CarState, k: KeySet, private auto: () => boolean) {
-    const tt = s.config.mode === 'timetrial', item = (keys: string[], pad: string, t: string) => span('keys__i', keyOr(keys, pad), t);
+  constructor(private s: SessionLike, private c: CarState, k: KeySet, private auto: () => boolean, hand = false) {
+    const tt = !isRace(s.config.mode), item = (keys: string[], pad: string, t: string) => span('keys__i', keyOr(keys, pad), t);
     this.go = div('go1', '불이 모두 꺼지면', keyOr(k.thr.slice(0, 1), 'RT'));
-    this.strip = div('keys', item(k.thr, 'RT', '가속'), item(k.brk, 'LT', '브레이크'), item(k.steer, '왼쪽 스틱', '조향'), item(k.boost, 'A', '배터리'), tt ? null : item(k.pit, 'X', '피트'));
+    this.strip = div('keys', item(k.thr, 'RT', '가속'), item(k.brk, 'LT', '브레이크'), item(k.steer, '왼쪽 스틱', '조향'), item(k.boost, 'A', '배터리'), hand ? span('keys__i', keyOr(['E'], 'RB'), keyOr(['Q'], 'LB'), '기어') : null, tt ? null : item(k.pit, 'X', '피트'));
     this.brake = div('brk1', '지금', keyOr(k.brk.slice(0, 1), 'LT'), '브레이크');
     this.goOn = new Flag(this.go, 'on'); this.stripOn = new Flag(this.strip, 'on'); this.brakeOn = new Flag(this.brake, 'on');
   }
   /** every other frame: a brake cue that comes late is worse than none */
   update() {
     const { s, c } = this, wait = s.phase === 'grid' || s.phase === 'lights', race = s.phase === 'race' && !c.finished && !c.retired;
-    this.goOn.set(wait && s.config.mode !== 'timetrial'); this.stripOn.set(wait || (race && s.time < 9));
+    this.goOn.set(wait && isRace(s.config.mode)); this.stripOn.set(wait || (race && s.time < 9));
     // whoever has braked at speed has found the key
     if (race && c.u > 30 && c.brake > 0.1) this.knows = true;
     const driving = race && (c.pit.phase === 'none' || c.pit.phase === 'requested');

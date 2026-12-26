@@ -6,7 +6,7 @@ export type Action = 'pit' | 'camera' | 'reset' | 'pause' | 'hud' | 'nextTyre' |
 export interface ActionEvent { slot: number; action: Action; compound?: Compound }
 
 interface Bind { up: string[]; down: string[]; left: string[]; right: string[]; boost: string[]; drs: string[]; look: string[]; gearUp: string[]; gearDown: string[] }
-const SOLO: Bind = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], boost: ['ShiftLeft', 'ShiftRight', 'KeyF'], drs: ['Space'], look: ['KeyV'], gearUp: ['KeyE'], gearDown: ['KeyQ'] };
+const SOLO: Bind = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], boost: ['ShiftLeft', 'ShiftRight', 'KeyF'], drs: ['Space'], look: ['KeyV'], gearUp: ['KeyE', 'Period'], gearDown: ['KeyQ', 'Comma'] };
 const P1: Bind = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], boost: ['ShiftLeft', 'KeyF'], drs: ['Space'], look: ['KeyV'], gearUp: [], gearDown: [] };
 const P2: Bind = { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], boost: ['ShiftRight', 'Slash'], drs: ['Quote'], look: ['Comma'], gearUp: [], gearDown: [] };
 

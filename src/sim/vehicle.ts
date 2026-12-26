@@ -456,6 +456,8 @@ export class Vehicle {
 
 const sqr = (v: number) => v * v;
 /** below the power band an engine in too high a gear just groans; the automatic never lets it get there */
+/** revs in the gear that is in, 1 = redline; wheelspin does not count. What the shift lamps of a manual driver show */
+export const revsOf = (c: CarState) => c.u / GEAR_TOP[Math.max(1, c.gear)];
 const lug = (rpm: number) => lerp(0.4, 1, smoothstep(0.36, 0.76, rpm / CAR.redline));
 function powerCurve(rpm: number) {
   const x = rpm / CAR.redline;

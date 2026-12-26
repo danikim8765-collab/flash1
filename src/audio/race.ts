@@ -51,6 +51,12 @@ export class RaceAudio {
     on('trackLimits', (e) => { if (this.human(e.car)) S.play('warn', ui, { gain: 0.42 }); });
     on('penalty', (e) => { if (this.human(e.car)) S.play('warn', ui, { gain: 0.62, keep: true }); });
     on('pitRequest', (e) => { if (this.human(e.car)) S.play('info', ui, { gain: e.on ? 0.4 : 0.26, rate: e.on ? 1 : 0.75 }); });
+    on('lesson', (e) => {
+      if (e.phase === 'count') S.play('light', ui, { gain: 0.7, keep: true });
+      else if (e.phase === 'drive') S.play('light', ui, { gain: 0.9, rate: 1.5, keep: true });
+      else if (e.phase === 'done') S.play(e.medal === 'gold' ? 'purple' : e.medal ? 'good' : 'info', ui, { gain: 0.55, keep: true });
+    });
+    on('gate', (e) => S.play(e.ok ? 'good' : 'warn', ui, { gain: 0.34 }));
     on('finalLap', () => { S.play('st:final', ui, { gain: 0.62, keep: true }); this.excite = Math.min(1.1, this.excite + 0.4); });
     on('finish', (e) => {
       this.excite = Math.min(1.3, this.excite + (e.pos === 1 ? 0.9 : 0.12));
