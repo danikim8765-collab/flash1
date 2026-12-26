@@ -6,6 +6,10 @@ import type { DriverDef } from '../../data/teams';
 export interface Level {
   /** share of the available grip a perfect driver uses */
   grip: number;
+  /** nobody uses more than this share, however good the day: beyond it lies the gravel */
+  max: number;
+  /** how far apart the quickest and slowest drivers are (1 = full traits) */
+  spread: number;
   /** how far the throttle opens on straights */
   power: number;
   /** scales willingness to attack and defend */
@@ -18,10 +22,10 @@ export interface Level {
   boost: number;
 }
 export const LEVELS: Record<Difficulty, Level> = {
-  0: { grip: 0.8, power: 0.93, craft: 0.55, errors: 1.35, react: 0.16, boost: 0.25 },
-  1: { grip: 0.885, power: 0.97, craft: 0.8, errors: 1.1, react: 0.07, boost: 0.55 },
-  2: { grip: 0.945, power: 1, craft: 1, errors: 0.9, react: 0.02, boost: 0.85 },
-  3: { grip: 0.985, power: 1, craft: 1.12, errors: 0.7, react: 0, boost: 1 },
+  0: { grip: 0.8, max: 0.9, spread: 1, power: 0.93, craft: 0.55, errors: 1.35, react: 0.16, boost: 0.25 },
+  1: { grip: 0.885, max: 0.96, spread: 1, power: 0.97, craft: 0.8, errors: 1.1, react: 0.07, boost: 0.55 },
+  2: { grip: 0.957, max: 0.98, spread: 0.75, power: 1, craft: 1, errors: 0.9, react: 0.02, boost: 0.85 },
+  3: { grip: 0.985, max: 0.99, spread: 0.5, power: 1, craft: 1.12, errors: 0.7, react: 0, boost: 1 },
 };
 
 /** A driver's traits turned into numbers the race-craft code can use, plus the form of the day. */
@@ -57,7 +61,7 @@ export function makeStyle(def: DriverDef, level: Level, rng: Rng): Style {
   const attack = clamp(t.attack * craft, 0, 1.1), defence = clamp(t.defence * (0.6 + 0.4 * craft), 0, 1.1);
   const form = rng.gauss() * 0.021; // grip share; ±1 sigma is about ±0.9 % of a lap
   return {
-    pace: 1 + (t.pace - 0.91) * 0.65 + form,
+    pace: Math.min(level.max / level.grip, 1 + ((t.pace - 0.91) * 0.65 + form) * level.spread),
     lateBrake: lerp(0.5, 12, Math.pow(attack, 1.6)),
     dive: lerp(0.2, 3.9, attack),
     shut: lerp(5.6, 2.5, defence * defence),

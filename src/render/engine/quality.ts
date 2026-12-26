@@ -65,10 +65,24 @@ export function guessTier(gpu: string, pixels: number, memoryGb: number | undefi
   return TIERS[level];
 }
 
+/** Highest tier this machine has proved able to hold in auto mode. The guess from the GPU name is only a first guess. */
+const CAP_KEY = 'flash1.autoCap';
+let cap: QualityTier | null | undefined;
+export function autoCap(): QualityTier | null {
+  if (cap === undefined) { cap = null; try { const v = localStorage.getItem(CAP_KEY) as QualityTier | null; if (v && TIERS.includes(v)) cap = v; } catch { /* storage blocked */ } }
+  return cap;
+}
+export function setAutoCap(t: QualityTier | null): void { cap = t; try { if (t) localStorage.setItem(CAP_KEY, t); else localStorage.removeItem(CAP_KEY); } catch { /* fine */ } }
+export const tierBelow = (t: QualityTier): QualityTier | null => TIERS[TIERS.indexOf(t) - 1] ?? null;
+
 export function resolveTier(s: Settings, gl: WebGL2RenderingContext): QualityTier {
   const forced = urlTier();
   if (forced) return forced;
   if (s.quality !== 'auto') return s.quality;
+  const g = guess(gl), c = autoCap();
+  return c && TIERS.indexOf(c) < TIERS.indexOf(g) ? c : g;
+}
+function guess(gl: WebGL2RenderingContext): QualityTier {
   const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
   const px = typeof screen === 'undefined' ? 1920 * 1080 : screen.width * screen.height * dpr * dpr;
   return guessTier(gpuName(gl), px, (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
@@ -92,13 +106,17 @@ export class ResolutionGovernor {
   /** frame time and scale before the first step down, to notice when fewer pixels do not help */
   private p0 = 0;
   private s0 = 1;
+  /** frame time (ms) of the last full window, and how many windows were judged */
+  p = 0; windows = 0;
+  /** true once the smallest picture still misses the target clearly: a lower tier is the only thing left */
+  struggling = false;
   constructor(public max: number, public target: number, public min = 0.55) { this.scale = max; }
 
   configure(max: number, target: number, enabled: boolean): void {
     this.max = max; this.target = target;
     this.min = enabled ? Math.min(0.55, max) : max;
     this.scale = enabled ? Math.min(this.scale, max) : max;
-    this.ceiling = max; this.n = 0; this.cool = 1; this.p0 = 0; this.hold = 20;
+    this.ceiling = max; this.n = 0; this.cool = 1; this.p0 = 0; this.hold = 20; this.struggling = false; this.windows = 0;
   }
   /** ms = time between two animation frames */
   push(ms: number): void {
@@ -113,9 +131,12 @@ export class ResolutionGovernor {
     this.sorted.sort();
     const p = this.sorted[Math.floor(this.sorted.length * 0.6)];
     const budget = 1000 / this.target;
+    this.p = p; this.windows++;
     if (this.cool > 0) return;
+    if (p < budget * 1.08) this.struggling = false;
     if (p > budget * 1.12) {
       if (this.scale <= this.min + 1e-3) {
+        if (p > budget * 1.25) this.struggling = true;
         // at the floor and no faster than at the start: the CPU is the bottleneck, so give the sharpness back
         if (this.p0 > 0 && p > this.p0 * 0.93 && this.s0 > this.scale) { this.scale = this.s0; this.ceiling = this.max; this.cool = this.hold; this.hold = 160; }
         this.p0 = 0;

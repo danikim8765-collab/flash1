@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { QualityTier, Settings } from '../../core/types';
 import type { Track } from '../../track/track';
 import { Post, type ViewTarget } from './post';
-import { gpuName, ResolutionGovernor, resolveTier, TIER_PARAMS, type TierParams } from './quality';
+import { autoCap, gpuName, ResolutionGovernor, resolveTier, setAutoCap, tierBelow, TIER_PARAMS, urlTier, type TierParams } from './quality';
 import './shared';
 import { World } from './world';
 
@@ -256,8 +256,34 @@ export class Engine {
     r.autoClear = auto;
   }
 
+  // ───────────── automatic quality: when even the smallest picture is too slow, take the next tier down
+  /** a step down that is being judged: did it help? */
+  private trial: { was: QualityTier | null; p: number } | null = null;
+  private undo: { was: QualityTier | null } | null = null;
+  private settled = false;
+  /** auto mode only: this machine cannot hold the current tier */
+  get struggling(): boolean { return this.gov.struggling && !this.settled && !this.trial && this.settings.quality === 'auto' && !urlTier() && this.params.tier !== 'low'; }
+  /** struggling below 30 frames a second: worth one hitch in the middle of a race */
+  get crawling(): boolean { return this.struggling && this.gov.p > 36; }
+  /** One tier down, remembered for the next visit. Recompiles shaders, so call it where a hitch does not hurt. */
+  lowerTier(): boolean {
+    const next = tierBelow(this.params.tier); if (!next) return false;
+    this.trial = { was: autoCap(), p: this.gov.p };
+    setAutoCap(next); this.applySettings(this.settings);
+    return true;
+  }
+  /** Give the picture back if the last step down changed nothing (a browser capped at 30 fps, say). Call between races. */
+  settle(): boolean {
+    if (!this.undo) return false;
+    setAutoCap(this.undo.was); this.undo = null; this.settled = true; this.applySettings(this.settings);
+    return true;
+  }
+  /** forget what was learned, e.g. when the player picks "auto" again */
+  resetAuto(): void { setAutoCap(null); this.trial = this.undo = null; this.settled = false; }
+
   private governor(ms: number): void {
     this.gov.push(ms);
+    if (this.trial && this.gov.windows >= 5) { if (this.gov.p > this.trial.p * 0.95) this.undo = { was: this.trial.was }; this.trial = null; }
     if (this.post) return;
     // the direct path can only change the canvas itself: few, coarse steps
     const want = this.gov.scale / this.gov.max, step = want > 0.93 ? 1 : want > 0.8 ? 0.86 : want > 0.68 ? 0.74 : 0.62;

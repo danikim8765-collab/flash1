@@ -100,6 +100,7 @@ export class Game implements UIHost {
 
   // ───────────────────────── UIHost
   updateSettings(patch: Partial<Settings>) {
+    if (patch.quality) this.engine.resetAuto();
     Object.assign(this.settings, patch);
     if (patch.assists) this.settings.assists = { ...this.settings.assists, ...patch.assists };
     save('settings', this.settings);
@@ -169,6 +170,7 @@ export class Game implements UIHost {
     await nextFrame(); await nextFrame();
     const stale = () => token !== this.token;
     try {
+      this.engine.settle();
       const key = req.circuitId + this.engine.tier;
       if (this.worldKey !== key) {
         this.scenery?.dispose(); this.scenery = null; this.world = null; this.worldKey = '';
@@ -329,8 +331,15 @@ export class Game implements UIHost {
     this.smoothDt = Math.abs(raw - this.smoothDt) < 0.004 ? damp(this.smoothDt, raw, 12, raw) : raw;
     this.tick(Math.min(this.smoothDt, 0.1) * this.timeScale);
   }
+  /** auto quality: steps the tier down when resolution alone cannot save the frame rate; in a race only if it is really bad */
+  private tuneT = 0;
+  private tuneQuality(dt: number) {
+    this.tuneT += dt; if (this.tuneT < 0.5) return; this.tuneT = 0;
+    const e = this.engine; if (!e.struggling || !(this.state === 'race' || this.state === 'after' ? e.crawling : this.state !== 'loading')) return;
+    if (e.lowerTier()) { this.fx?.setTier(e.tier); this.ui.toast('더 부드럽게 달리도록 화질을 한 단계 낮췄어요. 설정에서 바꿀 수 있어요.'); }
+  }
   tick(dt: number) {
-    this.clock += dt;
+    this.clock += dt; this.tuneQuality(dt);
     const s = this.session, st = this.state;
     if (st === 'menu' || st === 'loading' || !s || !this.world) {
       this.input.poll(dt, this.speeds);

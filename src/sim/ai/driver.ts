@@ -442,8 +442,9 @@ export class RaceDriver implements AiDriver {
         // (every margin here is bounded: ten cars each a little slower than the next would add up to a traffic jam)
         const m0 = 0.9 + (early ? 1.5 * clamp01(u / 45) : 0) + 0.035 * u * (human ? 1.25 : 1) * lerp(0.35, 0.95, load);
         // both cars can brake equally hard, so in a braking zone the gap may shrink with the speed: no artificial distance there
-        const stopping = o.ax < -9, vo = Math.max(0, o.u + Math.min(0, o.ax) * 0.1), room = gb - m0;
-        const v = room > 0 ? Math.sqrt(vo * vo + 2 * (slow ? 24 : stopping ? lerp(early ? 18 : 32, 16, load * load) : 12) * room) : vo + Math.max(room * 1.2, gb < 0.25 ? -3 : -1.2);
+        // flat out on a straight the tow may pull me right up to their gearbox: that is what the slingshot is made of
+        const run = load < 0.3 && toBrake > u, stopping = o.ax < -9, vo = Math.max(0, o.u + Math.min(0, o.ax) * 0.1), room = gb - m0;
+        const v = room > 0 ? Math.sqrt(vo * vo + 2 * (slow ? 24 : stopping ? lerp(early ? 18 : 32, 16, load * load) : early ? 12 : run ? 42 : 18) * room) : vo + Math.max(room * 1.2, gb < 0.25 ? -3 : -1.2);
         cap = Math.min(cap, Math.max(v, 0));
         if (gb < 3) close = Math.min(close, gb);
       }
