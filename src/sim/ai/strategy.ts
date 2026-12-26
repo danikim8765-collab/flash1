@@ -110,8 +110,9 @@ export class PitWall {
     if (w > 0.1) return idealCompound(w + (r.chance(0.15) ? 0.1 : 0), 'M');
     // aggressive starters take softs, tyre whisperers stretch a harder one
     const mean = 0.42 + (t.attack - 0.7) * 0.7 + (t.start - 0.75) * 0.5 - (t.tyreCare - 0.68) * 0.7;
-    const q = r.next() + 0.0;
-    if (q < clamp(mean, 0.12, 0.8)) return 'S';
+    // good teams do the sums: in a sprint without a stop, softs that are finished before the flag are a gamble few take
+    const worn = this.math.wearPerLap('S', w) * this.rate * s.config.laps, sums = s.config.difficulty >= 2 && s.config.laps <= 8 ? 1 - 0.75 * smoothstep(0.7, 1, worn) : 1;
+    if (r.next() < clamp(mean, 0.12, 0.8) * sums) return 'S';
     return r.chance(clamp(0.06 + (t.tyreCare - 0.6) * 0.45, 0.04, 0.25)) ? 'H' : 'M';
   }
 
