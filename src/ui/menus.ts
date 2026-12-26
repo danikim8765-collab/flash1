@@ -11,6 +11,7 @@ import { climb, mapOf, mapSvg, profileSvg } from './maps';
 import type { Focusable, Page } from './nav';
 import { H_ADJ, H_ALL, H_BACK, H_MOVE, H_OK, brand, button, cap, choice, emblem, field, fit, goButton, hints, meter, page, teamLogo, teamVar, toggle, tyreDot, type Row } from './parts';
 import { LAPS } from './profile';
+import { PRESET, presetOf } from './settings';
 import { COMPOUND_LIST, COMPOUND_NOTE, DIFFICULTY, MEDAL_NAME, WEATHER, WEATHER_MODES, difficultyName, gapText, rainOdds } from './text';
 
 const DIFFS = [0, 1, 2, 3] as const;
@@ -26,7 +27,7 @@ export function titlePage(c: Ctx): Page {
     div('title__press', c.touchOnly
       ? span('title__touch', '이 게임은 키보드나 게임패드로 달려요. 노트북에서 열어 주세요.')
       : span('title__key', '아무 키나 누르면 시작')));
-  const go = () => { c.host.uiSound('start'); c.main(); };
+  const go = () => { c.host.uiSound('start'); if (c.profile.asked) c.main(); else c.open(firstPage(c)); };
   e.addEventListener('click', go);
   let t: number[] = [];
   if (quick) setLamps(l, 5);
@@ -41,6 +42,27 @@ export function titlePage(c: Ctx): Page {
     key: (k) => { if (k.repeat || ['Tab', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'CapsLock'].includes(k.code)) return false; go(); return true; },
     back: go, leave: () => t.forEach(clearTimeout),
   };
+}
+
+// ───────────────────────── first launch: one question, so nobody meets the first corner unprepared
+function firstPage(c: Ctx): Page {
+  const { host, profile: p } = c, me = p.players[0];
+  const opts: [string, string, string][] = [
+    ['편하게', '코너 앞에서 차가 알아서 속도를 줄인다. 상대도 여유 있게 달린다.', '추천'],
+    ['보통', '브레이크는 직접 밟는다. 미끄러짐은 차가 잡아 준다.', ''],
+  ];
+  const rows = opts.map(([k, n, tag], i) => {
+    const r = div('ask1 f', div('ask1__h', span('ask1__k', k), tag ? span('ask1__tag', tag) : null), span('ask1__n', n), lamps(5, 'btn__l'));
+    r.tabIndex = 0; r.setAttribute('role', 'button'); r.setAttribute('aria-label', `${k}. ${n}`);
+    r.addEventListener('click', () => {
+      host.updateSettings({ assists: { ...PRESET[i].a }, difficulty: i as 0 | 1 });
+      p.asked = true; c.save(); host.uiSound('select'); c.main();
+    });
+    return r;
+  });
+  const e = page('first', null, [H_MOVE, H_OK], brand('main__brand'), div('first__l', el('h1', 'first__q', '어떻게 달릴까?'), ...rows, el('p', 'first__n', '언제든 설정에서 바꿀 수 있다.')));
+  host.showCar(me.teamId, me.seat);
+  return { id: 'first', el: e, first: () => rows[0] };
 }
 
 // ───────────────────────── main menu: a timing tower with live values in the gap column
@@ -125,6 +147,7 @@ export function gpPage(c: Ctx, focusTeam = false): Page {
     N(choice(host, { label: '서킷', values: CIRCUITS.map((q) => q.id), wrap: true, get: () => p.circuit, set: (v) => { p.circuit = v; poster.show(v); again(); }, show: (v) => circuitById(v).nameKo }), () => circuitById(p.circuit).character.split(' · ').join(', ') + '에서 차이가 난다.'),
     N(choice(host, { label: '랩', values: LAPS, get: () => p.laps, set: (v) => { p.laps = v; again(); }, show: (v) => `${v}랩` }), () => `약 ${minutes(p.circuit, p.laps)}분. 랩이 적으면 타이어도 그만큼 빨리 닳는다. 짧은 레이스에도 피트 고민은 있다.`),
     N(choice(host, { label: '난이도', values: DIFFS, get: () => host.settings.difficulty, set: (v) => { host.updateSettings({ difficulty: v }); again(); }, show: (v) => difficultyName(v) }), () => DIFFICULTY[host.settings.difficulty].note),
+    N(choice(host, { label: '조작 보조', values: presetOf(host.settings.assists) < 0 ? [0, 1, 2, 3, -1] : [0, 1, 2, 3], get: () => presetOf(host.settings.assists), set: (v) => { if (v >= 0) host.updateSettings({ assists: { ...PRESET[v].a } }); again(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name) }), () => PRESET[presetOf(host.settings.assists)]?.note ?? '설정에서 하나씩 맞춘 상태.'),
     N(choice(host, { label: '날씨', values: WEATHER_MODES, get: () => p.weather, set: (v: WeatherMode) => { p.weather = v; again(); }, show: (v) => WEATHER[v].name }), () => WEATHER[p.weather].note),
     N(choice(host, { label: '출발 순위', values: [0, 1, 5, 10, 15, 20], get: () => p.grid, set: (v) => { p.grid = v; again(); }, show: (v) => (v === 0 ? '중위권 무작위' : v === 1 ? '폴 포지션' : v === 20 ? '맨 뒤' : `${v}번째`) }), () => (p.grid === 1 ? '앞에 아무도 없다. 1번 코너까지 지키는 게 일이다.' : p.grid === 20 ? '스무 번째에서 시작한다. 추월할 차가 열아홉 대.' : '앞뒤로 차가 꽉 찬 자리에서 출발한다.')),
     N(tyreRow(c, me, again), () => `${COMPOUND_NOTE[me.compound]}. 레이스 중에는 숫자 키로 다음 타이어를 고른다.`),
@@ -139,8 +162,7 @@ const player = (c: Ctx, slot: 0 | 1): PlayerConfig => {
   return { ...q, name: q.name || (slot ? '플레이어 2' : '플레이어'), code: (q.code || (slot ? 'PL2' : 'YOU')).padEnd(3, 'X'), assists: { ...c.host.settings.assists } };
 };
 /** in a duel an unnamed driver is simply P1 or P2, on both halves and in the result */
-const unnamed = (slot: 0 | 1) => defaultPlayer(slot);
-const duelTag = (q: PlayerConfig, slot: 0 | 1, k: 'name' | 'code') => (!q[k] || q[k] === unnamed(slot)[k] ? `P${slot + 1}` : q[k]);
+const duelTag = (q: PlayerConfig, slot: 0 | 1, k: 'name' | 'code') => (!q[k] || q[k] === defaultPlayer(slot)[k] ? `P${slot + 1}` : q[k]);
 const duelist = (c: Ctx, slot: 0 | 1): PlayerConfig => { const q = c.profile.players[slot]; return { ...player(c, slot), name: duelTag(q, slot, 'name'), code: duelTag(q, slot, 'code') }; };
 function tyreRow(c: Ctx, me: { compound: Compound }, again: () => void): Row {
   return choice(c.host, { label: '시작 타이어', values: COMPOUND_LIST, get: () => me.compound, set: (v: Compound) => { me.compound = v; again(); }, show: (v) => span('tyrev', tyreDot(v), { S: '소프트', M: '미디엄', H: '하드', I: '인터', W: '웨트' }[v]), aria: (v) => v, marks: false });
@@ -262,7 +284,11 @@ export function duelPage(c: Ctx, focus = -1): Page {
     N(choice(host, { label: '화면 분할', values: SPLIT, get: () => host.settings.splitDir, set: (v) => { host.updateSettings({ splitDir: v }); again(); }, show: (v) => (v === 'horizontal' ? '위아래' : '좌우') }), () => (host.settings.splitDir === 'horizontal' ? 'P1이 위, P2가 아래. 좌우 시야가 넓다.' : 'P1이 왼쪽, P2가 오른쪽. 앉은 자리와 맞는다.')),
   ], notes);
   drawMap(); host.showCar(null, 0);
-  const e = page('duel', '2인 대결', [H_MOVE, H_ADJ, H_OK, H_BACK], side(0), div('duel__mid', map, list.el, start, list.note), side(1));
+  const l = side(0), r = side(1), top = (q: HTMLElement) => q.querySelector<HTMLElement>('.opt');
+  (start as Focusable).go = { left: () => top(l), right: () => top(r) };
+  for (const q of [l, r]) q.querySelectorAll<Focusable>('.fld__i').forEach((i) => { i.go = { down: () => start }; });
+  start.addEventListener('focus', () => { list.note.textContent = '← P1 설정, → P2 설정'; });
+  const e = page('duel', '2인 대결', [H_MOVE, [['←', '→'], '✛', '바꾸기, P1·P2 칸 이동'], H_OK, H_BACK], l, div('duel__mid', map, list.el, start, list.note), r);
   void focus;
   return { id: 'duel', el: e, first: () => start, back: () => c.main(), start: () => start.click() };
 }

@@ -13,6 +13,7 @@ import { Bar, Cls, Flag, Sty, Txt, div, el, lamps, raw, replay, setLamps, span }
 import { ICON, skyIcon, type IconName } from './icons';
 import { MiniMap } from './minimap';
 import { cap, teamLogo, teamVar } from './parts';
+import { Coach, keyOr, keysOf, padBusy, padOf } from './coach';
 import { COMPOUND_LIST, CROSS_INTER, CROSS_WET, EXACT, MEDAL_NAME, gapText, josa, kmh, signed, skyName, skyNext, treadOf, wantedTread } from './text';
 import { Tower } from './tower';
 import type { Profile } from './profile';
@@ -30,7 +31,7 @@ class Notices {
     if (this.cur && (this.cur.id === n.id || (n.pr ?? 1) > (this.cur.pr ?? 1))) { this.show(n, now); return; }
     this.q.push({ ...n, born: now }); if (this.q.length > 3) this.q.sort((a, b) => (b.pr ?? 1) - (a.pr ?? 1)).pop();
   }
-  clear() { this.q = []; this.box?.remove(); this.box = null; this.cur = null; }
+  clear() { this.q = []; this.box?.remove(); this.box = null; this.cur = null; this.until = 0; }
   drop(id: string, now: number) { this.q = this.q.filter((x) => x.id !== id); if (this.cur?.id === id) this.until = now; }
   private show(n: Note, now: number) {
     this.cur = n; this.until = now + (n.ms ?? 2.8);
@@ -51,8 +52,8 @@ class Cluster {
   private gear = new Txt(span('clu__gear')); private spd = new Txt(span('clu__spd')); private unit = new Txt(span('clu__unit'));
   private thr: Bar; private brk: Bar; private bat: Bar; private low: Flag; private boost: Flag; private drs: Cls; private drsT: Txt; private tow: Flag;
   private tr = el('canvas', 'clu__trace'); private g = this.tr.getContext('2d')!; private tw = 0; private th = 0;
-  constructor(private c: CarState, private host: UIHost, private trace: boolean) {
-    const thr = el('b', 'p-thr'), brk = el('b', 'p-brk'), bat = el('b'), drs = div('clu__drs'), batBox = div('clu__bat', raw(ICON.bolt, 'clu__bolt'), span('clu__batb', bat));
+  constructor(private c: CarState, private host: UIHost, private trace: boolean, key: boolean) {
+    const thr = el('b', 'p-thr'), brk = el('b', 'p-brk'), bat = el('b'), drs = div('clu__drs'), batBox = div('clu__bat', raw(ICON.bolt, 'clu__bolt'), key ? keyOr(['Shift'], 'A') : null, span('clu__batb', bat));
     this.thr = new Bar(thr, 'Y', 40); this.brk = new Bar(brk, 'Y', 40); this.bat = new Bar(bat, 'X', 100);
     this.drsT = new Txt(drs); this.drsT.set('DRS');
     const tow = span('clu__tow', '슬립스트림');
@@ -165,10 +166,10 @@ class Tyres {
     });
     const key = duel ? (c.player ? 'Enter' : 'Q') : 'P';
     this.nextC = new Sty(this.next.el, '--c');
-    const head = div('pit__h', cap(key, key.length > 1), this.pitT.el, this.rejoin.el, this.next.el);
+    const head = div('pit__h', keyOr([key], 'X'), this.pitT.el, this.rejoin.el, this.next.el);
     head.addEventListener('click', () => host.requestPit(c.player, c.pit.phase !== 'requested'));
     this.pit = div('pit', head, div('pit__os', ...this.opts.map((o) => o.e), duel ? span('pit__cy', cap(c.player ? '.' : 'Z')) : null)); this.pitS = new Cls(this.pit); this.open = new Flag(this.pit, 'open');
-    const hint = s.config.mode === 'timetrial' ? null : div('tyr__key', cap(key, key.length > 1), '피트'); hint?.addEventListener('click', () => host.requestPit(c.player, true));
+    const hint = s.config.mode === 'timetrial' ? null : div('tyr__key', keyOr([key], 'X'), '피트'); hint?.addEventListener('click', () => host.requestPit(c.player, true));
     const top = div('tyr', wheels, this.worst.el, this.brief.el, hint, div('tyr__i', div('tyr__h', this.dot.el, this.name.el), this.age.el, this.why.el));
     this.state = new Cls(top); this.one = new Flag(top, 'one'); this.quiet = new Flag(top, 'quiet');
     this.el = div('tyrbox', top, s.config.mode === 'timetrial' ? null : this.pit);
@@ -235,11 +236,12 @@ export class HudView {
   readonly el: HTMLElement;
   private car: CarState; private tower: Tower | null = null; private map: MiniMap; private clu: Cluster; private tim: Timing; private sky: Sky; private tyr: Tyres; private rad: Radio; private l3 = new LowerThird(); private l3off = new Flag(this.l3.el, 'off'); private ntc = new Notices();
   private lights: HTMLElement; private lightL: HTMLElement; private launch = div('launch'); private big = div('fin'); private tv = false; private wrong: Flag; private hint: Flag; private ttp: TimeTrialPanel | null = null; private bigD: { t: Txt; c: Cls } | null = null; private flag: HTMLElement; private flagT: Txt; private flagOn: Flag; private stop: HTMLElement; private stopT: Txt; private stopOn: Flag; private stopS: Txt; private stopL: HTMLElement; private call = div('call');
-  private now = 0; private clock = 0; private tick = 0; private off: (() => void)[] = []; private mode: Cls; private said = 0; private sayT = 0; private lastCall = -9; private passed: CarState | null = null; private battleT = 0; private battleAt = new Map<number, number>(); private wrongT = 0; private stuckT = 0; private st: Standing; private drsHinted = false; private wetSeen = false;
-  constructor(private host: UIHost, private s: HudSession, readonly slot: number, private split: Split, profile: Profile) {
+  private now = 0; private clock = 0; private tick = 0; private off: (() => void)[] = []; private mode: Cls; private said = 0; private sayT = 0; private lastCall = -9; private passed: CarState | null = null; private battleT = 0; private battleAt = new Map<number, number>(); private wrongT = 0; private stuckT = 0; private st: Standing; private drsHinted = false; private coach: Coach | null = null; private padOn: Flag;
+  constructor(private host: UIHost, private s: HudSession, readonly slot: number, private split: Split, profile: Profile, help = false, private pad = false) {
     const car = (this.car = s.cars.find((c) => c.player === slot) ?? s.cars[0]), tt = s.config.mode === 'timetrial', small = split !== null;
     this.st = s.standings.find((q) => q.car === car.id)!;
-    this.map = new MiniMap(s, car.id); this.clu = new Cluster(car, host, !small); this.tim = new Timing(s, car, tt); this.sky = new Sky(s); this.rad = new Radio(car);
+    this.map = new MiniMap(s, car.id); this.clu = new Cluster(car, host, !small, help); const duel = s.config.mode === 'duel', keys = keysOf(duel, slot);
+    if (help) this.coach = new Coach(s, car, keys, () => host.settings.assists.autoBrake); this.tim = new Timing(s, car, tt); this.sky = new Sky(s); this.rad = new Radio(car);
     const p = s.track.pit, lane = mod(p.s2 - p.s1, s.track.length), loss = lane / p.speedLimit - lane / 74 + 2.4 + 2.6;
     this.tyr = new Tyres(s, car, host, s.config.mode === 'duel', loss, small);
     if (!tt) this.tower = new Tower(s, car.id, split ? 6 : 0, () => profile.tower === 'full');
@@ -247,19 +249,22 @@ export class HudView {
     this.lightL = el('div', 'lts__l', ...[0, 1, 2, 3, 4].map(() => span('lts__pod', el('i')))); this.lights = div('lts', this.lightL);
     this.flagT = new Txt(div('flg')); this.flag = this.flagT.el; this.flagOn = new Flag(this.flag, 'on');
     this.stopT = new Txt(span('stp__t')); this.stopS = new Txt(span('stp__s')); this.stopL = lamps(4, 'stp__l'); this.stop = teamVar(div('stp', teamLogo(car.team, undefined, 'stp__logo'), this.stopS.el, this.stopL, this.stopT.el), car.team.id); this.stopOn = new Flag(this.stop, 'on');
-    const wrong = div('wrong', raw(ICON.uturn, 'wrong__i'), span('', '반대 방향')), hint = div('hintr', cap(slot ? 'Backspace' : 'R', !!slot), span('', '트랙으로 복귀'));
+    const wrong = div('wrong', raw(ICON.uturn, 'wrong__i'), span('', '반대 방향')), hint = div('hintr', keyOr(keys.reset, 'Back'), span('', '트랙으로 복귀'));
     this.wrong = new Flag(wrong, 'on'); this.hint = new Flag(hint, 'on');
     if (tt) { const t = new Txt(span('bigd__t')); const b = div('bigd', t.el); this.bigD = { t, c: new Cls(b) }; }
     this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
       div('hud__l', this.tower?.el ?? this.ttp!.el, this.flag, this.map.el), div('hud__rt', this.tim.el, this.sky.el, this.rad.el), div('hud__rb', this.tyr.el, this.clu.el),
-      div('hud__c', this.lights, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.ntc.el, this.launch, this.call, wrong, hint), div('hud__b', this.stop, this.l3.el), this.big), car.team.id);
-    this.mode = new Cls(this.el);
+      div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.ntc.el, this.launch, this.call, wrong, hint), div('hud__b', this.coach?.brake ?? null, this.coach?.strip ?? null, this.stop, this.l3.el), this.big), car.team.id);
+    this.mode = new Cls(this.el); this.padOn = new Flag(this.el, 'pad'); this.device();
+    if (!duel) { const f = () => { this.pad = false; this.padOn.set(false); }; window.addEventListener('keydown', f); this.off.push(() => window.removeEventListener('keydown', f)); }
     this.listen(); this.said = this.st.pos; this.clock = s.time;
     // filled in before the first frame, the turns below take over from there
     this.prime();
     if (s.phase === 'lights' || s.phase === 'grid') this.lights.classList.add('on');
     for (let i = 1; i <= s.lightsLit; i++) this.lightL.children[i - 1].classList.add('on');
   }
+  /** which prompts to show: in a duel whoever has a pad is on it, alone it is the last thing touched */
+  private device() { const duel = this.s.config.mode === 'duel', g = padOf(duel, this.slot); if (duel) this.pad = !!g; else if (g && padBusy(g)) this.pad = true; else if (!g) this.pad = false; this.padOn.set(this.pad); }
   private prime() { const n = this.now; this.tower?.update(n); this.tim.update(n); this.tyr.update(this.st, n); this.sky.update(); this.slow(n, 0); }
   /** take over from a view that was laid out for another screen split */
   adopt(o: HudView): this {
@@ -327,7 +332,7 @@ export class HudView {
     const now = (this.now += ran > dt ? ran : dt), k = this.tick++, c = this.car, h = this.host.settings.hud;
     this.mode.set(h === 'full' ? '' : 'hud-' + h);
     if (h === 'off') { if (k % 6 === 0) this.ntc.update(now); return; }
-    this.clu.update();
+    this.clu.update(); if (k % 2 === 0) this.coach?.update();
     // everything else takes turns, so no frame carries more than one heavy part
     const f = k % 6;
     if (this.split ? k % 5 === this.slot * 2 : k % 3 === 0) { if (h === 'full') this.map.draw(); }
@@ -343,6 +348,7 @@ export class HudView {
   private slow(now: number, dt: number) {
     const s = this.s, c = this.car, st = this.st, racing = s.phase === 'race' && !c.finished && !c.retired;
     if (c.finished || c.retired) this.toTv();
+    if (this.tick % 30 < 6) this.device();
     this.ntc.update(now); this.l3.update(now); this.l3off.set(c.pit.phase !== 'none' && c.pit.phase !== 'requested');
     this.tim.pos.set(String(st.pos)); this.tim.wide.set(st.pos > 9); this.tim.lap.set(`${Math.min(s.config.laps, Math.max(1, c.lap + 1))}/${s.config.laps}랩`);
     if (this.bigD) { const d = s.laps[c.id].delta; this.bigD.t.set(isFinite(d) ? signed(d) : ''); this.bigD.c.set(!isFinite(d) ? 'none' : d < 0 ? 'fast' : 'slow'); }
@@ -359,7 +365,7 @@ export class HudView {
     if (!racing || s.config.mode === 'timetrial') return;
     // position call-out, once the change has settled
     if (st.pos !== this.said && !inPit) { this.sayT += dt; if (this.sayT > 0.6 && now - this.lastCall > 1.6 && s.time > 3) { const up = st.pos < this.said, o = this.passed; this.callout(st.pos, up, o); this.said = st.pos; this.lastCall = now; this.sayT = 0; this.passed = null; } } else this.sayT = 0;
-    if (!this.drsHinted && c.drsAllowed && !c.drsOpen && !this.split) { this.drsHinted = true; this.ntc.push({ id: 'drs', k: 'green', t: 'DRS 사용 가능', sub: 'Space를 누르면 뒷날개가 열린다', ms: 2.6 }, now); }
+    if (!this.drsHinted && c.drsAllowed && !c.drsOpen && !this.split) { this.drsHinted = true; this.ntc.push({ id: 'drs', k: 'green', t: 'DRS 사용 가능', sub: this.host.settings.assists.autoDrs ? '뒷날개가 자동으로 열린다' : `${this.pad ? 'RB를' : 'Space를'} 누르면 뒷날개가 열린다`, ms: 2.6 }, now); }
     this.battle(now, dt);
   }
   private callout(pos: number, up: boolean, o: CarState | null) {

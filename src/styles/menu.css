@@ -90,6 +90,15 @@
 .btn--go:focus .btn__l i:nth-child(1) { animation-delay: .08s; } .btn--go:focus .btn__l i:nth-child(2) { animation-delay: .18s; } .btn--go:focus .btn__l i:nth-child(3) { animation-delay: .28s; } .btn--go:focus .btn__l i:nth-child(4) { animation-delay: .38s; } .btn--go:focus .btn__l i:nth-child(5) { animation-delay: .48s; }
 @keyframes lampOn { to { background: var(--signal); } }
 
+/* ── first launch ── */
+.first::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 34rem; background: var(--ink); }
+.first__l { position: absolute; left: 4rem; bottom: 6.4rem; width: 26rem; display: grid; gap: 2px; }
+.first__q { font-weight: 900 !important; font-size: 3.4rem !important; line-height: 1 !important; letter-spacing: -.06em; margin-bottom: 1.8rem !important; }
+.ask1 { position: relative; display: grid; gap: .55rem; padding: 1.25rem 1.4rem 1.3rem; background: var(--ink2); cursor: pointer; } .ask1__h { display: flex; align-items: center; gap: .8rem; } .ask1__k { font-weight: 900; font-size: 1.9rem; line-height: 1; letter-spacing: -.05em; }
+.ask1__tag { padding: .2rem .5rem; background: var(--signal); color: var(--ink); font-weight: 800; font-size: .9rem; line-height: 1.1; } .ask1__n { color: var(--mute); font-weight: 500; font-size: 1.05rem; line-height: 1.45; } .ask1 .btn__l { position: absolute; right: 1.3rem; top: 1.5rem; font-size: .8rem; }
+.ask1:focus { background: var(--flash); color: var(--ink); } .ask1:focus .ask1__n { color: #4a525e; } .ask1:focus .btn__l i { background: var(--signal); }
+.first__n { margin-top: 1rem !important; color: var(--mute); }
+
 /* ── race set-up ── */
 .setup, .duel, .hub, .set, .ctl { background: var(--ink); }
 .setup > .scr__title { position: absolute; left: 4rem; top: 3.1rem; }
@@ -153,7 +162,8 @@
 .meter__b b { position: absolute; inset: 0; background: var(--ink); transform-origin: left; transition: transform .3s var(--out); }
 .meter__v { text-align: right; }
 .team__foot { position: absolute; left: 25rem; right: 3rem; bottom: 4.3rem; height: 9.6rem; display: grid; grid-template-columns: 1fr 15rem; column-gap: 1.4rem; z-index: 1; }
-.team__q { position: absolute; top: -2.75rem; left: 0; display: none; }
+.team .hints { z-index: 2; }
+.team__q { position: absolute; top: -2.4rem; left: 0; padding: .4rem .8rem; background: var(--ink); font-weight: 800; font-size: 1.15rem; line-height: 1.2; letter-spacing: -.04em; }
 .seats { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .seat { padding: .85rem 1.1rem; background: var(--ink2); cursor: pointer; border-bottom: .35rem solid transparent; }
 .seat.sel { background: var(--ink3); border-color: var(--team); }

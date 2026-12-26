@@ -18,12 +18,13 @@ const QUALITY: Record<Settings['quality'], [string, string]> = {
 };
 const TIER: Record<string, string> = { low: '낮음', medium: '중간', high: '높음', ultra: '최고' };
 /** one-press driving help levels */
-const PRESET: { name: string; note: string; a: Assists }[] = [
+export const PRESET: { name: string; note: string; a: Assists }[] = [
   { name: '편하게', note: '코너 앞에서 알아서 속도를 줄인다. 처음 몇 바퀴에 추천.', a: { steer: 1, abs: true, tc: 2, stability: 0.9, autoGear: true, autoBrake: true, autoDrs: true } },
-  { name: '기본', note: '브레이크는 직접, 미끄러짐은 차가 잡아 준다.', a: { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, autoBrake: false, autoDrs: true } },
+  { name: '보통', note: '브레이크는 직접, 미끄러짐은 차가 잡아 준다.', a: { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, autoBrake: false, autoDrs: true } },
   { name: '익숙함', note: '도움을 줄인 만큼 한계까지 쓸 수 있다.', a: { steer: 0.8, abs: true, tc: 1, stability: 0.4, autoGear: true, autoBrake: false, autoDrs: false } },
   { name: '전부 직접', note: '잠기고, 돌고, 변속까지 내 몫. 가장 빠르고 가장 어렵다.', a: { steer: 0.6, abs: false, tc: 0, stability: 0.1, autoGear: false, autoBrake: false, autoDrs: false } },
 ];
+export const presetOf = (a: Assists) => PRESET.findIndex((p) => same(p.a, a));
 const same = (a: Assists, b: Assists) => (Object.keys(a) as (keyof Assists)[]).every((k) => a[k] === b[k]);
 
 export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {

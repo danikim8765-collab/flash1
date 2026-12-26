@@ -81,16 +81,21 @@ export class UI {
     const was = this.nav_.page?.id ?? (performance.now() - this.cleared.at < 120 ? this.cleared.id : ''), swept = was === 'loading' || was === 'results';
     this.dropHud(); this.dropReplay(); this.session = session; this.open(null); this.root.classList.add('racing');
     const slots = session.cars.filter((c) => c.player >= 0).map((c) => c.player).sort();
-    this.views = (split ? [0, 1] : [slots[0] ?? 0]).map((s) => new HudView(this.host, session, s, split, this.ctx.profile));
+    this.views = (split ? [0, 1] : [slots[0] ?? 0]).map((s) => this.view(s, split, true));
     if (split) this.layer.hud.dataset.split = split;
     this.layer.hud.replaceChildren(...this.views.map((v) => v.el));
     if (swept) this.wipe();
   }
+  private view(slot: number, split: Split, help: boolean) {
+    const s = this.session as HudSession, first = this.ctx.profile.done[UI.kind(s)] === 0;
+    return new HudView(this.host, s, slot, split, this.ctx.profile, help && first, this.root.dataset.device === 'pad');
+  }
+  private static kind = (s: SessionLike) => (s.config.mode === 'duel' ? 'duel' : s.config.mode === 'timetrial' ? 'tt' : 'race');
   /** lay the running HUD out for another split; safe to call at any time, does nothing unless two players are racing */
   setSplit(split: Exclude<Split, null>): void {
     if (this.views.length !== 2 || this.layer.hud.dataset.split === split) return;
-    const s = this.session as HudSession, old = this.views;
-    this.views = old.map((v) => new HudView(this.host, s, v.slot, split, this.ctx.profile).adopt(v));
+    const old = this.views;
+    this.views = old.map((v) => this.view(v.slot, split, true).adopt(v));
     old.forEach((v) => v.dispose());
     this.layer.hud.dataset.split = split; this.layer.hud.replaceChildren(...this.views.map((v) => v.el));
   }
@@ -104,7 +109,7 @@ export class UI {
     this.flagged = true;
     if (this.views.length === 1) { this.views[0].toTv(); return; }
     const best = s.standings.find((q) => s.cars[q.car].player >= 0)!, slot = s.cars[best.car].player, old = this.views;
-    this.views = [new HudView(this.host, s, slot, null, this.ctx.profile).adopt(old.find((v) => v.slot === slot) ?? old[0]).toTv('승리')];
+    this.views = [this.view(slot, null, false).adopt(old.find((v) => v.slot === slot) ?? old[0]).toTv('승리')];
     old.forEach((v) => v.dispose()); delete this.layer.hud.dataset.split; this.layer.hud.replaceChildren(this.views[0].el);
   }
 
@@ -114,7 +119,14 @@ export class UI {
     this.open(pausePage(this.ctx, this.session, () => this.showPause()));
   }
   hidePause(): void { const u = this.under; this.under = null; if (this.nav_.page) this.open(u); }
-  showResults(session: SessionLike, extra: ResultsExtra): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(resultsPage(this.ctx, session, extra)); this.wipe(); }
+  /** coming back from the highlights shows the same results again */
+  private counted: SessionLike | null = null;
+  showResults(session: SessionLike, extra: ResultsExtra): void {
+    if (this.counted !== session) {
+      this.counted = session; const p = this.ctx.profile, k = UI.kind(session);
+      if (k === 'tt' ? session.laps.some((l) => l.best > 0) : session.cars.some((c) => c.player >= 0 && c.finished && !c.retired)) { p.done[k]++; this.ctx.save(); }
+    }
+    this.dropHud(); this.dropReplay(); this.session = session; this.open(resultsPage(this.ctx, session, extra)); this.wipe(); }
 
   showReplayBar(label: string | null): void {
     if (label === null) { if (this.replay_) { this.dropReplay(); if (this.nav_.page?.id === 'replay') this.open(null); this.wipe(); } return; }
