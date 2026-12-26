@@ -29,13 +29,13 @@ void main(){
     vec3 p = vec3(q.x, uGround.y + dot(q - uGround.xz, uGrad), q.y);
     vec4 mv = viewMatrix * vec4(p, 1.0);
     if (mv.z > -0.6) GONE
-    float s = (0.022 + 0.05 * iS.y) * (0.45 + 0.9 * f);
+    float s = 0.024 + 0.044 * iS.y * iS.y;
     vec3 up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
     float pxs = -mv.z / (projectionMatrix[1][1] * uViewport.y * 0.5);
     float w = max(s, pxs * 0.9);
-    mv.xyz += vec3(1.0, 0.0, 0.0) * position.x * w + up * (position.y * 0.5 + 0.5) * w * 1.25;
-    float vDist = -mv.z; vKind = 1.0; vF = f; fxFogAt(mv.xyz);
-    vA = (1.0 - f) * (s / w) * (s / w) * (1.0 - smoothstep(box * 0.55, box * 0.95, vDist)) * 0.55;
+    mv.xyz += vec3(1.0, 0.0, 0.0) * position.x * w + up * (position.y * 0.5 + 0.28) * w * 1.5;
+    float vDist = -mv.z; vKind = 1.0 + 0.98 * h1(iS.y * 53.0 + id * 0.213); vF = f; fxFogAt(mv.xyz);
+    vA = (s / w) * (s / w) * (1.0 - smoothstep(box * 0.55, box * 0.95, vDist)) * 0.55;
     gl_Position = projectionMatrix * mv;
     return;
   }
@@ -76,11 +76,16 @@ ${OUT_GLSL}
 void main(){
   float a;
   if (vKind > 0.5) {
-    // a burst of droplets: bright foot, a few thin jets leaning outward, all softening as it falls apart
-    vec2 q = vec2(vQ.x, clamp(vQ.y * 0.5 + 0.5, 0.0, 1.0)); float ang = q.x / (q.y + 0.35), r = length(vec2(q.x * 0.9, q.y));
-    float jets = 0.35 + 0.65 * pow(abs(cos(ang * 5.0 + vF * 2.0)), 6.0);
-    a = jets * (1.0 - smoothstep(0.25 + 0.5 * vF, 0.45 + 0.55 * vF, r)) * smoothstep(0.0, 0.08, q.y) * (0.75 - 0.4 * vF);
-    a += (1.0 - smoothstep(0.0, 0.32, length(vec2(q.x, q.y * 2.4)))) * (0.9 - 0.7 * vF);
+    // what a drop leaves for a tenth of a second: a thin ring spreading on the film, and a few beads thrown up out of it
+    vec2 q = vec2(vQ.x, vQ.y * 0.75 + 0.42); float seed = fract(vKind) * 6.283;
+    float R = 0.16 + 0.74 * sqrt(vF), d = length(vec2(q.x, (q.y - 0.17) * 4.6));
+    a = (1.0 - smoothstep(0.0, 0.10 + 0.10 * vF, abs(d - R))) * (1.0 - vF) * 0.55;
+    for (int i = 0; i < 4; i++) {
+      float k = float(i), vx = sin(seed + k * 1.9) * 0.85, vy = 1.5 + 0.9 * sin(seed * 2.3 + k * 2.7);
+      vec2 c = vec2(vx * vF, 0.17 + vy * vF - 2.0 * vF * vF); float rad = 0.085 - 0.035 * vF;
+      a += (1.0 - smoothstep(rad * 0.35, rad, length(q - c))) * step(0.15, c.y) * (1.0 - 0.6 * vF);
+    }
+    a += (1.0 - smoothstep(0.03, 0.12, length(vec2(q.x, (q.y - 0.17 - 0.25 * vF) * 0.45)))) * (1.0 - smoothstep(0.1, 0.45, vF)) * 0.9;
   } else { vec2 q = min(vQ * vQ, 1.0); a = max(0.12, 1.0 - q.y) * (1.0 - q.x * q.x); } // clamped: MSAA extrapolates on thin quads
   vec3 col = uSky * mix(1.5, 2.1, uNight) + uSunCol * 0.25;
   fxOut(col, clamp(a * vA * uRainA, 0.0, 0.85), 0.3);
