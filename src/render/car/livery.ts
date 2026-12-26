@@ -86,7 +86,7 @@ export class Painter {
   swatches(o: Partial<Record<Swatch, string>>) {
     const k = this.k, base: Record<Swatch, string> = {
       primary: this.t.primary, secondary: this.t.secondary, accent: this.t.accent, carbon: '#1b1c1f', black: '#0b0b0c', steel: '#b9bcc2', titan: '#8d8880', white: '#f4f4f2', red: '#d3121b',
-      suit: this.t.primary, glove: '#1a1b1e', mirror: '#9fb0bd', visor: '#0c0d12', interior: '#1f2124', headrest: '#17181b', halo: '#1b1c1f', camA: '#101113', camB: '#e8ff2a', hot: '#6d5a4c', belt: this.t.accent,
+      suit: this.t.primary, glove: '#2b2e34', mirror: '#9fb0bd', visor: '#0c0d12', interior: '#2a2d32', headrest: '#17181b', halo: '#1b1c1f', camA: '#101113', camB: '#e8ff2a', hot: '#6d5a4c', belt: this.t.accent,
       btn1: '#e23b2e', btn2: '#2fc25b', btn3: '#2f7ef0', light: '#3a0505', rubber: '#1a1a1a', brass: '#b08d4a', mount: '#222', floor: '#151619',
     };
     for (const s of SWATCHES) { const [x, y] = swatchXY(s); this.c.fillStyle = o[s] ?? base[s]; this.c.fillRect(x * k, y * k, SW.size * k, SW.size * k); }
@@ -499,16 +499,15 @@ export function paintTeam(c: CanvasRenderingContext2D, size: number, t: TeamDef,
   c.restore();
 }
 
-/** steering-wheel display: static frame plus gear digits */
+/** steering-wheel display: static frame (top half) plus the digit strip "N1234567890" that the shader picks live values from */
 export function dashCanvas(): HTMLCanvasElement {
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const c = cv.getContext('2d')!;
-  c.fillStyle = '#04060a'; c.fillRect(0, 0, 512, 256);
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const c = cv.getContext('2d')!;
+  c.fillStyle = '#04060a'; c.fillRect(0, 0, 1024, 256);
   const F = (w: number, s: number) => `${w} ${s}px ${LATIN}`;
-  c.fillStyle = '#0c1420'; c.fillRect(4, 14, 66, 92); c.fillRect(136, 14, 66, 92);
-  c.fillStyle = '#7fd6ff'; c.font = F(600, 10); c.textAlign = 'left'; ['LAP', 'DELTA', 'TYRE'].forEach((s, i) => c.fillText(s, 9, 27 + i * 30)); ['BATT', 'BIAS', 'DIFF'].forEach((s, i) => c.fillText(s, 141, 27 + i * 30));
-  c.fillStyle = '#eef6ff'; c.font = F(800, 15); ['1:18.4', '-0.112', '98 °C'].forEach((s, i) => c.fillText(s, 9, 42 + i * 30)); c.fillStyle = '#ffe23a'; ['84 %', '56.0', 'MID 6'].forEach((s, i) => c.fillText(s, 141, 42 + i * 30));
-  c.strokeStyle = '#26405a'; c.lineWidth = 2; c.strokeRect(75, 12, 56, 96);
-  c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = F(900, 84); 'N12345678'.split('').forEach((s, i) => c.fillText(s, 56 * i + 28, 194));
+  c.fillStyle = '#0c1826'; c.fillRect(8, 24, 132, 180 - 76); c.fillRect(272, 24, 132, 180 - 76);
+  c.fillStyle = '#8fdcff'; c.font = F(800, 17); c.textAlign = 'left'; c.fillText('KM/H', 16, 122); c.fillText('LAP', 280, 46); c.fillText('BATT %', 280, 122);
+  c.strokeStyle = '#2f5476'; c.lineWidth = 3; c.strokeRect(148, 24, 116, 104);
+  c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = F(900, 92); 'N1234567890'.split('').forEach((s, i) => c.fillText(s, 72 * i + 36, 196));
   return cv;
 }
 void FL;

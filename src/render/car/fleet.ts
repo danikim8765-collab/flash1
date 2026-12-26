@@ -129,7 +129,7 @@ export class CarFleet {
       // rain light: flashes 4 Hz while harvesting, steady-fast in the wet and in the pit lane
       const flash = (this.time * 4.2 + i * .37) % 1 < .5 ? 1 : .06, harvest = c.speed > 14 && !c.boosting && (c.brake > .1 || c.throttle < .2 || (c.speed > 78 && c.battery < .05)), pitLane = c.pit.phase !== 'none' && c.pit.phase !== 'requested';
       C[o4] = c.retired ? 0 : wetTrack > .25 || weather.rain > .08 ? flash : harvest || pitLane ? flash * .85 : .012;
-      C[o4 + 1] = c.rpm / CAR.redline; C[o4 + 2] = c.gear; C[o4 + 3] = c.battery;
+      C[o4 + 1] = c.rpm / CAR.redline; C[o4 + 2] = Math.max(0, Math.min(8, c.gear)) + 16 * Math.min(511, Math.round(c.speed * 3.6)) + 8192 * Math.max(0, Math.min(99, c.lap + 1)); C[o4 + 3] = c.battery;
       // ── brakes
       const work = c.brake * Math.min(1, c.speed / 55);
       for (let a = 0; a < 2; a++) { const g = this.glow[i * 2 + a], t = Math.min(1, work * (a ? .8 : 1.12)); this.glow[i * 2 + a] = damp(g, t, t > g ? 2.4 : .75, dt); }

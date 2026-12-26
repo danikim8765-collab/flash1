@@ -112,7 +112,7 @@ export function buildBody(lod: Lod): MeshData {
       set(M.soft, 'interior');
       b.grid(zs.length, 5, (i, j) => { const r = rim[i], x = r[0], c: V3[] = [r, [x * .965, r[1] + .006, r[2]], [x * .92, r[1] - .004, r[2]], [x * .9, .42, r[2]], [0, .30, r[2]]]; return c[j]; }, { dir: [-1, .6, 0], crease: 60 });
       // front bulkhead behind the dash
-      const r0 = rim[0], cap: V3[] = [r0, [r0[0] * .92, r0[1] - .004, r0[2]], [r0[0] * .9, .42, r0[2]], [r0[0] * .5, .34, r0[2]]];
+      const r0 = rim[0], cap: V3[] = [r0, [r0[0] * .92, r0[1] - .004, r0[2]], [r0[0] * .9, .42, r0[2]], [r0[0] * .5, .30, r0[2]]];
       b.grid(cap.length, 2, (i, j) => (j ? [0, cap[i][1], r0[2]] : cap[i]), { dir: [0, 0, -1] });
     }
   });
@@ -487,7 +487,7 @@ function driver(b: MeshBuilder, set: (s: Surf, c: Swatch, part?: number) => void
       b.ellipsoid(S(.128, .000, .012), [.024, .044, .034], 6, 9, { e: .8 });
       for (let k = 0; k < 4; k++) { const y = .030 - k * .0175; b.tube([S(.142, y, -.008), S(.128, y, -.026), S(.106, y - .001, -.022)], 5, .0088, .0085, [0, 1, 0], { cap: true }); }
       b.tube([S(.132, .020, .030), S(.112, .036, .028), S(.094, .040, .021)], 6, .0105, .010, [0, 1, 0], { cap: true });
-      set(M.soft, 'accent', Part.Steer); b.tube([S(.138, -.022, .042), S(.142, -.030, .062)], 8, .034, .030, [1, 0, 0]);
+      set(M.soft, 'accent', Part.Steer); b.tube([add(GRIP, [.010, -.016, -.028]), add(GRIP, [.026, -.040, -.110])], 8, .045, .043, [1, 0, 0]);
     } else b.ellipsoid(S(.125, 0, .008), [.03, .045, .036], 4, 6);
   }
   b.side = 1; b.part = Part.Body; void ax;

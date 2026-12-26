@@ -28,7 +28,7 @@ const BODY_VERT_HEAD = /* glsl */ `
 attribute vec4 aUv; attribute vec4 aMat; attribute vec4 aPart;
 attribute vec4 iA; // livery layer, seat, drs 0..1, steering wheel angle
 attribute vec4 iB; // wing damage, hide mask (1 = head), wet, dirt
-attribute vec4 iC; // rain light, rpm 0..1, gear, battery
+attribute vec4 iC; // rain light, rpm 0..1, gear + 16 * km/h + 8192 * lap, battery
 uniform vec4 uFinish[10];
 varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON;
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.0-c); }
@@ -63,17 +63,30 @@ uniform sampler2DArray uLivery; uniform sampler2D uDash; uniform float uTime; un
 varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON;
 float cAO; vec3 cGlow; float cCoat;
 float hash21(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+float dashIdx(float d){ return d < 0.5 ? 10.0 : d; }
+vec3 dashDigit(vec2 q, vec2 o, vec2 s, float i, vec2 dx, vec2 dy){
+  vec2 g = (q - o) / s; if (g.x < 0.0 || g.x > 1.0 || g.y < 0.0 || g.y > 1.0) return vec3(0.0);
+  vec2 k = vec2(0.0703125, 0.375); return textureGrad(uDash, vec2((clamp(i, 0.0, 10.0) + g.x) * k.x, 0.5859 + g.y * k.y), dx / s * k, dy / s * k).rgb;
+}
 vec2 carPlane(){ vec3 a = abs(vON); return a.y > a.x && a.y > a.z ? vO.xz : a.x > a.z ? vO.zy : vO.xy; }
 `;
-const BODY_MAP = /* glsl */ `
+const BODY_MAP = (/* glsl */ `
 float kind = floor(vM.z * 255.0 + 0.5);
 float cRough = vM.x, cMetal = vM.y; cAO = vM.w; cGlow = vec3(0.0); cCoat = 0.0;
 float wet = vS.x, dirt = vS.y;
-if (kind == 5.0) { // steering wheel display
-  vec2 q = vL.xy; vec3 c = texture2D(uDash, vec2(q.x * 0.402, q.y * 0.5)).rgb;
-  vec2 g = (q - vec2(0.36, 0.14)) / vec2(0.28, 0.62);
-  if (g.x > 0.0 && g.x < 1.0 && g.y > 0.0 && g.y < 1.0) c += texture2D(uDash, vec2((clamp(vC.z, 0.0, 8.0) + g.x) * 0.109375, 0.5859 + g.y * 0.3125)).rgb;
-  if (q.y > 0.86 && q.y < 0.95 && q.x > 0.06 && q.x < 0.06 + 0.88 * vC.w) c = vec3(0.1, 0.9, 0.45);
+if (kind == 5.0) { // steering wheel display: iC.z packs gear + 16 * km/h + 8192 * lap
+  vec2 q = vL.xy; float pk = floor(vC.z + 0.5), gear = mod(pk, 16.0), kmh = mod(floor(pk / 16.0), 512.0), lap = floor(pk / 8192.0), bat = floor(clamp(vC.w, 0.0, 0.99) * 100.0);
+  vec2 dx = dFdx(q), dy = dFdy(q); vec3 c = textureGrad(uDash, vec2(q.x * 0.4023, q.y * 0.5), dx * vec2(0.4023, 0.5), dy * vec2(0.4023, 0.5)).rgb;
+  c += dashDigit(q, vec2(0.375, 0.20), vec2(0.25, 0.62), gear, dx, dy);
+  if (kmh > 99.5) c += dashDigit(q, vec2(0.030, 0.22), vec2(0.100, 0.40), dashIdx(floor(kmh / 100.0)), dx, dy);
+  if (kmh > 9.5) c += dashDigit(q, vec2(0.130, 0.22), vec2(0.100, 0.40), dashIdx(mod(floor(kmh / 10.0), 10.0)), dx, dy);
+  c += dashDigit(q, vec2(0.230, 0.22), vec2(0.100, 0.40), dashIdx(mod(kmh, 10.0)), dx, dy);
+  if (lap > 9.5) c += dashDigit(q, vec2(0.80, 0.17), vec2(0.070, 0.26), dashIdx(mod(floor(lap / 10.0), 10.0)), dx, dy);
+  c += dashDigit(q, vec2(0.87, 0.17), vec2(0.070, 0.26), dashIdx(mod(lap, 10.0)), dx, dy);
+  vec3 bc = bat < 15.0 ? vec3(1.0, 0.25, 0.1) : vec3(0.35, 1.0, 0.6);
+  if (bat > 9.5) c += bc * dashDigit(q, vec2(0.68, 0.48), vec2(0.085, 0.32), dashIdx(floor(bat / 10.0)), dx, dy);
+  c += bc * dashDigit(q, vec2(0.765, 0.48), vec2(0.085, 0.32), dashIdx(mod(bat, 10.0)), dx, dy);
+  if (q.y > 0.89 && q.y < 0.97 && q.x > 0.06 && q.x < 0.06 + 0.88 * vC.w) c = bc * 0.9;
   diffuseColor.rgb = vec3(0.01); cGlow = c * 1.6;
 } else if (kind == 6.0) { // shift lights
   float i = floor(vL.x * 15.0), on = step((i + 0.5) / 15.0, (vC.y - 0.62) / 0.36), d = length((fract(vec2(vL.x * 15.0, vL.y)) - 0.5) * vec2(1.0, 0.9));
@@ -97,12 +110,16 @@ if (kind == 5.0) { // steering wheel display
     if (fade > 0.0) { vec2 c = floor(q); float t = step(1.0, mod(c.x + c.y, 4.0) * 0.5); float s = t > 0.5 ? fract(q.x) : fract(q.y); float k = (t * 0.7 + 0.3) * (0.55 + 0.9 * s * (1.0 - s) * 2.0); diffuseColor.rgb *= mix(1.0, 0.55 + 1.1 * k, fade); cRough += (0.12 - 0.22 * t) * fade; }
   } else if (kind == 4.0) { vec2 q = abs(fract(vO.xy * vec2(110.0, 95.0)) - 0.5); float led = 1.0 - smoothstep(0.26, 0.42, length(q)); cGlow = vec3(1.0, 0.03, 0.02) * vC.x * (2.0 + 9.0 * led); diffuseColor.rgb = mix(vec3(0.012, 0.002, 0.002), vec3(0.10, 0.004, 0.004), led); }
   else if (kind == 7.0) { diffuseColor.rgb = vec3(0.004); cAO *= 0.25; }
+  // the tub is dark, not a hole: light bounces down the opening
+  if (kind == 2.0 && abs(vO.x) < 0.24 && vO.y > 0.28 && vO.y < 0.74 && vO.z > -0.14 && vO.z < 1.02) cAO = max(cAO, 0.42);
+  // steering wheel and gloves: a little bounce light in the tub, and the display lights them at night
+  if (vS.z > 0.5) { cAO = max(cAO, 0.6); vec3 dv = vO - STEERP; cGlow += (diffuseColor.rgb + 0.012) * vec3(0.55, 0.8, 1.0) * 0.5 * exp(-dot(dv, dv) * 55.0); }
   // road film: collects low and towards the rear
   float low = (1.0 - smoothstep(0.05, 0.62, vO.y)) * (1.0 - 0.35 * smoothstep(-2.0, 1.5, vO.z));
   if (dirt > 0.01 && kind != 4.0) { float n = 0.55 + 0.45 * hash21(floor(carPlane() * 90.0)); float k = dirt * low * n * 0.55; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.040, 0.034), k); cRough = mix(cRough, 0.75, k); cCoat *= 1.0 - k; }
   if (wet > 0.01) { float porous = smoothstep(0.35, 0.8, cRough); diffuseColor.rgb *= 1.0 - wet * mix(0.12, 0.45, porous); cRough = mix(cRough, mix(0.12, 0.32, porous), wet * 0.8); }
 }
-`;
+`).replace('STEERP', v3(STEER_PIVOT));
 const DROPS = /* glsl */ `
 #ifdef CAR_DROPS
 if (uDrops > 0.02 && kind < 4.0) {
@@ -124,7 +141,7 @@ export function bodyMaterial(tier: QualityTier, u: CarUniforms, opts: { coat?: b
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + BODY_VERT_HEAD)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal;' + bodyNor + '\nvON = objectNormal;')
       .replace('#include <begin_vertex>', `vec3 transformed = position;${bodyPos}
-vO = transformed; vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, 0.0, 0.0); vC = iC;`);
+vO = transformed; vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : 0.0, 0.0); vC = iC;`);
     s.fragmentShader = patchFrag(s.fragmentShader, BODY_FRAG_HEAD, BODY_MAP, DROPS)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = cCoat;\n#endif');
   };
