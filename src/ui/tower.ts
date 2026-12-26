@@ -7,17 +7,22 @@ import { COMPOUNDS } from '../data/teams';
 
 interface TRow { el: HTMLElement; y: Sty; pos: Txt; gap: Txt; pen: Txt; state: Cls; move: Cls; ty: Txt; tyc: Sty; fast: Flag; near: Flag; vis: Flag; nextGap: number; lastPos: number }
 
+/** rows of the short tower */
+const TOP = 3, AROUND = 7;
 export class Tower {
   readonly el: HTMLElement;
   private rows: TRow[] = [];
   private lap: Txt; private mode: Txt; private body: HTMLElement;
-  private interval = false; private modeT = 0; private start = -1; private shown = 0;
+  private interval = false; private modeT = 0; 
   fastest = -1;
-  constructor(private s: SessionLike, private me: number, private limit: number) {
+  /** the full field, whatever the setting says */
+  all = false;
+  private churn = 0; private bigUntil = 0; private calmAt = 0; private last = 0; private n = -1;
+  /** limit: rows of the split-screen window; 0 = the solo tower, short or full */
+  constructor(private s: SessionLike, private me: number, private limit: number, private full: () => boolean) {
     this.lap = new Txt(span('tw__lap')); this.mode = new Txt(span('tw__mode'));
     this.body = div('tw__body');
     this.el = div('tw', div('tw__head', emblem('tw__em'), span('tw__lk', '랩'), this.lap.el, this.mode.el), this.body);
-    this.el.style.setProperty('--n', String(Math.min(limit, s.cars.length)));
     for (const c of s.cars) {
       const pos = new Txt(span('tw__p')), gap = new Txt(span('tw__g')), pen = new Txt(span('tw__pen')), ty = new Txt(span('tyre tw__t'));
       const e = teamVar(div('tw__r' + (c.id === me ? ' me' : c.player >= 0 ? ' riv' : ''), pos.el, span('tw__bar'), span('tw__c', c.driver.code), pen.el, gap.el, ty.el), c.team.id);
@@ -32,15 +37,18 @@ export class Tower {
     if (now - this.modeT > 14) { this.modeT = now; this.interval = !this.interval; this.mode.set(this.interval ? '앞차와 간격' : '리더와 차이'); for (const r of this.rows) r.nextGap = 0; }
     const lead = s.cars[st[0].car];
     this.lap.set(`${Math.min(s.config.laps, Math.max(1, lead.lap + 1))} / ${s.config.laps}`);
-    // a short tower shows a window around its own driver
-    let from = 0;
-    if (n > this.limit) { const p = st.findIndex((q) => q.car === this.me); from = Math.max(0, Math.min(n - this.limit, p - Math.floor((this.limit - 1) / 2))); }
-    this.start = from; this.shown = Math.min(n, this.limit);
+    // short tower: the top three and three either side of me; the whole field when a lot is changing at once
+    const dt = Math.max(0, now - this.last); this.last = now; this.churn = s.time < 16 ? 0 : this.churn * Math.exp(-dt / 3);
+    const big = this.limit === 0 && (this.all || this.full() || s.phase !== 'race' || s.time < 15 || now < this.bigUntil || n <= TOP + AROUND);
+    const top = this.limit ? 0 : TOP, win = this.limit || AROUND, p = st.findIndex((q) => q.car === this.me);
+    const from = big ? 0 : Math.max(top, Math.min(n - win, p - Math.floor((win - 1) / 2))), rows = big ? n : Math.min(n, top + win), split = !big && !this.limit && from > top;
+    if (rows + (split ? 0.3 : 0) !== this.n) { this.n = rows + (split ? 0.3 : 0); this.el.style.setProperty('--n', String(this.n)); }
     for (let i = 0; i < n; i++) {
-      const q = st[i], c = s.cars[q.car], r = this.rows[q.car], k = i - from;
-      r.vis.set(k < 0 || k >= this.limit);
-      r.y.set(`translateY(calc(${k} * var(--rh)))`);
-      if (r.lastPos !== i + 1) { r.lastPos = i + 1; r.nextGap = 0; }
+      const q = st[i], c = s.cars[q.car], r = this.rows[q.car];
+      const k = big || i < top ? i : i < from ? top : Math.min(rows - 1, i - from + top), on = big || i < top || (i >= from && i < from + win);
+      r.vis.set(!on);
+      r.y.set(`translateY(calc(${k + (split && k >= top ? 0.3 : 0)} * var(--rh)))`);
+      if (r.lastPos !== i + 1) { if (r.lastPos) this.churn++; r.lastPos = i + 1; r.nextGap = 0; }
       r.pos.set(String(i + 1));
       r.move.set(q.delta > 0 ? 'up' : q.delta < 0 ? 'dn' : '');
       r.fast.set(this.fastest === q.car);
@@ -59,6 +67,7 @@ export class Tower {
         r.gap.set(this.gap(q, i, st));
       }
     }
+    if (this.churn > 8 && now > this.calmAt) { this.bigUntil = now + 7; this.calmAt = now + 32; this.churn = 0; }
   }
   private gap(q: Standing, i: number, st: Standing[]): string {
     if (this.s.phase === 'race' && this.s.time < 7) return ''; // off the grid at walking pace a gap in seconds means nothing

@@ -5,7 +5,7 @@ import type { GhostTrace } from './store';
 const HZ = 12;
 /** Records the running lap and replays the best one in time trial. */
 export class GhostRecorder {
-  private cur: number[] = []; private acc = 0;
+  private cur: number[] = []; private acc = 1;
   best: GhostTrace | null = null;
   pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, dist: 0 };
   startLap() { this.cur = []; this.acc = 1; }

@@ -34,7 +34,7 @@ export class RaceEngineer {
   private metA = -1; private metB = -1; private stuckT = 0;
   private tyreStage = 0; private lapAdvised = -9; private rainCall = 0; private wing = 0;
   private batT = 0; private batLow = false; private corner: string | null = null;
-  private finalSaid = false; private greeted = false; private lastLapT = 0; private yellowT = -99;
+  private asked = false; private finalSaid = false; private greeted = false; private lastLapT = 0; private yellowT = -99;
 
   constructor(private readonly session: RaceSession, private readonly slot: number) {
     this.veh = session.playerCar(slot) ?? session.vehicles[0];
@@ -62,6 +62,9 @@ export class RaceEngineer {
     ev.on('spinout', (e) => { if (e.car === me) this.say('spin', 'warn', 7, {}, 5, 15); });
     ev.on('pitRequest', (e) => {
       if (e.car !== me) return;
+      const was = this.asked; this.asked = e.on;
+      if (cfg.laps - this.c.lap <= 1) { this.say('boxMissed', 'info', 8, {}, 5, 25); return; }
+      if (!e.on && !was) return; // only picked a tyre for later
       this.drop('window', 'windowClose', 'undercut', 'boxInter', 'boxWet', 'boxSlick', 'crossMaybe');
       if (e.on) this.say(this.recent('boxConfirm', 12) ? 'boxChange' : 'boxConfirm', 'box', 9, { t: e.compound }, 5, 0); else this.say('boxCancel', 'info', 8, {}, 4, 0);
     });
@@ -69,6 +72,7 @@ export class RaceEngineer {
     ev.on('pitStop', (e) => { if (e.car === me) this.say(e.time < 2.35 ? 'pitFast' : e.time > 3.6 && this.wing < 0.12 ? 'pitSlow' : 'pitOk', 'box', 9, { n: e.time.toFixed(1) }, 4); });
     ev.on('pitExit', (e) => {
       if (e.car !== me) return;
+      this.asked = false;
       this.tyreStage = 0; this.rainCall = 0; this.wing = 0; this.posKnown = this.posShown = e.pos;
       this.say('pitOut', 'info', 7, { p: e.pos }, 8);
       if (this.session.weather.wetLine < 0.15) this.say('tyreCold', 'info', 3, {}, 9);

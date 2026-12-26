@@ -31,6 +31,11 @@ export interface ViewSpec {
   /** 0..1 rain on lens */
   wetLens: number;
   /**
+   * Onboard cameras: metres around the camera taken up by the player's own car. That part is never speed-blurred nor
+   * smeared over the road. 0 / absent for cameras outside the car.
+   */
+  ownCar?: number;
+  /**
    * Render another scene (showroom) instead of the world. Optional `scene.userData`:
    * exposure (1), bloom (0.05), saturation (1), contrast (1.04), vignette (0.25).
    */
@@ -230,6 +235,7 @@ export class Engine {
     if (look) { a.set(...look.shadowTint); b.set(...look.lightTint); } else { a.set(1, 1, 1); b.set(1, 1, 1); }
     const fx = this.settings.postfx, sp = Math.min(1, Math.max(0, (v.speed - 28) / 62));
     u.uBlur.value = fx && !v.scene ? this.settings.motionBlur * sp * sp * 0.066 : 0;
+    u.uOwn.value = v.scene ? 0 : (v.ownCar ?? 0) / 16;
     u.uWetLens.value = fx ? Math.min(1, Math.max(0, v.wetLens)) : 0;
     u.uVignette.value = (look ? 0.2 : num(ud.vignette, 0.25)) + 0.16 * sp;
     // upscaled images want a little more bite

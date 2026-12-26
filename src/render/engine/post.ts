@@ -65,51 +65,66 @@ varying vec2 vUv; varying vec3 vSun;
 uniform sampler2D tHdr, tBloom;
 uniform vec2 uUv, uTexel, uCentre;
 uniform vec4 uSun;
+uniform float uOwn; // onboard cameras: everything closer than this (in 16 m units) is the player's own car, 0 = off
 uniform float uExposure, uBloom, uSat, uContrast, uBlur, uWetLens, uTime, uAspect, uVignette, uSharp, uRainy;
 uniform vec3 uShadowTint, uLightTint;
 ${FILMIC_GLSL}
 float lum( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }
 float h12( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
 /** never negative: one bad pixel must not spread through blur and sharpening */
-vec3 src( vec2 uv ) { return max( texture2D( tHdr, clamp( uv, vec2( 0.0005 ), vec2( 0.9995 ) ) * uUv ).rgb, vec3( 0.0 ) ); }
+vec4 src4( vec2 uv ) { return max( texture2D( tHdr, clamp( uv, vec2( 0.0005 ), vec2( 0.9995 ) ) * uUv ), vec4( 0.0 ) ); }
+vec3 src( vec2 uv ) { return src4( uv ).rgb; }
+float notOwn( float a ) { return smoothstep( uOwn, uOwn * 1.35, a ); }
 
-/** water on the lens: beads that sit still and evaporate, plus runners pushed outward by the airflow */
-vec3 drops( vec2 uv, float amount ) {
-	vec2 p = vec2( uv.x * uAspect, uv.y ); vec3 o = vec3( 0.0 );
-	for ( int k = 0; k < 2; k ++ ) {
-		float sc = k == 0 ? 9.0 : 17.0;
+/** water on the lens. xy = how far the picture behind it is bent, z = coverage, w = light: bright glint above, dark lower rim */
+vec4 drops( vec2 uv, float amount ) {
+	vec2 p = vec2( uv.x * uAspect, uv.y ); vec4 o = vec4( 0.0 );
+	for ( int k = 0; k < 3; k ++ ) {
+		float sc = k == 0 ? 17.0 : k == 1 ? 31.0 : 53.0;
 		vec2 q = p * sc + float( k ) * 3.7, c = floor( q ), f = fract( q ) - 0.5;
-		float h = h12( c + 11.0 ), life = fract( uTime * ( 0.10 + 0.12 * h ) + h * 7.0 );
-		vec2 ctr = ( vec2( h12( c + 3.1 ), h12( c + 5.7 ) ) - 0.5 ) * 0.55;
-		float r = ( 0.10 + 0.22 * h12( c + 1.3 ) ) * step( 1.0 - amount * 0.75, h ) * smoothstep( 0.0, 0.04, life ) * ( 1.0 - smoothstep( 0.35, 1.0, life ) );
-		vec2 v = f - ctr; v.y *= 0.8;
-		float d = length( v ), m = r > 0.001 ? 1.0 - smoothstep( r * 0.45, r, d ) : 0.0;
-		o.xy += v * m * 0.82 / sc * vec2( 1.0 / uAspect, 1.25 ); o.z = max( o.z, m );
+		float h = h12( c + 11.0 ), h2 = h12( c + 3.1 ), h3 = h12( c + 5.7 ), life = fract( uTime * ( 0.10 + 0.14 * h2 ) + h3 * 7.0 );
+		float r = ( 0.10 + 0.21 * h2 * h3 ) * step( 1.0 - amount * ( k == 0 ? 0.34 : 0.62 ), h ) * smoothstep( 0.0, 0.03, life ) * ( 1.0 - smoothstep( 0.5, 1.0, life ) );
+		if ( r < 0.012 ) continue;
+		vec2 v = ( f - ( vec2( h2, h3 ) - 0.5 ) * 0.5 ) / r;
+		v.x *= 1.0 + 0.45 * ( h3 - 0.3 );                                   // no two alike: squashed, sagging, lopsided
+		v += 0.22 * sin( v.yx * vec2( 1.9, 2.3 ) + h * 40.0 );
+		float d2 = dot( v, v );
+		if ( d2 > 1.0 ) continue;
+		float m = 1.0 - smoothstep( 0.55, 1.0, d2 ), edge = d2 * d2;
+		vec2 g = v - vec2( -0.28, 0.42 );
+		o = vec4( v * vec2( 1.0 / uAspect, 1.0 ) * ( 0.35 + edge ) * ( k == 0 ? 0.030 : 0.020 ), max( o.z, m ), m * ( 0.55 * exp( - dot( g, g ) * 14.0 ) + 0.5 * edge * v.y ) );
 	}
-	vec2 cn = uv - vec2( 0.5, 0.42 );
-	vec2 pol = vec2( atan( cn.y, cn.x * uAspect + 1e-5 ) * 5.5, length( cn ) * 2.6 - uTime * 0.55 );
-	vec2 c = floor( pol ), f = fract( pol ) - 0.5; float h = h12( c );
-	float m = ( 1.0 - smoothstep( 0.02, 0.10, abs( f.x + ( h - 0.5 ) * 0.5 ) ) ) * ( 1.0 - smoothstep( 0.1, 0.5, abs( f.y ) ) ) * step( 1.0 - amount * 0.5, h ) * smoothstep( 0.18, 0.45, length( cn ) );
-	o.xy += normalize( cn + 1e-4 ) * m * 0.03; o.z = max( o.z, m * 0.6 );
+	if ( uOwn > 0.0 ) {
+		// only a camera bolted to the car sits in the airflow: small beads driven outward
+		vec2 cn = uv - vec2( 0.5, 0.42 ); float cl = length( cn );
+		vec2 pol = vec2( atan( cn.y, cn.x * uAspect + 1e-5 ) * 13.0, cl * 7.0 - uTime * 0.8 ), c = floor( pol ), f = fract( pol ) - 0.5; float h = h12( c );
+		float x = ( f.x + ( h - 0.5 ) * 0.6 ) / 0.13, y = f.y / 0.32, m = max( 1.0 - x * x - y * y, 0.0 ) * step( 1.0 - amount * 0.35, h ) * smoothstep( 0.2, 0.45, cl );
+		o += vec4( normalize( cn + 1e-4 ) * m * 0.018, m * 0.5, m * 0.12 );
+	}
 	return o;
 }
 
 void main() {
 	vec2 uv = vUv;
-	float bead = 0.0;
-	if ( uWetLens > 0.01 ) { vec3 dr = drops( uv, uWetLens ); uv -= dr.xy; bead = dr.z; }
+	float bead = 0.0, lit = 0.0;
+	if ( uWetLens > 0.01 ) { vec4 dr = drops( uv, uWetLens ); uv -= dr.xy; bead = min( dr.z, 1.0 ); lit = dr.w; }
 
 	vec2 rad = uv - uCentre;
 	float r = length( rad * vec2( uAspect, 1.0 ) / 0.9 );
 	// keep the car and the road right ahead sharp
 	float keep = smoothstep( 0.16, 0.62, length( ( uv - vec2( 0.5, 0.36 ) ) * vec2( uAspect * 0.62, 1.0 ) ) );
 	float amt = uBlur * smoothstep( 0.18, 1.0, r ) * keep;
+	if ( uOwn > 0.0 && amt > 0.0012 ) amt *= notOwn( src4( uv ).a );
 	vec3 col;
 	if ( amt > 0.0012 ) {
-		float j = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
-		col = vec3( 0.0 );
-		for ( int i = 0; i < 7; i ++ ) col += min( src( uv - rad * amt * ( ( float( i ) + j ) / 7.0 ) ), vec3( 8.0 ) );
-		col /= 7.0;
+		// the sample offset changes every frame, so its pattern averages out instead of sitting on the picture
+		float j = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * mod( floor( uTime * 60.0 ), 64.0 ), vec2( 0.06711056, 0.00583715 ) ) ) );
+		vec4 sum = vec4( 0.0 );
+		for ( int i = 0; i < 7; i ++ ) {
+			vec4 q = src4( uv - rad * amt * ( ( float( i ) + j ) / 7.0 ) );
+			sum += vec4( min( q.rgb, vec3( 8.0 ) ), 1.0 ) * ( uOwn > 0.0 ? notOwn( q.a ) + 1e-3 : 1.0 );   // the own car is not dragged into the road either
+		}
+		col = sum.rgb / sum.a;
 	} else {
 		vec3 m = src( uv ), nw = src( uv + vec2( -1.0, -1.0 ) * uTexel ), ne = src( uv + vec2( 1.0, -1.0 ) * uTexel ), sw = src( uv + vec2( -1.0, 1.0 ) * uTexel ), se = src( uv + vec2( 1.0, 1.0 ) * uTexel );
 		#ifdef EDGE_AA
@@ -135,13 +150,14 @@ void main() {
 
 	vec3 bl = texture2D( tBloom, uv ).rgb;
 	col += bl * uBloom * ( 1.0 + bead * 1.5 );
+	col *= max( 1.0 + lit, 0.3 );
 	// veil of light and a faint horizontal streak when looking toward the sun
 	vec2 sd = ( vUv - uSun.xy ) * vec2( uAspect, 1.0 ); float sl = length( sd );
 	col += vSun * ( 0.035 * exp( - sl * 2.6 ) + 0.10 * exp( - sl * 9.0 ) + 0.05 * exp( - abs( sd.y ) * 70.0 - abs( sd.x ) * 3.0 ) );
 	{
-		// two soft ghosts mirrored through the centre
-		vec2 g1 = ( vUv - ( 1.0 - uSun.xy ) ) * vec2( uAspect, 1.0 ), g2 = ( vUv - mix( uSun.xy, vec2( 0.5 ), 1.45 ) ) * vec2( uAspect, 1.0 );
-		col += vSun * vec3( 0.5, 0.8, 1.0 ) * 0.012 * ( 1.0 - smoothstep( 0.13, 0.16, length( g1 ) ) ) + vSun * vec3( 1.0, 0.6, 0.35 ) * 0.02 * ( 1.0 - smoothstep( 0.045, 0.06, length( g2 ) ) );
+		// one soft ghost mirrored through the centre
+		vec2 g1 = ( vUv - ( 1.0 - uSun.xy ) ) * vec2( uAspect, 1.0 );
+		col += vSun * vec3( 0.5, 0.8, 1.0 ) * 0.012 * ( 1.0 - smoothstep( 0.13, 0.16, length( g1 ) ) );
 	}
 
 	col *= uExposure;
@@ -174,7 +190,7 @@ export class Post {
       name: 'flash-composite', vertexShader: COMP_VERT, fragmentShader: COMP_FRAG, depthTest: false, depthWrite: false, defines: edgeAA ? { EDGE_AA: '' } : {},
       uniforms: {
         tHdr: { value: null }, tBloom: { value: null }, uUv: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() }, uCentre: { value: new THREE.Vector2(0.5, 0.5) },
-        uSun: { value: new THREE.Vector4() }, uSunTint: { value: new THREE.Color() }, uExposure: { value: 1 }, uBloom: { value: 0.05 }, uSat: { value: 1 }, uContrast: { value: 1 }, uBlur: { value: 0 }, uWetLens: { value: 0 },
+        uSun: { value: new THREE.Vector4() }, uSunTint: { value: new THREE.Color() }, uExposure: { value: 1 }, uBloom: { value: 0.05 }, uSat: { value: 1 }, uContrast: { value: 1 }, uBlur: { value: 0 }, uOwn: { value: 0 }, uWetLens: { value: 0 },
         uTime: { value: 0 }, uAspect: { value: 1.78 }, uVignette: { value: 0.2 }, uSharp: { value: 0.25 }, uRainy: { value: 0 }, uShadowTint: { value: new THREE.Vector3(1, 1, 1) }, uLightTint: { value: new THREE.Vector3(1, 1, 1) },
       },
     });

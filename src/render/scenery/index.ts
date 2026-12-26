@@ -7,6 +7,7 @@ import { CROWD_FRAME, crowdTexture, placeStands, standing } from './crowd';
 import { Mats } from './materials';
 import { buildGantry, buildPit } from './pit';
 import { buildBridge, buildMarshals, buildService, buildSignage, Flyer, planBridges } from './props';
+import { buildRoadside } from './roadside';
 import { Site } from './site';
 import { Stage } from './stage';
 import { TIERS, type Scenery, type WorldLike } from './types';
@@ -64,12 +65,13 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   await pause(0.75);
   await buildBarriers(st, edges, theme, step);
   buildBoards(st, edges, theme);
+  buildRoadside(st, theme);
   // clusters of people along the fences
   if (tier !== 'low') for (const c of track.corners) for (const side of [1, -1] as const) if (!site.pitSide(c.s1, side, 30)) standing(st, edges[side], c.s1 + 20, 70, track.def.street ? 1.0 : 2.8, track.def.street ? 0.5 : 0.35);
   await pause(0.85);
   const crowdTex = mats.own(crowdTexture(theme));
   if (plants) mats.own(plants.texture);
-  await st.finish(step, plants?.texture ?? null, crowdTex, CROWD_FRAME, track.def.night || theme === 'desert');
+  await st.finish(step, plants?.texture ?? null, plants?.tuft ?? null, crowdTex, CROWD_FRAME, track.def.night || theme === 'desert');
   const flyer = tier === 'low' ? null : new Flyer(st, theme === 'city');
   if (flyer) { st.group.add(flyer.mesh); flyer.update(0); }
   for (const f of st.ticks) f(0);

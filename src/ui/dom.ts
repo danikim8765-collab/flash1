@@ -25,6 +25,7 @@ export class Txt {
 export class Cls {
   private v = '';
   constructor(readonly el: Element) {}
+  get now() { return this.v; }
   set(v: string) { if (v !== this.v) { if (this.v) this.el.classList.remove(this.v); if (v) this.el.classList.add(v); this.v = v; } }
 }
 /** cached boolean class */

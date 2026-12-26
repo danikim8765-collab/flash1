@@ -3,11 +3,13 @@ import type { CarState } from '../core/types';
 import type { RaceSession } from '../sim/session';
 import type { Track } from '../track/track';
 
-const HZ = 20, F = 12, MAX_SECONDS = 1000;
+const F = 12, MAX_SECONDS = 3300;
 export interface Highlight { t0: number; t1: number; car: number; label: string; cam: 'tv' | 'heli' | 'chase' | 'tcam'; score: number }
 
-/** Records the whole race at 20 Hz and plays pieces of it back into the same CarState objects. */
+/** Records the whole race at 20 Hz (10 Hz for long races, to stay under 40 MB) and plays pieces of it back into the same CarState objects. */
 export class Replay {
+  /** samples per second */
+  private hz = 20;
   private n: number; private buf: Float32Array; frames = 0; private acc = 0;
   readonly highlights: Highlight[] = [];
   private saved: { pit: string; x: number; z: number; yaw: number; u: number }[] = [];
@@ -15,7 +17,8 @@ export class Replay {
   constructor(private session: RaceSession, private track: Track) {
     this.n = session.cars.length;
     const est = Math.min(MAX_SECONDS, session.config.laps * track.refLap * 1.45 + 60);
-    this.buf = new Float32Array(Math.ceil(est * HZ) * this.n * F);
+    if (est > 900) this.hz = 10;
+    this.buf = new Float32Array(Math.ceil(est * this.hz) * this.n * F);
     this.watch();
   }
   private add(car: number, a: number, b: number, label: string, score: number, cam: Highlight['cam'] = 'tv') {
@@ -37,8 +40,8 @@ export class Replay {
     const s = this.session;
     if (s.phase !== 'race' && s.phase !== 'finished') return;
     this.acc += dt;
-    while (this.acc >= 1 / HZ) {
-      this.acc -= 1 / HZ;
+    while (this.acc >= 1 / this.hz) {
+      this.acc -= 1 / this.hz;
       const o = this.frames * this.n * F;
       if (o + this.n * F > this.buf.length) return;
       const b = this.buf;
@@ -51,7 +54,7 @@ export class Replay {
       this.frames++;
     }
   }
-  get duration() { return this.frames / HZ; }
+  get duration() { return this.frames / this.hz; }
 
   /** best moments in race order without overlaps */
   pick(max = 6): Highlight[] {
@@ -69,7 +72,7 @@ export class Replay {
   /** write the state at time t into session.cars */
   apply(t: number, dt: number) {
     const s = this.session, b = this.buf, n = this.n;
-    const f = clamp(t * HZ, 0, this.frames - 1.001), i0 = Math.floor(f), u = f - i0;
+    const f = clamp(t * this.hz, 0, this.frames - 1.001), i0 = Math.floor(f), u = f - i0;
     // a cut to another moment: the cars are somewhere else entirely, so look their track position up from scratch
     const cut = Math.abs(t - this.lastT) > 0.4; this.lastT = t;
     for (let i = 0; i < n; i++) {
@@ -80,11 +83,11 @@ export class Replay {
       c.yaw = wrapAngle(b[a + 2] + wrapAngle(b[d + 2] - b[a + 2]) * w);
       c.x = lerp(b[a], b[d], w); c.z = lerp(b[a + 1], b[d + 1], w);
       if (!jump) {
-        const h = 1 / HZ, u0 = b[a + 4], bulge = (wrapAngle(b[d + 2] - b[a + 2]) * u0 * h * w * (1 - w)) / 2;
+        const h = 1 / this.hz, u0 = b[a + 4], bulge = (wrapAngle(b[d + 2] - b[a + 2]) * u0 * h * w * (1 - w)) / 2;
         c.x -= Math.cos(c.yaw) * bulge; c.z += Math.sin(c.yaw) * bulge;
       }
       c.steerAngle = lerp(b[a + 3], b[d + 3], w); c.u = lerp(b[a + 4], b[d + 4], w); c.speed = Math.abs(c.u); c.v = 0;
-      c.r = (wrapAngle(b[d + 2] - b[a + 2]) * HZ) || 0; c.ay = c.u * c.r; c.ax = (b[d + 4] - b[a + 4]) * HZ;
+      c.r = (wrapAngle(b[d + 2] - b[a + 2]) * this.hz) || 0; c.ay = c.u * c.r; c.ax = (b[d + 4] - b[a + 4]) * this.hz;
       c.rpm = lerp(b[a + 5], b[d + 5], w);
       const pedal = b[a + 6]; c.throttle = Math.max(0, pedal); c.brake = Math.max(0, -pedal);
       c.slip[0] = c.slip[1] = b[a + 7]; c.slip[2] = c.slip[3] = b[a + 8]; c.pitch = lerp(b[a + 9], b[d + 9], w); c.roll = lerp(b[a + 10], b[d + 10], w);

@@ -6,10 +6,10 @@ import { Geo, type Rect } from './geo';
 import type { PlantKind } from './stage';
 import type { TierSpec } from './types';
 
-export interface PlantSet { texture: THREE.DataTexture; kinds: Record<string, PlantKind> }
+export interface PlantSet { texture: THREE.DataTexture; kinds: Record<string, PlantKind>; /** grass tussock for the verge, unit scale ≈ 0.4 m high */ tuft: THREE.BufferGeometry }
 const S = 1024; // atlas size; leaf tiles in the upper part, far cards below
 type Box = [x: number, y: number, w: number, h: number];
-const TILES: Record<string, Box> = { fan: [4, 4, 340, 180], frond: [352, 4, 384, 120], leaf: [744, 4, 200, 200], birch: [4, 192, 200, 200], dense: [212, 192, 200, 200], white: [980, 8, 32, 32], olive: [420, 192, 200, 200] };
+const TILES: Record<string, Box> = { fan: [4, 4, 340, 180], frond: [352, 4, 384, 120], leaf: [744, 4, 200, 200], birch: [4, 192, 200, 200], dense: [212, 192, 200, 200], white: [980, 8, 32, 32], olive: [420, 192, 200, 200], tuft: [632, 214, 384, 172] };
 const CARD_Y = 404, CARD_H = 612;
 
 function paintTiles(c: CanvasRenderingContext2D, r: Rng, theme: ThemeId) {
@@ -32,13 +32,18 @@ function paintTiles(c: CanvasRenderingContext2D, r: Rng, theme: ThemeId) {
     }
     c.strokeStyle = dry ? '#9a8a4e' : '#8b9a4e'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w * 0.97, h / 2); c.stroke();
   });
+  const lift = theme === 'coast' ? 1.28 : 1;
   const leaves = (n: string, cnt: number, size: number, col: (g: number) => string) => at(n, (w, h) => {
-    for (let k = 0; k < cnt; k++) { const a = r.range(0, 6.28), d = Math.sqrt(r.next()) * w * 0.42, x = w / 2 + Math.cos(a) * d, y = h / 2 + Math.sin(a) * d * 0.92, g = 60 + r.next() * 62 + (1 - y / h) * 44; c.fillStyle = col(g); c.save(); c.translate(x, y); c.rotate(r.range(0, 6.28)); c.beginPath(); c.ellipse(0, 0, size * r.range(0.7, 1.2), size * 0.52, 0, 0, 7); c.fill(); c.restore(); }
+    for (let k = 0; k < cnt; k++) { const a = r.range(0, 6.28), d = Math.sqrt(r.next()) * w * 0.42, x = w / 2 + Math.cos(a) * d, y = h / 2 + Math.sin(a) * d * 0.92, g = (60 + r.next() * 62 + (1 - y / h) * 44) * lift; c.fillStyle = col(g); c.save(); c.translate(x, y); c.rotate(r.range(0, 6.28)); c.beginPath(); c.ellipse(0, 0, size * r.range(0.7, 1.2), size * 0.52, 0, 0, 7); c.fill(); c.restore(); }
   });
   leaves('leaf', 330, 10, (g) => `rgb(${g * 0.64},${g * 0.9},${g * 0.42})`);
   leaves('birch', 230, 7, (g) => `rgb(${g * 0.86},${g * 1.04},${g * 0.38})`);
   leaves('olive', 300, 8, (g) => `rgb(${g * 0.72},${g * 0.86},${g * 0.56})`);
-  at('dense', (w, h) => { for (let k = 0; k < 900; k++) { const x = r.range(8, w - 8), y = 4 + (h - 4) * r.next() ** 0.8, g = 40 + r.next() * 44; c.strokeStyle = `rgb(${g * 0.6},${g},${g * 0.5})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x + r.range(-3, 3), y - r.range(9, 20)); c.stroke(); } });
+  at('tuft', (w, h) => { // stalks leaning out from the root line
+    const c0 = theme === 'desert' ? [168, 138, 84] : theme === 'forest' ? [92, 124, 52] : [126, 130, 66];
+    for (let k = 0; k < 150; k++) { const x = w * 0.5 + r.range(-1, 1) * w * 0.3, lean = (x / w - 0.5) * 1.1 + r.range(-0.22, 0.22), l = h * r.range(0.45, 0.98) * (1 - Math.abs(x / w - 0.5) * 0.7), q = r.range(0.55, 1.2); c.strokeStyle = `rgb(${c0[0] * q},${c0[1] * q},${c0[2] * q})`; c.lineWidth = 5.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, h + 2); c.quadraticCurveTo(x + lean * l * 0.25, h - l * 0.6, x + lean * l * 0.9, h - l); c.stroke(); }
+  });
+  at('dense', (w, h) => { c.fillStyle = `rgb(${34 * lift},${52 * lift},${29 * lift})`; c.fillRect(-2, 20, w + 4, h); for (let k = 0; k < 900; k++) { const x = r.range(8, w - 8), y = 4 + (h - 4) * r.next() ** 0.8, g = (40 + r.next() * 44) * lift; c.strokeStyle = `rgb(${g * 0.6},${g},${g * 0.5})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x + r.range(-3, 3), y - r.range(9, 20)); c.stroke(); } });
 }
 const rect = (b: Box): Rect => ({ u0: b[0] / S, v0: 1 - (b[1] + b[3]) / S, u1: (b[0] + b[2]) / S, v1: 1 - b[1] / S });
 
@@ -129,11 +134,11 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
   const r = new Rng(77), low = spec.tier === 'low', src = document.createElement('canvas'); src.width = src.height = S;
   const sc = src.getContext('2d')!; paintTiles(sc, r, theme);
   const cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(src, 0, 0);
-  const kinds: Record<string, PlantKind> = {}; let x = 4;
+  const kinds: Record<string, PlantKind> = {}, regions: Box[] = Object.values(TILES); let x = 4;
   const add = (name: string, halfW: number, w: number, fn: (g: Geo, low: boolean) => number) => {
     const g = new Geo(400), full = low ? new Geo(400) : g, wr = rect(TILES.white); g.white = { u0: (wr.u0 + wr.u1) / 2, u1: (wr.u0 + wr.u1) / 2, v0: (wr.v0 + wr.v1) / 2, v1: (wr.v0 + wr.v1) / 2 };
     full.white = g.white; g.frame(0, 0, 0); full.frame(0, 0, 0); const H = fn(g, low), b: Box = [x, CARD_Y, w, CARD_H]; if (low) fn(full, false); // cards always show the full model
-    paintCard(c, src, full, b, H, halfW); x += w + 6;
+    paintCard(c, src, full, b, H, halfW); x += w + 6; regions.push(b);
     kinds[name] = { name, geo: g.build({ aux: false }), card: rect(b), height: H, aspect: (halfW * 2) / H };
   };
   if (theme === 'forest') {
@@ -141,16 +146,17 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
     add('birch', 2.9, 220, (g, lo) => leafy(g, r, lo, 'birch', { H: 11.5, trunk: '#e4e2da', tr: 0.17, crownR: 2.3, crownH: 7.2, cy: 7.6, cards: 26, size: 2.5, bare: 4.5 }));
     add('leafy', 4.2, 280, (g, lo) => leafy(g, r, lo, 'leaf', { H: 10.5, trunk: '#5a4734', tr: 0.3, crownR: 3.7, crownH: 7, cy: 6.7, cards: 32, size: 3.4, bare: 3 }));
   } else if (theme === 'coast') {
-    add('palm', 4.4, 300, (g, lo) => palm(g, r, lo, false)); add('cypress', 1.45, 110, (g, lo) => cypress(g, r, lo));
-    add('olive', 3.3, 270, (g, lo) => leafy(g, r, lo, 'olive', { H: 6.4, trunk: '#6d5b48', tr: 0.32, crownR: 2.9, crownH: 4.2, cy: 4.0, cards: 26, size: 2.7, bare: 1.6 }));
-    add('pine', 4.6, 290, (g, lo) => leafy(g, r, lo, 'leaf', { H: 12.4, trunk: '#7a5a44', tr: 0.3, crownR: 4.3, crownH: 4.0, cy: 10.0, cards: 28, size: 3.3, bare: 7 }));
+    add('palm', 4.4, 250, (g, lo) => palm(g, r, lo, false)); add('cypress', 1.45, 90, (g, lo) => cypress(g, r, lo));
+    add('olive', 3.3, 200, (g, lo) => leafy(g, r, lo, 'olive', { H: 6.4, trunk: '#6d5b48', tr: 0.32, crownR: 2.9, crownH: 4.2, cy: 4.0, cards: 26, size: 2.7, bare: 1.6 }));
+    add('scrub', 1.5, 170, (g, lo) => leafy(g, r, lo, 'olive', { H: 1.75, trunk: '#6d5b48', tr: 0.06, crownR: 1.35, crownH: 1.5, cy: 0.72, cards: 11, size: 1.35, bare: 0.2 }));
+    add('pine', 4.6, 270, (g, lo) => leafy(g, r, lo, 'leaf', { H: 12.4, trunk: '#7a5a44', tr: 0.3, crownR: 4.3, crownH: 4.0, cy: 10.0, cards: 28, size: 3.3, bare: 7 }));
   } else if (theme === 'desert') {
     add('palm', 4.4, 330, (g, lo) => palm(g, r, lo, true)); add('shrub', 3.2, 280, (g, lo) => leafy(g, r, lo, 'olive', { H: 5.2, trunk: '#7a664c', tr: 0.22, crownR: 2.8, crownH: 3.2, cy: 3.3, cards: 20, size: 2.4, bare: 1.0 }));
   } else {
     add('plane', 3.5, 300, (g, lo) => leafy(g, r, lo, 'leaf', { H: 8.8, trunk: '#6d675c', tr: 0.2, crownR: 3.0, crownH: 5.2, cy: 5.9, cards: 28, size: 2.9, bare: 3.2 }));
     add('birch', 2.9, 220, (g, lo) => leafy(g, r, lo, 'birch', { H: 10, trunk: '#8a8478', tr: 0.16, crownR: 2.4, crownH: 6.0, cy: 6.6, cards: 24, size: 2.5, bare: 4 }));
   }
-  const dryish = theme === 'coast' || theme === 'desert';
-  const tex = cutoutTexture(cv, (u, v) => (v * S > CARD_Y ? (dryish ? [84, 98, 58] : theme === 'forest' ? [50, 66, 42] : [48, 74, 44]) : u > 0.35 && v < 0.13 ? [92, 116, 56] : [58, 84, 48]));
-  return { texture: tex, kinds };
+  const g = new Geo(24), t = rect(TILES.tuft); g.frame(0, 0, 0).paint('#ffffff').ao(1, 1);
+  for (let k = 0; k < (low ? 2 : 3); k++) { const a = (k / (low ? 2 : 3)) * Math.PI + 0.3, cx = Math.cos(a) * 0.48, cz = Math.sin(a) * 0.48; const A = g.vert(-cx, -0.03, -cz, 0, 1, 0, t.u0, t.v0, 0.7), B = g.vert(cx, -0.03, cz, 0, 1, 0, t.u1, t.v0, 0.7), C = g.vert(cx, 0.42, cz, 0, 1, 0, t.u1, t.v1, 1.15), D = g.vert(-cx, 0.42, -cz, 0, 1, 0, t.u0, t.v1, 1.15); g.tri(A, B, C); g.tri(A, C, D); }
+  return { texture: cutoutTexture(cv, regions, 7), kinds, tuft: g.build({ aux: false }) };
 }

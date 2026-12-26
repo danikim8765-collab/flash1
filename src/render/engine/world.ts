@@ -16,12 +16,12 @@ import { sharedTextures } from './textures';
 
 type RGB = [number, number, number];
 /** linear albedos per theme */
-interface Palette { grassA: RGB; grassB: RGB; soil: RGB; rock: RGB; gravel: RGB; bandA: RGB; bandB: RGB; kerbA: RGB; kerbB: RGB; tar: RGB; patchy: number; cracks: number; dust: number; canyon: number }
+interface Palette { grassA: RGB; grassB: RGB; soil: RGB; rock: RGB; gravel: RGB; bandA: RGB; bandB: RGB; kerbA: RGB; kerbB: RGB; tar: RGB; patchy: number; cracks: number; dust: number; canyon: number; /** film of moisture that never dries off the racing line */ damp?: number }
 const PALETTES: Record<ThemeId, Palette> = {
   coast: { grassA: [0.102, 0.122, 0.040], grassB: [0.245, 0.205, 0.092], soil: [0.33, 0.235, 0.14], rock: [0.40, 0.345, 0.27], gravel: [0.50, 0.42, 0.30], bandA: [0.008, 0.155, 0.235], bandB: [0.62, 0.115, 0.055], kerbA: [0.62, 0.028, 0.022], kerbB: [0.70, 0.69, 0.66], tar: [0.158, 0.153, 0.147], patchy: 0.8, cracks: 0.25, dust: 0.16, canyon: 24 },
   forest: { grassA: [0.043, 0.079, 0.024], grassB: [0.092, 0.118, 0.040], soil: [0.085, 0.070, 0.045], rock: [0.165, 0.165, 0.155], gravel: [0.34, 0.325, 0.30], bandA: [0.012, 0.12, 0.07], bandB: [0.55, 0.53, 0.47], kerbA: [0.60, 0.022, 0.022], kerbB: [0.70, 0.70, 0.68], tar: [0.122, 0.126, 0.13], patchy: 0.72, cracks: 0.22, dust: 0.08, canyon: 26 },
   desert: { grassA: [0.46, 0.335, 0.215], grassB: [0.37, 0.25, 0.15], soil: [0.44, 0.325, 0.215], rock: [0.27, 0.165, 0.11], gravel: [0.55, 0.37, 0.22], bandA: [0.028, 0.055, 0.21], bandB: [0.66, 0.33, 0.05], kerbA: [0.028, 0.055, 0.24], kerbB: [0.72, 0.68, 0.60], tar: [0.165, 0.157, 0.15], patchy: 0.86, cracks: 0.12, dust: 0.4, canyon: 22 },
-  city: { grassA: [0.082, 0.083, 0.09], grassB: [0.115, 0.113, 0.112], soil: [0.10, 0.10, 0.105], rock: [0.14, 0.14, 0.15], gravel: [0.25, 0.25, 0.25], bandA: [0.0, 0.34, 0.33], bandB: [0.52, 0.03, 0.22], kerbA: [0.62, 0.022, 0.05], kerbB: [0.72, 0.72, 0.72], tar: [0.128, 0.129, 0.134], patchy: 0.58, cracks: 0.22, dust: 0.08, canyon: 13 },
+  city: { grassA: [0.082, 0.083, 0.09], grassB: [0.115, 0.113, 0.112], soil: [0.10, 0.10, 0.105], rock: [0.14, 0.14, 0.15], gravel: [0.25, 0.25, 0.25], bandA: [0.0, 0.34, 0.33], bandB: [0.52, 0.03, 0.22], kerbA: [0.62, 0.022, 0.05], kerbB: [0.72, 0.72, 0.72], tar: [0.128, 0.129, 0.134], patchy: 0.58, cracks: 0.22, dust: 0.08, canyon: 13, damp: 0.34 },
 };
 
 export const MAX_CAR_LIGHTS = 8;
@@ -119,7 +119,7 @@ export class World {
       const m = new THREE.ShaderMaterial({
         name, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, lights: true, fog: true,
         uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...fogUniforms(), ...shared },
-        defines: { ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...defines },
+        defines: { ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), DAMP: (pal.damp ?? 0).toFixed(3), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...defines },
         ...extra,
       });
       w.trash.push(m);
@@ -209,7 +209,7 @@ export class World {
     u.uCloud.value = cover;
     s.zenith.setRGB(...l.zenith); s.cloudLit.setRGB(...l.cloudLit); s.cloudShade.setRGB(...l.cloudShade); s.ground.setRGB(...l.ground);
     s.sunRad.setRGB(...l.sun);
-    s.cover = cover; s.stars = th.stars * (1 - k); s.flood = l.flood; s.night = this.track.def.night ? 1 : 0;
+    s.cover = cover; s.stars = th.stars * (1 - k); s.flood = Math.min(l.flood, 1.1); s.night = this.track.def.night ? 1 : 0;
     this.sky.set(s);
     this.sunGlare = (1 - k) * (1 - 0.6 * cover);
     const m = Math.max(l.sun[0], l.sun[1], l.sun[2], 1e-3);
@@ -218,10 +218,10 @@ export class World {
     // cheap stand-ins for the environment's irradiance, for materials that do not sample it
     for (let q = 0; q < 3; q++) {
       const sky = l.zenith[q] * 0.75 + l.haze[q] * 0.34 + l.hazeSun[q] * 0.06, cl = l.cloudLit[q] * 0.35 + l.cloudShade[q] * 0.65;
-      const up = lerp(sky, cl, cover * 0.7) + l.flood * 0.16, c = q === 0 ? 'r' : q === 1 ? 'g' : 'b';
+      const up = lerp(sky, cl, cover * 0.7) + s.flood * 0.16, c = q === 0 ? 'r' : q === 1 ? 'g' : 'b';
       u.uAmbSky.value[c] = up; u.uAmbGround.value[c] = l.ground[q] * 0.8 + l.haze[q] * 0.12;
     }
-    this.uFlood.value = l.flood; this.uGlow.value = l.flood;
+    this.uFlood.value = l.flood; this.uGlow.value = l.mirror ?? l.flood;
     u.uExposure.value = l.exposure;
     u.uFogColor.value.setRGB(...l.haze); u.uFogSun.value.setRGB(...l.hazeSun); u.uFogDensity.value = l.fogDensity * (1 + 0.5 * rain);
     FOG[0] = l.haze[0]; FOG[1] = l.haze[1]; FOG[2] = l.haze[2]; FOG[3] = u.uFogDensity.value;

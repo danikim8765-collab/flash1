@@ -1,7 +1,7 @@
 import type { Edge } from './barriers';
 import type { PlantSet } from './foliage';
 import { Face, type Geo } from './geo';
-import { band, field, house, noise2, rock, Occ, type HouseStyle } from './kit';
+import { band, house, noise2, rock, Occ, type HouseStyle } from './kit';
 import { balloons } from './props';
 import type { Stage } from './stage';
 
@@ -29,28 +29,87 @@ export async function dressMarea(st: Stage, edges: Record<1 | -1, Edge>, P: Plan
 
   marina(st, shore, low); await breathe();
 
-  // ── villages climbing the slopes ──
-  let made = 0; const want = Math.round((low ? 130 : 640) * (low ? 1 : dn));
-  for (let k = 0; k < want * 12 && made < want; k++) {
-    const x = rng.range(site.x0 + 120, site.x0 + site.w * 3 - 120), z = rng.range(b.minZ - 260, b.maxZ + 90), y = site.ground(x, z); if (y < 2.4) continue;
-    const c = noise2(x / 150, z / 150, 3); if (c < 0.47 && rng.next() > 0.06) continue;
-    const e = 6, gx = site.ground(x + e, z) - site.ground(x - e, z), gz = site.ground(x, z + e) - site.ground(x, z - e), yaw = Math.hypot(gx, gz) > 0.8 ? Math.atan2(-gx, -gz) : 0; if (Math.hypot(gx, gz) > 6.5) continue;
-    const w = rng.range(7.5, 13), d = rng.range(6.5, 9.5), a = Math.round(yaw / 0.35) * 0.35; if (!site.freeBox(x, z, a, w / 2 + 3, d / 2 + 4)) continue; site.claimBox(x, z, a, w / 2 + 0.5, d / 2 + 1);
-    house(st, st.cellAt(x, z), atlas, x, z, a, w, d, rng.chance(0.25) ? 3 : rng.chance(0.75) ? 2 : 1, VILLA, rng, low ? 0 : 1); made++;
-    if (made % 90 === 0) await breathe();
-  }
-  await breathe();
-
-  // ── planting: palms ride along with the road, cypresses line the lanes, olives and pines fill the slopes ──
-  const K = P.kinds, warm = (k: number): [number, number, number] => [k * 1.04, k, k * 0.9];
-  band(st, [K.palm], { step: low ? 30 : 21, rows: 1, from: 6.5, gap: 1, r: 3, scale: [0.82, 1.12], tint: warm, keep: (s) => noise2(s / 260, 1, 5) > 0.36 });
-  band(st, [K.cypress], { step: low ? 14 : 9, rows: low ? 1 : 2, from: 11, gap: 9, r: 3, scale: [0.7, 1.2], tint: warm, keep: (s, side) => noise2(s / 130, side, 9) > 0.62, stretch: [0.9, 1.2] });
-  band(st, [K.pine, K.olive, K.pine], { step: low ? 22 : 15, rows: 3, from: 14, gap: 13, r: 5, scale: [0.8, 1.25], tint: warm, keep: (_s, _d, _r, x, z) => site.ground(x, z) > 3 && noise2(x / 90, z / 90, 21) > 0.42 });
-  field(st, [K.olive, K.cypress, K.pine, K.olive], { pitch: (low ? 42 : 34) / Math.sqrt(dn), r: 4, scale: [0.8, 1.4], tint: warm, keep: (x, z, y) => y > 3 && noise2(x / 120, z / 120, 33) > 0.38 });
+  await countryside(st, P, low, dn, breathe);
   // rocks along the shore and on the slopes
   for (let k = 0; k < (low ? 24 : 110); k++) { const x = rng.range(b.minX - 300, b.maxX + 320), sh = k % 2 === 0, z = sh ? shore(x) + rng.range(-2, 5) : rng.range(b.minZ - 100, b.maxZ); if (!site.free(x, z, 3)) continue; const r = rng.range(0.7, sh ? 2.6 : 2); g3(st, x, z).frame(0, 0, 0); rock(g3(st, x, z), x, site.ground(x, z) - 0.4, z, r, r * rng.range(0.7, 1.1), rng.pick(['#c9b596', '#b8a487', '#d8c8a8']), rng); }
   balloons(st, low ? 2 : 5, [['#e4572e', '#fff3dc'], ['#17678a', '#f3c34a'], ['#f0a93a', '#fdf6e6'], ['#2a9d8f', '#fff3dc']]);
   void edges;
+}
+type V2 = [x: number, z: number];
+/**
+ * People and plants keep together: houses in tight villages on the slopes, vineyards and olive orchards as worked rectangles around them,
+ * umbrella pines in groves, cypresses in files along the lanes, scrub in drifts, and bare hillside left between it all.
+ */
+async function countryside(st: Stage, P: PlantSet, low: boolean, dn: number, breathe: () => Promise<void>) {
+  const { track, site, atlas } = st, rng = site.rng, b = track.bounds, L = track.length, K = P.kinds;
+  const warm = (k: number): [number, number, number] => [k * 1.04, k, k * 0.9];
+  const down = (x: number, z: number): [yaw: number, slope: number] => { const e = 6, gx = (site.ground(x + e, z) - site.ground(x - e, z)) / 12, gz = (site.ground(x, z + e) - site.ground(x, z - e)) / 12; return [Math.atan2(-gx, -gz), Math.hypot(gx, gz)]; };
+  const put = (kind: keyof typeof K & string, x: number, z: number, k: number, r: number, stretch = 1) => { if (!site.free(x, z, r, Occ.Road | Occ.Built)) return false; const y = site.ground(x, z); if (y < 2.6 || !site.free(x, z, 3, Occ.Road)) return false; st.plant(K[kind], x, y - 0.15, z, k, rng.range(0, 6.28), warm(rng.range(0.8, 1.16)), 0, stretch); return true; };
+  const inland = (x: number, z: number) => x > site.x0 + 60 && x < site.x0 + site.w * 3 - 60 && z > site.z0 + 60 && site.ground(x, z) > 3.2;
+
+  // the opening shot flies over this corner: compose its view first, the rest of the lap follows
+  const c = track.corners[Math.floor(track.corners.length * 0.35)], q = track.at(c.apex - 40, 0), ahead = (f: number, l: number): V2 => [q.x + q.tx * f + q.lx * l, q.z + q.tz * f + q.lz * l];
+  const villages: [V2, number][] = [], groves: [V2, number][] = [], fields: V2[] = [];
+  const far = (p: V2, d: number) => villages.every(([v]) => Math.hypot(v[0] - p[0], v[1] - p[1]) > d);
+  for (const [f, l, n] of [[205, 95, 40], [300, -70, 34], [120, -165, 26], [60, 190, 22]] as const) { const p = ahead(f, l); if (inland(...p)) villages.push([p, n]); }
+  for (const [f, l, n] of [[70, 62, 26], [30, -62, 22], [-40, 88, 18], [120, 150, 26], [-90, -80, 16], [180, -20, 18], [-120, 130, 22]] as const) groves.push([ahead(f, l), n]);
+  for (const [f, l] of [[10, 118], [-55, 150], [40, -115], [-20, -130], [130, 45], [-110, 60], [95, -90], [160, 175], [230, 10]] as const) fields.push(ahead(f, l));
+  for (let k = 0; k < 900 && villages.length < (low ? 9 : 13); k++) { const s = rng.next() * L, side = rng.chance(0.5) ? 1 : -1, p = track.at(s, side * (site.wall(s, side) + rng.range(45, 190))), v: V2 = [p.x, p.z]; if (inland(...v) && down(...v)[1] < 0.34 && far(v, 300)) villages.push([v, rng.int(16, 34)]); }
+
+  // ── villages: houses packed along the contour, taller toward the heart, a bell tower in the bigger ones ──
+  const share = low ? 0.42 : 0.62 + 0.38 * dn;
+  for (const [[X, Z], size] of villages) {
+    const n = Math.round(size * share), [ya] = down(X, Z), a0 = Math.round(ya / 0.2) * 0.2, co = Math.cos(a0), si = Math.sin(a0); let made = 0;
+    if (size > 24 && site.free(X, Z, 6)) { const g = st.cellAt(X, Z), y = site.footing(X, Z, a0, 3, 3)[1]; site.claimBox(X, Z, a0, 3.4, 3.4); g.frame(X, y, Z, a0); g.paint('#f6ead4', 0.85, 0, 0, 0.7).ao(0.8, 1); g.box(0, -5, 0, 4.6, 24, 4.6, Face.Sides); g.paint('#33414a', 0.9).ao(1, 1); for (let f = 0; f < 4; f++) g.sub(0, 0, 0, (f * Math.PI) / 2, () => g.panel(0, 14, 2.34, 1.7, 3.2)); g.paint('#fbf5e8', 0.85); g.box(0, 19, 0, 5.2, 0.5, 5.2, Face.All); g.paint('#b5593a', 0.85); g.hip(0, 19.5, 0, 4.8, 4.8, 3.6, 0.2); }
+    for (let k = 1; k < n * 5 && made < n; k++) {
+      // lanes run along the slope: positions snap to rows 12.5 m apart, houses shoulder to shoulder in a row
+      const r = 6.4 * Math.sqrt(k), t = k * 2.39996, u = r * Math.cos(t) * 1.25 + rng.range(-1.5, 1.5), v = Math.round((r * Math.sin(t) * 0.85) / 12.5) * 12.5 + rng.range(-1.2, 1.2), x = X + co * u + si * v, z = Z - si * u + co * v, w = rng.range(6.2, 11.5), d = rng.range(6, 8.6), a = a0 + rng.range(-0.09, 0.09);
+      if (!inland(x, z) || !site.freeBox(x, z, a, w / 2 + 0.2, d / 2 + 0.2)) continue; const [lo, hi] = site.footing(x, z, a, w / 2, d / 2); if (hi - lo > 4.6) continue; site.claimBox(x, z, a, w / 2 - 0.4, d / 2 - 0.2);
+      house(st, st.cellAt(x, z), atlas, x, z, a, w, d, r < 17 ? (rng.chance(0.6) ? 3 : 2) : rng.chance(0.6) ? 2 : 1, VILLA, rng, low ? 0 : 1); made++;
+    }
+    // gardens on the edge of the village, a file of cypresses along the lane that leads to it
+    for (let k = 0; k < (low ? 5 : 13); k++) { const t = rng.range(0, 6.28), r = rng.range(12, 46); put(rng.pick(['cypress', 'olive', 'cypress', 'pine', 'palm']), X + Math.cos(t) * r, Z + Math.sin(t) * r, rng.range(0.6, 1.15), 2.9); }
+    const t = a0 + rng.pick([0, 1.5708, 3.1416]), dx = Math.sin(t), dz = Math.cos(t); for (let k = 0; k < (low ? 7 : 13); k++) for (const o of low ? [0] : [-3.4, 3.4]) put('cypress', X + dx * (40 + k * 6.5) + dz * o, Z + dz * (40 + k * 6.5) - dx * o, rng.range(0.72, 1.08), 2, rng.range(0.9, 1.2));
+    for (let k = 0; k < 3; k++) { const a = rng.range(0, 6.28), r = rng.range(62, 95); fields.push([X + Math.cos(a) * r, Z + Math.sin(a) * r]); }
+  }
+  await breathe();
+
+  // ── worked land: terraced vineyards and olive orchards ──
+  for (let k = 0; k < 500 && fields.length < 95; k++) { const s = rng.next() * L, side = rng.chance(0.5) ? 1 : -1, p = track.at(s, side * (site.wall(s, side) + rng.range(28, 150))); fields.push([p.x, p.z]); }
+  let vines = 0, orch = 0; const maxV = low ? 20 : Math.round(46 * dn + 6), maxO = low ? 9 : 20;
+  for (const [X, Z] of fields) {
+    if (!inland(X, Z)) continue; const [yaw, sl] = down(X, Z), w = rng.range(34, 62), d = rng.range(26, 46);
+    if (sl > 0.42) continue;
+    for (const f of [1, 0.72, 0.5]) { if (!site.freeBox(X, Z, yaw, (w * f) / 2 + 1, (d * f) / 2 + 1)) continue; site.claimBox(X, Z, yaw, (w * f) / 2, (d * f) / 2); if ((vines <= orch * 2 || orch >= maxO) && vines < maxV) { vineyard(st, X, Z, yaw, w * f, d * f, low, sl); vines++; } else if (orch < maxO) { orchard(X, Z, yaw, w * f, d * f); orch++; } break; }
+  }
+  function orchard(X: number, Z: number, yaw: number, w: number, d: number) { const co = Math.cos(yaw), si = Math.sin(yaw), p = low ? 9.5 : 7.6, k0 = rng.range(0.6, 0.85); for (let v = -d / 2 + 2; v < d / 2; v += p) for (let u = -w / 2 + 2; u < w / 2; u += p) { if (rng.chance(0.07)) continue; const x = X + co * u + si * v + rng.range(-0.5, 0.5), z = Z - si * u + co * v + rng.range(-0.5, 0.5); st.plant(K.olive, x, site.ground(x, z) - 0.15, z, k0 * rng.range(0.85, 1.2), rng.range(0, 6.28), warm(rng.range(0.92, 1.14))); } }
+  await breathe();
+
+  // ── groves of umbrella pines with scrub at their feet; a handful of old giants among saplings ──
+  for (let k = 0; k < 400 && groves.length < (low ? 34 : 62); k++) { const s = rng.next() * L, side = rng.chance(0.5) ? 1 : -1, near = rng.chance(0.62), p = track.at(s, side * (site.wall(s, side) + (near ? rng.range(16, 40) : rng.range(60, 230)))); if (site.pitSide(s, side, 10) && near) continue; groves.push([[p.x, p.z], rng.int(8, 26)]); }
+  for (const [[X, Z], size] of groves) {
+    if (!inland(X, Z)) continue; const n = Math.round(size * (low ? 0.6 : 0.5 + 0.5 * dn)), kind = rng.chance(0.72) ? 'pine' : 'olive', R = 3.3 * Math.sqrt(size) + 3, sx = rng.range(0.7, 1.4);
+    for (let k = 0, m = 0; k < n * 4 && m < n; k++) { const t = rng.range(0, 6.28), r = R * Math.sqrt(rng.next()), x = X + Math.cos(t) * r * sx, z = Z + (Math.sin(t) * r) / sx, edge = r / R, s = kind === 'pine' ? rng.range(1.0, 1.5) - edge * rng.range(0.1, 0.62) : rng.range(0.6, 1.25); if (put(rng.chance(0.9) ? kind : 'cypress', x, z, Math.max(0.55, s), 2.9)) { site.claim(x, z, 2.9); m++; } }
+    for (let k = 0; k < (low ? 4 : 13); k++) { const t = rng.range(0, 6.28), r = R * rng.range(0.7, 1.45); scrub(X + Math.cos(t) * r * sx, Z + (Math.sin(t) * r) / sx); }
+  }
+  await breathe();
+  // ── drifts of macchia across the open hillside ──
+  function scrub(x: number, z: number) { if (site.free(x, z, 1, Occ.Road | Occ.Verge | Occ.Built) && site.ground(x, z) > 2.8) st.plant(K.scrub, x, site.ground(x, z) - 0.12, z, rng.range(0.6, 1.5), rng.range(0, 6.28), [rng.range(0.85, 1.25), rng.range(0.85, 1.05), rng.range(0.6, 0.85)], 0, rng.range(0.75, 1.1)); }
+  const drifts = low ? 110 : Math.round(330 * dn);
+  for (let k = 0; k < drifts; k++) { const s = rng.next() * L, side = rng.chance(0.5) ? 1 : -1, p = track.at(s, side * (site.wall(s, side) + 5 + rng.next() ** 1.6 * 230)); if (site.pitSide(s, side, 10) || noise2(p.x / 110, p.z / 110, 33) < 0.36) continue; const n = low ? 4 : rng.int(4, 9), a = rng.range(0, 6.28), len = rng.range(6, 20); for (let m = 0; m < n; m++) { const u = rng.range(-1, 1) * len, v = rng.range(-1, 1) * len * 0.35; scrub(p.x + Math.cos(a) * u - Math.sin(a) * v, p.z + Math.sin(a) * u + Math.cos(a) * v); } }
+  // ── palms in short avenues beside the road, longest along the sea front ──
+  band(st, [K.palm], { step: low ? 26 : 17, rows: 1, from: 6.5, gap: 1, r: 3, scale: [0.72, 1.2], tint: warm, keep: (s, side) => noise2(s / 170, side, 5) > 0.5 });
+  band(st, [K.cypress], { step: low ? 12 : 8, rows: 1, from: 9, gap: 1, r: 3, scale: [0.7, 1.25], tint: warm, keep: (s, side) => noise2(s / 130, side, 9) > 0.68, stretch: [0.9, 1.25] });
+}
+/** rows of vines that follow the contour, dry-stone walls where the slope needs a terrace */
+function vineyard(st: Stage, X: number, Z: number, yaw: number, w: number, d: number, low: boolean, slope: number) {
+  const { site } = st, rng = site.rng, g = st.cellAt(X, Z), co = Math.cos(yaw), si = Math.sin(yaw), gap = low ? 4 : 2.9, seg = low ? 15 : 10, green = rng.pick(['#6f7f38', '#7d8a3f', '#66763a', '#93893f', '#a08440']), H = 1.15, every = slope > 0.12 ? 4 : 99, n = Math.max(2, Math.round(w / seg));
+  g.frame(0, 0, 0); const at = (u: number, v: number, h: number): [number, number, number] => { const x = X + co * u + si * v, z = Z - si * u + co * v; return [x, site.ground(x, z) + h, z]; };
+  let r = 0; for (let v = -d / 2 + 1; v < d / 2 - 0.5; v += gap, r++) {
+    if (r % every === every - 1) { g.paint('#c4b190', 0.95, 0, 0, 1); for (let k = 0; k < n; k++) { const u0 = -w / 2 + (w * k) / n, u1 = u0 + w / n; g.ao(0.7, 1); g.quad(...at(u0, v + 0.3, -0.7), ...at(u1, v + 0.3, -0.7), ...at(u1, v, 0.45), ...at(u0, v, 0.45)); g.ao(1, 1); g.quad(...at(u0, v, 0.45), ...at(u1, v, 0.45), ...at(u1, v - 0.8, 0.3), ...at(u0, v - 0.8, 0.3)); } continue; }
+    const in0 = rng.range(0, 2.5), in1 = rng.range(0, 2.5), ww = w - in0 - in1; g.paint(green, 0.95, 0, 0, 1);
+    for (let k = 0; k < n; k++) { const u0 = -w / 2 + in0 + (ww * k) / n, u1 = u0 + ww / n, h = H * rng.range(0.85, 1.12); g.ao(0.5, 1.15); g.quad(...at(u0, v + 0.42, -0.1), ...at(u1, v + 0.42, -0.1), ...at(u1, v + 0.12, h), ...at(u0, v + 0.12, h)); g.quad(...at(u1, v - 0.42, -0.1), ...at(u0, v - 0.42, -0.1), ...at(u0, v + 0.12, h), ...at(u1, v + 0.12, h)); }
+  }
 }
 const g3 = (st: Stage, x: number, z: number) => st.cellAt(x, z);
 

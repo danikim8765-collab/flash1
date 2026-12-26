@@ -250,7 +250,7 @@ export class Vehicle {
     fxF = -brF * dir;
     fxR = drive - brR * dir;
     // reverse gear: brake at standstill rolls backwards slowly
-    if (u < 1.5 && this.ctl.brake > 0.5 && this.ctl.throttle < 0.1 && !as.autoBrake && c.pit.phase === 'none') {
+    if (u < 1.5 && this.ctl.brake > 0.5 && this.ctl.throttle < 0.1 && (c.pit.phase === 'none' || c.pit.phase === 'requested')) {
       fxF = 0; fxR = u > -7 ? -m * 4.5 : 0;
     }
 

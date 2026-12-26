@@ -105,6 +105,10 @@ const fogFragment = /* glsl */ `
 		#endif
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, hazeC, flashFogAmount( vFogRay ) );
 	}
+	#if defined( OPAQUE ) && ! defined( TONE_MAPPING )
+		// HDR alpha = distance / 16 m: the speed blur leaves the player's own car alone (see post.ts)
+		gl_FragColor.a = min( length( vFogRay ) * 0.0625, 1.0 );
+	#endif
 #endif
 `;
 

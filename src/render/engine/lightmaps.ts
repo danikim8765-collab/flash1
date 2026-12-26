@@ -52,11 +52,13 @@ export class TrackLights {
       // garage lights stand shoulder to shoulder: each one counts for less or the pit straight burns out
       const inten = Math.min(l.intensity, 12) * (l.kind === 'pit' ? 0.3 : 1), [r, g, b] = l.color;
       // ---- pool: inverse square with a cosine, shaped by the lamp height
-      const reach = 14 + h * 2.2, c0 = Math.floor(((p.s - reach) / L) * PW), c1 = Math.ceil(((p.s + reach) / L) * PW), gain = 0.055 * inten;
+      // on the night circuit street lamps throw tight pools; hundreds of shop signs only tint the ground between them
+      const night = track.def.night, beam = night && l.kind === 'lamp', soft = night && (l.kind === 'sign' || l.kind === 'screen' || l.kind === 'lantern') ? 0.3 : 1;
+      const reach = 14 + h * 2.2, c0 = Math.floor(((p.s - reach) / L) * PW), c1 = Math.ceil(((p.s + reach) / L) * PW), gain = 0.055 * inten * (beam ? 1.9 : soft);
       for (let c = c0; c <= c1; c++) {
         const ds = ((c + 0.5) / PW) * L - p.s, q = mod(c, PW);
         for (let y = 0; y < PH; y++) {
-          const dd = ((y + 0.5) / PH - 0.5) * POOL_D - p.d, r2 = ds * ds + dd * dd + h * h, e = (gain * h * 62) / (r2 * Math.sqrt(r2)) * h * Math.max(0, 1 - Math.hypot(ds, dd) / reach);
+          const dd = ((y + 0.5) / PH - 0.5) * POOL_D - p.d, r2 = ds * ds + dd * dd + h * h, e = (gain * h * 62) / (r2 * Math.sqrt(r2)) * h * Math.max(0, 1 - Math.hypot(ds, dd) / reach) * (beam ? ((h * h) / r2) ** 1.6 : 1);
           const o = (y * PW + q) * 3; P[o] += e * r; P[o + 1] += e * g; P[o + 2] += e * b;
         }
       }

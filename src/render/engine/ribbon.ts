@@ -63,7 +63,7 @@ export class RibbonBuffers {
     for (let i = 0; i < n; i++) { nn[i * 4] = Math.round(this.nor[i * 3] * 127); nn[i * 4 + 1] = Math.round(this.nor[i * 3 + 1] * 127); nn[i * 4 + 2] = Math.round(this.nor[i * 3 + 2] * 127); }
     g.setAttribute('normal', new THREE.BufferAttribute(nn, 4, true));
     g.setAttribute('aSD', new THREE.Float32BufferAttribute(this.sd, 4));
-    g.setAttribute('aRef', new THREE.Float32BufferAttribute(this.ref, 2));
+    g.setAttribute('aRef', new THREE.Float32BufferAttribute(this.ref, 4));
     const u8 = (a: number[]) => { const o = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) o[i] = clamp(Math.round(a[i] * 255), 0, 255); return o; };
     g.setAttribute('aSurf', new THREE.BufferAttribute(u8(this.surf), 4, true));
     g.setAttribute('aMisc', new THREE.BufferAttribute(u8(this.misc), 4, true));
@@ -85,7 +85,10 @@ export function pushAttribs(b: RibbonBuffers, track: Track, data: RibbonData, i:
   // grass · gravel · painted band · pit apron (plain asphalt)
   b.surf.push(run === Surface.Grass ? 1 : 0, run === Surface.Gravel ? 1 : 0, run === Surface.Runoff && !pit ? 1 : 0, pit ? 1 : 0);
   b.misc.push(data.brake[i], data.drive[i], natural, 0);
-  b.ref.push(pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, left ? track.wallL[i] : track.wallR[i]);
+  // direction of the lap, interpolated between samples: reflections must turn smoothly through a bend
+  // (its length carries the curvature: 1 + 8 κ, left bends longer)
+  const j = (i + 1) % track.n, f = clamp01(s / track.ds - i), kl = 1 + 8 * clamp(lerp(track.kappa[i], track.kappa[j], f), -0.06, 0.06);
+  b.ref.push(pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, left ? track.wallL[i] : track.wallR[i], lerp(track.tx[i], track.tx[j], f) * kl, lerp(track.tz[i], track.tz[j], f) * kl);
 }
 
 export interface RoadChunk { geometry: THREE.BufferGeometry; s0: number; s1: number }

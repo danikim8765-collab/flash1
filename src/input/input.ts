@@ -2,12 +2,12 @@ import { approach, clamp, clamp01, lerp, smoothstep } from '../core/math';
 import { emptyControls, type Compound, type Controls } from '../core/types';
 import { KeySteer } from '../sim/vehicle';
 
-export type Action = 'pit' | 'camera' | 'reset' | 'pause' | 'hud' | 'nextTyre' | 'prevTyre' | 'drs';
+export type Action = 'pit' | 'camera' | 'reset' | 'pause' | 'hud' | 'nextTyre' | 'prevTyre' | 'drs' | 'skip';
 export interface ActionEvent { slot: number; action: Action; compound?: Compound }
 
 interface Bind { up: string[]; down: string[]; left: string[]; right: string[]; boost: string[]; drs: string[]; look: string[]; gearUp: string[]; gearDown: string[] }
-const SOLO: Bind = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], boost: ['ShiftLeft', 'ShiftRight'], drs: ['Space'], look: ['KeyV'], gearUp: ['KeyE'], gearDown: ['KeyQ'] };
-const P1: Bind = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], boost: ['ShiftLeft'], drs: ['Space'], look: ['KeyV'], gearUp: [], gearDown: [] };
+const SOLO: Bind = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], boost: ['ShiftLeft', 'ShiftRight', 'KeyF'], drs: ['Space'], look: ['KeyV'], gearUp: ['KeyE'], gearDown: ['KeyQ'] };
+const P1: Bind = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], boost: ['ShiftLeft', 'KeyF'], drs: ['Space'], look: ['KeyV'], gearUp: [], gearDown: [] };
 const P2: Bind = { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], boost: ['ShiftRight', 'Slash'], drs: ['Quote'], look: ['Comma'], gearUp: [], gearDown: [] };
 
 const SOLO_ACT: Record<string, Partial<ActionEvent>> = {
@@ -41,9 +41,9 @@ export class Input {
   constructor() {
     window.addEventListener('keydown', (e) => {
       if (this.driving && GAME_KEYS.has(e.code)) e.preventDefault();
-      if (!this.driving) return;
-      if (e.repeat) return;
-      this.down.add(e.code);
+      // held keys are always known, so a throttle held through the fly-by or a menu still counts afterwards
+      if (!e.metaKey) this.down.add(e.code);
+      if (!this.driving || e.repeat) return;
       if (e.code === 'Escape') { this.onAction({ slot: 0, action: 'pause' }); return; }
       if (this.duel) { const a = DUEL_ACT[e.code]; if (a) this.onAction(a); return; }
       const a = SOLO_ACT[e.code]; if (a) this.onAction({ slot: 0, action: a.action!, compound: a.compound });
@@ -57,7 +57,7 @@ export class Input {
     });
     window.addEventListener('blur', () => this.down.clear());
   }
-  clear() { this.down.clear(); this.keySteer[0].value = this.keySteer[1].value = 0; }
+  clear() { this.keySteer[0].value = this.keySteer[1].value = 0; }
 
   private any(codes: string[]) { for (const c of codes) if (this.down.has(c)) return true; return false; }
 
@@ -103,6 +103,7 @@ export class Input {
         if (mag > 0 || thr > 0.05 || brk > 0.05) this.usingPad[slot] = true;
         if (this.usingPad[slot]) { o.steer = clamp(Math.abs(o.steer) > Math.abs(ps.steer) ? o.steer : ps.steer, -1, 1); o.throttle = Math.max(o.throttle, thr); o.brake = Math.max(o.brake, brk); }
         o.boost ||= btn(0); o.drs ||= btn(5); this.look[slot] ||= btn(1);
+        if (hit(0)) this.onAction({ slot, action: 'skip' });
         if (hit(5)) o.shift = 1; if (hit(4)) o.shift = -1;
         if (hit(2)) this.onAction({ slot, action: 'pit' });
         if (hit(3)) this.onAction({ slot, action: 'camera' });

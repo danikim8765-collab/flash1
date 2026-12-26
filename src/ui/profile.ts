@@ -10,13 +10,15 @@ export interface Profile {
   ttCircuit: string; ttWet: boolean;
   duel: { circuit: string; laps: number; weather: WeatherMode; ai: number };
   seasonLaps: number;
+  /** timing tower: the cars that matter to me, or always the whole field */
+  tower: 'short' | 'full';
 }
 const KEY = 'flash-one/ui';
 export const LAPS = [3, 5, 8, 12, 20];
 export function loadProfile(): Profile {
   const base: Profile = {
     players: [defaultPlayer(0), defaultPlayer(1)], circuit: CIRCUITS[0].id, laps: 5, weather: 'dynamic', grid: 0,
-    ttCircuit: CIRCUITS[0].id, ttWet: false, duel: { circuit: CIRCUITS[0].id, laps: 3, weather: 'dry', ai: 8 }, seasonLaps: 5,
+    ttCircuit: CIRCUITS[0].id, ttWet: false, duel: { circuit: CIRCUITS[0].id, laps: 3, weather: 'dry', ai: 8 }, seasonLaps: 5, tower: 'short',
   };
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Profile> | null;

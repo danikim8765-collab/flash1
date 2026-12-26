@@ -27,4 +27,11 @@ export const medalFor = (t: number, m: [number, number, number]): Medal => (t <=
 
 export const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
 export type { SeasonState };
+/** a rained-on lap is a different record from a dry one */
+export const ttKey = (circuit: string, weather: string) => 'tt/' + circuit + (weather === 'dry' ? '' : '/' + weather);
+/** the saved season, or null when it is missing or damaged */
+export function loadSeason(): SeasonState | null {
+  const s = load<SeasonState>('season');
+  return s && [s.rounds, s.drivers, s.teams, s.results].every(Array.isArray) && s.player && typeof s.round === 'number' && (s.done || !!s.rounds[s.round]) ? s : null;
+}
 export const lastPlayer = () => load<PlayerConfig>('player');

@@ -6,6 +6,7 @@ import { Surface, blankSample, type Track } from '../track/track';
 import { createAiDriver, type AiDriver } from './ai/driver';
 import { solveCarContacts } from './collision';
 import { pedalToward, steerToward } from './follow';
+import { idealCompound } from './tyres';
 import { AI_ASSISTS, Vehicle, makeCarState, type StepEnv } from './vehicle';
 import { Weather } from './weather';
 
@@ -54,7 +55,7 @@ export class RaceSession implements SessionLike {
   private yellowT = 0;
   private yellowOn = false;
   private smp = blankSample();
-  private endT = 0;
+  private endT = 0; private lateT = 0;
 
   constructor(track: Track, config: RaceConfig) {
     this.track = track; this.config = config;
@@ -164,19 +165,24 @@ export class RaceSession implements SessionLike {
     const p = v.st.pit.phase;
     return v.st.finished || (p !== 'none' && p !== 'requested');
   }
+  /** cars whose driver chose the next tyre by hand */
+  private picked: boolean[] = [];
   /** toggle / change a pit request */
   requestPit(id: number, on: boolean, compound?: Compound) {
     const p = this.cars[id].pit;
-    if (compound) p.next = compound;
+    if (compound) { p.next = compound; this.picked[id] = true; }
     if (p.phase !== 'none' && p.phase !== 'requested') return;
-    const was = p.phase === 'requested';
+    const was = p.phase === 'requested', last = this.config.mode !== 'timetrial' && this.cars[id].lap >= this.config.laps - 1;
+    if (last) on = false;
     p.phase = on ? 'requested' : 'none';
-    if (was !== on || compound) this.events.emit('pitRequest', { car: id, on, compound: p.next });
+    if (was !== on || compound || last) this.events.emit('pitRequest', { car: id, on, compound: p.next });
   }
   /** put a stranded car back on the road, facing the right way */
   resetCar(id: number) {
     const v = this.vehicles[id], c = v.st;
     if (this.phase !== 'race' || c.finished || this.autopiloted(v)) return;
+    // a rescue, not a teleport: only for cars that are off, turned round or crawling, and never off the grid
+    if (this.time < 5 || (c.speed > 10 && !c.offTrack && Math.abs(c.relYaw) < 1)) return;
     const keep = c.dist, lap = c.lap;
     const d = clamp(this.track.line[c.ti], -5, 5);
     v.place(this.track, c.s, d, 12);
@@ -329,11 +335,18 @@ export class RaceSession implements SessionLike {
   // ───────────────────────── pit lane
   private pitLogic(v: Vehicle, dt: number) {
     const c = v.st, p = c.pit, t = this.track, L = t.length, pl = t.pit;
-    if (p.phase === 'none' || c.finished) return;
+    if (c.player >= 0 && !this.picked[c.id] && (p.phase === 'none' || p.phase === 'requested')) {
+      // until the driver picks a tyre, the crew has the sensible one ready: P alone must never fit slicks in the rain
+      const left = (this.config.laps - Math.max(0, c.lap)) / this.config.laps;
+      p.next = idealCompound(this.weather.wetLine, left < 0.45 ? 'S' : left < 0.75 ? 'M' : 'H');
+    }
+    if (p.phase === 'none') return;
+    if (p.phase === 'requested' && c.finished) { p.phase = 'none'; return; }
     if (p.phase === 'requested') {
       const to = mod(pl.s0 - c.s, L);
       const lastLap = c.lap >= this.config.laps - 1 && this.config.mode !== 'timetrial';
-      if (to < 40 && !lastLap && c.speed > 8) { p.phase = 'entry'; v.ghost = 0; this.events.emit('pitEntry', { car: c.id }); }
+      if (lastLap) { p.phase = 'none'; return; }
+      if (to < 40 && c.speed > 8) { p.phase = 'entry'; v.ghost = 0; this.events.emit('pitEntry', { car: c.id }); }
       return;
     }
     const boxS = pl.boxS[TEAMS.findIndex((q) => q.id === c.team.id)];
@@ -348,9 +361,7 @@ export class RaceSession implements SessionLike {
     } else if (p.phase === 'box') {
       v.hold = true; p.t += dt;
       if (p.t >= p.total) {
-        const wet = this.weather.wetLine;
-        void wet;
-        v.fitTyres(p.next);
+        v.fitTyres(p.next); this.picked[c.id] = false;
         p.stops++; p.history.push({ lap: Math.max(0, c.lap), compound: p.next });
         this.events.emit('pitStop', { car: c.id, compound: p.next, time: p.t });
         p.phase = 'release'; this.drivers[c.id]?.onPitStop?.();
@@ -372,6 +383,8 @@ export class RaceSession implements SessionLike {
   private autopilot(v: Vehicle, dt: number) {
     const c = v.st, t = this.track, L = t.length, pl = t.pit, p = c.pit;
     v.ctl.boost = false; v.ctl.drs = false;
+    // with a manual gearbox nobody is shifting while the car drives itself
+    if (!v.assists.autoGear) v.ctl.shift = Math.sign(v.autoGearFor(c.u) - c.gear);
     if (p.phase !== 'none' && p.phase !== 'requested') {
       const boxS = pl.boxS[TEAMS.findIndex((q) => q.id === c.team.id)];
       const side = pl.side, lim = pl.speedLimit - 0.4;
@@ -479,7 +492,7 @@ export class RaceSession implements SessionLike {
   private finishCar(i: number, t: number) {
     const c = this.cars[i], st = this.standings.find((q) => q.car === i)!;
     c.finished = true; c.boosting = false; this.finishedCount++;
-    st.finishTime = t;
+    if (!this.classified) st.finishTime = t;
     if (this.phase !== 'finished') { this.setPhase('finished'); this.events.emit('chequered', { car: i }); }
     this.updateStandings(0);
     this.events.emit('finish', { car: i, pos: this.posOf(i) });
@@ -488,27 +501,35 @@ export class RaceSession implements SessionLike {
   private endCheck(dt: number) {
     if (this.over) return;
     const humansDone = this.cars.every((c) => c.player < 0 || c.finished || c.retired);
-    if (humansDone) this.endT += dt;
+    if (humansDone) this.endT += dt; else this.lateT += dt;
     const all = this.cars.every((c) => c.finished || c.retired);
-    if (all || this.endT > 26) { this.over = true; this.classify(); this.events.emit('sessionEnd', {}); }
+    if (all || this.endT > 26 || this.lateT > this.track.refLap * 2) { this.over = true; this.classify(); this.events.emit('sessionEnd', {}); }
   }
   /** estimate a finishing time for cars still running so the results are complete */
   classify() {
-    const L = this.track.length, total = this.config.laps * L;
+    if (this.classified) return;
+    const L = this.track.length;
     for (const s of this.standings) {
       const c = this.cars[s.car];
-      if (!s.finishTime && !c.retired) s.finishTime = this.time + Math.max(0, total - c.dist) / Math.max(40, L / (this.laps[s.car].best || this.track.refLap * 1.1));
+      if (!s.finishTime && !c.retired) s.finishTime = this.time + Math.max(0, (c.lap + 1) * L - c.dist) / Math.max(40, L / (this.laps[s.car].best || this.track.refLap * 1.1));
     }
     this.updateStandings(0);
+    this.classified = true;
   }
+  /** the result is final: cars still rolling in no longer change it */
+  private classified = false;
 
   private swapT = 0;
   private updateStandings(dt: number) {
+    if (this.classified) return;
     const st = this.standings, L = this.track.length;
     const key = (s: Standing) => {
       const c = this.cars[s.car];
       if (c.retired) return -1e7 + c.dist;
-      return c.finished || (this.over && s.finishTime) ? 1e9 - (s.finishTime + s.penalty) * 100 - Math.max(0, this.config.laps - c.lap) * 1e6 : c.dist;
+      if (this.phase !== 'finished') return c.dist;
+      // after the chequered flag everybody completes the lap they are on: full laps first, then time
+      const laps = c.finished ? c.lap : c.lap + 1;
+      return laps * 1e7 - (s.finishTime ? (s.finishTime + s.penalty) * 100 : 1e6 - c.dist);
     };
     for (let i = 1; i < st.length; i++) {
       const cur = st[i], k = key(cur);
@@ -557,7 +578,7 @@ export class RaceSession implements SessionLike {
   private limits(i: number, dt: number) {
     const c = this.cars[i];
     if (c.player < 0 || c.finished) return;
-    const off = c.offTrack && this.track.corridor(c.s, c.d) && c.pit.phase === 'none';
+    const off = c.offTrack && (c.pit.phase === 'none' || c.pit.phase === 'requested');
     if (off && c.speed > 20) {
       this.offT[i] += dt;
       if (this.offT[i] > 0.28 && this.offT[i] - dt <= 0.28) {
@@ -600,7 +621,7 @@ export class RaceSession implements SessionLike {
 
   private flags(dt: number) {
     let trouble = -1;
-    for (const c of this.cars) if (!c.finished && c.pit.phase === 'none' && this.time > 8 && c.speed < 14 && (!c.retired || c.speed > 0.5)) trouble = c.s;
+    for (const c of this.cars) if (!c.finished && (c.pit.phase === 'none' || c.pit.phase === 'requested') && this.time > 8 && c.speed < 14 && (!c.retired || c.speed > 0.5)) trouble = c.s;
     this.yellowT = trouble >= 0 ? 3 : this.yellowT - dt;
     const on = this.yellowT > 0;
     if (on !== this.yellowOn) { this.yellowOn = on; const L = this.track.length; this.events.emit('yellow', { on, sector: trouble >= 0 ? Math.min(2, Math.floor((trouble / L) * 3)) : 0 }); }

@@ -69,6 +69,7 @@ export class Stage {
   private glowP: number[] = []; private glowC: number[] = []; private glowK: number[] = []; private glowM: number[] = [];
   private crowds: { pos: number[]; spr: number[]; tin: number[] }[] = [];
   private plants = new Map<string, { kind: PlantKind; cells: Map<string, PlantCell>; far: { pos: number[]; spr: number[]; tin: number[] } }>();
+  private tufts = new Map<number, PlantCell>();
   private cellSize: number;
   private geos: THREE.BufferGeometry[] = [];
   readonly meshes: THREE.Mesh[] = [];
@@ -96,6 +97,11 @@ export class Stage {
     let g = this.cells.get(k);
     if (!g) { g = this.geo(4000); this.cells.set(k, g); }
     return g;
+  }
+  /** grass on the verge: tiny, drawn only close to the camera */
+  tuft(s: number, x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number]) {
+    const k = Math.floor(mod(s, this.track.length) / 130); let c = this.tufts.get(k); if (!c) { c = { m: [], c: [] }; this.tufts.set(k, c); }
+    const co = Math.cos(yaw) * scale, si = Math.sin(yaw) * scale; c.m.push(co, 0, -si, 0, 0, scale, 0, 0, si, 0, co, 0, x, y, z, 1); c.c.push(tint[0], tint[1], tint[2]);
   }
   /** a moving part with its own transform; hidden beyond `far` metres of its first position is not needed, frustum culling does the rest */
   part(g: Geo, _far: number): THREE.Mesh { const o = new THREE.Mesh(g.build(), this.mats.solid); o.castShadow = this.spec.shadows; this.adopt(o); return o; }
@@ -135,7 +141,7 @@ export class Stage {
   }
   person(s: number, x: number, y: number, z: number, h: number, u: number, v: number, asp: number, phase: number, r: number, g: number, b: number, self: number) {
     const c = this.crowds[this.chunk(s)], l = (r + g + b) / 3; // real crowds are duller than their team shirts
-    r = (r + (l - r) * 0.34) * 0.86; g = (g + (l - g) * 0.34) * 0.86; b = (b + (l - b) * 0.34) * 0.86;
+    r = (r + (l - r) * 0.46) * 0.8; g = (g + (l - g) * 0.46) * 0.8; b = (b + (l - b) * 0.46) * 0.8;
     c.pos.push(x, y, z, h); c.spr.push(u, v, asp, phase); c.tin.push(r, g, b, self);
   }
   plant(kind: PlantKind, x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number], self = 0, stretch = 1) {
@@ -185,7 +191,7 @@ export class Stage {
     return o;
   }
 
-  async finish(breathe: () => Promise<void>, foliageTex: THREE.Texture | null, crowdTex: THREE.Texture | null, crowdFrame: THREE.Vector4, baked: boolean) {
+  async finish(breathe: () => Promise<void>, foliageTex: THREE.Texture | null, tuftGeo: THREE.BufferGeometry | null, crowdTex: THREE.Texture | null, crowdFrame: THREE.Vector4, baked: boolean) {
     const { spec, mats } = this;
     let t = performance.now();
     const slice = async () => { if (performance.now() - t > 14) { await breathe(); t = performance.now(); } };
@@ -219,24 +225,27 @@ export class Stage {
     await slice();
     if (foliageTex) {
       const near = mats.foliage(foliageTex);
+      if (tuftGeo) {
+        this.geos.push(tuftGeo); const far = spec.tuftFar, tm = mats.foliage(foliageTex, far);
+        for (const c of this.tufts.values()) { const im = this.inst(tuftGeo, tm, c, 'tufts', false); this.lod.track(im, im.boundingSphere!.center, im.boundingSphere!.radius, far); }
+        await slice();
+      }
       for (const p of this.plants.values()) {
         const r = p.kind.card, frame = new THREE.Vector4(r.u1 - r.u0, r.v1 - r.v0, 0, 0), far = mats.cards(foliageTex, 'tree', frame);
         far.customProgramCacheKey = () => 'scn-cardstree';
         this.mesh(this.cardGeo(p.far), far, Infinity).name = 'trees-far';
         this.geos.push(p.kind.geo);
         for (const c of p.cells.values()) {
-          const n = c.m.length / 16, im = new THREE.InstancedMesh(p.kind.geo, near, 0);
-          im.count = n; im.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(c.m), 16); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(c.c), 3);
-          im.computeBoundingSphere();
-          im.castShadow = spec.shadows; im.receiveShadow = false; im.matrixAutoUpdate = false; im.name = 'trees-near';
-          this.meshes.push(im);
-          // InstancedMesh keeps its own sphere: hand that one to the LOD
-          const b = im.boundingSphere!;
-          this.lod.track(im, b.center, b.radius, spec.treeNear);
+          const im = this.inst(p.kind.geo, near, c, 'trees-near', spec.shadows); this.lod.track(im, im.boundingSphere!.center, im.boundingSphere!.radius, spec.treeNear);
         }
         await slice();
       }
     }
+  }
+  private inst(g: THREE.BufferGeometry, mat: THREE.Material, c: PlantCell, name: string, shadow: boolean): THREE.InstancedMesh {
+    const im = new THREE.InstancedMesh(g, mat, 0); im.count = c.m.length / 16;
+    im.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(c.m), 16); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(c.c), 3);
+    im.computeBoundingSphere(); im.castShadow = shadow; im.receiveShadow = false; im.matrixAutoUpdate = false; im.name = name; this.meshes.push(im); return im;
   }
   private cardGeo(c: { pos: number[]; spr: number[]; tin: number[] }): THREE.InstancedBufferGeometry {
     const g = new THREE.InstancedBufferGeometry(), n = c.pos.length / 4;

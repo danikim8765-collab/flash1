@@ -21,7 +21,7 @@ import { GhostRecorder } from './ghost';
 import { Replay, type Highlight } from './replay';
 import { applyRace, createSeason, pointsFor } from './season';
 import { Showroom } from './showroom';
-import { load, loadSettings, medalFor, medalTimes, save, type TimeRecord } from './store';
+import { load, loadSeason, loadSettings, medalFor, medalTimes, save, ttKey, type TimeRecord } from './store';
 
 type State = 'menu' | 'loading' | 'intro' | 'race' | 'after' | 'results' | 'replay';
 const TYRES: Compound[] = ['S', 'M', 'H', 'I', 'W'];
@@ -44,7 +44,7 @@ export class Game implements UIHost {
   private engineers: RaceEngineer[] = []; private guides: GuideLine[] = [];
   private ghost: GhostRecorder | null = null;
   private request: StartRequest | null = null;
-  private seasonState: SeasonState | null = load<SeasonState>('season');
+  private seasonState: SeasonState | null = loadSeason();
   private seasonRace = false;
   private showroom: Showroom | null = null;
   private views: ViewSpec[] = [];
@@ -82,9 +82,13 @@ export class Game implements UIHost {
     const unlock = () => { void this.audio.unlock().then(() => { if (this.state === 'menu') this.audio.music('menu'); }); };
     window.addEventListener('pointerdown', unlock, { once: true }); window.addEventListener('keydown', unlock, { once: true });
     document.addEventListener('visibilitychange', () => { if (document.hidden && (this.state === 'race' || this.state === 'intro') && !this.paused && !this.bot) this.pause(); });
+    // the game lost the keyboard (alt-tab, another window): nobody is driving any more
+    window.addEventListener('blur', () => { if (this.state === 'race' && !this.paused && !this.bot) this.pause(); });
+    // Ctrl sits next to Shift: Ctrl+W must not throw a race away without asking
+    window.addEventListener('beforeunload', (e) => { if (!this.bot && ['intro', 'race', 'after'].includes(this.state)) { e.preventDefault(); e.returnValue = ''; } });
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
-      if (this.state === 'intro' && !this.paused && ['Enter', 'Space', 'Escape'].includes(e.code)) { e.preventDefault(); this.skip(); }
+      if (this.state === 'intro' && !this.paused && ['Enter', 'Space'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); this.skip(); }
       else if (this.state === 'after' && ['Enter', 'Space', 'Escape'].includes(e.code)) { e.preventDefault(); this.afterT = 99; }
       else if (this.state === 'replay' && ['Enter', 'Space', 'Escape'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); this.skip(); }
     }, true);
@@ -106,6 +110,7 @@ export class Game implements UIHost {
     save('settings', this.settings);
     this.engine.applySettings(this.settings); this.audio.applySettings(this.settings);
     this.fx?.setTier(this.engine.tier);
+    if (patch.splitDir) this.ui.setSplit(patch.splitDir);
     if (patch.hud) this.hudLevel = patch.hud;
     if (this.session) for (const v of this.session.vehicles) if (v.st.player >= 0) Object.assign(v.assists, this.settings.assists);
   }
@@ -119,8 +124,8 @@ export class Game implements UIHost {
     const s = this.seasonState; if (!s || s.done) return;
     this.startRace({ mode: 'season', circuitId: s.rounds[s.round], laps: s.laps, difficulty: s.difficulty, weather: 'dynamic', grid: 0, cars: 20, players: [{ ...s.player, assists: { ...this.settings.assists } }] });
   }
-  records(id: string) {
-    const r = load<TimeRecord>('tt/' + id); if (!r) return null;
+  records(id: string, weather: StartRequest['weather'] = 'dry') {
+    const r = load<TimeRecord>(ttKey(id, weather)); if (!r) return null;
     return { best: r.best, team: r.team, medal: medalFor(r.best, this.medalTimes(id)) };
   }
   medalTimes(id: string): [number, number, number] {
@@ -130,7 +135,13 @@ export class Game implements UIHost {
   }
   pause() { if (this.paused || !['race', 'intro'].includes(this.state)) return; this.paused = true; this.input.driving = false; this.audio.setPaused(true); this.ui.showPause(); }
   resume() { if (!this.paused) return; this.paused = false; this.input.clear(); this.input.driving = this.state === 'race' || this.state === 'intro'; this.audio.setPaused(false); this.ui.hidePause(); }
-  restart() { if (this.request) { this.paused = false; this.audio.setPaused(false); void this.begin(this.request); } }
+  restart() {
+    if (!this.request) return;
+    // help switched on in the pause menu must survive "start again"
+    for (const p of this.request.players) p.assists = { ...this.settings.assists };
+    if (this.request.mode !== 'season') this.request.difficulty = this.settings.difficulty;
+    this.paused = false; this.audio.setPaused(false); void this.begin(this.request);
+  }
   quitToMenu() {
     // a time trial ends when the player says so: show what the run was worth before leaving
     const tt = this.session;
@@ -206,8 +217,8 @@ export class Game implements UIHost {
       this.engineers = tt ? [] : req.players.map((_, i) => new RaceEngineer(session, i));
       this.intro = new IntroCamera(track, session.playerCar(0)?.st ?? session.cars[0]);
       this.ghost = tt ? new GhostRecorder() : null;
-      if (this.ghost) this.ghost.best = load<TimeRecord>('tt/' + req.circuitId)?.ghost ?? null;
-      this.wire(session);
+      if (this.ghost) this.ghost.best = load<TimeRecord>(ttKey(req.circuitId, req.weather))?.ghost ?? null;
+      this.wire(session); this.scenery!.setLights(0); this.scenery!.setFlag('none');
       this.input.duel = req.players.length > 1; this.engine.setSplit(req.players.length);
       this.ui.setLoading(0.88, '엔진 예열'); await nextFrame();
       await this.audio.startRace(session);
@@ -289,9 +300,9 @@ export class Game implements UIHost {
   /** this time trial run set a new personal best */
   private ttRecord = false;
   private timeTrialLap(time: number, valid: boolean) {
-    const g = this.ghost!, id = this.request!.circuitId, rec = load<TimeRecord>('tt/' + id);
+    const g = this.ghost!, id = this.request!.circuitId, key = ttKey(id, this.request!.weather), rec = load<TimeRecord>(key);
     if (valid && time > 20 && (!rec || time < rec.best)) {
-      const trace = g.take(); g.best = trace; save('tt/' + id, { best: time, team: this.request!.players[0].teamId, ghost: trace } satisfies TimeRecord);
+      const trace = g.take(); g.best = trace; save(key, { best: time, team: this.request!.players[0].teamId, ghost: trace } satisfies TimeRecord);
       const m = medalFor(time, this.medalTimes(id)), was = rec ? medalFor(rec.best, this.medalTimes(id)) : null;
       const ko = { gold: '금', silver: '은', bronze: '동' } as const;
       this.ttRecord = true;
@@ -304,6 +315,7 @@ export class Game implements UIHost {
   private action(e: ActionEvent) {
     const s = this.session; if (!s) return;
     if (e.action === 'pause') { if (this.state === 'race' || this.state === 'intro') this.pause(); return; }
+    if (e.action === 'skip') { if (this.state === 'intro' && !this.paused) this.skip(); return; }
     if (this.state !== 'race' || this.paused) return;
     const v = s.playerCar(e.slot); if (!v) return;
     const p = v.st.pit;

@@ -16,8 +16,10 @@ export interface Look {
   /** grade: tint of shadows / highlights, saturation, contrast */
   shadowTint: RGB; lightTint: RGB; saturation: number; contrast: number;
   bloom: number;
-  /** brightness of the trackside floodlights painted on road + ground, and of the soft boxes seen in reflections */
+  /** brightness of the trackside floodlights painted on road + ground, and (up to 1) of the soft boxes seen in reflections */
   flood: number;
+  /** strength of the lights mirrored in a wet or damp road; as `flood` when left out */
+  mirror?: number;
 }
 export interface ThemeLook {
   clear: Look; rain: Look;
@@ -45,14 +47,14 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
       exposure: 1.32, shadowTint: [0.95, 1.0, 1.06], lightTint: [0.98, 1.0, 1.02], saturation: 0.92, contrast: 1.06, bloom: 0.06, flood: 0,
     },
   },
-  // overcast alpine morning, mist pooled in the valleys
+  // crisp alpine morning after the clouds broke, mist left only on the valley floor
   forest: {
-    minCover: 0.6, stars: 0, night: 0,
+    minCover: 0.35, stars: 0, night: 0,
     clear: {
-      zenith: [0.2, 0.31, 0.47], haze: [0.56, 0.65, 0.72], hazeSun: [0.98, 0.93, 0.82],
-      sun: [2.7, 2.45, 2.1], cloudLit: [1.05, 1.03, 0.99], cloudShade: [0.42, 0.47, 0.54],
-      ground: [0.1, 0.12, 0.08], fogDensity: 0.00125, fogFalloff: 0.021, fogBase: 12,
-      exposure: 1.12, shadowTint: [0.95, 1.0, 1.05], lightTint: [1.01, 1.0, 0.97], saturation: 0.98, contrast: 1.07, bloom: 0.05, flood: 0,
+      zenith: [0.1, 0.225, 0.5], haze: [0.47, 0.6, 0.76], hazeSun: [1.12, 1.0, 0.8],
+      sun: [4.55, 4.0, 3.2], cloudLit: [1.4, 1.33, 1.22], cloudShade: [0.46, 0.52, 0.63],
+      ground: [0.12, 0.14, 0.085], fogDensity: 0.00066, fogFalloff: 0.036, fogBase: 14,
+      exposure: 1.0, shadowTint: [0.95, 1.0, 1.07], lightTint: [1.02, 1.0, 0.96], saturation: 1.1, contrast: 1.06, bloom: 0.05, flood: 0,
     },
     rain: {
       zenith: [0.19, 0.22, 0.25], haze: [0.35, 0.395, 0.42], hazeSun: [0.4, 0.44, 0.46],
@@ -82,15 +84,15 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
     minCover: 0.42, stars: 0, night: 1, lightElevation: 62,
     clear: {
       zenith: [0.006, 0.011, 0.021], haze: [0.036, 0.046, 0.066], hazeSun: [0.082, 0.066, 0.064],
-      sun: [2.75, 2.82, 2.95], cloudLit: [0.085, 0.07, 0.064], cloudShade: [0.018, 0.022, 0.03],
+      sun: [1.22, 1.27, 1.38], cloudLit: [0.085, 0.07, 0.064], cloudShade: [0.018, 0.022, 0.03],
       ground: [0.06, 0.058, 0.062], fogDensity: 0.00055, fogFalloff: 0.008, fogBase: 0,
-      exposure: 1.42, shadowTint: [0.95, 1.0, 1.07], lightTint: [1.0, 1.0, 1.0], saturation: 1.08, contrast: 1.06, bloom: 0.095, flood: 1,
+      exposure: 1.42, shadowTint: [0.95, 1.0, 1.07], lightTint: [1.0, 1.0, 1.0], saturation: 1.1, contrast: 1.07, bloom: 0.1, flood: 1.65, mirror: 1.25,
     },
     rain: {
       zenith: [0.016, 0.02, 0.029], haze: [0.05, 0.058, 0.073], hazeSun: [0.08, 0.073, 0.074],
       sun: [1.95, 2.05, 2.2], cloudLit: [0.078, 0.072, 0.072], cloudShade: [0.03, 0.033, 0.041],
       ground: [0.05, 0.05, 0.056], fogDensity: 0.0014, fogFalloff: 0.005, fogBase: 0,
-      exposure: 1.5, shadowTint: [0.94, 0.98, 1.12], lightTint: [0.99, 1.0, 1.02], saturation: 1.16, contrast: 1.07, bloom: 0.11, flood: 1.1,
+      exposure: 1.5, shadowTint: [0.94, 0.98, 1.12], lightTint: [0.99, 1.0, 1.02], saturation: 1.16, contrast: 1.07, bloom: 0.11, flood: 1.1, mirror: 1.1,
     },
   },
 };

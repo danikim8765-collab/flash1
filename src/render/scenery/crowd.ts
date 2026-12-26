@@ -11,16 +11,43 @@ import { Face } from './geo';
 const COLS = 32;
 export const CROWD_FRAME = new THREE.Vector4(1 / COLS, 0.5, 0, 0.5);
 
-/** make a texture whose invisible pixels carry a sensible colour, so mip levels get no dark fringe */
-export function cutoutTexture(cv: HTMLCanvasElement, fill: (x: number, y: number) => [number, number, number]): THREE.DataTexture {
-  const w = cv.width, h = cv.height, src = cv.getContext('2d')!.getImageData(0, 0, w, h).data, out = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const a = (y * w + x) * 4, b = ((h - 1 - y) * w + x) * 4;
-    if (src[a + 3] < 12) { const f = fill(x / w, y / h); out[b] = f[0]; out[b + 1] = f[1]; out[b + 2] = f[2]; }
-    else { out[b] = src[a]; out[b + 1] = src[a + 1]; out[b + 2] = src[a + 2]; out[b + 3] = src[a + 3]; }
+/**
+ * Cut-out texture with its own mip chain. Invisible texels take the colour of the nearest leaves (no dark fringe), and every level is
+ * scaled so that as much of each region passes the alpha test as at full size: crowns keep their shape far away without stray specks.
+ */
+export function cutoutTexture(cv: HTMLCanvasElement, regions: [x: number, y: number, w: number, h: number][], levels: number, cut = 0.42): THREE.DataTexture {
+  const W = cv.width, H = cv.height, src = cv.getContext('2d')!.getImageData(0, 0, W, H).data, base = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) base.set(src.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
+  for (let i = 3; i < base.length; i += 4) if (base[i] < 12) base[i] = 0;
+  const mips: { data: Uint8Array; width: number; height: number }[] = [{ data: base, width: W, height: H }];
+  for (let l = 1; l < levels; l++) {
+    const p = mips[l - 1], w = Math.max(1, p.width >> 1), h = Math.max(1, p.height >> 1), d = new Uint8Array(w * h * 4), q = p.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const a = (y * 2 * p.width + x * 2) * 4, b = a + 4, c = a + p.width * 4, e = c + 4, A = q[a + 3], B = q[b + 3], C = q[c + 3], E = q[e + 3], t = A + B + C + E, o = (y * w + x) * 4;
+      if (!t) continue;
+      d[o] = (q[a] * A + q[b] * B + q[c] * C + q[e] * E) / t; d[o + 1] = (q[a + 1] * A + q[b + 1] * B + q[c + 1] * C + q[e + 1] * E) / t; d[o + 2] = (q[a + 2] * A + q[b + 2] * B + q[c + 2] * C + q[e + 2] * E) / t; d[o + 3] = Math.max(1, t / 4);
+    }
+    mips.push({ data: d, width: w, height: h });
   }
-  const t = new THREE.DataTexture(out, w, h);
-  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true;
+  { const d = mips[levels - 1].data; let r = 0, g = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3]) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; } if (n) for (let i = 0; i < d.length; i += 4) if (!d[i + 3]) { d[i] = r / n; d[i + 1] = g / n; d[i + 2] = b / n; } }
+  for (let l = levels - 2; l >= 0; l--) { // hand leaf colour down into the holes
+    const m = mips[l], p = mips[l + 1], d = m.data, q = p.data;
+    for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) { const o = (y * m.width + x) * 4; if (d[o + 3]) continue; const a = (Math.min(p.height - 1, y >> 1) * p.width + Math.min(p.width - 1, x >> 1)) * 4; d[o] = q[a]; d[o + 1] = q[a + 1]; d[o + 2] = q[a + 2]; }
+  }
+  const hist = new Uint32Array(256), lim = cut * 255;
+  for (const [rx, ry, rw, rh] of regions) {
+    let want = 0;
+    for (let l = 0; l < levels; l++) {
+      const m = mips[l], k = 1 / (1 << l), x0 = Math.floor(rx * k), x1 = Math.max(x0 + 1, Math.floor((rx + rw) * k)), y0 = Math.floor((H - ry - rh) * k), y1 = Math.max(y0 + 1, Math.floor((H - ry) * k)), n = (x1 - x0) * (y1 - y0);
+      hist.fill(0); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) hist[m.data[(y * m.width + x) * 4 + 3]]++;
+      if (!l) { for (let a = Math.ceil(lim); a < 256; a++) want += hist[a]; want /= n; continue; }
+      let t = 255, c = 0; while (t > 1 && c + hist[t] < want * n) c += hist[t--];
+      const s = Math.min(1.7, Math.max(0.8, lim / t)); // capped: thin tips may fade, they must not turn into dots
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const o = (y * m.width + x) * 4 + 3; m.data[o] = Math.min(255, m.data[o] * s); }
+    }
+  }
+  const t = new THREE.DataTexture(base, W, H); t.mipmaps = mips as unknown as ImageData[];
+  t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true;
   return t;
 }
 
@@ -51,7 +78,7 @@ export function crowdTexture(theme: ThemeId): THREE.DataTexture {
     if (theme === 'desert' && i % 4 === 2) { c.fillStyle = '#f7f3ea'; c.beginPath(); c.moveTo(-6.5, 12); c.quadraticCurveTo(0, 4, 6.5, 12); c.lineTo(8, 24); c.lineTo(-8, 24); c.fill(); c.fillStyle = sk; c.fillRect(-3.4, 12, 6.8, 6); c.fillStyle = '#1b1512'; c.fillRect(-6, 9.6, 12, 1.6); }
     c.restore();
   }
-  return cutoutTexture(cv, () => [120, 104, 92]);
+  return cutoutTexture(cv, [[0, 0, cv.width, cv.height]], 5);
 }
 
 export interface StandPalette { frame: string; roof: string; roofUnder: string; seatA: string; seatB: string; back: string; fascia: string; canvas: boolean }

@@ -44,6 +44,12 @@ export interface Style {
   cover: number;
   /** value of a position in metres of progress: drives attack */
   hunger: number;
+  /** seconds in somebody's exhaust before taking a risk */
+  patience: number;
+  /** multiplies the gap kept to the car ahead */
+  tuck: number;
+  /** 0..1 attack trait after difficulty */
+  bold: number;
   /** same for losing one: drives defence */
   pride: number;
   /** mistakes per braking zone before pressure, tyres and weather */
@@ -58,17 +64,21 @@ export interface Style {
 
 export function makeStyle(def: DriverDef, level: Level, rng: Rng): Style {
   const t = def.traits, craft = level.craft;
-  const attack = clamp(t.attack * craft, 0, 1.1), defence = clamp(t.defence * (0.6 + 0.4 * craft), 0, 1.1);
+  // the grid's traits span about 0.42..1: stretch them so the gentlest and the wildest really are 0 and 1
+  const attack = clamp((t.attack - 0.42) / 0.55, 0, 1) * lerp(0.5, 1, Math.min(1, craft)), defence = clamp((t.defence - 0.5) / 0.42, 0, 1) * lerp(0.6, 1, Math.min(1, craft));
   const form = rng.gauss() * 0.021; // grip share; ±1 sigma is about ±0.9 % of a lap
   return {
-    pace: Math.min(level.max / level.grip, 1 + ((t.pace - 0.91) * 0.65 + form) * level.spread),
-    lateBrake: lerp(0.5, 12, Math.pow(attack, 1.6)),
-    dive: lerp(0.2, 3.9, attack),
-    shut: lerp(5.6, 2.5, defence * defence),
+    pace: Math.min(level.max / level.grip, 1 + ((t.pace - 0.91) * 0.34 + form) * level.spread),
+    lateBrake: lerp(0, 13, Math.pow(attack, 1.2)),
+    dive: lerp(-0.6, 4, attack),
+    shut: lerp(6, 2.6, Math.pow(defence, 1.5)),
     gap: lerp(0.62, 0.3, Math.max(attack, defence) * 0.8),
-    cover: clamp((defence - 0.52) / 0.4, 0, 1),
-    hunger: lerp(5, 17, attack),
-    pride: lerp(1, 7, defence),
+    cover: Math.pow(defence, 1.1),
+    hunger: lerp(1.5, 24, attack),
+    patience: lerp(15, 1, attack),
+    tuck: lerp(2.2, 0.7, attack),
+    bold: attack,
+    pride: lerp(0, 9, defence),
     error: 0.045 * level.errors * Math.pow(1 - t.consistency + 0.012, 1.15),
     wet: lerp(0.93, 1.012, t.wet),
     scatter: lerp(0.034, 0.005, Math.pow(t.consistency, 1.5)),

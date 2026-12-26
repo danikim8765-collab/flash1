@@ -177,6 +177,7 @@ export function addCommonTiles(a: Atlas, corners: { number: number; name: string
     for (let i = 0; i < bars; i++) { c.fillStyle = '#e11d1d'; c.fillRect(w / 2 - bars * 20 + i * 40 + 5, h - 16, 30, 12); }
     text(c, String(n), w / 2, 54, w * 0.92, 104, '#101216', { weight: 900, stretch: 1.02 });
   });
+  for (let n = 0; n < 10; n++) a.add(`n${n}`, 40, 60, (c, w, h) => { bg(c, w, h, '#f5f5f0'); text(c, String(n), w / 2, h / 2 + 2, w * 0.94, 58, '#14161a', { weight: 900 }); });
   for (const k of corners) a.add(`corner${k.number}`, 256, 64, (c, w, h) => {
     bg(c, w, h, '#10131a'); c.fillStyle = '#ff3b1f'; c.fillRect(-PAD, -PAD, 62 + PAD, h + PAD * 2);
     text(c, String(k.number), 31, h / 2, 54, 46, '#ffffff', { weight: 900 });

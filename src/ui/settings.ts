@@ -62,6 +62,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
     ] },
     { name: 'HUD', keys: ['hud', 'units', 'splitDir'], rows: [
       R(choice(host, { label: '표시 정보', values: ['full', 'minimal', 'off'] as const, get: () => host.settings.hud, set: (v) => put({ hud: v }), show: (v) => ({ full: '중계 화면', minimal: '핵심만', off: '없음' })[v] }), () => ({ full: '순위표, 지도, 타이어, 날씨까지 전부.', minimal: '속도와 순위, 꼭 필요한 경고만.', off: '아무것도 띄우지 않는다. 달리는 중 H로 바꿀 수 있다.' })[host.settings.hud]),
+      R(choice(host, { label: '순위표', values: ['short', 'full'] as const, get: () => c.profile.tower, set: (v) => { c.profile.tower = v; c.save(); }, show: (v) => (v === 'full' ? '스무 대 전부' : '선두와 내 주변') }), () => (c.profile.tower === 'full' ? '스무 대를 항상 띄운다.' : '선두 셋과 내 앞뒤 세 대. 출발 직후와 순위가 크게 흔들릴 때는 스무 대가 다 나온다.')),
       R(choice(host, { label: '속도 단위', values: ['kmh', 'mph'] as const, get: () => host.settings.units, set: (v) => put({ units: v }), show: (v) => (v === 'kmh' ? 'km/h' : 'mph') }), '속도계에 쓰는 단위.'),
       R(choice(host, { label: '2인 화면 분할', values: ['horizontal', 'vertical'] as const, get: () => host.settings.splitDir, set: (v) => put({ splitDir: v }), show: (v) => (v === 'horizontal' ? '위아래' : '좌우') }), '2인 대결에서 화면을 나누는 방향.'),
     ] },
@@ -73,6 +74,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
   let tab = 0;
   const reset = button('이 묶음을 기본값으로', () => {
     const p: Partial<Settings> = {}; for (const k of groups[tab].keys) (p as Record<string, unknown>)[k] = k === 'assists' ? { ...DEFAULT_SETTINGS.assists } : DEFAULT_SETTINGS[k];
+    if (groups[tab].name === 'HUD') { c.profile.tower = 'short'; c.save(); }
     put(p); host.uiSound('toggle'); syncAll();
   }, 'btn--sub');
   const tabs = groups.map((g, i) => {

@@ -8,6 +8,14 @@ export interface SharedU {
   uTime: U<number>; uWet: U<number>; uNight: U<number>; uLit: U<number>; uFogD: U<number>;
   uNear: U<number>; uFlag: U<number>; uLights: U<number>; uWind: U<number>; uGrunge: U<THREE.Texture | null>; uExcite: U<number>;
 }
+/** with multisampling the leaf edge becomes coverage, centred on the test value; without it a plain cut */
+const ALPHA = /* glsl */ `
+#ifdef ALPHA_TO_COVERAGE
+  diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.02) + 0.5, 0.0, 1.0); if (diffuseColor.a < 0.02) discard;
+#else
+  if (diffuseColor.a < alphaTest) discard;
+#endif
+`;
 const sRGB = /* glsl */ `vec3 sDec(vec3 c){ return c*(c*(c*0.305306011+0.682171111)+0.012522878); }`;
 
 /** three compiles by source text; a distinct key per hook keeps programs shared but never mixed up */
@@ -160,26 +168,26 @@ export class Mats {
   own<T extends { dispose(): void }>(x: T): T { this.bag.push(x); return x; }
 
   /** full-geometry plants: visible up to uNear, dithered hand-over to the far cards */
-  foliage(tex: THREE.Texture): THREE.MeshLambertMaterial {
-    const u = this.u, m = this.own(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.42, side: THREE.DoubleSide }));
+  foliage(tex: THREE.Texture, far?: number): THREE.MeshLambertMaterial {
+    const u = this.u, uNear = far === undefined ? u.uNear : { value: far }, m = this.own(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide }));
     hook(m, 'foliage', (s) => {
-      Object.assign(s.uniforms, { uTime: u.uTime, uNear: u.uNear, uWind: u.uWind, uWet: u.uWet, uLit: u.uLit });
+      Object.assign(s.uniforms, { uTime: u.uTime, uNear, uWind: u.uWind, uWet: u.uWet, uLit: u.uLit });
       s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `#include <common>
         attribute vec4 aCol; attribute vec4 aAux; varying vec4 vTint; varying float vFd; varying float vGlow; uniform float uTime, uNear, uWind; ${sRGB}`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         vec3 ip = instanceMatrix[3].xyz; float id = distance(ip.xz, cameraPosition.xz);
         vTint = vec4(sDec(aCol.rgb) * instanceColor.rgb, 1.0); vGlow = aAux.x * aAux.x * 16.0;
-        vFd = smoothstep(uNear * 0.9, uNear, id);
+        vFd = smoothstep(uNear * 0.93, uNear, id);
         if (vFd > 0.999) transformed = vec3(0.0);
         else { float sw = max(position.y - 1.0, 0.0) * 0.012 * uWind; transformed.x += sin(uTime * 1.3 + ip.x * 0.35 + position.y * 0.4) * sw; transformed.z += sin(uTime * 1.05 + ip.z * 0.3 + position.x) * sw; }`);
       s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n varying vec4 vTint; varying float vFd; varying float vGlow; uniform float uWet, uLit;')
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
-        { vec2 lp = vMapUv * vec2(textureSize(map, 0)); vec2 a = dFdx(lp), b = dFdy(lp); float lod = max(0.0, 0.5 * log2(max(dot(a, a), dot(b, b)))); diffuseColor.a *= 1.0 + lod * 0.28; }
         float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         if (vFd > ign) discard;
         diffuseColor.rgb *= vTint.rgb * (1.0 - 0.25 * uWet);`)
         .replace('#include <color_fragment>', '')
+        .replace('#include <alphatest_fragment>', ALPHA)
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * vGlow;');
     });
@@ -190,7 +198,7 @@ export class Mats {
    * Instance data: aPos = xyz + height, aSpr = uv origin of the sprite + width/height ratio + phase, aTin = rgb + self light.
    */
   cards(tex: THREE.Texture, mode: 'tree' | 'crowd', frame: THREE.Vector4): THREE.MeshLambertMaterial {
-    const u = this.u, crowd = mode === 'crowd', m = this.own(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.4, side: THREE.DoubleSide }));
+    const u = this.u, crowd = mode === 'crowd', m = this.own(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide }));
     hook(m, 'cards' + mode, (s) => {
       Object.assign(s.uniforms, { uTime: u.uTime, uNear: u.uNear, uWet: u.uWet, uFrame: { value: frame }, uExcite: u.uExcite });
       s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `#include <common>
@@ -205,14 +213,14 @@ export class Mats {
         vec3 objectNormal = normalize(${crowd ? 'fw * 0.8 + vec3(0.0, 0.6, 0.0)' : 'fw * 0.45 + vec3(0.0, 0.25 + position.y * 0.75, 0.0) + rt * position.x * 1.5'});`)
         .replace('#include <begin_vertex>', /* glsl */ `
         vec3 transformed = aPos.xyz + rt * position.x * aPos.w * aSpr.z + vec3(0.0, position.y * aPos.w + jump, 0.0);
-        vTint = aTin; vFd = ${crowd ? '0.0' : '1.0 - smoothstep(uNear * 0.9, uNear, cd)'};
+        vTint = aTin; vFd = ${crowd ? '0.0' : '1.0 - smoothstep(uNear * 0.93, uNear, cd)'};
         if (vFd > 0.999) transformed = aPos.xyz;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n varying vec4 vTint; varying float vFd; uniform float uWet;')
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
-        { vec2 lp = vMapUv * vec2(textureSize(map, 0)); vec2 a = dFdx(lp), b = dFdy(lp); float lod = max(0.0, 0.5 * log2(max(dot(a, a), dot(b, b)))); diffuseColor.a *= 1.0 + lod * 0.3; }
         ${crowd ? '' : `float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         if (vFd > 1.0 - ign) discard;`}
         diffuseColor.rgb *= vTint.rgb * 2.0 * (1.0 - 0.2 * uWet);`)
+        .replace('#include <alphatest_fragment>', ALPHA)
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * vTint.a;');
     });

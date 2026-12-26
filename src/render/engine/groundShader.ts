@@ -18,8 +18,8 @@ uniform samplerCube uEnv; uniform float uEnvMaxLod;
 	varying float vDist;
 #else
 	attribute vec4 aSD, aSurf, aMisc;
-	attribute vec2 aRef;
-	varying vec4 vSD, vSurf; varying vec3 vMisc; varying vec2 vRef;
+	attribute vec4 aRef;     // pit path, wall, lap direction x z (length = 1 + 8 * curvature)
+	varying vec4 vSD, vSurf, vRef; varying vec3 vMisc;
 #endif
 #ifdef DECAL
 	attribute vec4 aCol;
@@ -60,7 +60,7 @@ uniform vec3 uGrassA, uGrassB, uSoil, uRock, uGravelC, uBandA, uBandB, uKerbA, u
 #ifdef TERRAIN
 	varying float vDist;
 #else
-	varying vec4 vSD, vSurf; varying vec3 vMisc; varying vec2 vRef;
+	varying vec4 vSD, vSurf, vRef; varying vec3 vMisc;
 	uniform float uHalf, uLen, uCanyon, uGlow;
 	uniform vec4 uPit;       // s0, s1, s2, s3
 	uniform vec4 uPitD;      // side, wall, lane, garage (|d|)
@@ -83,6 +83,8 @@ float stripes( float x, float duty, float w ) {
 }
 #ifdef RICH
 	#define NEON_TAPS 6
+#elif defined( CHEAP )
+	#define NEON_TAPS 3
 #else
 	#define NEON_TAPS 4
 #endif
@@ -172,10 +174,9 @@ void main() {
 #else
 	float s = vSD.x, d = vSD.y, ad = abs( d ), hw = uHalf, k = vSD.w, side = d > 0.0 ? 1.0 : -1.0;
 	float fd = max( fwidth( d ), 1e-4 ), fs = max( fwidth( s ), 1e-4 );
-	vec2 tan2 = normalize( vec2( dFdx( vWP.x ) * dFdy( d ) - dFdy( vWP.x ) * dFdx( d ), dFdx( vWP.z ) * dFdy( d ) - dFdy( vWP.z ) * dFdx( d ) ) + 1e-9 );
-	float js = dFdx( s ) * dFdy( d ) - dFdy( s ) * dFdx( d );
-	if ( js < 0.0 ) tan2 = - tan2;
-	vec3 B = vec3( tan2.x, 0.0, tan2.y ), T = vec3( tan2.y, 0.0, - tan2.x );
+	// T points left (+d), B along the lap (+s): smooth across triangles, so mirrored lights bend with the road
+	vec2 lap = normalize( vRef.zw + vec2( 1e-6, 0.0 ) );
+	vec3 B = vec3( lap.x, 0.0, lap.y ), T = vec3( lap.y, 0.0, - lap.x );
 
 	vec4 lo = texture2D( uNoise, vec2( d * 0.031 + 0.17, s * 0.0137 ) );
 	vec4 mi = texture2D( uNoise, vec2( d * 0.163 + s * 0.021, s * 0.121 - d * 0.03 ) );
@@ -330,6 +331,9 @@ void main() {
 	lineK = smoothstep( 0.18, 0.72, lineK + ( mi.r - 0.5 ) * 0.35 );
 	float wetHere = mix( uWet, uWetLine, lineK );
 	film = smoothstep( 0.0, 0.32, wetHere + ( lo.r - 0.5 ) * 0.10 * step( 0.01, wetHere ) );
+	#ifdef THEME_CITY
+		film = max( film, DAMP * ( 1.0 - 0.85 * lineK ) * ( 0.55 + 0.9 * lo.r ) );      // night air on cool tarmac: neon shows even in the dry
+	#endif
 	float hollow = lo.g * 0.5 + mi.g * 0.28 + st.g * 0.22 + 0.10 * smoothstep( hw - 2.5, hw, ad ) - rub * 0.05;
 	float th = 0.98 - 0.60 * wetHere;
 	water = smoothstep( th, th + 0.12, hollow ) * smoothstep( 0.12, 0.4, wetHere ) * ( 1.0 - onKerb * 0.7 );
@@ -393,8 +397,12 @@ void main() {
 		if ( uGlow > 0.0 ) {
 			// the walls of light left and right of the street, looked up where the mirrored ray meets them
 			vec3 Rn = normalize( R );
+			// in a bend the street curves away under the ray: a t - c t^2 = distance to the wall
 			float Rl = dot( Rn, T ), Rt = dot( Rn, B ), sg = Rl > 0.0 ? 1.0 : -1.0;
-			float kk = min( ( uCanyon - sg * d ) / max( abs( Rl ), 0.012 ), 520.0 );
+			float a = max( abs( Rl ), 0.012 ), c = sg * 0.0625 * ( length( vRef.zw ) - 1.0 ) * Rt * Rt, D = max( uCanyon - sg * d, 0.5 ), q4 = 4.0 * c * D, disc = a * a - q4;
+			float seen = smoothstep( 0.0, 0.45, abs( disc ) / ( a * a + abs( q4 ) ) );                 // soft edge where it just misses the inner wall …
+			if ( disc < 0.0 ) { sg = - sg; a = - a; D = max( uCanyon - sg * d, 0.5 ); disc = a * a + 4.0 * c * D; }  // … and reaches the outer one instead
+			float kk = min( 2.0 * D / max( a + sqrt( disc ), 1e-3 ), 520.0 );
 			float jit = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 			float lod = log2( max( kk * wr * 0.10, 1.0 ) ) + 1.3 * water;   // still water would show the bare texels of a lamp
 			vec3 g = vec3( 0.0 ); float gw = 0.0;
@@ -404,7 +412,7 @@ void main() {
 				vec3 q = textureLod( uNeon, vec3( ( s + Rt * kk ) / uLen, abs( y ), sg > 0.0 ? 0.0 : 1.0 ), lod ).rgb;
 				g += q * q * w * step( abs( y ), 1.0 ); gw += w;
 			}
-			g *= 30.0 / gw; refl += g / ( 1.0 + ( 0.30 + 0.22 * water ) * max( g.r, max( g.g, g.b ) ) ) * uGlow * ( 1.0 - smoothstep( 260.0, 520.0, kk ) );
+			g *= 30.0 / gw; refl += g / ( 1.0 + ( 0.30 + 0.22 * water ) * max( g.r, max( g.g, g.b ) ) ) * uGlow * seen * ( 1.0 - smoothstep( 260.0, 520.0, kk ) );
 		}
 		for ( int i = 0; i < 8; i ++ ) {
 			if ( i >= uCarLights ) break;

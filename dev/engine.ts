@@ -37,7 +37,9 @@ async function stage() {
   await preloadCars(session.cars, engine.tier); fleet = new CarFleet(engine.scene, session.cars, engine.tier);
   if (qs.get('nofx') !== '1') fx = new RaceFx(engine.scene, track, session.cars, engine.tier, world);
 }
-engine.beforeView.add((cam, v, i) => { fleet?.prepareView(cam, v.focusCar, 'chase' as CameraMode); fx?.prepareView(cam, v, i); });
+/** onboard cameras (need &full=1): metres of own car in front of them */
+const ONBOARD: Record<string, number> = { tcam: 3.7, cockpit: 3.2, nose: 1.4 }, FLIP = new THREE.Quaternion(0, 1, 0, 0);
+engine.beforeView.add((cam, v, i) => { fleet?.prepareView(cam, v.focusCar, (ONBOARD[view.cam] ? view.cam : 'chase') as CameraMode); fx?.prepareView(cam, v, i); });
 /** car 0 at s; the rest ahead of it (or everybody on the grid) */
 function parkCars(s0: number, d0: number, speed: number) {
   if (!session) return;
@@ -64,10 +66,11 @@ function place(cam: THREE.PerspectiveCamera, s: number, d: number, mode: string,
   else if (mode === 'top') { cam.position.set(a.x, a.y + num('h', 70), a.z); cam.up.set(fx, 0, fz); cam.lookAt(a.x, a.y, a.z); cam.up.set(0, 1, 0); }
   else if (mode === 'wall') { const w = track.at(s, d > 0 ? 9 : -9); cam.position.set(w.x, w.y + 1.4, w.z); cam.lookAt(a.x + fx * 25, a.y, a.z + fz * 25); }
   else if (mode === 'air') put(260, 190, 300, 0);
+  else if (ONBOARD[mode] && fleet) { fleet.anchor(0, mode === 'cockpit' ? 'eye' : (mode as 'tcam' | 'nose'), cam.position, cam.quaternion); cam.quaternion.multiply(FLIP); cam.near = 0.05; cam.fov = 80; }
   else put(0, 2, 30, 14);
   cam.updateMatrixWorld();
 }
-const view = { s: num('s', 200), d: num('d', NaN), cam: qs.get('cam') ?? 'chase', yaw: num('yaw', 0) };
+const view = { s: num('s', 200), d: num('d', NaN), cam: qs.get('cam') ?? 'chase', yaw: num('yaw', 0), lens: num('lens', 0), own: undefined as number | undefined };
 let t = num('t', 12);
 function frame(dt: number) {
   t += dt;
@@ -82,7 +85,7 @@ function frame(dt: number) {
   }
   const views: ViewSpec[] = [];
   place(cams[0], view.s, d, view.cam, view.yaw);
-  const f = [focus.clone()], base = { focusCar: full ? 0 : -1, speed: num('speed', 60), wetLens: num('lens', 0) };
+  const f = [focus.clone()], base = { focusCar: full ? 0 : -1, speed: num('speed', 60), wetLens: view.lens, ownCar: view.own ?? ONBOARD[view.cam] ?? 0 };
   if (split) {
     place(cams[1], view.s + 700, track.line[track.idx(view.s + 700)], view.cam, view.yaw); f.push(focus.clone());
     const h = split === 'h';
