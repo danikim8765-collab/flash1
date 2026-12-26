@@ -44,8 +44,9 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
       R(slider(host, { label: '카메라 흔들림', min: 0, max: 1, step: 0.05, get: () => host.settings.cameraShake, set: (v) => put({ cameraShake: v }), show: pct }), '노면과 충격이 카메라로 전해지는 정도.'),
       R(slider(host, { label: '시야각', min: 60, max: 100, step: 2, get: () => host.settings.fov, set: (v) => put({ fov: v }), show: (v) => `${v}°` }), '넓을수록 빨라 보이고, 좁을수록 앞이 크게 보인다.'),
     ] },
-    { name: '조작 보조', keys: ['assists', 'racingLine', 'difficulty'], rows: [
+    { name: '조작 보조', keys: ['assists', 'keySteer', 'racingLine', 'difficulty'], rows: [
       R(choice(host, { label: '한 번에 고르기', values: [0, 1, 2, 3, -1], get: () => PRESET.findIndex((p) => same(p.a, host.settings.assists)), set: (v) => { asst(PRESET[v < 0 ? 1 : v].a); syncAll(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name), marks: false, wrap: true }), () => PRESET.find((p) => same(p.a, host.settings.assists))?.note ?? '아래 항목을 하나씩 맞춘 상태.'),
+      R(slider(host, { label: '방향키 반응', min: 0.6, max: 1.6, step: 0.1, get: () => host.settings.keySteer, set: (v) => put({ keySteer: v }), show: pct }), '낮으면 묵직하고 차분하게, 높으면 바로바로 꺾인다. 키보드에만 쓰인다.'),
       R(slider(host, { label: '조향 보정', min: 0, max: 1, step: 0.1, get: () => host.settings.assists.steer, set: (v) => { asst({ steer: v }); syncAll(); }, show: pct }), '키보드로 꺾어도 타이어가 버티는 만큼만 바퀴를 돌린다.'),
       R(toggle(host, { label: '잠김 방지 브레이크', get: () => host.settings.assists.abs, set: (v) => { asst({ abs: v }); syncAll(); } }), '끄면 세게 밟을 때 앞바퀴가 잠겨 연기를 낸다.'),
       R(choice(host, { label: '헛바퀴 방지', values: [0, 1, 2] as const, get: () => host.settings.assists.tc, set: (v) => { asst({ tc: v }); syncAll(); }, show: (v) => ['끔', '약하게', '충분히'][v] }), '코너를 나오며 가속할 때 뒤가 도는 것을 막는다.'),

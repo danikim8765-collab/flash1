@@ -62,7 +62,7 @@ export class Game implements UIHost {
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.settings = loadSettings();
-    this.hudLevel = this.settings.hud;
+    this.hudLevel = this.settings.hud; this.input.quick = this.settings.keySteer;
     this.engine = new Engine(canvas, this.settings);
     this.audio = new AudioEngine(this.settings);
     this.ui = new UI(uiRoot, this);
@@ -108,7 +108,7 @@ export class Game implements UIHost {
     if (patch.quality) this.engine.resetAuto();
     Object.assign(this.settings, patch);
     if (patch.assists) this.settings.assists = { ...this.settings.assists, ...patch.assists };
-    save('settings', this.settings);
+    save('settings', this.settings); this.input.quick = this.settings.keySteer;
     this.engine.applySettings(this.settings); this.audio.applySettings(this.settings);
     this.fx?.setTier(this.engine.tier);
     if (patch.splitDir) this.ui.setSplit(patch.splitDir);

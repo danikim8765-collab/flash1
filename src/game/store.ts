@@ -10,7 +10,7 @@ export function save(k: string, v: unknown) { try { localStorage.setItem(NS + k,
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto', renderScale: 1, dynamicRes: true, targetFps: 60, shadows: true, postfx: true, motionBlur: 0.45, cameraShake: 0.6, fov: 72,
   master: 0.8, engine: 0.85, sfx: 0.85, ambience: 0.7, music: 0.55, radioVoice: false, units: 'kmh', racingLine: 'corners', hud: 'full', splitDir: 'horizontal',
-  assists: { ...PLAYER_ASSISTS }, difficulty: 1,
+  assists: { ...PLAYER_ASSISTS }, keySteer: 1, difficulty: 1,
 };
 export function loadSettings(): Settings {
   const s = load<Partial<Settings>>('settings') ?? {};

@@ -18,7 +18,7 @@ import { CIRCUITS, circuitById } from '../src/track/circuits';
 
 export const settings: Settings = {
   quality: 'high', renderScale: 1, dynamicRes: true, targetFps: 60, shadows: true, postfx: true, motionBlur: 0.5, cameraShake: 0.5, fov: 75,
-  master: 0.8, engine: 0.85, sfx: 0.85, ambience: 0.7, music: 0.55, radioVoice: false, units: 'kmh', racingLine: 'corners', hud: 'full', splitDir: 'horizontal', assists: { ...PLAYER_ASSISTS }, difficulty: 1,
+  master: 0.8, engine: 0.85, sfx: 0.85, ambience: 0.7, music: 0.55, radioVoice: false, units: 'kmh', racingLine: 'corners', hud: 'full', splitDir: 'horizontal', assists: { ...PLAYER_ASSISTS }, keySteer: 1, difficulty: 1,
 };
 const makeSession = (over: Partial<RaceConfig>) => { const c = over.circuitId ?? CIRCUITS[0].id; return new RaceSession(new Track(circuitById(c)), makeRaceConfig({ circuitId: c, laps: 5, weather: 'dry', seed: 7, players: [], ...over })); };
 const mkListener = (carId: number, mode: CameraMode, pan = 0): Listener => ({ carId, mode, pan, pos: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, 1) });

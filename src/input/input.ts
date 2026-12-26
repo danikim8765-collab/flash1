@@ -26,6 +26,8 @@ export class Input {
   /** set by the game: true only while cars are being driven */
   driving = false;
   duel = false;
+  /** how eagerly the wheel follows the keys (Settings.keySteer) */
+  quick = 1;
   onAction: (e: ActionEvent) => void = () => {};
   /** gamepad menu navigation */
   onNav: (dir: 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'start') => void = () => {};
@@ -57,7 +59,7 @@ export class Input {
     });
     window.addEventListener('blur', () => this.down.clear());
   }
-  clear() { this.keySteer[0].value = this.keySteer[1].value = 0; }
+  clear() { this.keySteer[0].reset(); this.keySteer[1].reset(); }
 
   private any(codes: string[]) { for (const c of codes) if (this.down.has(c)) return true; return false; }
 
@@ -69,7 +71,7 @@ export class Input {
       if (s === 1 && !this.duel) continue;
       const b = this.duel ? (s ? P2 : P1) : SOLO;
       const L = this.any(b.left), R = this.any(b.right);
-      o.steer = this.keySteer[s].update(L, R, speeds[s], dt);
+      o.steer = this.keySteer[s].update(L, R, speeds[s], dt, this.quick);
       o.throttle = this.any(b.up) ? 1 : 0; o.brake = this.any(b.down) ? 1 : 0;
       o.boost = this.any(b.boost); o.drs = this.any(b.drs); this.look[s] = this.any(b.look);
       o.shift = this.shiftQ[s]; this.shiftQ[s] = 0;

@@ -12,7 +12,8 @@ const smp = blankSample(), smp2 = blankSample(), sight = blankSample();
 export class CameraRig {
   readonly cam = new THREE.PerspectiveCamera(65, 16 / 9, 0.12, 6000);
   mode: CameraMode = 'chase';
-  private yaw = 0; private dist = 6; private height = 2; private side = 0; private roll = 0; private fov = 65; private yoff = 0;
+  private lx = 0; private lz = 0; private lyaw = 0;
+  private yaw = 0; private yawV = 0; private dist = 6; private height = 2; private side = 0; private roll = 0; private fov = 65; private yoff = 0;
   private shake = 0; private t = 0; private init = false; private look = 0;
   constructor(private track: Track, private settings: () => Settings) {}
 
@@ -27,6 +28,9 @@ export class CameraRig {
 
   update(c: CarState, dt: number, src: AnchorSource, lookBack: boolean, narrow = false) {
     const s = this.settings(), cam = this.cam, sp = c.speed, k = s.cameraShake;
+    // put back on the track (or any other jump): cut, do not swing round after it
+    if (Math.hypot(c.x - this.lx, c.z - this.lz) > sp * dt + 6 || Math.abs(wrapAngle(c.yaw - this.lyaw)) > 0.6) this.init = false;
+    this.lx = c.x; this.lz = c.z; this.lyaw = c.yaw;
     this.t += dt;
     this.shake = Math.max(0, this.shake - dt * 3.2 * (0.4 + this.shake));
     const kerb = (c.surf[0] === 1 || c.surf[1] === 1 || c.surf[2] === 1 || c.surf[3] === 1 ? 0.5 : 0) + (c.surf[2] >= 3 && c.surf[2] <= 4 ? 0.9 : 0);
@@ -54,10 +58,11 @@ export class CameraRig {
       const far = this.mode === 'far';
       // follow where the car is going more than where it points: slides stay visible, the horizon stays calm
       const vel = sp > 6 ? c.yaw + Math.atan2(c.v, Math.max(c.u, 3)) * 0.65 : c.yaw;
-      const lead = clamp(c.r * 0.055, -0.1, 0.1);
-      const wantYaw = vel + lead;
-      if (!this.init) { this.yaw = wantYaw; this.dist = far ? 8.4 : 6.1; this.height = far ? 3.1 : 2.15; this.side = 0; this.roll = 0; this.yoff = c.y; }
-      this.yaw = wrapAngle(this.yaw + wrapAngle(wantYaw - this.yaw) * (1 - Math.exp(-lerp(7, 13, smoothstep(5, 60, sp)) * dt)));
+      const wantYaw = vel;
+      if (!this.init) { this.yaw = wantYaw; this.yawV = c.r; this.dist = far ? 8.4 : 6.1; this.height = far ? 3.1 : 2.15; this.side = 0; this.roll = 0; this.yoff = c.y; }
+      // a spring, not a leash: the car turns first and shows it, then the world swings round without a jerk
+      const w = lerp(6.5, 8.5, smoothstep(5, 60, sp)), steps = Math.max(1, Math.ceil(dt * 120)), h = Math.min(dt, 0.1) / steps;
+      for (let i = 0; i < steps; i++) { this.yawV += (w * w * wrapAngle(wantYaw - this.yaw) - 2 * w * (this.yawV - 0.55 * clamp(c.r, -1.5, 1.5))) * h; this.yaw = wrapAngle(this.yaw + this.yawV * h); }
       const pull = clamp(c.ax * 0.014, -0.75, 0.32) + (c.boosting ? 0.22 : 0) + smoothstep(20, 90, sp) * 0.35;
       this.dist = damp(this.dist, (far ? 8.4 : 5.75) + pull, 5.5, dt);
       this.height = damp(this.height, (far ? 3.1 : 2.15) - smoothstep(30, 90, sp) * 0.32, 3, dt);

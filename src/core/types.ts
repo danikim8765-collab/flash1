@@ -254,6 +254,8 @@ export interface Settings {
   hud: 'full' | 'minimal' | 'off';
   splitDir: 'horizontal' | 'vertical';
   assists: Assists;
+  /** how eagerly the wheel follows on/off keys, 1 = as designed */
+  keySteer: number;
   difficulty: Difficulty;
 }
 

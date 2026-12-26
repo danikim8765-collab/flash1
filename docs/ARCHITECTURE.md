@@ -115,6 +115,9 @@ Surfaces: `scenery/surface.ts` holds brick, concrete, metal and stone (normal, a
 
 Night colours: amber and warm white carry the picture, cyan/red/green are accents. No pink light: it turns the haze pink.
 
+## Steering on keys (`KeySteer` in `src/sim/vehicle.ts`)
+A key is on or off, so **how long it is held is the amount**. The wheel starts slowly and gathers pace, more so at speed: 0.1 s at 300 km/h moves the car about 1 m, 0.2 s about 4 m, holding on reaches full grip in 0.6 to 0.8 s. The chase camera follows on a spring, so the car turns first and the world swings after it. Measure with `npx tsx tools/twitch.ts` before and after touching either; `tests/handling.test.ts` holds the limits. `Settings.keySteer` is the player's own taste (1 = as designed).
+
 ## Performance budget (integrated GPU, 1080p-ish, "medium", 60 fps)
 ≤ 180 draw calls and ≤ 450 k triangles per view with 20 cars (≤ 480 k in the wet, mirror included); ≤ 1 shadow-casting light; ≤ 60 MB textures; JS ≤ 4 ms/frame. Merge/instance aggressively, chunk long geometry for frustum culling, avoid transparent overdraw, no per-frame material compile. "low" must drop post, shadows and dense props and be ~3× cheaper.
 Load time to first race ≤ ~4 s of CPU on a laptop; build heavy things in slices (`await` between steps) so the loading bar moves.

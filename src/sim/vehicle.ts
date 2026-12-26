@@ -423,22 +423,31 @@ function powerCurve(rpm: number) {
 }
 
 /**
- * Turns on/off keys into a smooth steering command. This is where "easy to drive on a keyboard" lives:
- * fast to react, slower to build at speed, always quicker to straighten than to turn in.
+ * Turns on/off keys into a smooth steering command. This is where "easy to drive on a keyboard" lives.
+ * A key says only yes or no, so the time it is held is the amount: a tap nudges the car within its lane, holding on takes the corner.
+ * The wheel starts slowly and gathers pace; how slowly depends on the speed. `tools/twitch.ts` measures it.
  */
 export class KeySteer {
+  /** steering command -1..1 (left positive) */
   value = 0;
-  update(left: boolean, right: boolean, speed: number, dt: number): number {
-    const target = (left ? 1 : 0) - (right ? 1 : 0);
-    const hi = smoothstep(12, 85, speed);
-    const build = lerp(5.6, 2.9, hi), back = lerp(8.5, 6.2, hi);
-    if (target === 0) this.value = approach(this.value, 0, back * dt);
-    else if (Math.sign(target) !== Math.sign(this.value) && this.value !== 0) this.value = approach(this.value, target, (back + build) * dt);
-    else {
-      // progressive: the first half of the travel arrives quickly, the last bit slowly
-      const room = 1 - Math.abs(this.value);
-      this.value = approach(this.value, target, build * (0.42 + 0.95 * room) * dt);
+  /** hands on the wheel: its position before the curve, and how far they have got going (0..1) */
+  private pos = 0; private go = 0;
+  /** `quick`: the player's own taste, 1 = as designed */
+  update(left: boolean, right: boolean, speed: number, dt: number, quick = 1): number {
+    const target = (left ? 1 : 0) - (right ? 1 : 0), hi = smoothstep(12, 80, speed), against = target !== 0 && this.pos !== 0 && Math.sign(target) !== Math.sign(this.pos);
+    if (target === 0 || against) {
+      // letting go straightens the wheel in one easy movement, the other key does it faster
+      this.pos = approach(this.pos, 0, lerp(7, 3, hi) * (against ? 2 : 1) * dt);
+      this.go = against ? 0.35 : approach(this.go, 0, dt * 5);
+    } else {
+      this.go = approach(this.go, 1, (dt * quick) / lerp(0.13, 0.42, hi));
+      const rate = lerp(lerp(2.4, 1, hi), lerp(5.5, 2.2, hi), this.go), room = 1 - Math.abs(this.pos);
+      this.pos = approach(this.pos, target, rate * quick * (0.2 + 0.8 * Math.min(1, room * 1.6)) * dt);
     }
+    // tyres answer strongest to the first bit of lock: the curve evens that out
+    const a = Math.abs(this.pos);
+    this.value = this.pos * (0.8 + 0.2 * a * a);
     return this.value;
   }
+  reset() { this.value = this.pos = this.go = 0; }
 }

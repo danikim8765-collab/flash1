@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { lapBot } from '../tools/handling';
 import { CIRCUITS } from '../src/track/circuits';
 import { Track } from '../src/track/track';
+import { press } from '../tools/twitch';
 
 // The promise of the game: on/off keys are enough to drive cleanly, and braver driving is rewarded.
 describe.each(CIRCUITS.map((c) => [c.id, c] as const))('%s', (_id, def) => {
@@ -30,5 +31,18 @@ describe.each(CIRCUITS.map((c) => [c.id, c] as const))('%s', (_id, def) => {
     expect(lapBot(t, { pace: 0.95, wear: 0.95 }).lap[0]).toBeGreaterThan(base + 4);
     const slick = lapBot(t, { pace: 0.93, wet: 0.5 }).lap[0], inter = lapBot(t, { pace: 0.93, wet: 0.5, cmp: 'I' }).lap[0];
     expect(inter).toBeLessThan(slick - 5);
+  });
+});
+
+// A key says only yes or no, so how long it is held must be the amount.
+describe('arrow keys', () => {
+  it.each([140, 200, 300])('at %i km/h a tap stays in the lane, holding on takes the corner', (v) => {
+    const tap = press(v, 0.1), nudge = press(v, 0.2), hold = press(v, 1);
+    expect(tap.shift).toBeGreaterThan(0.3); // still answers
+    expect(tap.shift).toBeLessThan(1.6);
+    expect(nudge.shift).toBeLessThan(6);
+    expect(hold.g).toBeGreaterThan(v > 250 ? 5 : v > 180 ? 3.2 : 2.4); // all the grip there is
+    expect(hold.tPeak).toBeLessThan(0.95);
+    expect(hold.cam).toBeLessThan(hold.rate * 1.02); // the view never swings faster than the car
   });
 });
