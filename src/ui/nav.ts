@@ -66,7 +66,8 @@ export class Nav {
       ?? (typing ? undefined : ({ KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', Space: 'ok', Backspace: 'back' } as Record<string, NavDir>)[e.code]);
     if (e.code === 'Tab') { this.setDevice('key'); this.trapTab(e); return; }
     if (!dir) return;
-    if (typing && (dir === 'left' || dir === 'right')) return;
+    // the caret has the arrows until it reaches the end of the name
+    if (typing && (dir === 'left' || dir === 'right')) { const f = document.activeElement as HTMLInputElement, n = f.selectionStart, all = f.selectionEnd !== n; if (all || (dir === 'left' ? n !== 0 : n !== f.value.length)) return; }
     if (e.repeat && (dir === 'ok' || dir === 'back')) { e.preventDefault(); return; }
     this.setDevice('key');
     e.preventDefault();

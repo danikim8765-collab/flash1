@@ -87,13 +87,18 @@ export class ResolutionGovernor {
   private cool = 1.5;
   private ceiling = 1;
   private ceilingT = 0;
+  /** seconds a scale that proved too expensive stays off limits; doubles every time it fails again */
+  private hold = 20;
+  /** frame time and scale before the first step down, to notice when fewer pixels do not help */
+  private p0 = 0;
+  private s0 = 1;
   constructor(public max: number, public target: number, public min = 0.55) { this.scale = max; }
 
   configure(max: number, target: number, enabled: boolean): void {
     this.max = max; this.target = target;
     this.min = enabled ? Math.min(0.55, max) : max;
     this.scale = enabled ? Math.min(this.scale, max) : max;
-    this.ceiling = max; this.n = 0; this.cool = 1;
+    this.ceiling = max; this.n = 0; this.cool = 1; this.p0 = 0; this.hold = 20;
   }
   /** ms = time between two animation frames */
   push(ms: number): void {
@@ -110,13 +115,22 @@ export class ResolutionGovernor {
     const budget = 1000 / this.target;
     if (this.cool > 0) return;
     if (p > budget * 1.12) {
+      if (this.scale <= this.min + 1e-3) {
+        // at the floor and no faster than at the start: the CPU is the bottleneck, so give the sharpness back
+        if (this.p0 > 0 && p > this.p0 * 0.93 && this.s0 > this.scale) { this.scale = this.s0; this.ceiling = this.max; this.cool = this.hold; this.hold = 160; }
+        this.p0 = 0;
+        return;
+      }
+      if (this.p0 === 0) { this.p0 = p; this.s0 = this.scale; }
       // fill-rate cost goes with scale²; never drop more than one clear step at a time
       const want = this.scale * Math.max(0.82, Math.sqrt((budget * 1.02) / p));
       const next = Math.max(this.min, Math.round(want * 40) / 40);
-      if (next < this.scale) { this.ceiling = Math.max(this.min, this.scale - 0.025); this.ceilingT = 25; this.scale = next; this.cool = 0.7; }
+      if (next < this.scale) { this.ceiling = Math.max(this.min, this.scale - 0.05); this.ceilingT = this.hold; this.hold = Math.min(160, this.hold * 2); this.scale = next; this.cool = 0.7; }
     } else if (p < budget * 1.04 && this.scale < this.ceiling) {
+      this.p0 = 0;
       this.scale = Math.min(this.ceiling, this.max, Math.round((this.scale + 0.05) * 40) / 40);
       this.cool = 2.5;
+      if (this.scale >= this.max) this.hold = 20;
     }
   }
 }

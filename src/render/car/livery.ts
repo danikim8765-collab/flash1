@@ -86,7 +86,7 @@ export class Painter {
   swatches(o: Partial<Record<Swatch, string>>) {
     const k = this.k, base: Record<Swatch, string> = {
       primary: this.t.primary, secondary: this.t.secondary, accent: this.t.accent, carbon: '#1b1c1f', black: '#0b0b0c', steel: '#b9bcc2', titan: '#8d8880', white: '#f4f4f2', red: '#d3121b',
-      suit: this.t.primary, glove: '#1a1b1e', mirror: '#9fb0bd', visor: '#0c0d12', interior: '#121315', headrest: '#17181b', halo: '#1b1c1f', camA: '#101113', camB: '#e8ff2a', hot: '#6d5a4c', belt: this.t.accent,
+      suit: this.t.primary, glove: '#1a1b1e', mirror: '#9fb0bd', visor: '#0c0d12', interior: '#1f2124', headrest: '#17181b', halo: '#1b1c1f', camA: '#101113', camB: '#e8ff2a', hot: '#6d5a4c', belt: this.t.accent,
       btn1: '#e23b2e', btn2: '#2fc25b', btn3: '#2f7ef0', light: '#3a0505', rubber: '#1a1a1a', brass: '#b08d4a', mount: '#222', floor: '#151619',
     };
     for (const s of SWATCHES) { const [x, y] = swatchXY(s); this.c.fillStyle = o[s] ?? base[s]; this.c.fillRect(x * k, y * k, SW.size * k, SW.size * k); }
@@ -337,12 +337,12 @@ const kestrel: Design = (P, t) => {
   });
   P.cover((p) => {
     p.all(O);
-    for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) feather(p, -.72 - i * .20 - (r % 2) * .1, .56 - r * .19, .46, .085, .34, r % 2 ? O : D, C);
+    for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) feather(p, -.72 - i * .20 - (r % 2) * .1, .56 - r * .19, .46, .085, .34, [O, N, D][(r + i) % 3], C);
     p.logo('kestrel', -.46, .24, .22, { primary: C, secondary: N, accent: N });
   });
   P.pod((p) => {
     p.all(O); p.band(N, .8, -1.6, (z) => .78 + .04 * z, () => 1); p.curve(C, .012, .8, -1.6, (z) => .772 + .04 * z);
-    for (let r = 0; r < 4; r++) for (let i = 0; i < 5; i++) feather(p, -.36 - i * .24 - (r % 2) * .12, .60 - r * .17, .52, .095, .22, r % 2 ? O : D, C);
+    for (let r = 0; r < 4; r++) for (let i = 0; i < 5; i++) feather(p, -.36 - i * .24 - (r % 2) * .12, .60 - r * .17, .52, .095, .22, [O, N, D][(r + i) % 3], C);
     p.text(t.sponsors[1], .20, FLANK, .105, { color: C, weight: 900, italic: true, maxW: .60 }); p.text('KESTREL', .20, .22, .085, { color: N, weight: 900, italic: true });
   });
   P.wing((p) => { p.all(O); p.rect2(C, -1, 1, 2.76, 3); for (const s of [1, -1]) { for (let i = 0; i < 4; i++) p.poly(i % 2 ? C : N, [[s * (.97 - i * .06), 2.3], [s * (.91 - i * .06), 2.3], [s * (.84 - i * .06), 3], [s * (.90 - i * .06), 3]]); p.text('KESTREL', s * .42, 2.805, .05, { color: N, weight: 900, italic: true }); } });

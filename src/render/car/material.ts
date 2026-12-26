@@ -78,9 +78,13 @@ if (kind == 5.0) { // steering wheel display
 } else if (kind == 6.0) { // shift lights
   float i = floor(vL.x * 15.0), on = step((i + 0.5) / 15.0, (vC.y - 0.62) / 0.36), d = length((fract(vec2(vL.x * 15.0, vL.y)) - 0.5) * vec2(1.0, 0.9));
   vec3 c = i < 5.0 ? vec3(0.05, 1.0, 0.25) : i < 10.0 ? vec3(1.0, 0.08, 0.05) : vec3(0.15, 0.25, 1.0);
-  diffuseColor.rgb = vec3(0.02); cGlow = c * on * (1.0 - smoothstep(0.36, 0.5, d)) * 4.0;
+  diffuseColor.rgb = vec3(0.02); cGlow = c * on * (1.0 - smoothstep(0.36, 0.5, d)) * 1.7;
 } else {
   diffuseColor.rgb = texture(uLivery, vL).rgb;
+  if (kind == 8.0) { // halo: painted outside, matte black where it faces the driver
+    vec3 toHead = vec3(0.0, 0.79, 0.30) - vO; float inn = smoothstep(0.0, 0.35, dot(vON, toHead) / max(length(vON) * length(toHead), 1e-4));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.006, 0.0062, 0.0068), inn); kind = inn > 0.5 ? 2.0 : 0.0; if (inn > 0.5) { cRough = 0.72; cMetal = 0.0; }
+  }
   if (kind == 0.0) {
     float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)), bare = 1.0 - smoothstep(0.0048, 0.0070, lum);
     // helmets bring their own roughness through vM.x (≠ 0.30)
@@ -160,7 +164,7 @@ float cAO; vec3 cGlow; float cCoat;
 const WHEEL_MAP = /* glsl */ `
 float kind = floor(vM.z * 255.0 + 0.5), cRough = vM.x, cMetal = vM.y; cAO = vM.w; cGlow = vec3(0.0); cCoat = 0.0;
 float wet = vC.w, rad = length(vO.yz);
-vec3 hot = vec3(1.0, 0.16, 0.02) * vA.z * vA.z * 5.0 + vec3(1.0, 0.55, 0.15) * vA.z * vA.z * vA.z * vA.z * 4.0;
+float hh = clamp(vA.z, 0.0, 1.25); vec3 hot = vec3(1.0, 0.11, 0.010) * hh * hh * 0.36 + vec3(1.0, 0.34, 0.05) * hh * hh * hh * hh * 0.20;
 if (kind <= 2.0) {
   vec4 t = mix(texture2D(uWheel, vec2(vT.x * 2.0, vT.y)), texture2D(uWheelAvg, vec2(0.5, vT.y)), vA.y);
   vec3 base = pow(max(vec3(t.r), vec3(1e-4)), vec3(2.2));
@@ -174,7 +178,7 @@ if (kind <= 2.0) {
   } else {
     base = mix(base, vC.rgb, t.a); cMetal = mix(cMetal, 0.1, t.a);
     float gap = t.b; base *= 1.0 - 0.93 * gap; cMetal *= 1.0 - gap; cRough = mix(cRough, 0.9, gap); cAO *= 1.0 - 0.7 * gap;
-    cGlow = hot * gap * smoothstep(0.07, 0.12, rad) * 0.5;
+    cGlow = hot * gap * gap * smoothstep(0.06, 0.10, rad) * (1.0 - smoothstep(0.12, 0.20, rad)) * mix(0.75, 1.5, vA.y);
   }
   diffuseColor.rgb = base;
 } else if (kind == 3.0) diffuseColor.rgb = vec3(0.011);

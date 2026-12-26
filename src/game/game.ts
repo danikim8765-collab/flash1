@@ -130,6 +130,12 @@ export class Game implements UIHost {
   resume() { if (!this.paused) return; this.paused = false; this.input.clear(); this.input.driving = this.state === 'race' || this.state === 'intro'; this.audio.setPaused(false); this.ui.hidePause(); }
   restart() { if (this.request) { this.paused = false; this.audio.setPaused(false); void this.begin(this.request); } }
   quitToMenu() {
+    // a time trial ends when the player says so: show what the run was worth before leaving
+    const tt = this.session;
+    if (this.state === 'race' && tt?.config.mode === 'timetrial' && tt.laps[0].best > 0) {
+      this.paused = false; this.audio.setPaused(false); this.input.driving = false; tt.cars[0].finished = true; this.fleet?.setGhost(null);
+      this.state = 'results'; this.tvCar = 0; this.tvT = 0; this.tv!.cut(); this.ui.hidePause(); this.showResults(); this.audio.music('results'); return;
+    }
     this.token++; this.paused = false; this.audio.setPaused(false); this.endRace(); this.state = 'menu'; this.input.driving = false; this.engine.setSplit(1);
     this.audio.music('menu'); this.ui.showMenu(this.seasonRace ? 'season' : 'main');
   }
@@ -210,7 +216,7 @@ export class Game implements UIHost {
       await this.engine.renderer.compileAsync(this.engine.scene, this.rigs[0].cam).catch(() => {});
       this.ui.setLoading(1, '출발 준비'); await nextFrame(); await nextFrame();
       if (stale()) return;
-      this.last = performance.now(); this.resultsShown = false; this.lights = 0;
+      this.last = performance.now(); this.resultsShown = false; this.ttRecord = false; this.lights = 0;
       if (tt) { session.beginStart(); this.state = 'race'; this.input.driving = true; this.ui.hideAll(); this.ui.startHud(session, null); }
       else { this.state = 'intro'; this.input.driving = true; this.ui.hideAll(); this.ui.showIntro(session); }
     } catch (err) {
@@ -251,12 +257,15 @@ export class Game implements UIHost {
     h.push(on('finish', (e) => { if (e.pos === 1) { const c = s.cars[e.car]; this.fx?.confetti(c.x, c.y, c.z); } }));
     h.push(on('lap', (e) => { if (s.config.mode === 'timetrial' && this.slotOf(e.car) === 0) this.timeTrialLap(e.time, e.valid); }));
   }
+  /** this time trial run set a new personal best */
+  private ttRecord = false;
   private timeTrialLap(time: number, valid: boolean) {
     const g = this.ghost!, id = this.request!.circuitId, rec = load<TimeRecord>('tt/' + id);
     if (valid && time > 20 && (!rec || time < rec.best)) {
       const trace = g.take(); g.best = trace; save('tt/' + id, { best: time, team: this.request!.players[0].teamId, ghost: trace } satisfies TimeRecord);
       const m = medalFor(time, this.medalTimes(id)), was = rec ? medalFor(rec.best, this.medalTimes(id)) : null;
       const ko = { gold: '금', silver: '은', bronze: '동' } as const;
+      this.ttRecord = true;
       this.ui.toast(m && m !== was ? `${ko[m]}메달 기록. 고스트를 새로 저장했어요.` : '개인 최고 기록. 고스트를 새로 저장했어요.');
     }
     g.startLap();
@@ -350,14 +359,14 @@ export class Game implements UIHost {
       const view = this.views[i], ls = this.listeners[i];
       let cam: THREE.PerspectiveCamera, car = s.playerCar(i)?.st ?? s.cars[0], mode: CameraMode = 'tv';
       if (st === 'intro') { if (this.intro!.update(dt)) { this.toGrid(); } cam = this.state === 'intro' ? this.intro!.cam : this.rigs[0].cam; if (this.state !== 'intro') this.rigs[0].update(car, dt, this.fleet!, false); }
-      else if (st === 'replay') { car = s.cars[this.clips[this.clip]?.car ?? 0]; this.tv!.update(car, dt); cam = this.tv!.cam; }
+      else if (st === 'replay') { this.tv!.shift = 0; car = s.cars[this.clips[this.clip]?.car ?? 0]; this.tv!.update(car, dt); cam = this.tv!.cam; }
       else if (st === 'race' && !car.finished && car.player >= 0) { const rig = this.rigs[i]; rig.update(car, dt, this.fleet!, this.input.look[i], split && horiz); cam = rig.cam; mode = rig.mode; }
       else {
         // after the flag: broadcast pictures, own car first, then the front of the field
         this.tvT += dt / n;
         if (st === 'results' && this.tvT > 9) { this.tvT = 0; this.tvCar = (this.tvCar + 1) % Math.min(5, s.standings.length); this.tv!.cut(); }
         if (st === 'results') car = s.cars[s.standings[this.tvCar].car];
-        this.tv!.style = 'auto'; this.tv!.update(car, dt); cam = this.tv!.cam;
+        this.tv!.style = 'auto'; this.tv!.shift = st !== 'results' ? 0 : s.config.mode === 'timetrial' ? 0.5 : -0.45; this.tv!.update(car, dt); cam = this.tv!.cam;
       }
       view.camera = cam; view.focusCar = car.id;
       view.speed = mode === 'tv' ? 0 : car.speed;
@@ -429,7 +438,7 @@ export class Game implements UIHost {
       const points = pointsFor(s);
       if (this.seasonRace && this.seasonState && !this.seasonState.done) { applyRace(this.seasonState, s, points); save('season', this.seasonState); }
       this.lastExtra = {
-        points, season: this.seasonRace ? this.seasonState : null, newRecord: false, medal: null, canReplay: !!this.replay && this.replay.highlights.length > 0,
+        points, season: this.seasonRace ? this.seasonState : null, newRecord: this.ttRecord, medal: s.config.mode === 'timetrial' && s.laps[0].best > 0 ? medalFor(s.laps[0].best, this.medalTimes(s.track.def.id)) : null, canReplay: !!this.replay && this.replay.highlights.length > 0,
         gained: s.config.players.map((_, slot) => { const v = s.playerCar(slot)!, st = s.standings.find((q) => q.car === v.st.id)!; return { slot, from: st.startPos, to: st.pos }; }),
       };
     }

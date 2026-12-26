@@ -87,7 +87,9 @@ export class Engine {
   get gpu(): string { return gpuName(this.renderer.getContext() as WebGL2RenderingContext); }
 
   private onLost = (e: Event) => { e.preventDefault(); this.contextLost = true; };
-  private onRestored = () => { this.contextLost = false; this.last = 0; this.world?.contextRestored(); this.resize(); };
+  /** called after a lost WebGL context came back: rebuild whatever dropped its CPU copy (car liveries do) */
+  readonly afterRestore = new Set<() => void>();
+  private onRestored = () => { this.contextLost = false; this.last = 0; this.world?.contextRestored(); this.resize(); for (const f of this.afterRestore) f(); };
 
   applySettings(s: Settings): void {
     this.settings = { ...s };

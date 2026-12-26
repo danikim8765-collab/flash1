@@ -111,16 +111,17 @@ export function grass(): Sample {
   for (let i = 0; i < n; i++) x[i] = x[i] * (1 + 0.8 * am[i]) * 2 + b[i] * 0.42 * (1 + 0.6 * am2[i]);
   return mono('grass', level(x, 0.18));
 }
-/** Kerb teeth: 40 ridges per second-ish at the reference speed; the mixer pitches the loop with road speed. */
+/** Kerb teeth struck by front and rear tyres: short hard slaps, uneven enough not to turn into a note. Pitched by road speed. */
 export function kerb(): Sample {
-  const teeth = 96, n = secs(0.8), x = new Float32Array(n), rng = new Rng(43), nz = new White(44), gap = n / teeth;
-  for (let k = 0; k < teeth; k++) {
-    const at = Math.round((k + rng.range(-0.05, 0.05)) * gap), a = rng.range(0.75, 1) * (k % 2 ? 0.8 : 1), len = secs(0.03), bp = new Biquad('bp', 820, 1.1);
+  const teeth = 88, n = secs(1), x = new Float32Array(n), rng = new Rng(43), nz = new White(44), gap = n / teeth;
+  for (let k = 0; k < teeth * 2; k++) {
+    const rear = k >= teeth, at = Math.round(((k % teeth) + (rear ? 0.37 : 0) + rng.range(-0.13, 0.13)) * gap), a = rng.range(0.45, 1) * (rear ? 0.7 : 1), len = secs(0.026), bp = new Biquad('bp', rng.range(620, 1300), 0.9), f = rng.range(150, 215);
     for (let i = 0; i < len; i++) {
-      const t = i / SR, y = a * (sinT(t * 118 * (1 + 0.6 * Math.exp(-t * 90))) * Math.exp(-t * 130) * 0.75 + bp.run(nz.next()) * Math.exp(-t * 190) * 2.4);
-      x[(((at + i) % n) + n) % n] += y;
+      const t = i / SR;
+      x[(((at + i) % n) + n) % n] += a * (0.55 * sinT(t * f * (1 + 0.8 * Math.exp(-t * 120))) * Math.exp(-t * 170) + bp.run(nz.next()) * Math.exp(-t * 210) * 3);
     }
   }
+  new Biquad('hp', 60, 0.7).applyLoop(x);
   return mono('kerb', level(x, 0.2));
 }
 

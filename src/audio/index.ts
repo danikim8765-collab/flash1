@@ -82,7 +82,7 @@ export class AudioEngine {
   private attach() {
     if (this.race || !this.pending || !this.ctx || !this.mix || !this.shots) return;
     this.guard(() => {
-      this.race = new RaceAudio(this.ctx!, this.bank, this.mix!, this.shots!, this.pending!, this.weak || this.settings.quality === 'low' ? 3 : 6);
+      this.race = new RaceAudio(this.ctx!, this.bank, this.mix!, this.shots!, this.pending!, this.weak || this.settings.quality === 'low' ? 3 : this.pending!.config.players.length > 1 ? 3 : 5);
       this.race.applySettings(this.settings); this.pending = null; this.aliveT = 0;
     });
   }

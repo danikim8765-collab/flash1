@@ -2,10 +2,13 @@ import type { ThemeId } from '../../track/circuits';
 import type { Edge } from './barriers';
 import type { PlantSet } from './foliage';
 import type { Stage } from './stage';
+import { dressEisental } from './eisental';
 import { dressHanbit } from './hanbit';
+import { dressMarea } from './marea';
+import { dressSarab } from './sarab';
 export { foliageFor } from './foliage';
 export type { PlantSet } from './foliage';
 
 export async function dressTheme(st: Stage, e: Record<1 | -1, Edge>, theme: ThemeId, p: PlantSet, breathe: () => Promise<void>) {
-  if (theme === 'city') await dressHanbit(st, e, p, breathe);
+  await { city: dressHanbit, coast: dressMarea, forest: dressEisental, desert: dressSarab }[theme](st, e, p, breathe);
 }

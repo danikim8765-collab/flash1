@@ -88,7 +88,7 @@ export class Mats {
         varying vec4 vTint, vRect, vPar; varying vec2 vP; uniform float uTime, uFlag, uLights;
         vec3 ledTile(vec2 p){ vec2 q = clamp(p, 0.0, 1.0); vec2 dx = dFdx(vP), dy = dFdy(vP), r = vRect.zw - vRect.xy;
           return textureGrad(map, vRect.xy + q * r, dx * r, dy * r).rgb; }
-        float dots(vec2 p, vec2 n){ vec2 q = p * n, f = fract(q) - 0.5, w = fwidth(q); float k = 1.0 - smoothstep(0.35, 0.9, max(w.x, w.y));
+        float dots(vec2 p, vec2 n){ vec2 q = p * n, f = fract(q) - 0.5, w = fwidth(q); float k = 1.0 - smoothstep(0.16, 0.5, max(w.x, w.y));
           return mix(0.62, (1.0 - smoothstep(0.30, 0.52, length(f))) * 1.35, k); }`)
         .replace('#include <map_fragment>', /* glsl */ `
         float ty = vPar.x, pr = vPar.y, asp = vPar.z, gain = vPar.w, t = uTime; vec3 c = vTint.rgb; vec2 p = vP;

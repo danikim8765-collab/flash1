@@ -20,7 +20,7 @@ const MIX: Record<CameraMode, Mix> = {
   tv: { low: 3, mid: 1.5, midF: 1000, cut: 13000, gain: 1.15, turbo: 0.55, gear: 0.25, mgu: 0.4, wind: 0, tyre: 1, body: 1, inside: false },
 };
 /** Loudness of the layers around the engine at full tilt (before the per-camera factors). The engine loops are ≈ 1. */
-export const LAYERS = { turbo: 0.075, gear: 0.085, mguBoost: 0.13, mguHarvest: 0.075, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.42, spray: 0.4, kerb: 0.76, gravel: 0.95, grass: 0.8 };
+export const LAYERS = { turbo: 0.1, gear: 0.085, mguBoost: 0.27, mguHarvest: 0.12, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.42, spray: 0.4, kerb: 0.76, gravel: 0.95, grass: 0.8 };
 
 /** Everything one followed car makes: the engine from crank-locked loops plus whines, tyres, surfaces and air. */
 export class CarVoice {

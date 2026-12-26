@@ -7,7 +7,7 @@ export type V3 = [number, number, number];
 export type UV = [number, number];
 
 /** what the uber-shader does with a surface */
-export const Kind = { Paint: 0, Carbon: 1, Plain: 2, Glass: 3, RainLight: 4, Display: 5, Led: 6, Hole: 7 } as const;
+export const Kind = { Paint: 0, Carbon: 1, Plain: 2, Glass: 3, RainLight: 4, Display: 5, Led: 6, Hole: 7, Halo: 8 } as const;
 /** movable / hideable pieces, animated in the vertex shader */
 export const Part = {
   Body: 0, Flap: 1, Steer: 2, Head: 3, EndplateL: 4, EndplateR: 5, WingL: 6, WingR: 7, Torso: 8,

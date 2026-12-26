@@ -8,6 +8,7 @@ import { centroid, db, fitPitch, harmonics, rmsOf, spectrogram, stats, wav } fro
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const argv = process.argv.slice(2), opt = (k: string, d: string) => { const i = argv.indexOf('--' + k); return i < 0 ? d : argv.splice(i, 2)[1]; };
+const repeat = +opt('repeat', '1'); // best of n renders, for a cost figure on a busy machine
 const url = opt('url', 'http://127.0.0.1:5205'), wavDir = opt('wav', ''), patch = opt('set', '{}'), tag = opt('tag', ''), want = argv;
 interface R { rate: number; seconds: number; renderMs: number; updateMs: number; maxSources: number; log: Record<string, number[]>; ch: string[] }
 const dec = (s: string) => { const b = Buffer.from(s, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -22,7 +23,9 @@ page.on('pageerror', (e: Error) => { console.log('[pageerror]', e.stack); failed
 await page.goto(url + '/dev/audio.html'); await page.waitForFunction('window.__ready === true');
 const all: string[] = await page.evaluate('window.lab.scenes');
 for (const name of want.length ? want : all) {
-  const r: R = await page.evaluate(`window.lab.render(${JSON.stringify(name)}, ${patch})`), L = dec(r.ch[0]), Rr = dec(r.ch[1]), M = new Float32Array(L.length), rate = r.rate;
+  let r: R = await page.evaluate(`window.lab.render(${JSON.stringify(name)}, ${patch})`);
+  for (let i = 1; i < repeat; i++) { const q: R = await page.evaluate(`window.lab.render(${JSON.stringify(name)}, ${patch})`); if (q.renderMs < r.renderMs) r = q; }
+  const L = dec(r.ch[0]), Rr = dec(r.ch[1]), M = new Float32Array(L.length), rate = r.rate;
   for (let i = 0; i < M.length; i++) M[i] = (L[i] + Rr[i]) / 2;
   const s = stats(L), s2 = stats(Rr), pk = Math.max(s.peak, s2.peak);
   console.log(`\n■ ${name}: ${r.seconds}s  peak ${f1(pk)} dBFS  rms ${f1(s.rms)}/${f1(s2.rms)}  graph ${(r.renderMs / r.seconds / 10).toFixed(2)} % of a core  update ${(r.updateMs / r.seconds / 60).toFixed(3)} ms/frame  max running sources ${r.maxSources}`);

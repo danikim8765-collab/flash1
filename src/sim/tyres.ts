@@ -4,7 +4,7 @@ import { clamp01, smoothstep } from '../core/math';
 export interface TyreSpec { base: number; wear: number; warm: number }
 /** base grip relative to a fresh medium, wear per unit of work, warm-up speed */
 export const TYRES: Record<Compound, TyreSpec> = {
-  S: { base: 1.028, wear: 1.75, warm: 1.35 },
+  S: { base: 1.028, wear: 1.6, warm: 1.35 },
   M: { base: 1.0, wear: 1.0, warm: 1.0 },
   H: { base: 0.976, wear: 0.62, warm: 0.75 },
   I: { base: 0.9, wear: 0.9, warm: 1.1 },

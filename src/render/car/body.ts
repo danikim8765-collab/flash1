@@ -111,6 +111,9 @@ export function buildBody(lod: Lod): MeshData {
       const rim = zs.map((z) => { const t = MONO.tAtX(z, Math.max(1e-3, RIM(z))); return MONO.at(z, t); });
       set(M.soft, 'interior');
       b.grid(zs.length, 5, (i, j) => { const r = rim[i], x = r[0], c: V3[] = [r, [x * .965, r[1] + .006, r[2]], [x * .92, r[1] - .004, r[2]], [x * .9, .42, r[2]], [0, .30, r[2]]]; return c[j]; }, { dir: [-1, .6, 0], crease: 60 });
+      // front bulkhead behind the dash
+      const r0 = rim[0], cap: V3[] = [r0, [r0[0] * .92, r0[1] - .004, r0[2]], [r0[0] * .9, .42, r0[2]], [r0[0] * .5, .34, r0[2]]];
+      b.grid(cap.length, 2, (i, j) => (j ? [0, cap[i][1], r0[2]] : cap[i]), { dir: [0, 0, -1] });
     }
   });
 
@@ -270,8 +273,8 @@ export function buildBody(lod: Lod): MeshData {
       }
       if (hi) {
         // slot-gap brackets
+        for (const x of [.36, .66]) { set(M.carbon, 'carbon', x < xs[4] ? Part.Body : L ? Part.WingL : Part.WingR); b.box([x, .125, 2.60], [.002, 0, 0], [0, .03, .012], [0, -.03, .10]); }
         set(M.carbon, 'carbon');
-        for (const x of [.36, .66]) b.box([x, .125, 2.60], [.002, 0, 0], [0, .03, .012], [0, -.03, .10]);
         // pylons nose → main plane
         b.box([.075, .137, 2.80], [.007, 0, 0], [0, .022, 0], [0, 0, .06]);
       }
@@ -301,7 +304,7 @@ export function buildBody(lod: Lod): MeshData {
       const E = (i: number, j: number, s: number): V3 => { const y = ys[j], z = zf(y) + ((zr(y) - zf(y)) * i) / (nu - 1); return [xe(y) + s * .005, y + (y > .9 ? s * .003 : 0), z]; };
       set(M.paint, 'primary');
       b.grid(nu, ys.length, (i, j) => E(i, j, 1), { dir: [1, .1, 0], group: 'rwe', uv: (i, j, p) => uvIn(I, p[2], p[1]) });
-      b.grid(nu, ys.length, (i, j) => E(i, j, -1), { dir: [-1, -.1, 0], group: 'rwei', uv: (i, j, p) => uvIn(I, p[2], p[1]) });
+      b.grid(nu, ys.length, (i, j) => E(i, j, -1), { dir: [-1, -.1, 0], group: 'rwei', uv: (i, j, p) => uvIn(L ? ISL.rwEndR : ISL.rwEndL, p[2], p[1]) });
       if (!lo) {
         set(M.carbon, 'carbon');
         b.grid(2, ys.length, (i, j) => E(0, j, i ? 1 : -1), { dir: [0, 0, 1] }); b.grid(2, ys.length, (i, j) => E(nu - 1, j, i ? 1 : -1), { dir: [0, 0, -1] });
@@ -330,12 +333,12 @@ export function buildBody(lod: Lod): MeshData {
 
   // ── halo ──
   {
-    set(M.paint, 'halo');
-    const P: V3[] = [[0, .884, .800], [.088, .886, .772], [.170, .890, .668], [.218, .892, .50], [.245, .884, .30], [.260, .860, .13], [.268, .806, .0], [.275, .740, -.09]];
-    const hp = hi ? smooth(P, 2) : lo ? [P[0], P[3], P[7]] : P;
+    set({ ...M.paint, kind: Kind.Halo }, 'halo');
+    const P: V3[] = [[-.008, .884, .800], [.014, .884, .7994], [.045, .885, .7928], [.088, .886, .772], [.170, .890, .668], [.218, .892, .50], [.245, .884, .30], [.260, .860, .13], [.268, .806, .0], [.275, .740, -.09]];
+    const hp = hi ? smooth(P, 2) : lo ? [P[0], P[5], P[9]] : P;
     const n = hi ? 9 : mid ? 6 : 4, H = ISL.halo;
-    both(() => b.tube(hp, n, .029, .020, [0, 1, 0].map((v, k) => (k === 0 ? 1 : v * .15)) as V3, { group: 'halo', crease: 80, uv: (i, j) => uvIn(H, i / (hp.length - 1), Math.abs(1 - (2 * j) / n)) }));
-    const pil: V3[] = [[0, .640, 1.045], [0, .730, .960], [0, .818, .874], [0, .876, .806]];
+    both(() => b.tube(hp, n, .021, .028, [0, 1, 0], { group: 'halo', crease: 80, uv: (i, j) => uvIn(H, i / (hp.length - 1), Math.abs(1 - (2 * j) / n)) }));
+    const pil: V3[] = [[0, .640, 1.045], [0, .730, .960], [0, .818, .874], [0, .888, .800]];
     b.tube(hi ? smooth(pil, 2) : pil, hi ? 8 : 5, (t) => .040 + .012 * Math.abs(t - .4), (t) => .013 + .012 * t * t, [0, .6, .7], { uv: (i, j) => uvIn(H, .98, .5) });
   }
 

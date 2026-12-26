@@ -91,6 +91,8 @@ export class TvDirector {
   private spots: { s: number; x: number; y: number; z: number; kind: number }[] = [];
   private cur = -1; private hold = 0; private aim = new THREE.Vector3(); private zoom = 30; private t = 0;
   style: 'auto' | 'heli' | 'onboard' = 'auto';
+  /** where the car sits across the frame: -1 left edge, 0 centre, 1 right edge (results pages cover one side) */
+  shift = 0;
   constructor(private track: Track) {
     const L = track.length;
     // before every corner on the outside, plus fill-ins on long straights
@@ -122,7 +124,7 @@ export class TvDirector {
       const a = c.yaw + 2.5 + Math.sin(this.t * 0.12) * 0.5;
       cam.position.set(c.x + Math.sin(a) * 34, c.y + 22, c.z + Math.cos(a) * 34);
       if (this.cur !== -2) { this.aim.copy(P); this.cur = -2; }
-      this.aim.lerp(P, 1 - Math.exp(-6 * dt)); cam.up.set(0, 1, 0); cam.lookAt(this.aim); cam.fov = 34; cam.updateProjectionMatrix(); return;
+      this.aim.lerp(P, 1 - Math.exp(-6 * dt)); cam.up.set(0, 1, 0); cam.lookAt(this.aim); cam.fov = 34; this.project(); return;
     }
     // pick the camera the car is approaching or has just passed
     let best = 0, bd = 1e9;
@@ -132,11 +134,16 @@ export class TvDirector {
     cam.position.set(sp.x, sp.y, sp.z);
     this.aim.lerp(P, 1 - Math.exp(-14 * dt));
     const dist = cam.position.distanceTo(this.aim);
-    const want = clamp((2 * Math.atan(7.2 / Math.max(6, dist)) * 180) / Math.PI, 7, 62);
+    const want = clamp((2 * Math.atan(6.2 / Math.max(6, dist)) * 180) / Math.PI, 7, 62);
     this.zoom = this.zoom ? damp(this.zoom, want, 3.5, dt) : want;
     cam.fov = this.zoom + noise2(this.t * 1.3, 2) * 0.25;
     cam.up.set(0, 1, 0); cam.lookAt(this.aim);
     cam.rotateX(noise2(this.t * 2.1, 5) * 0.0016); cam.rotateY(noise2(this.t * 1.9, 8) * 0.0016);
+    this.project();
+  }
+  private project() {
+    const cam = this.cam;
+    cam.filmOffset = -this.shift * Math.tan((cam.fov * Math.PI) / 360) * cam.aspect * cam.getFilmWidth();
     cam.updateProjectionMatrix();
   }
 }

@@ -30,7 +30,7 @@ vec3 at(float t){
   return p;
 }
 void main(){
-  float t = uT - iA.w, f = t / iB.w;
+  float t = uT - iA.w, f = t / max(iB.w, 1e-6);
   vQ = vec2(0.0); vHeat = vA = 0.0; vFog = vec4(0.0);
   if (t < 0.0 || f >= 1.0 || iB.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float ex = iD.y;

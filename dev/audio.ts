@@ -37,7 +37,7 @@ const timed = (f: () => void) => { const a = performance.now(); f(); cost.ms += 
 interface Kit { ctx: OfflineAudioContext; bank: SampleBank; mix: Mixer; shots: Shots; log: Record<string, number[]> }
 const FPS = 60;
 const drive = (k: Kit, s: RaceSession, ls: Listener[], tv?: (t: number) => { x: number; y: number; z: number } | undefined, after?: (t: number, dt: number) => void) => {
-  const race = new RaceAudio(k.ctx, k.bank, k.mix, k.shots, s, 6), log = (n: string, v: number) => (k.log[n] ??= []).push(v);
+  const race = new RaceAudio(k.ctx, k.bank, k.mix, k.shots, s, ls.length > 1 ? 3 : 5), log = (n: string, v: number) => (k.log[n] ??= []).push(v);
   race.applySettings(settings);
   return (t: number, dt: number) => {
     s.update(dt); for (const l of ls) place(l, s, tv?.(t)); after?.(t, dt);
@@ -73,7 +73,7 @@ const scenes: Record<string, Scene> = {
   } },
   // layers one after the other at a steady 200 km/h: engine only, squeal, lock-up, scrub, kerb, gravel, grass
   layers: { seconds: 18, reverb: false, setup: (k) => {
-    const s = makeSession({ cars: 1 }), c = s.cars[0], l = mkListener(0, 'chase'), race = new RaceAudio(k.ctx, k.bank, k.mix, k.shots, s, 0);
+    const s = makeSession({ cars: 1 }); s.phase = 'race'; const c = s.cars[0], l = mkListener(0, 'chase'), race = new RaceAudio(k.ctx, k.bank, k.mix, k.shots, s, 0);
     return (t, dt) => {
       const p = Math.floor(t / 2), on = t % 2 > 0.5; c.rpm = 9800; c.gear = 5; c.shiftT = 5; c.throttle = 0.6; c.brake = 0; c.u = c.speed = 55; c.slip.fill(0); c.lock[0] = 0; c.surf.fill(0); c.ay = 0; c.ax = 0; c.grip = 1;
       if (on) { if (p === 1) c.slip[2] = c.slip[3] = 0.7; if (p === 2) { c.lock[0] = 0.8; c.slip[0] = c.slip[1] = 0.9; c.throttle = 0; c.brake = 1; } if (p === 3) c.ay = 33; if (p === 4) c.surf[0] = c.surf[2] = 1; if (p === 5) c.surf.fill(4); if (p === 6) c.surf.fill(3); if (p === 7) c.boosting = true; else c.boosting = false; if (p === 8) { c.u = c.speed = 90; } }

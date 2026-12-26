@@ -17,11 +17,11 @@ function paintTiles(c: CanvasRenderingContext2D, r: Rng, theme: ThemeId) {
   at('white', (w, h) => { c.fillStyle = '#fff'; c.fillRect(-2, -2, w + 4, h + 4); });
   // conifer skirt: branches fan out from the top edge and hang ragged at the bottom
   at('fan', (w, h) => {
-    c.fillStyle = '#1c3323'; c.fillRect(-2, -2, w + 4, h * 0.34);
+    c.fillStyle = '#1e2c1e'; c.fillRect(-2, -2, w + 4, h * 0.34);
     for (let k = 0; k < 46; k++) {
       const x0 = r.range(-10, w + 10), len = h * r.range(0.72, 1.0), dx = r.range(-16, 16), g = 46 + r.next() * 40;
-      c.strokeStyle = `rgb(${g * 0.48},${g},${g * 0.56})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x0, 0); c.quadraticCurveTo(x0 + dx * 0.3, len * 0.55, x0 + dx, len); c.stroke();
-      for (let q = 0.12; q < 1; q += 0.055) { const px = x0 + dx * q, py = len * q, l = 15 * (1 - q * 0.55); c.lineWidth = 2.4; const b = g * (0.75 + q * 0.75); c.strokeStyle = `rgb(${b * 0.5},${b},${b * 0.55})`; c.beginPath(); c.moveTo(px - l, py + l * 0.75); c.lineTo(px, py); c.lineTo(px + l, py + l * 0.75); c.stroke(); }
+      c.strokeStyle = `rgb(${g * 0.6},${g * 0.92},${g * 0.56})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x0, 0); c.quadraticCurveTo(x0 + dx * 0.3, len * 0.55, x0 + dx, len); c.stroke();
+      for (let q = 0.12; q < 1; q += 0.055) { const px = x0 + dx * q, py = len * q, l = 15 * (1 - q * 0.55); c.lineWidth = 2.4; const b = g * (0.75 + q * 0.75); c.strokeStyle = `rgb(${b * 0.64},${b * 0.92},${b * 0.52})`; c.beginPath(); c.moveTo(px - l, py + l * 0.75); c.lineTo(px, py); c.lineTo(px + l, py + l * 0.75); c.stroke(); }
     }
   });
   at('frond', (w, h) => { // base at the left, tip at the right
@@ -35,7 +35,7 @@ function paintTiles(c: CanvasRenderingContext2D, r: Rng, theme: ThemeId) {
   const leaves = (n: string, cnt: number, size: number, col: (g: number) => string) => at(n, (w, h) => {
     for (let k = 0; k < cnt; k++) { const a = r.range(0, 6.28), d = Math.sqrt(r.next()) * w * 0.42, x = w / 2 + Math.cos(a) * d, y = h / 2 + Math.sin(a) * d * 0.92, g = 60 + r.next() * 62 + (1 - y / h) * 44; c.fillStyle = col(g); c.save(); c.translate(x, y); c.rotate(r.range(0, 6.28)); c.beginPath(); c.ellipse(0, 0, size * r.range(0.7, 1.2), size * 0.52, 0, 0, 7); c.fill(); c.restore(); }
   });
-  leaves('leaf', 330, 10, (g) => `rgb(${g * 0.58},${g},${g * 0.34})`);
+  leaves('leaf', 330, 10, (g) => `rgb(${g * 0.64},${g * 0.9},${g * 0.42})`);
   leaves('birch', 230, 7, (g) => `rgb(${g * 0.86},${g * 1.04},${g * 0.38})`);
   leaves('olive', 300, 8, (g) => `rgb(${g * 0.72},${g * 0.86},${g * 0.56})`);
   at('dense', (w, h) => { for (let k = 0; k < 900; k++) { const x = r.range(8, w - 8), y = r.range(4, h), g = 40 + r.next() * 44; c.strokeStyle = `rgb(${g * 0.6},${g},${g * 0.5})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x + r.range(-3, 3), y - r.range(9, 20)); c.stroke(); } });
@@ -150,6 +150,6 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
     add('birch', 2.9, 220, (g) => leafy(g, r, low, 'birch', { H: 10, trunk: '#8a8478', tr: 0.16, crownR: 2.4, crownH: 6.0, cy: 6.6, cards: 24, size: 2.5, bare: 4 }));
   }
   const dryish = theme === 'coast' || theme === 'desert';
-  const tex = cutoutTexture(cv, (u, v) => (v * S > CARD_Y ? (dryish ? [84, 98, 58] : [48, 74, 44]) : u > 0.35 && v < 0.13 ? [92, 116, 56] : [58, 84, 48]));
+  const tex = cutoutTexture(cv, (u, v) => (v * S > CARD_Y ? (dryish ? [84, 98, 58] : theme === 'forest' ? [50, 66, 42] : [48, 74, 44]) : u > 0.35 && v < 0.13 ? [92, 116, 56] : [58, 84, 48]));
   return { texture: tex, kinds };
 }

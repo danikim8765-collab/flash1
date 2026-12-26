@@ -388,7 +388,7 @@ void main() {
 		float nvw = max( dot( Nw, V ), 0.02 );
 		float F = ( 0.02 + 0.98 * pow( 1.0 - nvw, 5.0 ) ) * mix( 0.62, 1.0, water ) * film;
 		vec3 R = reflect( - V, Nw ); R.y = abs( R.y ) + 0.004;
-		vec3 refl = textureLod( uEnv, normalize( R ), envLod( wr ) ).rgb;
+		vec3 refl = textureLod( uEnv, normalize( R ), envLod( max( wr, 0.42 * uNight ) ) ).rgb;   // lamps come from uNeon, the env only adds their glow
 		#ifndef TERRAIN
 		if ( uGlow > 0.0 ) {
 			// the walls of light left and right of the street, looked up where the mirrored ray meets them
@@ -396,7 +396,7 @@ void main() {
 			float Rl = dot( Rn, T ), Rt = dot( Rn, B ), sg = Rl > 0.0 ? 1.0 : -1.0;
 			float kk = min( ( uCanyon - sg * d ) / max( abs( Rl ), 0.012 ), 520.0 );
 			float jit = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
-			float lod = log2( max( kk * wr * 0.10, 1.0 ) );
+			float lod = log2( max( kk * wr * 0.10, 1.0 ) ) + 1.3 * water;   // still water would show the bare texels of a lamp
 			vec3 g = vec3( 0.0 ); float gw = 0.0;
 			for ( int i = 0; i < NEON_TAPS; i ++ ) {
 				float e = ( ( float( i ) + jit ) / float( NEON_TAPS ) * 2.0 - 1.0 );
@@ -404,7 +404,7 @@ void main() {
 				vec3 q = textureLod( uNeon, vec3( ( s + Rt * kk ) / uLen, abs( y ), sg > 0.0 ? 0.0 : 1.0 ), lod ).rgb;
 				g += q * q * w * step( abs( y ), 1.0 ); gw += w;
 			}
-			g *= 30.0 / gw; refl += g / ( 1.0 + 0.30 * max( g.r, max( g.g, g.b ) ) ) * uGlow * ( 1.0 - smoothstep( 260.0, 520.0, kk ) );
+			g *= 30.0 / gw; refl += g / ( 1.0 + ( 0.30 + 0.22 * water ) * max( g.r, max( g.g, g.b ) ) ) * uGlow * ( 1.0 - smoothstep( 260.0, 520.0, kk ) );
 		}
 		for ( int i = 0; i < 8; i ++ ) {
 			if ( i >= uCarLights ) break;
@@ -419,7 +419,7 @@ void main() {
 		col = mix( col, refl, F );
 		float a = wr * wr + 0.004;
 		float nhw = max( dot( Nw, H ), 0.0 );
-		col += sun * min( ggx( nhw, a ), 40.0 ) * 0.25 / max( 0.5 * ( nl + nvw ), 0.1 ) * nl * ( 0.02 + 0.98 * pow( 1.0 - max( dot( V, H ), 0.0 ), 5.0 ) ) * film;
+		col += sun * min( ggx( nhw, a ), mix( 40.0, 1.6, uNight ) ) * 0.25   /* at night the key light is a whole row of masts, not a disc */ / max( 0.5 * ( nl + nvw ), 0.1 ) * nl * ( 0.02 + 0.98 * pow( 1.0 - max( dot( V, H ), 0.0 ), 5.0 ) ) * film;
 	}
 
 	gl_FragColor = vec4( col, alpha );

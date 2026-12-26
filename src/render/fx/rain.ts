@@ -77,7 +77,7 @@ void main(){
   float a;
   if (vKind > 0.5) {
     // a burst of droplets: bright foot, a few thin jets leaning outward, all softening as it falls apart
-    vec2 q = vec2(vQ.x, vQ.y * 0.5 + 0.5); float ang = q.x / (q.y + 0.35), r = length(vec2(q.x * 0.9, q.y));
+    vec2 q = vec2(vQ.x, clamp(vQ.y * 0.5 + 0.5, 0.0, 1.0)); float ang = q.x / (q.y + 0.35), r = length(vec2(q.x * 0.9, q.y));
     float jets = 0.35 + 0.65 * pow(abs(cos(ang * 5.0 + vF * 2.0)), 6.0);
     a = jets * (1.0 - smoothstep(0.25 + 0.5 * vF, 0.45 + 0.55 * vF, r)) * smoothstep(0.0, 0.08, q.y) * (0.75 - 0.4 * vF);
     a += (1.0 - smoothstep(0.0, 0.32, length(vec2(q.x, q.y * 2.4)))) * (0.9 - 0.7 * vF);

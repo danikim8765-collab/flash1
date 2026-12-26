@@ -204,7 +204,7 @@ export class Sky {
 
   get busy(): boolean { return this.step >= 0; }
   /** start rebuilding the environment; work is spread over the following frames */
-  requestEnv(): void { if (this.step < 0) this.step = 0; }
+  requestEnv(restart = false): void { if (restart || this.step < 0) this.step = 0; }
   /** do `count` small draws of the running refresh (36 in total) */
   advanceEnv(renderer: THREE.WebGLRenderer, count: number): void {
     if (this.step < 0) return;

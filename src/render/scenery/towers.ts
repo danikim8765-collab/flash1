@@ -55,8 +55,16 @@ export class Towers {
           if (st > 0.5 && st < 1.5) tone = mix(vec3(1.0, 0.9, 0.74), vec3(0.7, 0.86, 1.0), step(0.5, fract(seed * 0.37)));
           // curtains, people, ceiling lights: brighter toward the top of the pane
           float inn = 0.55 + 0.6 * smoothstep(0.2, 0.9, f.y); if (st < 0.5) inn *= 0.72 + 0.28 * step(0.5, fract(f.x * 2.0 + r2));
+          // close up the panes get frames, half-drawn blinds and furniture shapes instead of flat light
+          float nr = 1.0 - smoothstep(0.03, 0.16, max(w.x, w.y));
+          if (nr > 0.0) {
+            vec2 g2 = vec2((f.x - bx.x) / (bx.y - bx.x), (f.y - bx.z) / (bx.w - bx.z)); float blind = step(1.0 - r1 * 1.6 * step(0.35, r2), g2.y);
+            float slat = 0.55 + 0.3 * step(0.5, fract(g2.y * 22.0)), fur = step(g2.y, 0.16 + 0.42 * h21(vec2(floor(g2.x * 5.0), r2 * 57.0))), lamp = 1.0 - smoothstep(0.0, 0.3, length((g2 - vec2(0.25 + 0.5 * r2, 0.82)) * vec2(1.0, 1.5)));
+            float d = mix((0.42 + 0.9 * lamp) * mix(1.0, 0.28, fur), slat * 0.75, blind) * (0.3 + 0.7 * step(0.025, abs(g2.x - 0.5)));
+            inn *= mix(1.0, d, nr);
+          }
           float gy = 1.0 - 0.35 * smoothstep(0.0, 140.0, vF.y);
-          facE = mix(tone * lit * mk * inn * 1.25, toneF * litF * avg * 0.9, far) * gy;
+          facE = mix(tone * lit * mk * inn * 1.1, toneF * litF * avg * 0.9, far) * gy;
           gls = mix(mk, avg, far); diffuseColor.rgb = mix(wallC * (0.8 + 0.2 * step(0.06, f.y)), vec3(0.012, 0.016, 0.024), gls);
           // LED edges and crown
           float e = vE2.a; if (e > 0.0) {

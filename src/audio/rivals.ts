@@ -4,43 +4,37 @@ import { CAR } from '../sim/spec';
 import type { SampleBank } from './bank';
 import { airCut, falloff, type Ears } from './listener';
 import type { Mixer } from './mixer';
-import { LOOKAHEAD, LoopLayer, Param, stats, type Shots } from './nodes';
+import { LOOKAHEAD, LoopLayer, Param, type Shots } from './nodes';
 
 /** loudness of a rival 6 m away compared with the player's own engine */
 const RIVAL_GAIN = { chase: 1.1, far: 1.05, tcam: 0.9, cockpit: 0.85, nose: 1, tv: 1.35 } as const;
 
-/** One rival: a load loop and an overrun loop → air → pan. Six nodes, only while audible. */
+/** One rival: a load loop and an overrun loop → air → pan. Each loop only runs while it is audible. */
 class RivalVoice {
   car = -1;
   /** fading out before it can be given to another car */
   leaving = false; private leaveAt = 0;
-  private a: AudioBufferSourceNode | null = null; private b: AudioBufferSourceNode | null = null;
-  private ra: Param | null = null; private rb: Param | null = null; private ga: Param; private gb: Param; private lp: Param; private pan: Param;
-  private gA: GainNode; private gB: GainNode; private filt: BiquadFilterNode; readonly out: StereoPannerNode;
+  private a: LoopLayer; private b: LoopLayer; private lp: Param; private pan: Param;
+  private filt: BiquadFilterNode; readonly out: StereoPannerNode;
   private load = 0; private rpm: number = CAR.idle; private gear = 1; private onRpm: number; private offRpm: number;
 
-  constructor(private ctx: BaseAudioContext, private bank: SampleBank, dest: AudioNode) {
-    this.gA = ctx.createGain(); this.gB = ctx.createGain(); this.filt = ctx.createBiquadFilter(); this.out = ctx.createStereoPanner();
-    this.filt.type = 'lowpass'; this.filt.Q.value = 0.5;
-    this.gA.connect(this.filt); this.gB.connect(this.filt); this.filt.connect(this.out).connect(dest);
-    this.ga = new Param(this.gA.gain, 0); this.gb = new Param(this.gB.gain, 0); this.lp = new Param(this.filt.frequency, 4000, 0.02); this.pan = new Param(this.out.pan, 0);
-    bank.get('eng4'); bank.get('eng2');
+  constructor(ctx: BaseAudioContext, bank: SampleBank, dest: AudioNode) {
+    this.filt = ctx.createBiquadFilter(); this.filt.type = 'lowpass'; this.filt.Q.value = 0.5;
+    this.out = ctx.createStereoPanner(); this.filt.connect(this.out).connect(dest);
+    this.lp = new Param(this.filt.frequency, 4000, 0.02); this.pan = new Param(this.out.pan, 0);
+    bank.get('eng4'); bank.get('eng2'); // these also create the single-channel rival buffers
     this.onRpm = bank.rpm('eng4'); this.offRpm = bank.rpm('eng2');
+    this.a = new LoopLayer(ctx, bank, 'rivalOn', this.filt); this.b = new LoopLayer(ctx, bank, 'rivalOff', this.filt);
   }
-  take(c: CarState, t: number) {
-    this.car = c.id; this.leaving = false; this.load = c.throttle; this.rpm = c.rpm; this.gear = c.gear;
-    if (this.a) return;
-    const mk = (name: string, g: GainNode) => { const b = this.bank.get(name); if (!b) return null; const s = this.ctx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(g); s.start(t, Math.random() * b.duration); stats.sources++; return s; };
-    this.a = mk('rivalOn', this.gA); this.b = mk('rivalOff', this.gB);
-    this.ra = this.a && new Param(this.a.playbackRate, 1, 0.001); this.rb = this.b && new Param(this.b.playbackRate, 1, 0.001);
+  take(c: CarState) { this.car = c.id; this.leaving = false; this.load = c.throttle; this.rpm = c.rpm; this.gear = c.gear; }
+  leave(t: number) { if (this.leaving) return; this.leaving = true; this.leaveAt = t; }
+  /** keeps a leaving voice fading; it is free again once silent */
+  settle(t: number) {
+    if (!this.leaving && this.car >= 0) return;
+    this.a.set(0, 1, t, 0.03); this.b.set(0, 1, t, 0.03);
+    if (this.leaving && t - this.leaveAt > 0.16) { this.leaving = false; this.car = -1; }
   }
-  leave(t: number) { if (this.leaving) return; this.leaving = true; this.leaveAt = t; this.ga.to(0, t, 0.03); this.gb.to(0, t, 0.03); }
-  /** true once silent and free */
-  tryFree(t: number, keepRunning: boolean): boolean {
-    if (!this.leaving || t - this.leaveAt < 0.16) return false;
-    if (!keepRunning) this.stop();
-    this.leaving = false; this.car = -1; return true;
-  }
+  get activeNodes() { const n = (this.a.running ? 2 : 0) + (this.b.running ? 2 : 0); return n ? n + 2 : 0; }
   update(c: CarState, dt: number, t: number, gain: number, cut: number, pan: number, doppler: number, shots: Shots) {
     const want = c.throttle < 0.02 ? 0 : 0.2 + 0.8 * c.throttle;
     this.load = damp(this.load, want, 18, dt);
@@ -48,17 +42,16 @@ class RivalVoice {
     const own = 1 + (((c.id * 7919) % 17) / 17 - 0.5) * 0.034; // no two power units run on the same note
     const idle = 1 - smoothstep(4300, 6200, this.rpm), wob = 1 + idle * 0.02 * Math.sin(t * (8 + (c.id % 5)) + c.id);
     const f = this.rpm * own * wob * doppler, revs = clamp01((this.rpm - CAR.idle) / (CAR.redline - CAR.idle));
-    this.ra?.to(clamp(f / this.onRpm, 0.25, 2.4), t, 0.016); this.rb?.to(clamp(f / this.offRpm, 0.3, 3), t, 0.016);
-    const shifting = c.shiftDir > 0 && c.shiftT < 0.05 ? 0.35 : 1, g = gain * (0.72 + 0.28 * revs);
-    this.ga.to(g * Math.pow(this.load, 0.8) * shifting, t, 0.02); this.gb.to(g * Math.pow(1 - this.load, 0.7) * 1.25, t, 0.03);
-    this.lp.to(cut * lerp(0.6, 1, this.load), t, 0.04); this.pan.to(pan, t, 0.03);
+    const shifting = c.shiftDir > 0 && c.shiftT < 0.05 ? 0.35 : 1, g = gain * (0.72 + 0.28 * revs), L = this.load;
+    this.a.set(L < 0.02 ? 0 : g * Math.pow(L, 0.8) * shifting, clamp(f / this.onRpm, 0.25, 2.4), t, 0.018);
+    this.b.set(L > 0.97 ? 0 : g * Math.pow(1 - L, 0.7) * 1.25, clamp(f / this.offRpm, 0.3, 3), t, 0.025);
+    this.lp.to(cut * lerp(0.6, 1, L), t, 0.04); this.pan.to(pan, t, 0.03);
     if (c.gear !== this.gear) {
       const up = c.gear > this.gear; this.gear = c.gear;
       if (gain > 0.16 && Math.random() < 0.75) shots.play(up ? `crack${(Math.random() * 3) | 0}` : `pop${(Math.random() * 4) | 0}`, this.out, { gain: gain * (up ? 0.26 : 0.22), rate: (0.9 + Math.random() * 0.2) * doppler, at: t + 0.015 });
     }
   }
-  private stop() { for (const s of [this.a, this.b]) if (s) { s.stop(); s.disconnect(); stats.sources--; } this.a = this.b = null; this.ra = this.rb = null; }
-  dispose() { this.stop(); for (const n of [this.gA, this.gB, this.filt, this.out]) n.disconnect(); }
+  dispose() { this.a.dispose(); this.b.dispose(); this.filt.disconnect(); this.out.disconnect(); }
 }
 
 /** Gives the few voices to the cars that matter most and lets one bed speak for all the others. */
@@ -93,14 +86,14 @@ export class Rivals {
     const V = this.voices;
     for (const v of V) {
       if (v.car >= 0 && !v.leaving) { if (this.loud[v.car] < 0.012 || this.voiced[v.car]) v.leave(t); else this.voiced[v.car] = 2; }
-      v.tryFree(t, false);
+      v.settle(t);
     }
     for (let guard = 0; guard < V.length; guard++) {
       let best = -1; for (let i = 0; i < cars.length; i++) if (!this.voiced[i] && this.loud[i] > 0.02 && (best < 0 || this.loud[i] > this.loud[best])) best = i;
       if (best < 0) break;
       let free: RivalVoice | null = null, weak: RivalVoice | null = null;
       for (const v of V) { if (v.car < 0) { free = v; break; } if (!v.leaving && (!weak || this.loud[v.car] < this.loud[weak.car])) weak = v; }
-      if (free) { free.take(cars[best], t); this.voiced[best] = 2; continue; }
+      if (free) { free.take(cars[best]); this.voiced[best] = 2; continue; }
       // swap only for a clearly louder car, otherwise voices would flutter in a pack
       if (weak && this.loud[best] > this.loud[weak.car] * 1.3) { this.voiced[weak.car] = 0; weak.leave(t); }
       break;
@@ -117,8 +110,8 @@ export class Rivals {
     this.pack.set(Math.min(0.75, Math.sqrt(rest) * 1.1), rw > 0 ? clamp(rpm / rw / 10500, 0.4, 1.5) : 1, t, 0.08);
     this.slide.set(slG * 0.55 * dry, 1.04 * slD, t, 0.05);
   }
-  get activeNodes() { let n = 0; for (const v of this.voices) if (v.car >= 0) n += 6; return n + (this.pack.running ? 2 : 0) + (this.slide.running ? 2 : 0); }
-  silence(t: number) { for (const v of this.voices) { if (v.car >= 0) v.leave(t); v.tryFree(t, false); } this.pack.set(0, 1, t, 0.1); this.slide.set(0, 1, t, 0.05); }
+  get activeNodes() { let n = 0; for (const v of this.voices) n += v.activeNodes; return n + (this.pack.running ? 2 : 0) + (this.slide.running ? 2 : 0); }
+  silence(t: number) { for (const v of this.voices) { if (v.car >= 0) v.leave(t); v.settle(t); } this.pack.set(0, 1, t, 0.1); this.slide.set(0, 1, t, 0.05); }
   dispose() { for (const v of this.voices) v.dispose(); this.pack.dispose(); this.slide.dispose(); }
 }
 export interface CarVoiceOwner { car: CarState | null }

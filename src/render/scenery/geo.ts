@@ -31,6 +31,8 @@ export class Geo {
 
   // current paint
   private r = 255; private g = 255; private b = 255; private gr = 200;
+  /** 0..1: how much everything painted from now on bobs with the swell */
+  buoy = 0;
   private ax = 0; private ay = 200; private az = 0; private aw = 0;
   /** brightness of bottom / top vertices of quads and boxes: cheap ambient occlusion */
   lo = 1; hi = 1;
@@ -56,7 +58,7 @@ export class Geo {
   paint(hex: string, rough = 0.8, metal = 0, glow = 0, grunge = 0.75): this {
     const c = rgb(hex);
     this.r = c[0]; this.g = c[1]; this.b = c[2]; this.gr = Math.round(grunge * 255);
-    this.ax = glow > 0 ? glowByte(glow) : 0; this.ay = Math.round(rough * 255); this.az = Math.round(metal * 255); this.aw = 0;
+    this.ax = glow > 0 ? glowByte(glow) : 0; this.ay = Math.round(rough * 255); this.az = Math.round(metal * 255); this.aw = Math.round(this.buoy * 255);
     return this;
   }
   /** multiply the current colour */
@@ -65,6 +67,8 @@ export class Geo {
     return this;
   }
   ao(lo: number, hi = 1): this { this.lo = lo; this.hi = hi; return this; }
+  /** height of the current frame's origin */
+  originY(): number { return this.oy; }
   frame(x: number, y: number, z: number, yaw = 0, s = 1): this {
     this.ox = x; this.oy = y; this.oz = z;
     const c = Math.cos(yaw) * s, q = Math.sin(yaw) * s, m = this.m;

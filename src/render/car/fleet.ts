@@ -3,6 +3,7 @@ import { damp } from '../../core/math';
 import { COMPOUNDS, TEAMS } from '../../data/teams';
 import type { CameraMode, CarState, Compound, QualityTier, WeatherState } from '../../core/types';
 import { CAR } from '../../sim/spec';
+import type { Track } from '../../track/track';
 import { atlasSize, blobTexture, bodyData, dashTexture, finishOf, livery, liveryArray, loadFonts, wheelData, wheelTextures, type TeamSlot } from './assets';
 import type { Lod } from './body';
 import { PitCrew } from './crew';
@@ -40,7 +41,7 @@ function shadowOnly(b: Batch) {
   m.onBeforeShadow = () => { m.count = b.n; }; m.onAfterShadow = () => { m.count = 0; };
 }
 
-const tmpM = new THREE.Matrix4(), tmpM2 = new THREE.Matrix4(), tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(1, 1, 1), tmpE = new THREE.Euler(0, 0, 0, 'YXZ'), frustum = new THREE.Frustum(), sphere = new THREE.Sphere(new THREE.Vector3(), 3.3), camPos = new THREE.Vector3(), col = new THREE.Color();
+const tmpM = new THREE.Matrix4(), tmpM2 = new THREE.Matrix4(), tmpP = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(1, 1, 1), tmpE = new THREE.Euler(0, 0, 0, 'YXZ'), frustum = new THREE.Frustum(), sphere = new THREE.Sphere(new THREE.Vector3(), 3.3), camPos = new THREE.Vector3(), off = new THREE.Vector3(), col = new THREE.Color();
 const ROAD_E = new THREE.Euler(0, 0, 0, 'YXZ');
 
 /** Paint and model everything ahead of time so the loading bar can move. Optional: the constructor does whatever is missing. */
@@ -86,7 +87,7 @@ export class CarFleet {
     const recv = tier !== 'low', bg = BUDGET[tier];
     for (const l of [0, 1, 2] as Lod[]) {
       const b = new Batch(geo(bodyData(l)), l === 0 ? bm : bmFar, l === 0 ? Math.min(n, bg[1] + 2) : n); b.mesh.receiveShadow = recv && l < 2; b.mesh.name = 'car-body-' + l; this.bodies.push(b); this.group.add(b.mesh);
-      const w = new Batch(geo(wheelData(l)), wm, (l === 0 ? Math.min(n, bg[1] + 2) : n) * 4 + (l === 1 ? 16 : 0)); w.mesh.receiveShadow = recv && l < 2; w.mesh.name = 'car-wheel-' + l; this.wheels.push(w); this.group.add(w.mesh);
+      const w = new Batch(geo(wheelData(l)), wm, (l === 0 ? Math.min(n, bg[1] + 2) : n) * 4 + (l === 1 ? 12 : 0)); w.mesh.receiveShadow = recv && l < 2; w.mesh.name = 'car-wheel-' + l; this.wheels.push(w); this.group.add(w.mesh);
     }
     if (bg[4]) for (const l of [1, 2] as Lod[]) {
       const cap = l === 1 ? bg[3] : bg[4], sm = new THREE.MeshBasicMaterial(); this.mats.push(sm);
@@ -123,8 +124,8 @@ export class CarFleet {
       const st = Math.max(-2.1, Math.min(2.1, c.steerAngle * 7)); this.steer[i] = damp(this.steer[i], st, 22, dt); A[o4 + 3] = -this.steer[i];
       B[o4] = c.wingDamage; B[o4 + 1] = 0; B[o4 + 2] = Math.max(this.drops * .9, weather.wet * .7);
       // dust and rubber build up over the race; rain washes some of it back off
-      const speedK = Math.min(1, c.speed / 60), off = c.offTrack ? 1 : 0;
-      this.dirt[i] = Math.max(0, Math.min(1, this.dirt[i] + dt * (speedK * .0011 + off * speedK * .12 + c.dirty * speedK * .002) - dt * weather.rain * .02 * this.dirt[i])); B[o4 + 3] = this.dirt[i];
+      const speedK = Math.min(1, c.speed / 60), grass = c.offTrack ? 1 : 0;
+      this.dirt[i] = Math.max(0, Math.min(1, this.dirt[i] + dt * (speedK * .0011 + grass * speedK * .12 + c.dirty * speedK * .002) - dt * weather.rain * .02 * this.dirt[i])); B[o4 + 3] = this.dirt[i];
       // rain light: flashes 4 Hz while harvesting, steady-fast in the wet and in the pit lane
       const flash = (this.time * 4.2 + i * .37) % 1 < .5 ? 1 : .06, harvest = c.speed > 14 && !c.boosting && (c.brake > .1 || c.throttle < .2 || (c.speed > 78 && c.battery < .05)), pitLane = c.pit.phase !== 'none' && c.pit.phase !== 'requested';
       C[o4] = c.retired ? 0 : wetTrack > .25 || weather.rain > .08 ? flash : harvest || pitLane ? flash * .85 : .012;
@@ -133,15 +134,15 @@ export class CarFleet {
       const work = c.brake * Math.min(1, c.speed / 55);
       for (let a = 0; a < 2; a++) { const g = this.glow[i * 2 + a], t = Math.min(1, work * (a ? .8 : 1.12)); this.glow[i * 2 + a] = damp(g, t, t > g ? 2.4 : .75, dt); }
       // ── wheels
-      const cc = this.compoundRGB[c.compound], groove = c.compound === 'W' ? 1 : c.compound === 'I' ? .5 : 0;
+      const fresh = this.crew.swapped(c), cmp = fresh ? c.pit.next : c.compound, cc = this.compoundRGB[cmp], groove = cmp === 'W' ? 1 : cmp === 'I' ? .5 : 0;
       for (let w = 0; w < 4; w++) {
         const o = (o4 + w) * 4, ang = c.wheelAngle[w] % (Math.PI * 2), rolling = Math.abs(c.u) * (1 - c.lock[w < 2 ? 0 : 1]) + (w > 1 ? c.spin * 14 : 0), bl = Math.min(1, Math.max(0, (rolling - 5) / 13));
         this.blurW[o4 + w] = damp(this.blurW[o4 + w], bl, 20, dt);
-        this.wA[o] = w % 2 ? -ang : ang; this.wA[o + 1] = this.blurW[o4 + w]; this.wA[o + 2] = this.glow[i * 2 + (w >> 1)] * (this.night ? 1.25 : 1); this.wA[o + 3] = Math.min(1, .12 + c.wear[w] * 1.15);
+        this.wA[o] = w % 2 ? -ang : ang; this.wA[o + 1] = this.blurW[o4 + w]; this.wA[o + 2] = this.glow[i * 2 + (w >> 1)] * (this.night ? 1.25 : 1); this.wA[o + 3] = fresh ? .05 : Math.min(1, .12 + c.wear[w] * 1.15);
         this.wB[o] = cc[0]; this.wB[o + 1] = cc[1]; this.wB[o + 2] = cc[2]; this.wB[o + 3] = groove; this.wC[o + 3] = B[o4 + 2];
       }
     }
-    this.crew.update(dt, this.cars, this.bodyM);
+    this.crew.update(dt, this.cars);
     this.ghost?.update(dt);
   }
 
@@ -152,9 +153,9 @@ export class CarFleet {
     // wheels stay on the road; the jacks lift the whole car
     const lift = this.crew.lift(c);
     for (let w = 0; w < 4; w++) {
-      const off = this.crew.wheelOut(c, w), sgn = w % 2 ? -1 : 1;
+      const sgn = w % 2 ? -1 : 1, loose = this.crew.wheelOffset(c, w, off);
       tmpE.set(0, (w < 2 ? c.steerAngle : 0) + (w % 2 ? Math.PI : 0), (w % 2 ? -1 : 1) * CAMBER[w]); tmpQ.setFromEuler(tmpE);
-      tmpP.set(WX[w] + sgn * off, off > .001 ? Math.max(RF, RF + lift) - Math.min(1, off * 1.5) * lift : RF - .004 + lift, WZ[w]); tmpS.set(WW[w] / (WHEEL_HW * 2), 1, 1); tmpM2.compose(tmpP, tmpQ, tmpS).premultiply(tmpM); tmpM2.toArray(this.wheelM, (i * 4 + w) * 16);
+      if (loose) tmpP.set(WX[w] + sgn * off.x, RF - .004 + lift * (1 - Math.min(1, off.x * 1.6)) + off.y, WZ[w] + off.z); else tmpP.set(WX[w], RF - .004 + lift, WZ[w]); tmpS.set(WW[w] / (WHEEL_HW * 2), 1, 1); tmpM2.compose(tmpP, tmpQ, tmpS).premultiply(tmpM); tmpM2.toArray(this.wheelM, (i * 4 + w) * 16);
     }
     tmpE.set(c.pitch, 0, -c.roll); tmpQ.setFromEuler(tmpE); tmpP.set(0, c.heave + lift, 0); tmpS.set(1, 1, 1); tmpM2.compose(tmpP, tmpQ, tmpS).premultiply(tmpM); tmpM2.toArray(this.bodyM, i * 16);
   }
@@ -189,6 +190,9 @@ export class CarFleet {
     if (which === 'eye') { outPos.set(0, .752, .345); tmpE.set(.085, 0, 0); } else if (which === 'tcam') { outPos.set(0, 1.075, -.055); tmpE.set(.16, 0, 0); } else { outPos.set(0, .56, 2.06); tmpE.set(.04, 0, 0); }
     outPos.applyMatrix4(tmpM); outQuat.setFromRotationMatrix(tmpM).multiply(tmpQ.setFromEuler(tmpE));
   }
+
+  /** optional: tells the pit crew where the boxes are so they are in position before their car arrives */
+  attachTrack(track: Track): void { this.crew.attachTrack(track); }
 
   setGhost(pose: GhostPose | null): void {
     if (!pose) { this.ghost?.hide(); return; }

@@ -19,6 +19,9 @@ let scenery: Scenery, draw: () => { calls: number; tris: number };
 
 function place(q: string) {
   const v = q.split(',').map(Number);
+  if (q[0] === '@') { // @mark,dx,dy,dz: look at a named place from an offset
+    const [n, ...o] = q.slice(1).split(','), marks = (scenery?.group.userData.marks ?? {}) as Record<string, number[]>, m = marks[n] ?? [0, 0, 0], e = o.map(Number); cam.position.set(m[0] + e[0], m[1] + e[1], m[2] + e[2]); cam.lookAt(m[0], m[1] + (e[3] ?? 0), m[2]); cam.updateMatrixWorld(); return;
+  }
   if (v.length === 6) { cam.position.set(v[0], v[1], v[2]); cam.lookAt(v[3], v[4], v[5]); }
   else {
     const p = track.at(v[0], v[1]), yaw = Math.atan2(p.tx, p.tz) + ((v[3] ?? 0) * Math.PI) / 180, pit = ((v[4] ?? -1.5) * Math.PI) / 180;
@@ -56,6 +59,15 @@ const w = window as unknown as Record<string, unknown>;
 await (qs.get('engine') ? real() : standIn());
 w.shot = (q: string) => { place(q); return draw(); };
 w.S = scenery!; w.T = track;
+if (qs.get('lights')) scenery!.setLights(+qs.get('lights')!);
+if (qs.get('flag')) scenery!.setFlag(qs.get('flag') as 'none' | 'yellow' | 'chequered');
+/** every static vertex and plant must stay out of the corridor: lists what intrudes below `h` metres above the road */
+w.audit = (h = 5) => {
+  const bad: Record<string, number> = {}, where: string[] = [], v = new THREE.Vector3(), m4 = new THREE.Matrix4(), smp = track.at(0, 0);
+  const test = (name: string) => { const p = track.project(v.x, v.z, -1, smp), wl = p.d > 0 ? track.wallL[p.i] : track.wallR[p.i], over = v.y - track.y[p.i]; if (Math.abs(p.d) < wl - 0.3 && over > 0.12 && over < h) { const s = p.i * track.ds; bad[name] = (bad[name] ?? 0) + 1; if (where.length < 40 && bad[name] % 40 === 1) where.push(`${name} s${s.toFixed(0)} d${p.d.toFixed(1)}/${wl.toFixed(1)} h${over.toFixed(1)}`); } };
+  scenery!.group.traverse((o) => { const me = o as THREE.Mesh; if (!me.isMesh || (me.material as THREE.Material).blending === THREE.AdditiveBlending) return; const g = me.geometry, P = g.attributes.position, inst = me as THREE.InstancedMesh; if (inst.isInstancedMesh) { for (let i = 0; i < inst.count; i++) { inst.getMatrixAt(i, m4); v.setFromMatrixPosition(m4); test('inst:' + me.name); } } else if (g.attributes.aA) { const A = g.attributes.aA, B = g.attributes.aB; for (let i = 0; i < A.count; i++) for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) { const c = Math.cos(A.getW(i)), s = Math.sin(A.getW(i)), X = (a / 8) * B.getX(i), Z = (b / 8) * B.getZ(i); v.set(A.getX(i) + c * X + s * Z, A.getY(i) + 0.5, A.getZ(i) - s * X + c * Z); if (v.y - track.y[0] < 30) { v.y = track.y[track.project(v.x, v.z, -1, smp).i] + 1; if (A.getY(i) < v.y + h) test('tower'); } } } else if (!(g as THREE.InstancedBufferGeometry).isInstancedBufferGeometry) for (let i = 0; i < P.count; i += 2) { v.fromBufferAttribute(P, i).applyMatrix4(me.matrixWorld); test('mesh:' + me.name); } });
+  return { bad, where };
+};
 /** worst case and mean over a lap from the driver's eye */
 w.lap = (step = 120) => { let c = 0, t = 0, n = 0, mc = 0, mt = 0, at = 0; for (let s = 0; s < track.length; s += step) { place(`${s},0,1.2`); const r = draw(); c += r.calls; t += r.tris; n++; mc = Math.max(mc, r.calls); if (r.tris > mt) { mt = r.tris; at = s; } } return { calls: Math.round(c / n), tris: Math.round(t / n), maxCalls: mc, maxTris: mt, at }; };
 place(qs.get('cam') ?? qs.get('air') ?? '-60,0,1.2'); draw!();

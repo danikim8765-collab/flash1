@@ -21,7 +21,7 @@ varying vec2 vUv; varying vec4 vCol; varying vec3 vL, vUp; varying vec4 vP; // k
 varying float vH, vAo, vSoft;
 #define GONE { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vCol = vec4(0.0); vL = vUp = vec3(0.0); vP = vec4(0.0); vFog = vec4(0.0); vH = vAo = vSoft = 0.0; return; }
 void main(){
-  float t = uT - iA.w, f = t / iB.w, kind = iD.w;
+  float t = uT - iA.w, f = t / max(iB.w, 1e-6), kind = iD.w;
   if (t < 0.0 || f >= 1.0 || iB.w <= 0.0) GONE
   float k = iD.x, ex = exp(-k * t), e = k > 0.01 ? (1.0 - ex) / k : t;
   vec2 c = position.xy;
@@ -36,7 +36,7 @@ void main(){
     vec3 side = fxDir(cross(d, m));
     m += side * c.y * w;
     float md = -m.z; if (md < 0.3) GONE
-    vCol.a *= (1.0 - f) * (1.0 - f) * smoothstep(1.0, 3.0, md); fxFogAt(m);
+    vCol.a *= (1.0 - f) * (1.0 - f) * smoothstep(2.0, 9.0, md); fxFogAt(m);
     vUv = c; vL = vUp = vec3(0.0, 0.0, 1.0); vP = vec4(kind, 0.0, 0.0, 0.0);
     gl_Position = projectionMatrix * vec4(m, 1.0);
     return;
@@ -135,7 +135,7 @@ void main(){
   float a = s.r * vCol.a * clamp(vH, 0.0, 1.0);
   if (vP.z > 0.0 && kind > 6.5) { // burning gas
     float core = s.r * s.r;
-    fxOut(mix(vCol.rgb, vec3(1.0, 0.86, 0.62), core * 0.7) * vP.z * (0.35 + core), a, 1.0); return;
+    fxOut(mix(vCol.rgb, vec3(1.0, 0.74, 0.4), core * 0.6) * vP.z * (0.35 + core), a, 1.0); return;
   }
   if (kind > 4.5) a = smoothstep(0.3, 0.55, s.r) * vCol.a * clamp(vH, 0.0, 1.0); // stones and turf are solid
   // the sprite is eaten away from its thin parts as it ages

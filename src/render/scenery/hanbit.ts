@@ -70,10 +70,10 @@ export async function dressHanbit(st: Stage, edges: Edges, plants: PlantSet, bre
   // ── trees with string lights, people, stalls, small street furniture ──
   for (const side of [1, -1] as const) {
     const e = edges[side];
-    for (let s = side > 0 ? 6 : 14; s < L; s += (low ? 34 : 15) + rng.range(0, 5)) {
+    for (let s = side > 0 ? 6 : 14; s < L; s += (low ? 24 : 15) + rng.range(0, 5)) {
       const i = track.idx(s), x = e.x[i] + e.ox[i] * 4.6, z = e.z[i] + e.oz[i] * 4.6; if (!e.kind[i] || site.pitSide(s, side, 6) || !site.free(x, z, 1.2, Occ.Road | Occ.Built)) continue;
       const k = rng.range(0.72, 0.98), y = e.y[i] + 0.14, f = rng.range(0.85, 1.15);
-      st.plant(rng.chance(0.8) ? plants.kinds.plane : plants.kinds.birch, x, y, z, k, rng.range(0, 6.28), [0.95 * f, 0.9 * f, 0.72 * f], 0.22);
+      st.plant(rng.chance(0.8) ? plants.kinds.plane : plants.kinds.birch, x, y, z, k, rng.range(0, 6.28), [0.62 * f, 0.5 * f, 0.44 * f], 0.14);
       site.claim(x, z, 1);
       const g = st.nearAt(s); g.frame(x, y, z, yawOf(e, i)); g.paint('#3a3c42', 0.8).ao(0.8, 1); g.box(0, -0.2, 0, 1.5, 0.4, 1.5);
       if (!low) for (let q = 0; q < 7; q++) { const a = q * 2.4 + rng.next(), r = 2.1 * k * Math.sqrt(rng.next()), h = y + k * rng.range(3.9, 8.0); st.halo(x + Math.sin(a) * r, h, z + Math.cos(a) * r, q % 3 ? '#ffc277' : '#ffe9c4', 0.2, 1.5); }
@@ -192,7 +192,7 @@ function landmark(st: Stage, tw: Towers) {
   const { track, site } = st, b = track.bounds; let x = (b.minX + b.maxX) / 2, z = (b.minZ + b.maxZ) / 2 + 30;
   for (let k = 0; k < 60 && !site.free(x, z, 22, Occ.Road | Occ.Verge | Occ.Built); k++) { x += Math.cos(k * 2.4) * k * 3; z += Math.sin(k * 2.4) * k * 3; }
   site.claimBox(x, z, 0, 26, 26);
-  const g = st.cellAt(x, z), y = site.ground(x, z); g.frame(x, y, z, 0.3);
+  const g = st.cellAt(x, z), y = site.ground(x, z); g.frame(x, y, z, 0.3); st.marks.tower = [x, y, z];
   g.paint('#c9ced8', 0.5, 0.2, 0.05, 0.4).ao(0.9, 1);
   g.lathe(0, 0, 0, [[9, -2], [6.2, 14], [4.4, 60], [3.6, 150]], 16);
   g.paint('#22252e', 0.4, 0.3); g.lathe(0, 0, 0, [[3.6, 148], [11, 158], [13.5, 163], [13.5, 170], [9, 176], [5, 181], [1.6, 190]], 24, (i) => { if (i === 2) g.paint('#ffe2b4', 0.3, 0, 2.4, 0); else if (i === 1) g.paint('#38c8ff', 0.4, 0, 2.2, 0); else if (i === 4) g.paint('#ff2f7d', 0.4, 0, 1.6, 0); else g.paint('#3a3f4c', 0.4, 0.3, 0.05); });
@@ -237,6 +237,7 @@ function flyover(st: Stage, edges: Edges) {
     for (let k = 1; k <= n; k++) for (const q of [-1, 1]) for (const f of [-1, 1]) { g.paint(k % 2 ? '#bfe6ff' : '#ffd0e6', 0.4, 0, 0.9, 0); const zz = f * (k / n) * 74; g.beam(q * 1.4, T - (k - 1) * 0.9 * (10 / n), 0, q * (W / 2 - 0.2), H + 1.2, zz, 0.11); }
     st.halo(cx, y + T + 5, cz, '#ff2a18', 2.4, 1); st.light(cx, y + H - 1, cz, '#9fdcff', 2, 22, 'sign'); site.claimBox(cx, cz, yaw, W / 2 + 3, 3);
   }
+  st.marks.flyover = [p.x, y, p.z];
   const n = low ? 14 : 46;
   for (let k = 0; k < n; k++) for (const [a, dir, hex] of [[-3.4, 1, '#fff0d8'], [3.4, -1, '#ff2a1c']] as const) {
     const lane = a + (k % 2 ? 1.6 : -1.6), ph = (k + st.site.rng.next() * 0.6) / n; for (const o of [-0.65, 0.65]) { const [ax, az] = P(-R * dir, lane + o), [bx, bz] = P(R * dir, lane + o); st.mover([ax, y + H + 1.8, az], [bx, y + H + 1.8, bz], hex, dir > 0 ? 0.75 : 0.5, 1.1, ph); }

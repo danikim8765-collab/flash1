@@ -68,12 +68,14 @@ export function introPage(c: Ctx, s: SessionLike): Page {
 }
 
 // ───────────────────────── pause
+/** coming back from settings or controls lands on the row that led there */
+const lastRow = new WeakMap<object, number>();
 export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Page {
-  const { host } = c; let armed: HTMLElement | null = null;
+  const { host } = c; let armed: HTMLElement | null = null; const at = s ? (lastRow.get(s) ?? 0) : 0;
   const rows: [string, () => void, string?][] = [
     ['계속 달리기', () => host.resume()],
-    ['설정', () => c.settings(again)],
-    ['조작법', () => c.controls(again)],
+    ['설정', () => { if (s) lastRow.set(s, 1); c.settings(again); }],
+    ['조작법', () => { if (s) lastRow.set(s, 2); c.controls(again); }],
     ['처음부터 다시', () => host.restart(), '정말 다시 시작할까?'],
     ['메뉴로 나가기', () => host.quitToMenu(), '이 레이스를 포기할까?'],
   ];
@@ -96,7 +98,7 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
     }
   }
   const e = page('pause', '일시정지', [H_MOVE, H_OK, [['Esc'], 'B', '계속 달리기']], div('pause__info', ...info), list);
-  return { id: 'pause', el: e, first: () => list.children[0] as HTMLElement, back: () => host.resume(), start: () => host.resume() };
+  return { id: 'pause', el: e, first: () => { if (s) lastRow.delete(s); return list.children[at] as HTMLElement; }, back: () => host.resume(), start: () => host.resume() };
 }
 
 // ───────────────────────── results
@@ -107,7 +109,7 @@ const HINT: Hint[] = [[['←', '→'], '✛', '이동'], H_OK];
 function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
   const { host } = c, st = s.standings, lead = st[0], duel = s.config.mode === 'duel';
   const fast = st.reduce<Standing | null>((b, q) => (q.bestLap > 0 && (!b || q.bestLap < b.bestLap) ? q : b), null);
-  const gap = (q: Standing) => (s.cars[q.car].retired ? '리타이어' : q === lead ? raceTime(q.finishTime) : q.lapsDown > 0 ? `+${q.lapsDown}랩` : `+${raceTime(Math.max(0.001, q.gapLeader))}`);
+  const gap = (q: Standing) => (s.cars[q.car].retired ? '리타이어' : q === lead ? raceTime(q.finishTime) : q.lapsDown > 0 ? `+${q.lapsDown}랩` : `+${q.gapLeader < 60 ? Math.max(0.001, q.gapLeader).toFixed(3) : raceTime(q.gapLeader)}`);
   // a duel puts the two friends on the steps instead of the top three
   const pair = st.filter((q) => s.cars[q.car].player >= 0), steps = duel && pair.length === 2 ? [...pair].sort((a, b) => s.cars[a.car].player - s.cars[b.car].player) : [1, 0, 2].filter((i) => st[i]).map((i) => st[i]);
   const podium = div('podium' + (duel ? ' podium--duel' : ''), ...steps.map((q) => {

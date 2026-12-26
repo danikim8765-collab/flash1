@@ -102,7 +102,7 @@
 .ttp__laps { margin-top: .5rem; } .ttp__l { background: var(--ink2); margin-top: 1px; } .ttp__n { font: 700 1rem/1 var(--lat); color: var(--mute); } .ttp__l.best { background: var(--flash); color: var(--ink); } .ttp__l.best .ttp__n { color: var(--ink); } .ttp__l.void .ttp__v { color: var(--mute); text-decoration: line-through; }
 
 /* minimal */
-.hud-minimal .hud__l, .hud-minimal .tyrbox, .hud-minimal .sky, .hud-minimal .tim__secs, .hud-minimal .tim__ref, .hud-minimal .l3 { display: none; } .hud-off > * { display: none; }
+.hud-minimal .hud__l, .hud-minimal .tyrbox, .hud-minimal .sky, .hud-minimal .tim__secs, .hud-minimal .tim__ref, .hud-minimal .l3 { display: none; } .hud-minimal .tim__b { padding-bottom: 0; } .hud-minimal .tim__top { height: 100%; } .hud-off > * { display: none; }
 
 /* split screen: two halves, each readable on a 13 inch laptop */
 .tw__r.riv { background: var(--team); color: var(--ink); z-index: 1; } .tw__r.riv .tw__g { color: var(--ink); font-weight: 700; } .tw__r.riv .tw__bar { background: var(--ink); } .tw__r.riv .tw__pen { color: var(--ink); }
@@ -130,5 +130,5 @@
 .hud--horizontal .rad__t { min-height: 0; padding: .45rem .7rem .55rem !important; font-size: .98rem !important; } .hud--horizontal .rad__top { height: 1.7rem; }
 .hud--horizontal .stp__t, .hud--vertical .stp__t { font-size: 2rem; } .hud--horizontal .fin { top: 18%; } .hud--horizontal .fin__n { font-size: 4rem; } .hud--horizontal .fin__x { padding: .7rem 0; } .hud--horizontal .fin__chq { height: 1.2rem; background-size: 1.2rem 1.2rem; }
 /* side by side: everything that is not the race sits above or below the car */
-.hud--vertical .hud__c { top: 12.4rem; } .hud--vertical .rad { position: absolute; right: 0; top: 16.2rem; width: 15rem; } .hud--horizontal .hud__b { left: 14rem; right: 33.5rem; } .hud--vertical .hud__b { left: 0; right: 0; bottom: 19rem; } .hud--vertical .call { margin-top: 4rem; } .hud--vertical .hud__rt { width: 13.6rem; } .hud--vertical .mini { width: 12.4rem; }
+.hud--vertical .hud__c { top: 13.2rem; } .hud--vertical .tim__dl { min-width: 2.8rem; padding: .28rem .3rem; } .hud--vertical .tim__cur { font-size: 1.45rem; } .hud--vertical .hud__rt:has(.rad.on) .sky { display: none; } .hud--vertical .rad:not(.on) { position: absolute; } .hud--vertical .rad__top { height: 1.7rem; } .hud--horizontal .hud__b { left: 14rem; right: 33.5rem; } .hud--vertical .hud__b { left: 0; right: 0; bottom: 19rem; } .hud--vertical .call { margin-top: 4rem; } .hud--vertical .hud__rt { width: 13.6rem; } .hud--vertical .mini { width: 12.4rem; }
 .hud--vertical .fin__n { font-size: 4.4rem; } .hud--vertical .hintr.on, .hud--vertical .wrong.on { margin-top: 0; }

@@ -159,7 +159,7 @@ export class RaceFx {
     if (e > 1e-4 || this.vT[i] < 0) { p.copy(this.tmp); this.vT[i] = this.t; }
     camera.getWorldDirection(this.vFwd[i]);
     this.vZoom[i] = Math.tan((camera.fov * Math.PI) / 360) / 0.7;
-    this.env.uFocus.value = view.focusCar;
+    this.env.uFocus.value = view.focusCar < 0 ? -9 : view.focusCar; // -1 is the owner of loose debris
     (this.spk.mat.uniforms.uCamVel.value as THREE.Vector3).copy(v);
     if (this.rain.mesh.visible) {
       const u = this.rain.mat.uniforms, q = this.track.project(p.x, p.z, this.vHint[i], this.smp);
@@ -349,8 +349,8 @@ export class RaceFx {
       const s = rr(0.7, 1.25);
       for (let k = 0; k < 3; k++) {
         const a = k === 0 ? 1 : rr(0.92, 1);
-        this.parts.add(this.t, 0, x, y, z, vx * a, 0.2, vz * a, rr(0.05, 0.1) + k * 0.02, 0.07 * s, rr(0.15, 0.24) * s, 0, 0, 0.01, 0, c.y, CELL.flame,
-          k === 2 ? 0.2 : 1, k === 2 ? 0.35 : 0.4, k === 2 ? 1 : 0.08, 0.95, 1.5, -1, rr(2.4, 5) * lerp(0.75, 1, this.night), 0);
+        this.parts.add(this.t, 0, x, y, z, vx * a, 0.2, vz * a, rr(0.05, 0.1) + k * 0.02, 0.05 * s, rr(0.1, 0.17) * s, 0, 0, 0.01, 0, c.y, CELL.flame,
+          k === 2 ? 0.2 : 1, k === 2 ? 0.35 : 0.4, k === 2 ? 1 : 0.08, 0.95, 1.5, -1, rr(0.8, 1.7) * lerp(0.6, 1, this.night), 0);
       }
     }
     void dt;
@@ -364,7 +364,7 @@ export class RaceFx {
     for (let s = 0; s < 2; s++) {
       const l = s ? -0.49 : 0.49, x = c.x - sy * 2.2 + cy * l, z = c.z - cy * 2.2 - sy * l, y = c.y + 0.86 - l * Math.tan(c.roadRoll);
       if (f.tipOn) this.parts.add(this.t, 0, f.tipX[s], f.tipY[s], f.tipZ[s], x - f.tipX[s], y - f.tipY[s], z - f.tipZ[s], 0.12 + 0.16 * a, 0.012, 0.075, 0, 0, 0, 0.5, c.y, KIND.trail,
-        0.9, 0.93, 0.97, a * rr(0.32, 0.5) * (ayOuter(c, s) ? 1 : 0.55), 0, -1, 0, 0);
+        0.9, 0.93, 0.97, a * rr(0.16, 0.28) * (ayOuter(c, s) ? 1 : 0.55), 0, -1, 0, 0);
       f.tipX[s] = x; f.tipY[s] = y; f.tipZ[s] = z;
     }
     f.tipOn = true; void vx; void vz;

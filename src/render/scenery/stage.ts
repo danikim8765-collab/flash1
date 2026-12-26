@@ -72,6 +72,10 @@ export class Stage {
   private cellSize: number;
   private geos: THREE.BufferGeometry[] = [];
   readonly meshes: THREE.Mesh[] = [];
+  /** moving parts: called once per frame, must not allocate */
+  readonly ticks: ((time: number) => void)[] = [];
+  /** named places for the test bench */
+  readonly marks: Record<string, [number, number, number]> = {};
 
   constructor(readonly track: Track, readonly spec: TierSpec, readonly atlas: Atlas, readonly mats: Mats, readonly site: Site) {
     const want = spec.tier === 'low' ? 420 : 260;
@@ -93,6 +97,9 @@ export class Stage {
     if (!g) { g = this.geo(4000); this.cells.set(k, g); }
     return g;
   }
+  /** a moving part with its own transform; hidden beyond `far` metres of its first position is not needed, frustum culling does the rest */
+  part(g: Geo, _far: number): THREE.Mesh { const o = new THREE.Mesh(g.build(), this.mats.solid); o.castShadow = this.spec.shadows; this.adopt(o); return o; }
+  partInst(g: Geo, n: number, _far: number): THREE.InstancedMesh { const o = new THREE.InstancedMesh(g.build(), this.mats.solid, n); o.frustumCulled = false; this.adopt(o); return o; }
   /** take over a mesh built elsewhere (drawn whenever the group is) */
   adopt(o: THREE.Mesh) { this.geos.push(o.geometry); this.meshes.push(o); this.group.add(o); }
   /** a hand-made part of the near layer, merged into its chunk */
@@ -127,7 +134,8 @@ export class Stage {
     g.nv = v; g.ni = m * 3;
   }
   person(s: number, x: number, y: number, z: number, h: number, u: number, v: number, asp: number, phase: number, r: number, g: number, b: number, self: number) {
-    const c = this.crowds[this.chunk(s)];
+    const c = this.crowds[this.chunk(s)], l = (r + g + b) / 3; // real crowds are duller than their team shirts
+    r = (r + (l - r) * 0.34) * 0.86; g = (g + (l - g) * 0.34) * 0.86; b = (b + (l - b) * 0.34) * 0.86;
     c.pos.push(x, y, z, h); c.spr.push(u, v, asp, phase); c.tin.push(r, g, b, self);
   }
   plant(kind: PlantKind, x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number], self = 0, stretch = 1) {

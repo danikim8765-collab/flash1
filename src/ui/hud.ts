@@ -181,11 +181,11 @@ class Tyres {
     // slicks: match life to what is left of the race
     const frac = left / s.config.laps;
     this.recommended = want === 'I' ? 'I' : want === 'W' ? 'W' : frac < 0.45 ? 'S' : frac < 0.75 ? 'M' : 'H';
-    const limit = worst > 0.78, racing = s.phase === 'race' && !c.finished && !c.retired;
+    const limit = worst > 0.78, racing = s.phase !== 'finished' && !c.finished && !c.retired;
     this.state.set(!racing ? '' : limit ? 'crit' : wrong || worst > 0.6 ? 'warn' : '');
     this.why.set(!racing ? '' : wrong ? (want === 'slick' ? '노면이 말랐다' : '노면이 너무 젖었다') : limit ? '한계, 곧 미끄러진다' : worst > 0.6 ? '많이 닳았다' : hot > 1 ? '과열' : cold > 2 ? '아직 차갑다' : c.wingDamage > 0.12 ? '앞날개 손상' : '상태 좋음');
     if (s.config.mode === 'timetrial') return;
-    const p = c.pit.phase, asked = p === 'requested', inPit = p !== 'none' && !asked, last = left <= 1, advise = racing && !last && !inPit && (wrong || limit);
+    const p = c.pit.phase, asked = p === 'requested', inPit = p !== 'none' && !asked, last = left <= 1, advise = racing && s.phase === 'race' && !last && !inPit && (wrong || limit);
     this.pitS.set(inPit ? 'in' : asked ? 'asked' : advise ? 'advise' : ''); this.open.set(asked || inPit || advise || now < this.peek);
     this.pitT.set(inPit ? '피트 레인' : asked ? '이번 랩 피트인' : last && racing ? '마지막 랩' : advise ? '피트인 추천' : '피트 요청');
     for (let i = 0; i < 5; i++) { const k = COMPOUND_LIST[i]; this.opts[i].sel.set(c.pit.next === k); this.opts[i].rec.set(advise && this.recommended === k || asked && this.recommended === k); }

@@ -13,7 +13,7 @@ const a = process.argv.slice(2), opt = (k, d) => { const i = a.indexOf('--' + k)
   for (const step of a[2].split(';')) {
     const s = step.trim(); if (!s) continue; let m;
     if (s === 'shot') { const f = `${a[1]}-${n++}.png`; await p.screenshot({ path: f }); console.log(((Date.now() - t0) / 1000).toFixed(1) + 's', f); }
-    else if (s === 'info') console.log(await p.evaluate(() => { const g = window.__game, c = g.session?.playerCar?.(0); return JSON.stringify({ state: g.state, phase: g.session?.phase, t: g.session?.time?.toFixed(1), kmh: c && Math.round(c.v.speed * 3.6), s: c && Math.round(c.st.s), focus: document.activeElement?.textContent?.slice(0, 30) }); }));
+    else if (s === 'info') console.log(await p.evaluate(() => { const g = window.__game, c = g.session?.playerCar?.(0); return JSON.stringify({ state: g.state, phase: g.session?.phase, t: g.session?.time?.toFixed(1), kmh: c && Math.round(c.st.speed * 3.6), s: c && Math.round(c.st.s), focus: document.activeElement?.textContent?.slice(0, 30) }); }));
     else if ((m = s.match(/^wait(\d+)$/))) await p.waitForTimeout(+m[1]);
     else if ((m = s.match(/^hold:(\w+):(\d+)$/))) { await p.keyboard.down(m[1]); await p.waitForTimeout(+m[2]); await p.keyboard.up(m[1]); }
     else if ((m = s.match(/^down:(\w+)$/))) await p.keyboard.down(m[1]);

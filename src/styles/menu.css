@@ -6,11 +6,13 @@
 .title__black { position: absolute; inset: 0; background: var(--ink); }
 .title.go .title__black { animation: wipe .6s var(--io) both; }
 .title--quick .title__black { display: none; }
-.title__lock { position: absolute; left: 4rem; bottom: 8.4rem; width: 50rem; }
-.title__lamps { font-size: 3.5rem; gap: .45em; margin-bottom: 1.7rem; }
+/* the studio tubes hang right behind the lettering: take them down there */
+.title::before { content: ''; position: absolute; inset: 0 0 auto; height: 27rem; background: linear-gradient(rgba(11, 13, 17, .93) 62%, rgba(11, 13, 17, 0)); }
+.title__lock { position: absolute; left: 4rem; top: 3.6rem; width: 50rem; }
+.title__lamps { font-size: 3rem; gap: .45em; margin-bottom: 1.7rem; }
 .title:not(.go) .title__lamps i { background: #1c2129; }
 .title:not(.go) .title__lamps i.on { background: var(--signal); }
-.title__name { font: 900 8.6rem/.78 var(--lat) !important; font-stretch: 125% !important; letter-spacing: -.055em; white-space: nowrap; margin-left: -.045em !important; }
+.title__name { font: 900 9.4rem/.78 var(--lat) !important; font-stretch: 125% !important; letter-spacing: -.055em; white-space: nowrap; margin-left: -.045em !important; }
 .title__sub { margin-top: 1.5rem; font: 700 1.45rem/1 var(--lat); font-stretch: 118%; letter-spacing: -.01em; }
 .title:not(.title--quick) .title__name, .title:not(.title--quick) .title__sub, .title:not(.title--quick) .title__press { opacity: 0; }
 .title.go .title__name { animation: titleIn .55s var(--out) .1s both; }
@@ -241,7 +243,7 @@
 .stand__logo { width: 1.4rem; } .stand__c--t { font-stretch: 118%; }
 .hub__r .stand__r.me .stand__logo { background: var(--ink); box-shadow: 0 0 0 .22rem var(--ink); }
 .champ::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 30rem; background: var(--team); }
-.champ__l { position: absolute; left: 4rem; top: 4rem; bottom: 6rem; width: 23rem; color: var(--ink); display: flex; flex-direction: column; gap: 1rem; }
+.champ .hints { color: var(--ink); } .champ__l { position: absolute; left: 4rem; top: 4rem; bottom: 6rem; width: 23rem; color: var(--ink); display: flex; flex-direction: column; gap: 1rem; }
 .champ__em { width: 5rem; margin-bottom: auto; } .champ__em svg path { fill: var(--ink); }
 .champ__h { font: 900 2.2rem/1 var(--kor) !important; letter-spacing: -.05em; }
 .champ__name { font: 900 3.6rem/1.02 var(--kor); letter-spacing: -.06em; } .champ__sub { display: flex; gap: 1rem; font: 800 1.2rem/1 var(--lat); }
@@ -306,7 +308,7 @@
 .pause__me { display: flex; align-items: center; gap: .9rem; height: 3rem; font: 800 1.3rem/1 var(--lat); } .pause__me .stand__bar { width: .4rem; height: 2rem; } .pause__code { font-stretch: 118%; } .pause__s { margin-left: auto; color: var(--mute); font: 600 1.05rem/1 var(--kor); } .pause__v { font: 800 1.3rem/1 var(--kor); }
 
 /* ── results ── the race goes on behind the headline; only the tables sit on ink */
-.res { background: linear-gradient(90deg, rgba(11, 13, 17, .5) 32.6rem, var(--ink) 32.6rem); } .res--season { background: linear-gradient(90deg, rgba(11, 13, 17, .62) 26rem, var(--ink) 26rem); } .ttres { background: linear-gradient(90deg, var(--ink) 42rem, rgba(11, 13, 17, .3) 42rem); }
+.res { background: linear-gradient(90deg, rgba(11, 13, 17, .5) 32.6rem, var(--ink) 32.6rem); } .res--season { background: linear-gradient(90deg, rgba(11, 13, 17, .62) 32.6rem, var(--ink) 32.6rem); } .ttres { background: linear-gradient(90deg, var(--ink) 42rem, rgba(11, 13, 17, .3) 42rem); }
 .res:not(.ttres) .res__where, .res:not(.ttres) .pod__name, .res .hints { color: #dfe3e8; }
 .res__l { position: absolute; left: 4rem; top: 2.9rem; bottom: 5rem; width: 27rem; display: flex; flex-direction: column; }
 .res__where { color: var(--mute); font-weight: 700; font-size: 1.1rem; } .res__h { font: 900 5.2rem/1 var(--kor) !important; letter-spacing: -.065em; margin: .3rem 0 .4rem -.04em !important; white-space: nowrap; } .res__h.win { color: var(--gold); } .res--season .res__h { font-size: 2.7rem !important; margin-top: .5rem !important; }

@@ -239,7 +239,7 @@ export class World {
     if (!this.envFresh) this.refreshEnvNow();
     else this.sky.advanceEnv(this.renderer, 2);
   }
-  private refreshEnvNow(): void { this.sky.requestEnv(); this.sky.advanceEnv(this.renderer, 99); this.envFresh = true; }
+  private refreshEnvNow(): void { this.sky.requestEnv(true); this.sky.advanceEnv(this.renderer, 99); this.envFresh = true; }
   /** GPU contents were lost with the WebGL context */
   contextRestored(): void { this.envFresh = false; }
 

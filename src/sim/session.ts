@@ -85,7 +85,7 @@ export class RaceSession implements SessionLike {
     // qualifying order: pace with a little luck
     const score = (e: (typeof entries)[0]) => {
       const t = TEAMS[e.team], d = t.drivers[e.seat];
-      return d.traits.pace * 1.0 + (t.power + t.aero - 2) * 6 + this.rng.gauss() * 0.045;
+      return d.traits.pace * 1.0 + (t.power + t.aero - 2) * 6 + this.rng.gauss() * 0.085; // enough luck that quick cars start behind slow ones
     };
     const ai = entries.filter((e) => e.player < 0).map((e) => ({ e, q: score(e) })).sort((a, b) => b.q - a.q).map((x) => x.e);
     const humans = entries.filter((e) => e.player >= 0).sort((a, b) => a.player - b.player);
@@ -308,10 +308,12 @@ export class RaceSession implements SessionLike {
         const lat = Math.abs(o.d - c.d);
         const w = 1 - smoothstep(1.1, 3.1, lat);
         if (w <= 0) continue;
-        tow = Math.max(tow, w * (1 - smoothstep(12, 75, gap)));
-        dirty = Math.max(dirty, w * (1 - smoothstep(8, 34, gap)));
+        tow = Math.max(tow, w * (1 - smoothstep(24, 75, gap)));
+        // turbulence costs grip but must not hold followers half a second back, or nobody can ever attack
+        dirty = Math.max(dirty, 0.5 * w * (1 - smoothstep(6, 26, gap)));
       }
-      c.tow = damp(c.tow, tow, 5, 1 / 120); c.dirty = damp(c.dirty, dirty, 5, 1 / 120);
+      // the hole in the air closes slowly: a car that swings out keeps its run for about a second (the slingshot)
+      c.tow = damp(c.tow, tow, tow > c.tow ? 5 : 0.9, 1 / 120); c.dirty = damp(c.dirty, dirty, 5, 1 / 120);
       let allowed = false;
       if (drsOn) for (const z of this.track.drs) {
         const into = mod(c.s - z.detect, L), zoneIn = mod(z.s0 - z.detect, L), zoneOut = mod(z.s1 - z.detect, L);

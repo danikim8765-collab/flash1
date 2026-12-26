@@ -45,6 +45,8 @@ export const treadOf = (c: Compound): Tread => (c === 'I' ? 'I' : c === 'W' ? 'W
 /** Korean particle picking: josa('인터', '을', '를') */
 export function josa(word: string, withFinal: string, without: string): string {
   const c = word.charCodeAt(word.length - 1);
+  // ㄹ takes 로, not 으로
+  if (withFinal === '으로' && ((c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 === 8) || /[178LR]$/i.test(word))) return word + without;
   if (c >= 0xac00 && c <= 0xd7a3) return word + ((c - 0xac00) % 28 ? withFinal : without);
   if (/[0-9]$/.test(word)) return word + ('013678'.includes(word.slice(-1)) ? withFinal : without);
   return word + (/[LMNR]$/i.test(word) ? withFinal : without);

@@ -55,17 +55,17 @@ export interface Style {
 export function makeStyle(def: DriverDef, level: Level, rng: Rng): Style {
   const t = def.traits, craft = level.craft;
   const attack = clamp(t.attack * craft, 0, 1.1), defence = clamp(t.defence * (0.6 + 0.4 * craft), 0, 1.1);
-  const form = rng.gauss() * 0.006;
+  const form = rng.gauss() * 0.012; // grip share; ±1 sigma is about ±0.6 % of a lap
   return {
-    pace: 1 + (t.pace - 0.91) * 0.32 + form,
-    lateBrake: lerp(0, 2.6, attack * attack),
+    pace: 1 + (t.pace - 0.91) * 0.38 + form,
+    lateBrake: lerp(0.5, 9, Math.pow(attack, 1.6)),
     dive: lerp(0.2, 3.9, attack),
     shut: lerp(5.6, 2.5, defence * defence),
     gap: lerp(0.62, 0.3, Math.max(attack, defence) * 0.8),
     cover: clamp((defence - 0.52) / 0.4, 0, 1),
-    hunger: lerp(2, 11, attack),
+    hunger: lerp(5, 17, attack),
     pride: lerp(1, 7, defence),
-    error: 0.024 * level.errors * Math.pow(1 - t.consistency + 0.012, 1.15),
+    error: 0.032 * level.errors * Math.pow(1 - t.consistency + 0.012, 1.15),
     wet: lerp(0.93, 1.012, t.wet),
     scatter: lerp(0.034, 0.005, Math.pow(t.consistency, 1.5)),
     bias: rng.range(-0.1, 0.1) * (1.6 - t.consistency),
