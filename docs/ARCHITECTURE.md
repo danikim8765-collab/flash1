@@ -1,0 +1,111 @@
+# FLASH ONE: architecture and module contracts
+
+A 3D open-wheel racing game in the browser. TypeScript + three.js (r188, `WebGLRenderer`, WebGL2) + plain DOM UI, bundled by Vite, hosted as static files on GitHub Pages.
+**Priorities, in order: 1. driving feel, 2. smooth on a student laptop (integrated GPU), 3. looks/sound like a console game.** Everything is original or procedural: no real teams, logos, drivers, circuits, no downloaded models/textures/sounds. UI language is Korean with Latin broadcast codes.
+
+## Conventions (do not deviate)
+- Metres, seconds, radians. World Y up. `forward(yaw) = (sin yaw, 0, cos yaw)`, `left(yaw) = (cos yaw, 0, -sin yaw)`. A three.js object whose nose points to **+Z** gets `rotation.y = yaw`; its **+X is the car's LEFT**.
+- **Everything lateral is LEFT-POSITIVE**: `d`, steer, yaw rate, curvature, bank (`bank>0` lowers the left side).
+- Track space `(s, d)`: see `src/track/track.ts` (`track.at(s,d)`, `track.project(x,z)`, `track.surfaceAt`, arrays `hw, kerbL/R, runL/R, wallL/R, line, vRef`, `pit`, `corners`, `drs`, `brakeZones`, `terrain`, `groundHeight(x,z)`). Samples every ~2 m.
+- Wheels: 0 FL, 1 FR, 2 RL, 3 RR. Car dims in `src/sim/spec.ts` (CG origin on the ground: front axle z=+1.95, rear axle z=-1.55, nose z=+2.95, tail z=-2.35, half width 0.98, wheel radius 0.36).
+- Shared types: `src/core/types.ts` (CarState, SessionLike, RaceEvents, Settings…). Teams/drivers/compounds: `src/data/teams.ts`. Simulation: `src/sim/session.ts` (headless, no DOM).
+- No allocations in per-frame code (reuse vectors/arrays). No `any`-typed public APIs. Strict TS; `npx tsc --noEmit` must be clean for your files.
+
+## Ownership (parallel work: only edit files you own; need a change elsewhere → say so in your report)
+| area | path | exports |
+|---|---|---|
+| core/track/sim/session, camera, input, game loop, integration | `src/core`, `src/track`, `src/sim/*.ts`, `src/game`, `src/input`, `src/main.ts`, `index.html` | lead |
+| world engine: renderer, post, sky, light, road, terrain, wet road | `src/render/engine/**` | `Engine`, `World` |
+| scenery props | `src/render/scenery/**` | `buildScenery` |
+| cars, liveries, logos | `src/render/car/**`, `src/data/logos.ts` | `CarFleet`, `ShowroomCar` |
+| effects | `src/render/fx/**` | `RaceFx` |
+| audio | `src/audio/**` | `AudioEngine` |
+| UI: menus, HUD, broadcast graphics | `src/ui/**`, `src/styles/**` | `UI` |
+| AI drivers, race engineer radio | `src/sim/ai/**`, `src/sim/engineer.ts` | `createAiDriver`, `RaceEngineer` |
+
+## Module APIs
+```ts
+// src/render/engine/engine.ts
+export interface ViewSpec {
+  camera: THREE.PerspectiveCamera;          // aspect already set by the caller? NO: engine sets aspect from rect
+  rect: { x: number; y: number; w: number; h: number }; // fractions of the canvas, origin top-left
+  focusCar: number;       // car id the view follows, -1 none
+  speed: number;          // m/s, drives radial blur / vignette
+  wetLens: number;        // 0..1 rain on lens
+  scene?: THREE.Scene;    // render another scene (showroom) instead of the world
+}
+export interface PrepareHook { (camera: THREE.PerspectiveCamera, view: ViewSpec, index: number): void }
+export class Engine {
+  constructor(canvas: HTMLCanvasElement, settings: Settings);
+  readonly renderer: THREE.WebGLRenderer; readonly scene: THREE.Scene;
+  readonly tier: QualityTier;               // resolved tier ('auto' → benchmark/heuristic)
+  readonly beforeView: Set<PrepareHook>;    // called before each view is rendered (LOD, camera-bound effects)
+  applySettings(s: Settings): void;         // live, may rebuild render targets/shadow maps
+  setSplit(viewCount: number): void;        // lets the engine lower cost per view
+  resize(): void;
+  loadWorld(track: Track, onProgress?: (p: number, label: string) => void): Promise<World>; // disposes the previous world
+  render(views: ViewSpec[], dt: number): void;
+  readonly stats: { fps: number; frameMs: number; calls: number; triangles: number; scale: number };
+}
+export class World {
+  readonly group: THREE.Group; readonly sun: THREE.DirectionalLight;
+  /** shared uniforms other materials may use: uTime, uWet, uRain, uNight, uSunDir, uFogColor … */
+  readonly uniforms: WorldUniforms;
+  readonly envMap: THREE.Texture;           // also set as scene.environment
+  update(dt: number, time: number, weather: WeatherState, focus: THREE.Vector3[]): void;
+  dispose(): void;
+}
+// src/render/scenery/index.ts
+export function buildScenery(track: Track, tier: QualityTier, world: World, onProgress?: (p: number) => void): Promise<Scenery>;
+export interface Scenery { group: THREE.Group; update(dt: number, time: number, weather: WeatherState, cam: THREE.Vector3): void;
+  setLights(lit: number): void;             // start gantry: 0..5 red lights
+  setFlag(state: 'none'|'yellow'|'chequered'): void; // marshal panels
+  dispose(): void; }
+// src/render/car/index.ts
+export class CarFleet {
+  constructor(scene: THREE.Scene, cars: CarState[], tier: QualityTier);
+  /** poses from CarState. Call once per frame. */
+  update(dt: number, weather: WeatherState, night: boolean): void;
+  /** per view: LOD by distance, hide helmet/halo parts for cockpit, etc. Hooked into engine.beforeView */
+  prepareView(camera: THREE.PerspectiveCamera, focusCar: number, mode: CameraMode): void;
+  /** world position/orientation helpers for cameras: 'eye' (driver), 'tcam' (above airbox), 'nose' */
+  anchor(carId: number, which: 'eye' | 'tcam' | 'nose', outPos: THREE.Vector3, outQuat: THREE.Quaternion): void;
+  /** time-trial ghost: translucent car driven by explicit pose */
+  setGhost(pose: { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; steer: number; dist: number } | null): void;
+  /** pit crew / jacks around a car while pit.phase==='box' may live here */
+  dispose(): void;
+}
+export class ShowroomCar { readonly group: THREE.Group; setTeam(teamId: string, seat: 0|1): void; update(dt: number): void; dispose(): void; }
+// src/render/fx/index.ts
+export class RaceFx {
+  constructor(scene: THREE.Scene, track: Track, cars: CarState[], tier: QualityTier, world: World);
+  update(dt: number, time: number, weather: WeatherState): void;
+  prepareView(camera: THREE.PerspectiveCamera, view: ViewSpec, index: number): void; // camera-bound rain etc.
+  sparks(x: number, y: number, z: number, force: number, dirX?: number, dirZ?: number): void;
+  confetti(x: number, y: number, z: number): void;
+  setTier(t: QualityTier): void; clear(): void; dispose(): void;
+}
+// src/audio/index.ts
+export interface Listener { carId: number; mode: CameraMode; pos: THREE.Vector3; forward: THREE.Vector3; pan: number /* -1..1 for split screen */ }
+export class AudioEngine {
+  constructor(settings: Settings);
+  unlock(): Promise<void>;                  // call from a user gesture
+  startRace(session: SessionLike & { events: Emitter<RaceEvents> }): Promise<void>;
+  update(dt: number, listeners: Listener[]): void;
+  stopRace(): void; setPaused(p: boolean): void; applySettings(s: Settings): void;
+  ui(kind: 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error'): void;
+  music(which: 'none' | 'menu' | 'results'): void;
+}
+// src/ui/index.ts: see docs/UI-CONTRACT.md
+// src/sim/engineer.ts
+export class RaceEngineer { constructor(session: RaceSession, playerSlot: number); update(dt: number): void; } // emits 'radio' events
+```
+
+## Performance budget (integrated GPU, 1080p-ish, "medium", 60 fps)
+≤ 180 draw calls and ≤ 450 k triangles per view with 20 cars; ≤ 1 shadow-casting light; ≤ 60 MB textures; JS ≤ 4 ms/frame. Merge/instance aggressively, chunk long geometry for frustum culling, avoid transparent overdraw, no per-frame material compile. "low" must drop post, shadows and dense props and be ~3× cheaper.
+Load time to first race ≤ ~4 s of CPU on a laptop; build heavy things in slices (`await` between steps) so the loading bar moves.
+
+## Working in this repo
+- `node_modules` is installed. Run your own dev server on **your assigned port**: `npx vite --port <port> --strictPort` (background) and kill only that process when done. HMR is off.
+- Put your test page in `dev/<area>.html` + `dev/<area>.ts` (use `dev/harness.ts` for a real running race). Set `window.__ready = true` when a frame has been rendered. Screenshot with `node tools/shot.cjs "http://127.0.0.1:<port>/dev/<area>.html?..." shots/<area>-x.png` then **look at the PNG with the Read tool and iterate**. This machine has no GPU (SwiftShader software rendering, 4 shared cores), so a frame may take seconds: render few frames, keep viewport ≤1280×720, never judge fps here; judge draw calls/triangles/shader cost instead.
+- Several other agents are working in the same tree at the same time: never run git commands that change state, never touch files you don't own, ignore type errors in other people's folders.

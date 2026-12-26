@@ -1,0 +1,744 @@
+import { CAR, G } from '../sim/spec';
+import { clamp, fbm2, lerp, loopDelta, mod, smoothstep } from '../core/math';
+import type { CircuitDef } from './circuits';
+
+/**
+ * TRACK SPACE
+ *  s : metres along the centre line from the start line, 0..length, wraps.
+ *  d : metres sideways, POSITIVE = LEFT of the driving direction.
+ * All left/right things in the whole code base are LEFT-POSITIVE (ISO 8855):
+ *  steering > 0 turns left, yawRate > 0 turns left, curvature > 0 is a left-hander.
+ * World: Y up, forward(yaw) = (sin yaw, 0, cos yaw), left(yaw) = (cos yaw, 0, -sin yaw).
+ */
+export const enum Surface {
+  Asphalt = 0,
+  Kerb = 1,
+  Runoff = 2, // painted asphalt run-off
+  Grass = 3,
+  Gravel = 4,
+  Pit = 5,
+}
+
+export interface Corner {
+  index: number;
+  number: number;
+  name: string;
+  s0: number;
+  apex: number;
+  s1: number;
+  /** +1 left, -1 right */
+  dir: 1 | -1;
+  radius: number;
+  /** racing-line speed at the apex, m/s */
+  speed: number;
+}
+
+export interface PitLane {
+  side: 1 | -1;
+  /** leaves the track */
+  s0: number;
+  /** speed-limit line, lane fully separated */
+  s1: number;
+  /** end of speed limit */
+  s2: number;
+  /** merged with the track again */
+  s3: number;
+  /** |d| of the pit wall centre, of the fast lane, of the box lane, of the garage front */
+  wallD: number;
+  laneD: number;
+  boxD: number;
+  garageD: number;
+  /** s where the front axle stops, one per team index 0..9 */
+  boxS: number[];
+  /** the pit wall exists for s in [wall0, wall1] */
+  wall0: number;
+  wall1: number;
+  speedLimit: number;
+}
+
+export interface TrackSample {
+  i: number;
+  s: number;
+  d: number;
+  x: number; y: number; z: number;
+  tx: number; tz: number;
+  lx: number; lz: number;
+  slope: number;
+  kappa: number;
+  bank: number;
+}
+
+const DS = 2;
+
+export class Track {
+  readonly def: CircuitDef;
+  readonly n: number;
+  readonly ds: number;
+  readonly length: number;
+  /** centre-line position */
+  readonly x: Float32Array; readonly y: Float32Array; readonly z: Float32Array;
+  /** horizontal unit tangent and unit left normal */
+  readonly tx: Float32Array; readonly tz: Float32Array;
+  readonly lx: Float32Array; readonly lz: Float32Array;
+  /** dy/ds */
+  readonly slope: Float32Array;
+  readonly kappa: Float32Array;
+  /** bank angle (rad); positive lowers the LEFT side */
+  readonly bank: Float32Array;
+  /** half width of the road to the white line (same both sides) */
+  readonly hw: Float32Array;
+  /** kerb width beyond the white line (0 = none) */
+  readonly kerbL: Float32Array; readonly kerbR: Float32Array;
+  /** surface beyond the kerb */
+  readonly runL: Uint8Array; readonly runR: Uint8Array;
+  /** distance (positive number) from centre line to the barrier face on each side. On the pit side this is the outer garage/fence line. */
+  readonly wallL: Float32Array; readonly wallR: Float32Array;
+  /** racing line lateral offset, its curvature and dry reference speed */
+  readonly line: Float32Array;
+  readonly lineK: Float32Array;
+  readonly vRef: Float32Array;
+  readonly corners: Corner[] = [];
+  readonly pit: PitLane;
+  /** three equal-ish sectors: start s of S1,S2,S3 */
+  readonly sectors: [number, number, number];
+  /** drag-reduction zones [detection s, start s, end s] */
+  readonly drs: { detect: number; s0: number; s1: number }[] = [];
+  /** distance markers etc. need the braking point of each heavy stop */
+  readonly brakeZones: { s: number; corner: number; vIn: number; vOut: number }[] = [];
+  /** reference lap time of the ideal line on dry medium tyres */
+  readonly refLap: number;
+  readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+
+  // spatial hash for projection
+  private readonly cell = 40;
+  private readonly gw: number; private readonly gh: number;
+  private readonly gx0: number; private readonly gz0: number;
+  private readonly grid: Int32Array;
+  // terrain height field
+  readonly terrain: { x0: number; z0: number; cell: number; w: number; h: number; height: Float32Array };
+
+  constructor(def: CircuitDef) {
+    this.def = def;
+    const raw = buildCentreLine(def);
+    const n = (this.n = raw.n);
+    this.length = raw.length;
+    const ds = (this.ds = raw.length / n);
+    const f = () => new Float32Array(n);
+    this.x = raw.x; this.z = raw.z;
+    this.y = f(); this.tx = f(); this.tz = f(); this.lx = f(); this.lz = f();
+    this.slope = f(); this.kappa = f(); this.bank = f(); this.hw = f();
+    this.kerbL = f(); this.kerbR = f(); this.wallL = f(); this.wallR = f();
+    this.runL = new Uint8Array(n); this.runR = new Uint8Array(n);
+    this.line = f(); this.lineK = f(); this.vRef = f();
+
+    for (let i = 0; i < n; i++) {
+      const p = (i + n - 1) % n, q = (i + 1) % n;
+      let tx = this.x[q] - this.x[p], tz = this.z[q] - this.z[p];
+      const l = Math.hypot(tx, tz) || 1;
+      tx /= l; tz /= l;
+      this.tx[i] = tx; this.tz[i] = tz;
+      this.lx[i] = tz; this.lz[i] = -tx;
+      this.hw[i] = def.halfWidth;
+    }
+    for (let i = 0; i < n; i++) {
+      const p = (i + n - 1) % n, q = (i + 1) % n;
+      // yaw rate per metre; yaw = atan2(tx, tz) grows to the left
+      const cr = this.tz[p] * this.tx[q] - this.tx[p] * this.tz[q];
+      this.kappa[i] = Math.asin(clamp(cr, -1, 1)) / (2 * ds);
+    }
+    gaussLoop(this.kappa, 3);
+
+    // elevation
+    for (let i = 0; i < n; i++) this.y[i] = periodicInterp(def.elevation, i / n);
+    gaussLoop(this.y, 28);
+    for (let i = 0; i < n; i++) this.slope[i] = (this.y[(i + 1) % n] - this.y[(i + n - 1) % n]) / (2 * ds);
+    // banking follows curvature
+    for (let i = 0; i < n; i++) {
+      const k = this.kappa[i];
+      let b = clamp(k * 260, -4.2, 4.2) * (def.street ? 0.35 : 1);
+      if (def.bankOverrides) for (const [a, c, deg] of def.bankOverrides) if (i / n >= a && i / n <= c) b = deg * Math.sign(k || 1);
+      this.bank[i] = (b * Math.PI) / 180;
+    }
+    gaussLoop(this.bank, 10);
+
+    // bounds + projection grid
+    let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+    for (let i = 0; i < n; i++) {
+      minX = Math.min(minX, this.x[i]); maxX = Math.max(maxX, this.x[i]);
+      minZ = Math.min(minZ, this.z[i]); maxZ = Math.max(maxZ, this.z[i]);
+    }
+    this.bounds = { minX, maxX, minZ, maxZ };
+    const pad = 480;
+    this.gx0 = minX - pad; this.gz0 = minZ - pad;
+    this.gw = Math.ceil((maxX - minX + pad * 2) / this.cell);
+    this.gh = Math.ceil((maxZ - minZ + pad * 2) / this.cell);
+    this.grid = new Int32Array(this.gw * this.gh);
+    for (let gz = 0; gz < this.gh; gz++)
+      for (let gx = 0; gx < this.gw; gx++) {
+        const cx = this.gx0 + (gx + 0.5) * this.cell, cz = this.gz0 + (gz + 0.5) * this.cell;
+        let best = 0, bd = 1e18;
+        for (let i = 0; i < n; i += 4) {
+          const dx = this.x[i] - cx, dz = this.z[i] - cz, q = dx * dx + dz * dz;
+          if (q < bd) { bd = q; best = i; }
+        }
+        this.grid[gz * this.gw + gx] = best;
+      }
+
+    // pit lane geometry
+    const L = this.length, hw = def.halfWidth;
+    const wallD = hw + (def.street ? 2.2 : 3.2);
+    const pit: PitLane = {
+      side: def.pitSide,
+      s0: L - def.pitEntry, s1: L - def.pitEntry + 85, s2: def.pitExit - 105, s3: def.pitExit,
+      wallD, laneD: wallD + 3.2, boxD: wallD + 7.2, garageD: wallD + 10.4,
+      boxS: [], wall0: L - def.pitEntry + 62, wall1: def.pitExit - 72, speedLimit: 80 / 3.6,
+    };
+    const boxStart = -(def.pitEntry - 85) + 34, boxEnd = def.pitExit - 105 - 22;
+    for (let t = 0; t < 10; t++) pit.boxS.push(mod(lerp(boxStart, boxEnd, t / 9), L));
+    this.pit = pit;
+
+    this.solveCorners();
+    this.layoutSides();
+    solveRacingLine(this);
+    this.refLap = this.speedProfile(this.line, 1, this.vRef, this.lineK);
+    for (const c of this.corners) {
+      const i0 = this.idx(c.s0), cnt = Math.max(1, Math.round(loopDelta(c.s1, c.s0, L) / ds));
+      let best = 1e9;
+      for (let k = 0; k <= cnt; k++) {
+        const i = (i0 + k) % n;
+        if (this.vRef[i] < best) { best = this.vRef[i]; c.apex = i * ds; }
+      }
+      c.speed = best;
+    }
+    // braking zones
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, p = (i + n - 1) % n;
+      if (this.vRef[j] < this.vRef[i] - 0.05 && this.vRef[p] <= this.vRef[i] + 1e-4) {
+        let k = i, guard = 0;
+        while (this.vRef[(k + 1) % n] < this.vRef[k] && guard++ < 400) k = (k + 1) % n;
+        const vIn = this.vRef[i], vOut = this.vRef[k];
+        if (vIn - vOut > 9) this.brakeZones.push({ s: i * ds, corner: this.nextCorner(i * ds)?.index ?? 0, vIn, vOut });
+      }
+    }
+    // sectors & DRS on the longest full-throttle stretches
+    this.sectors = [0, L / 3, (2 * L) / 3];
+    this.layoutDrs();
+    this.terrain = this.buildTerrain();
+  }
+
+  idx(s: number) { return Math.floor(mod(s, this.length) / this.ds) % this.n; }
+
+  /** Interpolated frame at track-space (s,d). y includes banking. */
+  at(s: number, d: number, out: TrackSample = blankSample()): TrackSample {
+    const f = mod(s, this.length) / this.ds;
+    const i = Math.floor(f) % this.n, j = (i + 1) % this.n, t = f - Math.floor(f);
+    out.i = i; out.s = mod(s, this.length); out.d = d;
+    let tx = lerp(this.tx[i], this.tx[j], t), tz = lerp(this.tz[i], this.tz[j], t);
+    const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    out.tx = tx; out.tz = tz; out.lx = tz; out.lz = -tx;
+    out.x = lerp(this.x[i], this.x[j], t) + out.lx * d;
+    out.z = lerp(this.z[i], this.z[j], t) + out.lz * d;
+    out.bank = lerp(this.bank[i], this.bank[j], t);
+    out.slope = lerp(this.slope[i], this.slope[j], t);
+    out.kappa = lerp(this.kappa[i], this.kappa[j], t);
+    out.y = lerp(this.y[i], this.y[j], t) + this.bankOffset(out.bank, d);
+    return out;
+  }
+
+  /** Height offset caused by banking; flattens out beyond the verge. */
+  bankOffset(bank: number, d: number) {
+    const lim = this.def.halfWidth + 4;
+    return -Math.sin(bank) * clamp(d, -lim, lim);
+  }
+
+  /**
+   * World → track space. Pass the previous index as `hint` for moving objects (fast local search);
+   * pass -1 for a global lookup.
+   */
+  project(x: number, z: number, hint = -1, out: TrackSample = blankSample()): TrackSample {
+    const n = this.n;
+    let i = hint;
+    if (i < 0) {
+      const gx = clamp(Math.floor((x - this.gx0) / this.cell), 0, this.gw - 1);
+      const gz = clamp(Math.floor((z - this.gz0) / this.cell), 0, this.gh - 1);
+      i = this.grid[gz * this.gw + gx];
+      // widen: descend from several offsets around the seed
+      let bd = 1e18, bi = i;
+      for (let k = -30; k <= 30; k++) {
+        const j = mod(i + k, n), dx = this.x[j] - x, dz = this.z[j] - z, q = dx * dx + dz * dz;
+        if (q < bd) { bd = q; bi = j; }
+      }
+      i = bi;
+    } else {
+      i = ((i % n) + n) % n;
+      let bd = sq(this.x[i] - x) + sq(this.z[i] - z);
+      for (let guard = 0; guard < 80; guard++) {
+        const a = (i + 1) % n, b = (i + n - 1) % n;
+        const da = sq(this.x[a] - x) + sq(this.z[a] - z), db = sq(this.x[b] - x) + sq(this.z[b] - z);
+        if (da < bd && da <= db) { i = a; bd = da; } else if (db < bd) { i = b; bd = db; } else break;
+      }
+    }
+    // refine along tangent
+    const along = (x - this.x[i]) * this.tx[i] + (z - this.z[i]) * this.tz[i];
+    const k = this.kappa[i];
+    const lat0 = (x - this.x[i]) * this.lx[i] + (z - this.z[i]) * this.lz[i];
+    const scale = clamp(1 - k * lat0, 0.25, 4);
+    const s = mod(i * this.ds + clamp(along / scale, -this.ds, this.ds), this.length);
+    this.at(s, 0, out);
+    const d = (x - out.x) * out.lx + (z - out.z) * out.lz;
+    out.d = d;
+    out.x = x; out.z = z;
+    out.y += this.bankOffset(out.bank, d);
+    return out;
+  }
+
+  /** What a wheel at (s,d) stands on. */
+  surfaceAt(s: number, d: number): Surface {
+    const i = this.idx(s), ad = Math.abs(d), hw = this.hw[i];
+    if (ad <= hw) return Surface.Asphalt;
+    if (this.inPitLane(s, d)) return Surface.Pit;
+    const left = d > 0;
+    if (ad <= hw + (left ? this.kerbL[i] : this.kerbR[i])) return Surface.Kerb;
+    return (left ? this.runL[i] : this.runR[i]) as Surface;
+  }
+
+  /** signed s relative to the start line in [-L/2, L/2) */
+  rel(s: number) { return loopDelta(s, 0, this.length); }
+
+  inPitRange(s: number, a = this.pit.s0, b = this.pit.s3) {
+    const L = this.length;
+    return mod(s - a, L) <= mod(b - a, L);
+  }
+  /** |d| of the pit path centre at s (merging in and out of the road edge). */
+  pitPathD(s: number): number {
+    const p = this.pit, L = this.length, hw = this.def.halfWidth;
+    const edge = hw - 1.6;
+    const into = mod(s - p.s0, L), len0 = mod(p.s1 - p.s0, L);
+    const total = mod(p.s3 - p.s0, L), out = total - into, len1 = mod(p.s3 - p.s2, L);
+    if (into <= len0) return lerp(edge, p.laneD, smoothstep(0, 1, into / len0));
+    if (out <= len1) return lerp(edge, p.laneD, smoothstep(0, 1, out / len1));
+    return p.laneD;
+  }
+  inPitLane(s: number, d: number): boolean {
+    if (!this.inPitRange(s)) return false;
+    const a = d * this.pit.side;
+    if (a <= this.hw[this.idx(s)]) return false;
+    if (this.inPitRange(s, this.pit.s1, this.pit.s2)) return a > this.pit.wallD && a < this.pit.garageD;
+    const c = this.pitPathD(s);
+    return a > c - 3 && a < c + 3.4;
+  }
+  pitWallAt(s: number) { return this.inPitRange(s, this.pit.wall0, this.pit.wall1); }
+
+  /** Allowed lateral corridor for a car centre at (s,d): [min,max] of d. Handles the pit wall. */
+  corridor(s: number, d: number, out: [number, number] = [0, 0]): [number, number] {
+    const i = this.idx(s);
+    out[0] = -this.wallR[i]; out[1] = this.wallL[i];
+    if (this.pitWallAt(s)) {
+      const p = this.pit, inPit = d * p.side > p.wallD;
+      if (p.side > 0) { if (inPit) { out[0] = p.wallD + 0.3; } else out[1] = p.wallD - 0.3; }
+      else { if (inPit) { out[1] = -p.wallD - 0.3; } else out[0] = -p.wallD + 0.3; }
+    }
+    return out;
+  }
+
+  nextCorner(s: number): Corner | null {
+    let best: Corner | null = null, bd = 1e9;
+    for (const c of this.corners) {
+      const d = mod(c.apex - s, this.length);
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
+  }
+
+  /**
+   * Speed profile for any lateral path. grip scales tyre friction, power scales the engine.
+   * Writes into v (and k if given) and returns the lap time.
+   */
+  speedProfile(path: Float32Array, grip: number, v: Float32Array, kOut?: Float32Array, power = 1, downforce = 1): number {
+    const n = this.n, k = kOut ?? new Float32Array(n);
+    const step = new Float32Array(n);
+    pathCurvature(this, path, k, step);
+    const m = CAR.mass, mu = CAR.mu * grip * 0.97, kd = CAR.kDown * downforce;
+    const vTop = Math.cbrt((CAR.power * power) / CAR.kDrag);
+    for (let i = 0; i < n; i++) {
+      const ak = Math.abs(k[i]);
+      // m v² k = mu (m g cosb + kd v²) + m g sinb
+      const bank = this.bank[i] * Math.sign(k[i] || 1);
+      const num = mu * G + G * Math.sin(bank), den = ak - (mu * kd) / m;
+      const vv = den <= 1e-5 ? vTop * vTop : num / den;
+      v[i] = Math.min(vTop, Math.sqrt(Math.max(vv, 25)));
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let q = n - 1; q >= 0; q--) {
+        const i = q, j = (q + 1) % n;
+        const vj = v[j], cap = mu * (G + (kd * vj * vj) / m);
+        const lat = vj * vj * Math.abs(k[j]);
+        const lon = Math.sqrt(Math.max(0, cap * cap - lat * lat)) * 0.92;
+        const dec = Math.min(lon, CAR.maxBrakeDecel) + (CAR.kDrag * vj * vj) / m + G * this.slope[j];
+        v[i] = Math.min(v[i], Math.sqrt(vj * vj + 2 * Math.max(dec, 2) * step[i]));
+      }
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, vi = v[i];
+        const cap = mu * (G + (kd * vi * vi) / m), lat = vi * vi * Math.abs(k[i]);
+        const lon = Math.sqrt(Math.max(0, cap * cap - lat * lat)) * 0.62;
+        const acc = Math.min((CAR.power * power) / (m * Math.max(vi, 12)), lon) - (CAR.kDrag * vi * vi) / m - G * this.slope[i];
+        v[j] = Math.min(v[j], Math.sqrt(Math.max(vi * vi + 2 * acc * step[i], 16)));
+      }
+    }
+    let t = 0;
+    for (let i = 0; i < n; i++) t += (2 * step[i]) / (v[i] + v[(i + 1) % n]);
+    return t;
+  }
+
+  /** World height of the ground anywhere (road surface near the track, hills beyond). */
+  groundHeight(x: number, z: number): number {
+    const t = this.terrain;
+    const fx = clamp((x - t.x0) / t.cell, 0, t.w - 1.001), fz = clamp((z - t.z0) / t.cell, 0, t.h - 1.001);
+    const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, w = fz - iz, H = t.height, W = t.w;
+    const a = H[iz * W + ix], b = H[iz * W + ix + 1], c = H[(iz + 1) * W + ix], d = H[(iz + 1) * W + ix + 1];
+    return lerp(lerp(a, b, u), lerp(c, d, u), w);
+  }
+
+  // ---------------------------------------------------------------- internals
+
+  private solveCorners() {
+    const n = this.n, ds = this.ds, k = this.kappa;
+    const thr = 1 / 420;
+    // rotate so we begin on a straight
+    let start = 0;
+    while (Math.abs(k[start]) > thr && start < n) start++;
+    let i = 0;
+    const found: Corner[] = [];
+    while (i < n) {
+      const a = (start + i) % n;
+      if (Math.abs(k[a]) > thr) {
+        const dir = Math.sign(k[a]) as 1 | -1;
+        let j = i, peak = 0, apex = i, turn = 0;
+        while (j < n && Math.abs(k[(start + j) % n]) > thr && Math.sign(k[(start + j) % n]) === dir) {
+          const kk = Math.abs(k[(start + j) % n]);
+          turn += kk * ds;
+          if (kk > peak) { peak = kk; apex = j; }
+          j++;
+        }
+        if (turn > 0.2) {
+          found.push({
+            index: 0, number: 0, name: '', dir, radius: 1 / peak, speed: 0,
+            s0: ((start + i) % n) * ds, apex: ((start + apex) % n) * ds, s1: ((start + j) % n) * ds,
+          });
+        }
+        i = j;
+      } else i++;
+    }
+    found.sort((a, b) => a.s0 - b.s0);
+    found.forEach((c, q) => {
+      c.index = q; c.number = q + 1; c.name = this.def.cornerNames[q] ?? `T${q + 1}`;
+      this.corners.push(c);
+    });
+  }
+
+  private layoutSides() {
+    const { n, ds, def, length: L } = this;
+    const street = def.street;
+    // base verge
+    const baseWall = street ? def.halfWidth + 2.4 : def.halfWidth + 13;
+    this.wallL.fill(baseWall); this.wallR.fill(baseWall);
+    const verge = street ? Surface.Runoff : Surface.Grass;
+    this.runL.fill(verge); this.runR.fill(verge);
+
+    for (const c of this.corners) {
+      const len = loopDelta(c.s1, c.s0, L) || 1;
+      const tight = c.radius < 130;
+      const inside = c.dir > 0 ? { k: this.kerbL } : { k: this.kerbR };
+      const outside = c.dir > 0 ? { k: this.kerbR, w: this.wallR, r: this.runR } : { k: this.kerbL, w: this.wallL, r: this.runL };
+      // inside kerb around the apex, exit kerb outside after it, entry kerb outside before it
+      this.paint(inside.k, c.apex - Math.min(26, len * 0.42), c.apex + Math.min(26, len * 0.42), street ? 0.9 : 1.5);
+      this.paint(outside.k, c.s1 - Math.min(30, len * 0.35), c.s1 + (tight ? 42 : 60), street ? 0.9 : 1.7);
+      this.paint(outside.k, c.s0 - 34, c.s0 + 8, street ? 0.7 : 1.2);
+      // run-off on the outside, sized by how hard it is to stop
+      if (!street) {
+        const big = c.radius < 70 ? 34 : c.radius < 130 ? 26 : 20;
+        const from = c.s0 - 55, to = c.s1 + 45;
+        const cnt = Math.round((to - from) / ds);
+        for (let q = 0; q <= cnt; q++) {
+          const i = this.idx(from + q * ds), e = Math.min(1, q / 26, (cnt - q) / 22);
+          outside.w[i] = Math.max(outside.w[i], lerp(baseWall, def.halfWidth + big, smoothstep(0, 1, e)));
+          if (e > 0.25) outside.r[i] = c.radius < 95 && def.theme !== 'desert' ? Surface.Gravel : Surface.Runoff;
+        }
+      } else if (c.radius < 45) {
+        const from = c.s0 - 30, to = c.s0 + len * 0.55, cnt = Math.round((to - from) / ds);
+        for (let q = 0; q <= cnt; q++) {
+          const i = this.idx(from + q * ds), e = Math.min(1, q / 14, (cnt - q) / 10);
+          outside.w[i] = Math.max(outside.w[i], lerp(baseWall, def.halfWidth + 9, smoothstep(0, 1, e)));
+        }
+      }
+    }
+    // pit side: road-side surface is painted asphalt, outer wall is the garage line
+    const p = this.pit, wall = p.side > 0 ? this.wallL : this.wallR, run = p.side > 0 ? this.runL : this.runR, kerb = p.side > 0 ? this.kerbL : this.kerbR;
+    for (let i = 0; i < n; i++) {
+      const s = i * ds;
+      if (this.inPitRange(s, p.s0 - 20, p.s3 + 20)) {
+        run[i] = Surface.Runoff;
+        kerb[i] = 0;
+        const c = this.inPitRange(s) ? this.pitPathD(s) : def.halfWidth;
+        wall[i] = Math.max(baseWall * (street ? 1 : 0.8), c + (this.inPitRange(s, p.s1, p.s2) ? p.garageD - p.laneD : 4.2));
+      }
+    }
+    // never let a barrier cross another piece of track or fold over the inside of a hairpin
+    for (const [arr, side] of [[this.wallL, 1], [this.wallR, -1]] as const) {
+      for (let i = 0; i < n; i++) {
+        let free = 1e9;
+        const nx = this.lx[i] * side, nz = this.lz[i] * side;
+        for (let j = 0; j < n; j += 2) {
+          if (Math.abs(loopDelta(j * ds, i * ds, L)) < 70) continue;
+          const rx = this.x[j] - this.x[i], rz = this.z[j] - this.z[i];
+          const lat = rx * nx + rz * nz;
+          if (lat <= 0 || lat > 130) continue;
+          const lon = Math.abs(rx * this.tx[i] + rz * this.tz[i]);
+          if (lon > 14) continue;
+          free = Math.min(free, lat / 2 - 1.2);
+        }
+        const k = this.kappa[i] * side;
+        if (k > 1e-4) free = Math.min(free, 0.82 / k);
+        arr[i] = Math.max(def.halfWidth + 1.4, Math.min(arr[i], free));
+      }
+      // rate-limit so barriers never jump sideways (keep the minimum)
+      const maxStep = 0.5 * ds;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let q = 0; q < n * 2; q++) { const i = q % n, j = (i + 1) % n; if (arr[j] > arr[i] + maxStep) arr[j] = arr[i] + maxStep; }
+        for (let q = n * 2; q > 0; q--) { const i = q % n, j = (i + n - 1) % n; if (arr[j] > arr[i] + maxStep) arr[j] = arr[i] + maxStep; }
+      }
+      gaussLoop(arr as Float32Array, 3);
+    }
+    gaussLoop(this.kerbL, 2); gaussLoop(this.kerbR, 2);
+  }
+
+  private paint(arr: Float32Array, a: number, b: number, v: number) {
+    for (let s = a; s <= b; s += this.ds) { const i = this.idx(s); arr[i] = Math.max(arr[i], v); }
+  }
+
+  private layoutDrs() {
+    // longest stretches where the reference line is gaining speed
+    const { n, ds, vRef, length: L } = this;
+    const runs: { a: number; len: number }[] = [];
+    let start = this.idx(this.brakeZones[0]?.s ?? 0);
+    let cur = 0, a = 0;
+    for (let q = 0; q <= n; q++) {
+      const i = (start + q) % n;
+      const straight = Math.abs(this.lineK[i]) < 1 / 500 && vRef[(i + 1) % n] >= vRef[i] - 0.02;
+      if (straight && q < n) { if (!cur) a = i; cur++; } else { if (cur * ds > 260) runs.push({ a, len: cur * ds }); cur = 0; }
+    }
+    runs.sort((p, q) => q.len - p.len);
+    for (const r of runs.slice(0, 2)) {
+      const s0 = mod(r.a * ds + 60, L);
+      this.drs.push({ detect: mod(s0 - 150, L), s0, s1: mod(r.a * ds + r.len, L) });
+    }
+    this.drs.sort((p, q) => p.s0 - q.s0);
+  }
+
+  private buildTerrain() {
+    const cell = 12, pad = 460, b = this.bounds, def = this.def;
+    const x0 = b.minX - pad, z0 = b.minZ - pad;
+    const w = Math.ceil((b.maxX - b.minX + 2 * pad) / cell) + 1, h = Math.ceil((b.maxZ - b.minZ + 2 * pad) / cell) + 1;
+    const height = new Float32Array(w * h), step = 5;
+    const sea = def.terrain.seaAngle !== undefined;
+    for (let iz = 0; iz < h; iz++) for (let ix = 0; ix < w; ix++) {
+      const x = x0 + ix * cell, z = z0 + iz * cell;
+      let sw = 0, sy = 0, best = 1e18, bi = 0;
+      for (let i = 0; i < this.n; i += step) {
+        const q = sq(this.x[i] - x) + sq(this.z[i] - z);
+        if (q < best) { best = q; bi = i; }
+        const wt = 1 / (q * q + 40);
+        sw += wt; sy += wt * this.y[i];
+      }
+      const dist = Math.sqrt(best);
+      let y = sy / sw;
+      const lat = (x - this.x[bi]) * this.lx[bi] + (z - this.z[bi]) * this.lz[bi];
+      const wall = lat > 0 ? this.wallL[bi] : this.wallR[bi];
+      const out = Math.max(0, dist - wall - 4);
+      const ramp = smoothstep(0, 170, out);
+      y += (fbm2(x / def.terrain.scale, z / def.terrain.scale, 4, 7) * 0.9 + 0.35) * def.terrain.amp * 2 * ramp;
+      if (sea) {
+        // the sea lies toward +z beyond the southern edge of the lap
+        const over = z - (b.maxZ + (def.terrain.seaDist ?? 60));
+        const k = smoothstep(-20, 70, over);
+        y = lerp(y, -6, k);
+      }
+      // keep the terrain skin just below the drivable corridor so it never pokes through
+      height[iz * w + ix] = y - (out <= 0 ? 0.35 + (cell * 1.2) * Math.abs(this.slope[bi]) * 0.5 : lerp(0.35, 0, smoothstep(0, 20, out)));
+    }
+    return { x0, z0, cell, w, h, height };
+  }
+}
+
+export function blankSample(): TrackSample {
+  return { i: 0, s: 0, d: 0, x: 0, y: 0, z: 0, tx: 0, tz: 1, lx: 1, lz: 0, slope: 0, kappa: 0, bank: 0 };
+}
+const sq = (v: number) => v * v;
+
+function periodicInterp(keys: [number, number][], t: number) {
+  const n = keys.length;
+  for (let i = 0; i < n; i++) {
+    const a = keys[i], b = keys[(i + 1) % n];
+    const t0 = a[0], t1 = i === n - 1 ? b[0] + 1 : b[0];
+    const tt = t < keys[0][0] ? t + 1 : t;
+    if (tt >= t0 && tt <= t1) { const u = (tt - t0) / (t1 - t0 || 1); return lerp(a[1], b[1], u * u * (3 - 2 * u)); }
+  }
+  return keys[0][1];
+}
+
+/** In-place gaussian smoothing on a loop; sigma in samples. */
+export function gaussLoop(a: Float32Array, sigma: number) {
+  const n = a.length, r = Math.ceil(sigma * 3), w: number[] = [];
+  let sum = 0;
+  for (let k = -r; k <= r; k++) { const v = Math.exp(-(k * k) / (2 * sigma * sigma)); w.push(v); sum += v; }
+  const src = a.slice();
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    for (let k = -r; k <= r; k++) v += w[k + r] * src[(((i + k) % n) + n) % n];
+    a[i] = v / sum;
+  }
+}
+
+function buildCentreLine(def: CircuitDef) {
+  const V = def.mirror ? def.verts.map(([x, z, r]) => [-x, z, r] as [number, number, number]) : def.verts, m = V.length;
+  type P = [number, number];
+  const pts: P[] = [];
+  let startMark = 0;
+  const cut: { a: P; b: P; c: P; r: number; a0: number; da: number }[] = [];
+  const tl: number[] = [];
+  for (let i = 0; i < m; i++) {
+    const p = V[(i + m - 1) % m], q = V[i], r = V[(i + 1) % m];
+    let ux = q[0] - p[0], uz = q[1] - p[1], wx = r[0] - q[0], wz = r[1] - q[1];
+    const lu = Math.hypot(ux, uz), lw = Math.hypot(wx, wz);
+    ux /= lu; uz /= lu; wx /= lw; wz /= lw;
+    const cross = ux * wz - uz * wx, dot = clamp(ux * wx + uz * wz, -1, 1), th = Math.acos(dot), R = q[2];
+    const t = R > 0 ? R * Math.tan(th / 2) : 0;
+    tl.push(t);
+    const a: P = [q[0] - ux * t, q[1] - uz * t], b: P = [q[0] + wx * t, q[1] + wz * t];
+    const sgn = Math.sign(cross) || 1;
+    const c: P = [a[0] - uz * R * sgn, a[1] + ux * R * sgn];
+    cut.push({ a, b, c, r: R, a0: Math.atan2(a[1] - c[1], a[0] - c[0]), da: th * sgn });
+  }
+  for (let i = 0; i < m; i++) {
+    const q = V[i], r = V[(i + 1) % m], len = Math.hypot(r[0] - q[0], r[1] - q[1]);
+    if (tl[i] + tl[(i + 1) % m] > len + 0.5)
+      throw new Error(`${def.id}: corner radii too large on edge ${i} (${(tl[i] + tl[(i + 1) % m]).toFixed(0)} > ${len.toFixed(0)})`);
+  }
+  for (let i = 0; i < m; i++) {
+    const c = cut[i];
+    if (c.r > 0) {
+      const cnt = Math.max(2, Math.ceil(Math.abs(c.da) * c.r));
+      for (let k = 0; k <= cnt; k++) { const an = c.a0 + (c.da * k) / cnt; pts.push([c.c[0] + Math.cos(an) * c.r, c.c[1] + Math.sin(an) * c.r]); }
+    } else pts.push([V[i][0], V[i][1]]);
+    const from = c.b, to = cut[(i + 1) % m].a, len = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    if (i === def.startEdge) startMark = pts.length;
+    const cnt = Math.max(1, Math.round(len));
+    for (let k = 1; k < cnt; k++) {
+      if (i === def.startEdge && k === Math.round(cnt * def.startFrac)) startMark = pts.length;
+      pts.push([lerp(from[0], to[0], k / cnt), lerp(from[1], to[1], k / cnt)]);
+    }
+  }
+  const rot = pts.slice(startMark).concat(pts.slice(0, startMark));
+  const resample = (src: P[], step: number) => {
+    const N = src.length, cum = [0];
+    for (let i = 0; i < N; i++) cum.push(cum[i] + Math.hypot(src[(i + 1) % N][0] - src[i][0], src[(i + 1) % N][1] - src[i][1]));
+    const L = cum[N], n = Math.round(L / step), X = new Float32Array(n), Z = new Float32Array(n);
+    let j = 0;
+    for (let i = 0; i < n; i++) {
+      const s = (i / n) * L;
+      while (cum[j + 1] < s) j++;
+      const u = (s - cum[j]) / (cum[j + 1] - cum[j] || 1), a = src[j % N], b = src[(j + 1) % N];
+      X[i] = lerp(a[0], b[0], u); Z[i] = lerp(a[1], b[1], u);
+    }
+    return { x: X, z: Z, n, length: L };
+  };
+  const r1 = resample(rot, 1);
+  gaussLoop(r1.x, def.smooth ?? 9); gaussLoop(r1.z, def.smooth ?? 9);
+  const pts2: P[] = [];
+  for (let i = 0; i < r1.n; i++) pts2.push([r1.x[i], r1.z[i]]);
+  return resample(pts2, DS);
+}
+
+/** curvature (left +) and arc step of the lateral path */
+export function pathCurvature(t: Track, path: Float32Array, k: Float32Array, step: Float32Array) {
+  const n = t.n;
+  const px = new Float32Array(n), pz = new Float32Array(n);
+  for (let i = 0; i < n; i++) { px[i] = t.x[i] + t.lx[i] * path[i]; pz[i] = t.z[i] + t.lz[i] * path[i]; }
+  for (let i = 0; i < n; i++) {
+    const a = (i + n - 2) % n, b = (i + 2) % n, j = (i + 1) % n;
+    k[i] = -menger(px[a], pz[a], px[i], pz[i], px[b], pz[b]);
+    step[i] = Math.hypot(px[j] - px[i], pz[j] - pz[i]);
+  }
+  gaussLoop(k, 2);
+}
+function menger(ax: number, az: number, bx: number, bz: number, cx: number, cz: number) {
+  const cr = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+  const p = Math.hypot(bx - ax, bz - az) * Math.hypot(cx - bx, cz - bz) * Math.hypot(cx - ax, cz - az);
+  return p < 1e-9 ? 0 : (2 * cr) / p;
+}
+
+/** Remi Coulom's K1999 path optimiser. */
+function solveRacingLine(t: Track) {
+  const n = t.n, off = t.line;
+  const X = new Float64Array(n), Z = new Float64Array(n);
+  const lim = new Float32Array(n), limR = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    lim[i] = t.hw[i] - 1.15 + Math.min(0.55, t.kerbL[i] * 0.45);
+    limR[i] = t.hw[i] - 1.15 + Math.min(0.55, t.kerbR[i] * 0.45);
+  }
+  const upd = (i: number) => { X[i] = t.x[i] + t.lx[i] * off[i]; Z[i] = t.z[i] + t.lz[i] * off[i]; };
+  for (let i = 0; i < n; i++) upd(i);
+  const rinv = (a: number, i: number, b: number) => -menger(X[a], Z[a], X[i], Z[i], X[b], Z[b]);
+  const adjust = (prev: number, i: number, next: number, target: number, security: number) => {
+    const old = off[i];
+    // put the point on the chord first
+    const x1 = X[prev], z1 = Z[prev], x2 = X[next], z2 = Z[next];
+    const dx = x2 - x1, dz = z2 - z1;
+    const den = t.lx[i] * dz - t.lz[i] * dx;
+    if (Math.abs(den) < 1e-6) return;
+    let d0 = ((x1 - t.x[i]) * dz - (z1 - t.z[i]) * dx) / den;
+    d0 = clamp(d0, -40, 40);
+    off[i] = d0; upd(i);
+    const r0 = rinv(prev, i, next);
+    off[i] = d0 + 0.02; upd(i);
+    const dr = (rinv(prev, i, next) - r0) / 0.02;
+    if (Math.abs(dr) > 1e-9) {
+      let nd = d0 + (target - r0) / dr;
+      const hiL = lim[i] - security, loR = -(limR[i] - security);
+      nd = clamp(nd, Math.min(loR, hiL), Math.max(loR, hiL));
+      off[i] = nd; upd(i);
+    } else { off[i] = old; upd(i); }
+  };
+  let step = 128;
+  while (step >= 1) {
+    const iters = Math.round(60 * Math.sqrt(step));
+    for (let q = 0; q < iters; q++) {
+      let prev = (Math.floor((n - step) / step) * step) % n, prevprev = (prev - step + n) % n;
+      let next = step, nextnext = step * 2;
+      for (let i = 0; i <= n - step; i += step) {
+        const r0 = rinv(prevprev, prev, i), r1 = rinv(i, next % n, nextnext % n);
+        const lp = Math.hypot(X[i] - X[prev], Z[i] - Z[prev]), ln = Math.hypot(X[i] - X[next % n], Z[i] - Z[next % n]);
+        const target = (ln * r0 + lp * r1) / (ln + lp);
+        adjust(prev, i, next % n, target, (lp * ln) / (8 * 100) > 1 ? 0.4 : 0);
+        prevprev = prev; prev = i; next = nextnext; nextnext = next + step;
+        if (nextnext > n - step) nextnext = 0;
+        if (next > n - step) next = 0;
+      }
+    }
+    if (step > 1) {
+      // interpolate intermediate points with linearly varying curvature
+      const half = step;
+      for (let i = 0; i < n; i += half) {
+        const a = i, b = i + half >= n ? 0 : i + half, pr = (a - half + n) % n, nx = (b + half) % n;
+        const r0 = rinv(pr, a, b), r1 = rinv(a, b, nx);
+        const end = b === 0 ? n : b;
+        for (let k = a + 1; k < end; k++) { const u = (k - a) / (end - a); adjust(a, k, b, lerp(r0, r1, u), 0); }
+      }
+    }
+    step = step >> 1;
+  }
+  gaussLoop(off, 4);
+  for (let i = 0; i < n; i++) off[i] = clamp(off[i], -limR[i], lim[i]);
+}

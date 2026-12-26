@@ -1,0 +1,607 @@
+import { Emitter } from '../core/events';
+import { Rng, clamp, clamp01, damp, lerp, loopDelta, mod, smoothstep } from '../core/math';
+import type { CarState, Compound, Controls, LapInfo, RaceConfig, RaceEvents, RacePhase, SessionLike, Standing } from '../core/types';
+import { TEAMS, teamById } from '../data/teams';
+import { Surface, blankSample, type Track } from '../track/track';
+import { createAiDriver, type AiDriver } from './ai/driver';
+import { solveCarContacts } from './collision';
+import { pedalToward, steerToward } from './follow';
+import { AI_ASSISTS, Vehicle, makeCarState, type StepEnv } from './vehicle';
+import { Weather } from './weather';
+
+const MARK = 40; // metres between gap-timing marks
+
+/** One race (or time trial) from grid to flag. Pure simulation: no rendering, no DOM, runs headless. */
+export class RaceSession implements SessionLike {
+  readonly events = new Emitter<RaceEvents>();
+  readonly track: Track;
+  readonly config: RaceConfig;
+  readonly vehicles: Vehicle[] = [];
+  readonly cars: CarState[] = [];
+  readonly drivers: (AiDriver | null)[] = [];
+  readonly weather: Weather;
+  readonly standings: Standing[] = [];
+  readonly laps: LapInfo[] = [];
+  phase: RacePhase = 'intro';
+  /** race clock: negative before lights-out */
+  time = 0;
+  phaseT = 0;
+  lightsLit = 0;
+  leaderLap = 0;
+  finishedCount = 0;
+  over = false;
+  fastest = { car: -1, time: 0 };
+  sectorBest: [number, number, number] = [0, 0, 0];
+  readonly rng: Rng;
+  readonly env: StepEnv;
+
+  private lightHold = 1;
+  private react: number[] = [];
+  private launchGrip: number[] = [];
+  private heldEarly: number[] = [];
+  private launchDone: boolean[] = [];
+  private marks: Float32Array[] = [];
+  private lapStart: number[] = [];
+  private secStart: number[] = [];
+  private refLap: (Float32Array | null)[] = [];
+  private curLap: Float32Array[] = [];
+  private offT: number[] = [];
+  private offCount: number[] = [];
+  private order: number[] = [];
+  private drsArm: boolean[] = [];
+  private stuckT: number[] = [];
+  private spinT: number[] = [];
+  private yellowT = 0;
+  private yellowOn = false;
+  private smp = blankSample();
+  private endT = 0;
+
+  constructor(track: Track, config: RaceConfig) {
+    this.track = track; this.config = config;
+    this.rng = new Rng(config.seed);
+    const est = Math.max(60, config.laps * track.refLap * 1.07);
+    this.weather = new Weather(config.weather, track.def.rainChance, est, config.seed);
+    this.weather.onEvent = (e) => this.events.emit('weather', e);
+    this.env = {
+      track, wet: this.weather.wet, wetLine: this.weather.wetLine, tyreWear: config.tyreWear, damage: config.damage,
+      onWall: (v, force) => { const c = v.st; this.events.emit('wall', { car: c.id, force, x: c.x, y: c.y + 0.4, z: c.z }); },
+      onLockup: (v) => this.events.emit('lockup', { car: v.st.id }),
+    };
+    this.buildField();
+    this.placeGrid();
+    this.updateStandings(0);
+  }
+
+  // ───────────────────────── set-up
+  private buildField() {
+    const cfg = this.config, entries: { team: number; seat: number; player: number }[] = [];
+    TEAMS.forEach((_, ti) => { for (let s = 0; s < 2; s++) entries.push({ team: ti, seat: s, player: -1 }); });
+    cfg.players.forEach((p, slot) => {
+      const ti = Math.max(0, TEAMS.findIndex((t) => t.id === p.teamId));
+      let e = entries.find((q) => q.team === ti && q.seat === p.seat && q.player < 0) ?? entries.find((q) => q.team === ti && q.player < 0) ?? entries.find((q) => q.player < 0)!;
+      e.player = slot;
+    });
+    // qualifying order: pace with a little luck
+    const score = (e: (typeof entries)[0]) => {
+      const t = TEAMS[e.team], d = t.drivers[e.seat];
+      return d.traits.pace * 1.0 + (t.power + t.aero - 2) * 6 + this.rng.gauss() * 0.045;
+    };
+    const ai = entries.filter((e) => e.player < 0).map((e) => ({ e, q: score(e) })).sort((a, b) => b.q - a.q).map((x) => x.e);
+    const humans = entries.filter((e) => e.player >= 0).sort((a, b) => a.player - b.player);
+    const count = clamp(cfg.cars, Math.max(1, humans.length), 20);
+    // when the grid is small keep a spread of quick and slow AI cars
+    let grid = ai.slice(0, 20);
+    while (grid.length > count - humans.length) grid.splice(this.rng.int(0, grid.length - 1), 1);
+    let slot = cfg.grid > 0 ? cfg.grid - 1 : this.rng.int(Math.floor(count * 0.45), Math.floor(count * 0.7));
+    for (const h of humans) { grid.splice(clamp(slot, 0, grid.length), 0, h); slot = Math.min(slot + 1, grid.length); }
+
+    grid.forEach((e, i) => {
+      const team = teamById(TEAMS[e.team].id);
+      let driver = team.drivers[e.seat];
+      const p = e.player >= 0 ? cfg.players[e.player] : null;
+      if (p) driver = { ...driver, id: `player${e.player}`, code: p.code.toUpperCase().slice(0, 3), first: '', last: p.name, nameKo: p.name, tag: '', bio: '' };
+      const st = makeCarState(i, driver, team, e.player, p ? p.compound : 'M');
+      const v = new Vehicle(st, p ? { ...p.assists } : { ...AI_ASSISTS });
+      v.perf.power = team.power; v.perf.aero = team.aero;
+      if (cfg.mode === 'duel' || cfg.mode === 'timetrial') { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
+      this.vehicles.push(v); this.cars.push(st);
+      this.laps.push({ cur: 0, last: 0, best: 0, sectors: [0, 0, 0], lastSectors: [0, 0, 0], bestSectors: [0, 0, 0], sector: 0, valid: true, delta: NaN });
+      this.standings.push({ car: i, pos: i + 1, gapLeader: 0, gapAhead: 0, lapsDown: 0, startPos: i + 1, bestLap: 0, penalty: 0, finishTime: 0, delta: 0 });
+      const marks = Math.ceil(((cfg.laps + 2) * this.track.length) / MARK) + 8;
+      this.marks.push(new Float32Array(cfg.mode === 'timetrial' ? 8 : marks));
+      this.lapStart.push(0); this.secStart.push(0); this.refLap.push(null); this.curLap.push(new Float32Array(Math.ceil(this.track.length / 20) + 2));
+      this.offT.push(0); this.offCount.push(0); this.order.push(i); this.drsArm.push(false); this.stuckT.push(0); this.spinT.push(0);
+      this.react.push(0.3); this.launchGrip.push(1); this.heldEarly.push(0); this.launchDone.push(false);
+    });
+    this.vehicles.forEach((v) => {
+      // sensible AI starting rubber
+      if (v.st.player < 0) {
+        const w = this.weather.wetLine, r = this.rng.next();
+        v.st.compound = w > 0.68 ? 'W' : w > 0.14 ? 'I' : r < 0.42 ? 'S' : r < 0.86 ? 'M' : 'H';
+      }
+      v.st.pit.history.push({ lap: 0, compound: v.st.compound });
+      this.drivers.push(v.st.player >= 0 ? null : createAiDriver(this, v));
+    });
+  }
+
+  /** grid slot geometry, also used by the scenery to paint boxes */
+  static gridSlot(track: Track, i: number) {
+    return { s: mod(-(9 + 8 * i), track.length), d: i % 2 === 0 ? 3.1 : -3.1 };
+  }
+  private placeGrid() {
+    this.vehicles.forEach((v, i) => {
+      const g = RaceSession.gridSlot(this.track, i);
+      if (this.config.mode === 'timetrial') {
+        // flying start from the last corner
+        v.place(this.track, this.track.length - 330, this.track.line[this.track.idx(this.track.length - 330)], 62);
+      } else v.place(this.track, g.s, g.d, 0);
+      v.st.dist = loopDelta(v.st.s, 0, this.track.length); v.st.lap = -1;
+      v.hold = this.config.mode !== 'timetrial';
+    });
+  }
+
+  /** leave the intro and start the procedure */
+  beginStart() {
+    if (this.phase !== 'intro') return;
+    if (this.config.mode === 'timetrial') { this.setPhase('race'); this.time = 0; return; }
+    this.setPhase('grid');
+  }
+  private setPhase(p: RacePhase) { this.phase = p; this.phaseT = 0; this.events.emit('phase', { phase: p }); }
+
+  // ───────────────────────── input
+  /** copy human controls into the car; ignored while the pit autopilot or cool-down is driving */
+  setControls(slot: number, c: Controls) {
+    const v = this.vehicles.find((q) => q.st.player === slot);
+    if (!v) return;
+    if (this.autopiloted(v)) { v.ctl.boost = false; return; }
+    v.ctl.steer = c.steer; v.ctl.throttle = c.throttle; v.ctl.brake = c.brake; v.ctl.boost = c.boost; v.ctl.drs = c.drs;
+    if (c.shift) v.ctl.shift = c.shift;
+  }
+  playerCar(slot: number): Vehicle | undefined { return this.vehicles.find((q) => q.st.player === slot); }
+  autopiloted(v: Vehicle) {
+    const p = v.st.pit.phase;
+    return v.st.finished || (p !== 'none' && p !== 'requested');
+  }
+  /** toggle / change a pit request */
+  requestPit(id: number, on: boolean, compound?: Compound) {
+    const p = this.cars[id].pit;
+    if (compound) p.next = compound;
+    if (p.phase !== 'none' && p.phase !== 'requested') return;
+    const was = p.phase === 'requested';
+    p.phase = on ? 'requested' : 'none';
+    if (was !== on || compound) this.events.emit('pitRequest', { car: id, on, compound: p.next });
+  }
+  /** put a stranded car back on the road, facing the right way */
+  resetCar(id: number) {
+    const v = this.vehicles[id], c = v.st;
+    if (this.phase !== 'race' || c.finished || this.autopiloted(v)) return;
+    const keep = c.dist, lap = c.lap;
+    const d = clamp(this.track.line[c.ti], -5, 5);
+    v.place(this.track, c.s, d, 12);
+    c.dist = keep; c.lap = lap; v.ghost = 2.5; c.hit = 0;
+    this.laps[id].valid = false;
+  }
+
+  // ───────────────────────── stepping
+  /** Advance by a frame; splits into even sub-steps no longer than 1/110 s. */
+  update(frameDt: number) {
+    const dtF = Math.min(frameDt, 0.1);
+    const n = Math.max(1, Math.ceil(dtF * 110));
+    for (let i = 0; i < n; i++) this.step(dtF / n);
+  }
+
+  step(dt: number) {
+    this.phaseT += dt;
+    if (this.phase === 'intro') { this.idle(dt); return; }
+    if (this.phase === 'grid') {
+      this.idle(dt);
+      if (this.phaseT > 2.2) { this.setPhase('lights'); this.lightHold = this.rng.range(0.5, 2.6); }
+      return;
+    }
+    if (this.phase === 'lights') {
+      this.idle(dt);
+      const lit = Math.min(5, Math.floor(this.phaseT / 0.95));
+      while (this.lightsLit < lit) { this.lightsLit++; this.events.emit('light', { n: this.lightsLit }); }
+      this.vehicles.forEach((v, i) => { if (v.st.player >= 0) this.heldEarly[i] = v.ctl.throttle > 0.4 ? this.heldEarly[i] + dt : 0; });
+      if (this.lightsLit === 5 && this.phaseT > 4.75 + this.lightHold) this.lightsOut();
+      return;
+    }
+    this.time += dt;
+    this.weather.update(dt, this.time);
+    this.env.wet = this.weather.wet; this.env.wetLine = this.weather.wetLine;
+    this.airflow();
+    for (let i = 0; i < this.vehicles.length; i++) this.stepCar(i, dt);
+    solveCarContacts(this.vehicles, this.track.length, (k) => {
+      const a = k.a.st, b = k.b.st;
+      if (k.force > 2) { a.hit = Math.max(a.hitT < 0.3 ? a.hit : 0, k.force); a.hitT = 0; b.hit = Math.max(b.hitT < 0.3 ? b.hit : 0, k.force); b.hitT = 0; }
+      if (this.config.damage && k.force > 6) {
+        // whoever ran into the back pays with the nose
+        const behind = loopDelta(a.s, b.s, this.track.length) < 0 ? a : b;
+        behind.wingDamage = clamp01(behind.wingDamage + (k.force - 5) * 0.05);
+      }
+      this.events.emit('collision', { a: a.id, b: b.id, force: k.force, x: k.x, y: a.y + 0.4, z: k.z });
+    });
+    this.updateStandings(dt);
+    this.flags(dt);
+    if (this.phase === 'finished') this.endCheck(dt);
+  }
+
+  private idle(dt: number) {
+    for (const v of this.vehicles) { v.hold = this.config.mode !== 'timetrial'; if (v.st.player < 0) v.ctl.throttle = this.phase === 'lights' && this.lightsLit >= 3 ? 0.75 + 0.25 * Math.sin(this.phaseT * 5 + v.st.id) : 0.05; if (v.hold) v.step(dt, this.env); }
+  }
+
+  private lightsOut() {
+    this.lightsLit = 0; this.time = 0;
+    this.events.emit('lightsOut', {});
+    this.setPhase('race');
+    this.vehicles.forEach((v, i) => {
+      const drv = this.drivers[i];
+      if (drv) { const l = drv.launch(); this.react[i] = l.reaction; this.launchGrip[i] = l.grip; }
+      else this.react[i] = -1;
+    });
+  }
+
+  private launchCar(i: number) {
+    const v = this.vehicles[i], c = v.st;
+    if (this.launchDone[i]) return;
+    if (c.player >= 0) {
+      if (this.react[i] < 0) {
+        if (v.ctl.throttle > 0.3) {
+          const early = this.heldEarly[i] > 0.12, rt = early ? 0 : this.time;
+          const quality = early ? 'early' : rt < 0.24 ? 'perfect' : rt < 0.38 ? 'good' : rt < 0.6 ? 'ok' : 'slow';
+          this.launchGrip[i] = { early: 0.8, perfect: 1.05, good: 1, ok: 0.94, slow: 0.92 }[quality];
+          this.react[i] = this.time + (early ? 0.16 : 0);
+          this.events.emit('launch', { car: i, reaction: rt, quality });
+        } else return;
+      }
+    }
+    if (this.time >= this.react[i]) v.hold = false;
+    if (!v.hold) {
+      const k = smoothstep(1.4, 2.8, this.time - this.react[i]);
+      v.launch = lerp(this.launchGrip[i], 1, k);
+      if (k >= 1) { v.launch = 1; this.launchDone[i] = true; }
+    }
+  }
+
+  private stepCar(i: number, dt: number) {
+    const v = this.vehicles[i], c = v.st, L = this.track.length;
+    if (c.retired) { this.retiredStep(v, dt); return; }
+    if (this.config.mode !== 'timetrial') this.launchCar(i);
+    if (v.ghost > 0) v.ghost -= dt;
+    this.pitLogic(v, dt);
+    if (this.autopiloted(v)) this.autopilot(v, dt);
+    else this.drivers[i]?.update(dt);
+    if (v.assists.autoBrake && c.player >= 0) this.brakeHelp(v);
+    const s0 = c.s;
+    v.step(dt, this.env);
+    let ds = loopDelta(c.s, s0, L);
+    if (Math.abs(ds) > 40) ds = 0;
+    const before = c.dist;
+    c.dist += ds;
+    this.timing(i, before, c.dist, dt);
+    this.limits(i, dt);
+    this.recover(i, dt);
+  }
+
+  /** optional assist: brakes for the reference speed */
+  private brakeHelp(v: Vehicle) {
+    const c = v.st, k = Math.sqrt(v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0));
+    const want = this.track.vRef[this.track.idx(c.s + c.u * 0.12)] * k * 0.93;
+    if (c.u > want) { v.ctl.throttle = 0; v.ctl.brake = Math.max(v.ctl.brake, clamp((c.u - want) * 0.3, 0, 1)); }
+  }
+
+  // ───────────────────────── air
+  private airflow() {
+    const L = this.track.length, n = this.cars.length;
+    const drsOn = this.config.mode === 'timetrial' || (this.leaderLap >= 1 && this.weather.wetLine < 0.12);
+    for (let i = 0; i < n; i++) {
+      const c = this.cars[i];
+      let tow = 0, dirty = 0;
+      if (c.speed > 25 && !c.retired) for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        const o = this.cars[j];
+        if (o.retired || o.speed < 20) continue;
+        const gap = loopDelta(o.s, c.s, L);
+        if (gap < 4 || gap > 75) continue;
+        const lat = Math.abs(o.d - c.d);
+        const w = 1 - smoothstep(1.1, 3.1, lat);
+        if (w <= 0) continue;
+        tow = Math.max(tow, w * (1 - smoothstep(12, 75, gap)));
+        dirty = Math.max(dirty, w * (1 - smoothstep(8, 34, gap)));
+      }
+      c.tow = damp(c.tow, tow, 5, 1 / 120); c.dirty = damp(c.dirty, dirty, 5, 1 / 120);
+      let allowed = false;
+      if (drsOn) for (const z of this.track.drs) {
+        const into = mod(c.s - z.detect, L), zoneIn = mod(z.s0 - z.detect, L), zoneOut = mod(z.s1 - z.detect, L);
+        if (into < 25) this.drsArm[i] = this.config.mode === 'timetrial' || (this.gapAheadOf(i) < 1.0);
+        if (into >= zoneIn && into <= zoneOut && this.drsArm[i]) allowed = true;
+      }
+      c.drsAllowed = allowed && c.pit.phase !== 'lane';
+    }
+  }
+  private gapAheadOf(i: number) { const s = this.standings.find((q) => q.car === i); return s && s.pos > 1 && s.lapsDown === 0 ? s.gapAhead : 99; }
+
+  // ───────────────────────── pit lane
+  private pitLogic(v: Vehicle, dt: number) {
+    const c = v.st, p = c.pit, t = this.track, L = t.length, pl = t.pit;
+    if (p.phase === 'none' || c.finished) return;
+    if (p.phase === 'requested') {
+      const to = mod(pl.s0 - c.s, L);
+      const lastLap = c.lap >= this.config.laps - 1 && this.config.mode !== 'timetrial';
+      if (to < 40 && !lastLap && c.speed > 8) { p.phase = 'entry'; v.ghost = 0; this.events.emit('pitEntry', { car: c.id }); }
+      return;
+    }
+    const boxS = pl.boxS[TEAMS.findIndex((q) => q.id === c.team.id)];
+    if (p.phase === 'entry' && t.inPitRange(c.s, pl.s1, pl.s2)) p.phase = 'lane';
+    if (p.phase === 'lane') {
+      const to = loopDelta(boxS, c.s, L);
+      if (to < 0.35 && c.u < 2.4) {
+        p.phase = 'box'; p.t = 0; v.hold = true;
+        const slow = this.rng.chance(0.09) ? this.rng.range(1.2, 3.4) : 0;
+        p.total = this.rng.range(2.0, 2.7) + slow + (c.wingDamage > 0.12 ? 4.2 : 0);
+      }
+    } else if (p.phase === 'box') {
+      v.hold = true; p.t += dt;
+      if (p.t >= p.total) {
+        const wet = this.weather.wetLine;
+        void wet;
+        v.fitTyres(p.next);
+        p.stops++; p.history.push({ lap: Math.max(0, c.lap), compound: p.next });
+        this.events.emit('pitStop', { car: c.id, compound: p.next, time: p.t });
+        p.phase = 'release'; this.drivers[c.id]?.onPitStop?.();
+      }
+    } else if (p.phase === 'release') {
+      // wait for a gap in the fast lane
+      const busy = this.cars.some((o) => o !== c && !o.retired && (o.pit.phase === 'lane' || o.pit.phase === 'exit') && o.speed > 5 && loopDelta(c.s, o.s, L) > -5 && loopDelta(c.s, o.s, L) < 16);
+      if (!busy) { v.hold = false; p.phase = 'exit'; } else v.hold = true;
+    } else if (p.phase === 'exit') {
+      if (loopDelta(c.s, pl.s3, L) > -14 && Math.abs(loopDelta(c.s, pl.s3, L)) < 200) {
+        p.phase = 'none'; v.limiter = Infinity; v.ghost = 1.2;
+        this.events.emit('pitExit', { car: c.id, pos: this.posOf(c.id) });
+      }
+    }
+  }
+  posOf(id: number) { return this.standings.findIndex((q) => q.car === id) + 1; }
+
+  /** drives cars in the pit lane and after the flag */
+  private autopilot(v: Vehicle, dt: number) {
+    const c = v.st, t = this.track, L = t.length, pl = t.pit, p = c.pit;
+    v.ctl.boost = false; v.ctl.drs = false;
+    if (p.phase !== 'none' && p.phase !== 'requested') {
+      const boxS = pl.boxS[TEAMS.findIndex((q) => q.id === c.team.id)];
+      const side = pl.side, lim = pl.speedLimit - 0.4;
+      const toBox = loopDelta(boxS, c.s, L);
+      const boxing = p.phase === 'lane' || p.phase === 'box';
+      const off = (i: number) => {
+        const s = i * t.ds;
+        let d = t.pitPathD(s);
+        const rel = loopDelta(boxS, s, L);
+        if (boxing) d = lerp(d, pl.boxD, 1 - smoothstep(4, 17, rel));
+        else if (p.phase === 'exit' || p.phase === 'release') d = lerp(pl.boxD, d, smoothstep(5, 20, -rel));
+        return d * side;
+      };
+      v.limiter = t.inPitRange(c.s, pl.s1, pl.s2) ? pl.speedLimit : Infinity;
+      let want = 90;
+      if (p.phase === 'entry') { const to = Math.max(0, mod(pl.s1 - c.s, L) - 3); want = Math.min(Math.sqrt(lim * lim + 2 * 26 * to), 66); }
+      else if (boxing) {
+        want = Math.min(lim, Math.sqrt(Math.max(0, 2 * 7.5 * Math.max(0, toBox - 0.2))) + 0.6);
+        // queue behind a car already in the same box or slowing ahead
+        for (const o of this.cars) if (o !== c && !o.retired) {
+          const g = loopDelta(o.s, c.s, L);
+          if (g > 0 && g < 26 && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'exit' || o.pit.phase === 'release') && Math.abs(o.d - c.d) < 1.6) want = Math.min(want, Math.max(0, (g - 7) * 1.6));
+        }
+      } else want = t.inPitRange(c.s, pl.s1, pl.s2) ? lim : 90;
+      v.ctl.steer = steerToward(v, t, off, this.weather.wet, c.u < 25 ? 0.62 : 0.85);
+      const ped = pedalToward(v, want);
+      v.ctl.throttle = clamp(ped, 0, 1) * (p.phase === 'exit' ? 0.9 : 1); v.ctl.brake = clamp(-ped, 0, 1);
+      if (boxing && toBox < 0.35) { v.ctl.brake = 1; v.ctl.throttle = 0; }
+      return;
+    }
+    // cool-down lap: off the line, steady
+    const want = Math.min(t.vRef[t.idx(c.s + c.u * 0.1)] * 0.62, 48);
+    let w = want;
+    for (const o of this.cars) if (o !== c && !o.retired) { const g = loopDelta(o.s, c.s, L); if (g > 0 && g < 22 && Math.abs(o.d - c.d) < 2.2) w = Math.min(w, o.u * 0.95 + (g - 9) * 0.5); }
+    v.ctl.steer = steerToward(v, t, (i) => t.line[i] * 0.55 + (c.id % 2 ? 1.6 : -1.6), this.weather.wet);
+    const ped = pedalToward(v, Math.max(8, w), true);
+    v.ctl.throttle = clamp(ped, 0, 0.7); v.ctl.brake = clamp(-ped, 0, 0.6);
+    void dt;
+  }
+
+  // ───────────────────────── timing
+  private timing(i: number, a: number, b: number, dt: number) {
+    const c = this.cars[i], L = this.track.length, lp = this.laps[i];
+    if (b <= a) { lp.cur = c.lap >= 0 && !c.finished ? this.time - this.lapStart[i] : lp.cur; return; }
+    const f = (x: number) => this.time - dt * ((b - x) / (b - a)); // time at distance x
+    // gap marks
+    if (this.config.mode !== 'timetrial') {
+      const m0 = Math.floor(Math.max(0, a) / MARK), m1 = Math.floor(b / MARK), arr = this.marks[i];
+      if (b > 0) for (let m = a < 0 ? 0 : m0 + 1; m <= m1 && m < arr.length; m++) if (!arr[m]) arr[m] = f(m * MARK);
+    }
+    // delta trace every 20 m
+    if (c.lap >= 0 && !c.finished) {
+      const inLap = b - c.lap * L, k = Math.floor(inLap / 20);
+      if (k >= 0 && k < this.curLap[i].length) {
+        const t = this.time - this.lapStart[i];
+        this.curLap[i][k] = t;
+        const ref = this.refLap[i];
+        lp.delta = ref && ref[k] > 0 ? t - ref[k] : NaN;
+      }
+    }
+    const lapNow = Math.floor(b / L);
+    if (c.lap >= 0) {
+      // sector splits
+      for (let q = 1; q < 3; q++) {
+        const x = c.lap * L + this.track.sectors[q];
+        if (a < x && b >= x) this.split(i, q - 1, f(x));
+      }
+    }
+    if (lapNow > c.lap && !c.finished) {
+      const x = lapNow * L, tx = f(x);
+      if (c.lap >= 0) {
+        this.split(i, 2, tx);
+        const time = tx - this.lapStart[i], first = c.lap === 0 && this.config.mode !== 'timetrial';
+        lp.last = time; lp.lastSectors = [...lp.sectors];
+        const valid = lp.valid;
+        const best = valid && (lp.best === 0 || time < lp.best);
+        if (best) { lp.best = time; this.refLap[i] = this.curLap[i].slice(); this.standings.find((q) => q.car === i)!.bestLap = time; }
+        const fastest = valid && !first && (this.fastest.time === 0 || time < this.fastest.time);
+        if (fastest) { this.fastest = { car: i, time }; if (this.leaderLap >= 2 || c.lap >= 2) this.events.emit('fastestLap', { car: i, time }); }
+        c.tyreLaps++;
+        c.lap = lapNow;
+        this.events.emit('lap', { car: i, lap: lapNow, time, best, fastest, valid });
+      } else c.lap = lapNow;
+      this.lapStart[i] = tx; this.secStart[i] = tx;
+      lp.sectors = [0, 0, 0]; lp.sector = 0; lp.valid = !c.offTrack; this.curLap[i].fill(0);
+      if (this.config.mode !== 'timetrial') {
+        if (c.lap > this.leaderLap) { this.leaderLap = c.lap; if (c.lap === this.config.laps - 1) this.events.emit('finalLap', {}); }
+        const chequered = this.phase === 'finished' || c.lap >= this.config.laps;
+        if (chequered && c.lap >= 1) this.finishCar(i, tx);
+      }
+    }
+    if (!c.finished) lp.cur = c.lap >= 0 ? this.time - this.lapStart[i] : 0;
+  }
+  private split(i: number, sec: number, t: number) {
+    const lp = this.laps[i], time = t - this.secStart[i];
+    this.secStart[i] = t;
+    if (lp.sectors[sec]) return;
+    lp.sectors[sec] = time; lp.sector = Math.min(2, sec + 1) as 0 | 1 | 2;
+    let color: 'purple' | 'green' | 'yellow' = 'yellow';
+    if (lp.valid && (lp.bestSectors[sec] === 0 || time < lp.bestSectors[sec])) { lp.bestSectors[sec] = time; color = 'green'; }
+    if (lp.valid && (this.sectorBest[sec] === 0 || time < this.sectorBest[sec])) { this.sectorBest[sec] = time; color = 'purple'; }
+    this.events.emit('sector', { car: i, sector: sec, time, color });
+  }
+
+  private finishCar(i: number, t: number) {
+    const c = this.cars[i], st = this.standings.find((q) => q.car === i)!;
+    c.finished = true; c.boosting = false; this.finishedCount++;
+    st.finishTime = t;
+    if (this.phase !== 'finished') { this.setPhase('finished'); this.events.emit('chequered', { car: i }); }
+    this.updateStandings(0);
+    this.events.emit('finish', { car: i, pos: this.posOf(i) });
+  }
+
+  private endCheck(dt: number) {
+    if (this.over) return;
+    const humansDone = this.cars.every((c) => c.player < 0 || c.finished || c.retired);
+    if (humansDone) this.endT += dt;
+    const all = this.cars.every((c) => c.finished || c.retired);
+    if (all || this.endT > 26) { this.over = true; this.classify(); this.events.emit('sessionEnd', {}); }
+  }
+  /** estimate a finishing time for cars still running so the results are complete */
+  classify() {
+    const L = this.track.length, total = this.config.laps * L;
+    for (const s of this.standings) {
+      const c = this.cars[s.car];
+      if (!s.finishTime && !c.retired) s.finishTime = this.time + Math.max(0, total - c.dist) / Math.max(40, L / (this.laps[s.car].best || this.track.refLap * 1.1));
+    }
+    this.updateStandings(0);
+  }
+
+  private swapT = 0;
+  private updateStandings(dt: number) {
+    const st = this.standings, L = this.track.length;
+    const key = (s: Standing) => {
+      const c = this.cars[s.car];
+      if (c.retired) return -1e7 + c.dist;
+      return c.finished || (this.over && s.finishTime) ? 1e9 - (s.finishTime + s.penalty) * 100 - Math.max(0, this.config.laps - c.lap) * 1e6 : c.dist;
+    };
+    for (let i = 1; i < st.length; i++) {
+      const cur = st[i], k = key(cur);
+      let j = i - 1;
+      while (j >= 0 && key(st[j]) < k - (dt > 0 && !this.cars[cur.car].finished ? 1.2 : 0)) {
+        const other = st[j], a = this.cars[cur.car], b = this.cars[other.car];
+        if (dt > 0 && this.phase === 'race' && this.time > 7 && !a.finished && !b.finished && !b.retired) {
+          const pits = a.pit.phase !== 'none' && a.pit.phase !== 'requested' || b.pit.phase !== 'none' && b.pit.phase !== 'requested';
+          cur.delta = 3; other.delta = -3;
+          if (!pits) this.events.emit('overtake', { car: a.id, passed: b.id, pos: j + 1, corner: this.cornerNear(a.s) });
+        }
+        st[j + 1] = other; j--;
+      }
+      st[j + 1] = cur;
+    }
+    this.swapT += dt;
+    const lead = this.cars[st[0].car];
+    for (let i = 0; i < st.length; i++) {
+      const s = st[i], c = this.cars[s.car];
+      s.pos = i + 1;
+      s.delta = Math.abs(s.delta) < dt ? 0 : s.delta - Math.sign(s.delta) * dt;
+      if (i === 0) { s.gapLeader = 0; s.gapAhead = 0; s.lapsDown = 0; continue; }
+      if (this.config.mode === 'timetrial') continue;
+      s.lapsDown = Math.max(0, Math.floor((lead.dist - c.dist) / L));
+      const ah = st[i - 1];
+      if (s.finishTime && st[0].finishTime) {
+        s.gapLeader = s.finishTime + s.penalty - st[0].finishTime - st[0].penalty; s.gapAhead = s.gapLeader - ah.gapLeader; continue;
+      }
+      s.gapLeader = damp(s.gapLeader, this.gapTime(s.car, st[0].car), dt > 0 ? 6 : 1e6, dt || 1);
+      s.gapAhead = damp(s.gapAhead, this.gapTime(s.car, ah.car), dt > 0 ? 6 : 1e6, dt || 1);
+    }
+  }
+  private gapTime(back: number, front: number) {
+    const b = this.cars[back], f = this.cars[front];
+    if (b.dist < MARK) return Math.max(0, f.dist - b.dist) / Math.max(20, b.speed);
+    const m = Math.floor(b.dist / MARK), arr = this.marks[front], mine = this.marks[back];
+    if (m < arr.length && arr[m] > 0 && mine[m] > 0) return Math.max(0, mine[m] - arr[m]);
+    return Math.max(0, f.dist - b.dist) / Math.max(20, b.speed);
+  }
+  private cornerNear(s: number): number | null {
+    for (const c of this.track.corners) if (Math.abs(loopDelta(s, c.apex, this.track.length)) < 90) return c.index;
+    return null;
+  }
+
+  // ───────────────────────── rules
+  private limits(i: number, dt: number) {
+    const c = this.cars[i];
+    if (c.player < 0 || c.finished) return;
+    const off = c.offTrack && this.track.corridor(c.s, c.d) && c.pit.phase === 'none';
+    if (off && c.speed > 20) {
+      this.offT[i] += dt;
+      if (this.offT[i] > 0.28 && this.offT[i] - dt <= 0.28) {
+        this.laps[i].valid = false; this.offCount[i]++;
+        this.events.emit('trackLimits', { car: i, count: this.offCount[i] });
+        if (this.config.mode !== 'timetrial' && this.offCount[i] >= 4) { this.penalise(i, 5, '트랙 이탈 반복'); this.offCount[i] = 0; }
+      }
+    } else if (!off) this.offT[i] = 0;
+  }
+  penalise(i: number, seconds: number, reason: string) {
+    this.standings.find((q) => q.car === i)!.penalty += seconds;
+    this.events.emit('penalty', { car: i, seconds, reason });
+  }
+
+  private recover(i: number, dt: number) {
+    const v = this.vehicles[i], c = v.st;
+    if (this.phase === 'race' || this.phase === 'finished') {
+      const spun = Math.abs(c.relYaw) > 1.45 && c.speed > 4;
+      if (spun && this.spinT[i] <= 0) { this.spinT[i] = 6; this.events.emit('spinout', { car: i }); }
+      this.spinT[i] -= dt;
+      if (c.player < 0 && this.time > 6) {
+        const slow = c.speed < 5 && !v.hold && c.pit.phase === 'none';
+        this.stuckT[i] = slow || Math.abs(c.relYaw) > 2 ? this.stuckT[i] + dt : 0;
+        if (this.stuckT[i] > 2.6) { this.stuckT[i] = 0; const keep = c.dist; v.place(this.track, c.s, clamp(this.track.line[c.ti], -5, 5), 14); c.dist = keep; v.ghost = 2.5; }
+      }
+    }
+  }
+  /** take a car out of the race; it rolls to the side and disappears from play */
+  retire(i: number) {
+    const c = this.cars[i];
+    if (c.retired) return;
+    c.retired = true; this.events.emit('retire', { car: i });
+  }
+  private retiredStep(v: Vehicle, dt: number) {
+    const c = v.st;
+    v.ctl.throttle = 0; v.ctl.brake = c.speed > 3 ? 0.35 : 1; v.ctl.steer = 0; v.ctl.boost = false;
+    if (c.speed > 0.5) v.step(dt, this.env); else { c.u = c.v = c.r = c.speed = 0; }
+  }
+
+  private flags(dt: number) {
+    let trouble = -1;
+    for (const c of this.cars) if (!c.finished && c.pit.phase === 'none' && this.time > 8 && c.speed < 14 && (!c.retired || c.speed > 0.5)) trouble = c.s;
+    this.yellowT = trouble >= 0 ? 3 : this.yellowT - dt;
+    const on = this.yellowT > 0;
+    if (on !== this.yellowOn) { this.yellowOn = on; const L = this.track.length; this.events.emit('yellow', { on, sector: trouble >= 0 ? Math.min(2, Math.floor((trouble / L) * 3)) : 0 }); }
+  }
+  get yellow() { return this.yellowOn; }
+  /** penalty / warning bookkeeping for the HUD */
+  trackLimitCount(i: number) { return this.offCount[i]; }
+  /** surface under a car is a slick, useful to effects */
+  isLoose(c: CarState) { return c.surf[0] === Surface.Grass || c.surf[0] === Surface.Gravel || c.surf[1] === Surface.Grass || c.surf[1] === Surface.Gravel; }
+}

@@ -1,0 +1,272 @@
+import type { Compound, DriverDef, TeamDef } from '../data/teams';
+import type { Track } from '../track/track';
+export type { Compound, DriverDef, TeamDef } from '../data/teams';
+
+// ───────────────────────── controls & car ─────────────────────────
+
+/** Driver inputs, already filtered to a car. steer: +1 = full LEFT. */
+export interface Controls {
+  steer: number; // -1..1, + = left
+  throttle: number; // 0..1
+  brake: number; // 0..1
+  boost: boolean; // battery deployment
+  drs: boolean; // request open wing (only works when eligible)
+  /** gear shift requests, only used with manual gearbox: +1 / -1 / 0 */
+  shift: number;
+}
+export const emptyControls = (): Controls => ({ steer: 0, throttle: 0, brake: 0, boost: false, drs: false, shift: 0 });
+
+export interface Assists {
+  /** 0 = raw wheel angle, 1 = full slip-aware steering */
+  steer: number;
+  abs: boolean;
+  /** 0 off, 1 light, 2 full */
+  tc: 0 | 1 | 2;
+  /** yaw damping 0..1 */
+  stability: number;
+  autoGear: boolean;
+  /** brakes for corners automatically */
+  autoBrake: boolean;
+  /** opens the drag-reduction wing automatically when allowed */
+  autoDrs: boolean;
+}
+
+/** wheel order everywhere: 0 = FL, 1 = FR, 2 = RL, 3 = RR */
+export interface CarState {
+  /** stable index in session.cars */
+  id: number;
+  driver: DriverDef;
+  team: TeamDef;
+  /** 0 or 1 = human player slot, -1 = AI */
+  player: number;
+
+  // pose (world). y is the road height under the car's CG.
+  x: number; y: number; z: number;
+  yaw: number; // forward = (sin yaw, 0, cos yaw)
+  /** visual body attitude relative to the road, radians: pitch + = nose down, roll + = leans left; heave in m */
+  pitch: number; roll: number; heave: number;
+  /** road attitude under the car: slope along heading (+ = uphill), bank across heading (+ = left side lower) */
+  roadPitch: number; roadRoll: number;
+
+  // motion
+  u: number; // forward speed m/s
+  v: number; // leftward speed m/s
+  r: number; // yaw rate rad/s, + = left
+  speed: number; // |velocity|
+  /** accelerations in car frame, m/s² (ax + = accelerating, ay + = to the left) */
+  ax: number; ay: number;
+
+  // running gear
+  steerAngle: number; // front wheel angle rad, + = left
+  wheelAngle: [number, number, number, number]; // accumulated spin for visuals
+  /** 0..1 how much each tyre is sliding (smoke, squeal, marks) */
+  slip: [number, number, number, number];
+  /** 0..1 locked-wheel amount, front / rear; 0..1 wheelspin */
+  lock: [number, number];
+  spin: number;
+  /** Surface enum under each wheel */
+  surf: [number, number, number, number];
+  gear: number; // 1..8, 0 = neutral
+  rpm: number;
+  /** counts up from 0 after a shift, s; direction of the last shift */
+  shiftT: number; shiftDir: number;
+  throttle: number; brake: number; // applied values 0..1
+  boosting: boolean;
+  battery: number; // 0..1
+  drsOpen: boolean; drsAllowed: boolean;
+  /** 0..1 strength of the tow from the car ahead */
+  tow: number;
+  /** 0..1 loss of downforce in dirty air */
+  dirty: number;
+
+  // tyres
+  compound: Compound;
+  /** 0 = new, 1 = dead, per wheel */
+  wear: [number, number, number, number];
+  /** surface temperature °C per wheel; ideal ≈ 100 */
+  temp: [number, number, number, number];
+  tyreLaps: number;
+  /** 0..1 current overall grip factor for UI/audio */
+  grip: number;
+
+  // damage 0..1 (front wing)
+  wingDamage: number;
+
+  // track position
+  ti: number; // sample index hint
+  s: number; d: number; // track space
+  lap: number; // completed laps; -1 before first crossing of the line
+  /** monotonically increasing race distance in m (lap*L + s) */
+  dist: number;
+  offTrack: boolean; // all four wheels beyond the white line
+  /** heading relative to the track direction, rad, + = pointing left of it */
+  relYaw: number;
+
+  // status
+  pit: PitState;
+  retired: boolean;
+  finished: boolean;
+  /** last impact strength (m/s) and seconds since */
+  hit: number; hitT: number;
+}
+
+export type PitPhase = 'none' | 'requested' | 'entry' | 'lane' | 'box' | 'release' | 'exit';
+export interface PitState {
+  phase: PitPhase;
+  /** compound to fit at the next stop */
+  next: Compound;
+  /** seconds stationary so far / total for this stop */
+  t: number; total: number;
+  stops: number;
+  history: { lap: number; compound: Compound }[];
+}
+
+// ───────────────────────── race ─────────────────────────
+
+export type GameMode = 'gp' | 'season' | 'timetrial' | 'duel';
+export type Difficulty = 0 | 1 | 2 | 3; // 입문 / 보통 / 프로 / 레전드
+export type WeatherMode = 'dry' | 'dynamic' | 'rain' | 'storm';
+
+export interface PlayerConfig {
+  name: string;
+  code: string; // 3 letters
+  teamId: string;
+  /** which seat of the team (0/1) the player takes over */
+  seat: 0 | 1;
+  assists: Assists;
+  compound: Compound;
+}
+export interface RaceConfig {
+  mode: GameMode;
+  circuitId: string;
+  laps: number;
+  difficulty: Difficulty;
+  weather: WeatherMode;
+  /** number of cars on the grid including players */
+  cars: number;
+  /** 1-based grid slot of player 1; 0 = random mid-field */
+  grid: number;
+  players: PlayerConfig[];
+  seed: number;
+  /** tyre wear multiplier already scaled so a stint feels right for the race length */
+  tyreWear: number;
+  damage: boolean;
+}
+
+export type RacePhase = 'intro' | 'grid' | 'lights' | 'race' | 'finished';
+
+export interface WeatherState {
+  /** 0..1 rainfall right now */
+  rain: number;
+  /** 0..1 cloud cover */
+  cloud: number;
+  /** 0..1 standing water away from / on the racing line */
+  wet: number; wetLine: number;
+  /** upcoming rain values, one per 30 s, for the forecast widget (index 0 = now) */
+  forecast: number[];
+  /** seconds until the next notable change (rain starts/stops), Infinity if none; and what it is */
+  nextChange: number;
+  nextKind: 'rain' | 'dry' | 'none';
+  /** wind, m/s-ish, for particles */
+  windX: number; windZ: number;
+}
+
+export interface LapInfo {
+  /** running lap time */
+  cur: number;
+  last: number; // 0 = none
+  best: number; // 0 = none
+  /** splits of the running lap and of last lap: [s1, s2, s3], 0 = not set */
+  sectors: [number, number, number];
+  lastSectors: [number, number, number];
+  bestSectors: [number, number, number];
+  sector: 0 | 1 | 2;
+  valid: boolean;
+  /** live delta to own best lap (s, + = slower), NaN if unknown */
+  delta: number;
+}
+
+export interface Standing {
+  car: number; // car id
+  pos: number; // 1-based
+  gapLeader: number; // seconds; laps down encoded by lapsDown
+  gapAhead: number;
+  lapsDown: number;
+  startPos: number;
+  bestLap: number;
+  penalty: number; // seconds to add
+  finishTime: number; // total race time, 0 = not finished
+  /** recent position change for arrows, decays: + = gained */
+  delta: number;
+}
+
+export interface RaceEvents {
+  phase: { phase: RacePhase };
+  /** start light number 1..5 lit */
+  light: { n: number };
+  lightsOut: object;
+  /** player launch quality after the start */
+  launch: { car: number; reaction: number; quality: 'perfect' | 'good' | 'ok' | 'slow' | 'early' };
+  lap: { car: number; lap: number; time: number; best: boolean; fastest: boolean; valid: boolean };
+  sector: { car: number; sector: number; time: number; color: 'purple' | 'green' | 'yellow' };
+  overtake: { car: number; passed: number; pos: number; corner: number | null };
+  fastestLap: { car: number; time: number };
+  collision: { a: number; b: number; force: number; x: number; y: number; z: number };
+  wall: { car: number; force: number; x: number; y: number; z: number };
+  lockup: { car: number };
+  spinout: { car: number };
+  mistake: { car: number; kind: 'lockup' | 'wide' | 'spin' };
+  penalty: { car: number; seconds: number; reason: string };
+  trackLimits: { car: number; count: number };
+  pitRequest: { car: number; on: boolean; compound: Compound };
+  pitEntry: { car: number };
+  pitStop: { car: number; compound: Compound; time: number };
+  pitExit: { car: number; pos: number };
+  weather: { kind: 'forecast' | 'start' | 'heavier' | 'easing' | 'stop' | 'dryline'; inSeconds?: number };
+  /** race-engineer message for a player. Text is Korean. tone picks the card colour / chirp */
+  radio: { player: number; text: string; tone: 'info' | 'warn' | 'good' | 'box' };
+  yellow: { on: boolean; sector: number };
+  retire: { car: number };
+  finalLap: object;
+  chequered: { car: number };
+  finish: { car: number; pos: number };
+  sessionEnd: object;
+}
+
+// ───────────────────────── settings ─────────────────────────
+
+export type QualityTier = 'low' | 'medium' | 'high' | 'ultra';
+export interface Settings {
+  quality: QualityTier | 'auto';
+  /** 0.5..1 render scale upper bound; dynamic resolution may go lower when `dynamicRes` */
+  renderScale: number;
+  dynamicRes: boolean;
+  targetFps: 30 | 60 | 120;
+  shadows: boolean;
+  postfx: boolean;
+  motionBlur: number; // 0..1
+  cameraShake: number; // 0..1
+  fov: number; // 60..100 base chase fov
+  master: number; engine: number; sfx: number; ambience: number; music: number; // 0..1
+  radioVoice: boolean; // speechSynthesis
+  units: 'kmh' | 'mph';
+  racingLine: 'off' | 'corners' | 'full';
+  hud: 'full' | 'minimal' | 'off';
+  splitDir: 'horizontal' | 'vertical';
+  assists: Assists;
+  difficulty: Difficulty;
+}
+
+export type CameraMode = 'chase' | 'far' | 'tcam' | 'cockpit' | 'nose' | 'tv';
+
+export interface SessionLike {
+  readonly track: Track;
+  readonly cars: CarState[];
+  readonly weather: WeatherState;
+  readonly config: RaceConfig;
+  readonly phase: RacePhase;
+  readonly time: number; // race clock, 0 at lights out
+  readonly standings: Standing[]; // sorted by position
+  readonly laps: LapInfo[]; // by car id
+  readonly lightsLit: number; // 0..5
+}

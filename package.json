@@ -1,0 +1,26 @@
+{
+  "name": "flash-one",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "FLASH ONE — a 3D open-wheel racing game that runs in the browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^6.0.0",
+    "pretendard": "^1.3.9",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

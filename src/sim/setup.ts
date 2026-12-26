@@ -1,0 +1,16 @@
+import type { Difficulty, PlayerConfig, RaceConfig, WeatherMode, GameMode } from '../core/types';
+import { PLAYER_ASSISTS } from './vehicle';
+
+/** Wear multiplier so that a medium set lasts roughly 60-70 % of any race distance (one stop is a real choice). */
+export const wearForLaps = (laps: number) => 0.72 * (14 / Math.max(3, laps)) * 0.75;
+
+export function defaultPlayer(slot = 0): PlayerConfig {
+  return { name: slot ? '플레이어 2' : '플레이어', code: slot ? 'PL2' : 'YOU', teamId: slot ? 'vantor' : 'mirae', seat: 0, assists: { ...PLAYER_ASSISTS }, compound: 'S' };
+}
+export function makeRaceConfig(o: Partial<RaceConfig> & { circuitId: string }): RaceConfig {
+  const laps = o.laps ?? 5;
+  return {
+    mode: 'gp' as GameMode, laps, difficulty: 1 as Difficulty, weather: 'dynamic' as WeatherMode, cars: 20, grid: 0,
+    players: [defaultPlayer()], seed: (Math.random() * 1e9) | 0, tyreWear: wearForLaps(laps), damage: true, ...o,
+  };
+}

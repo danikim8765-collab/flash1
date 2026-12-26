@@ -1,0 +1,74 @@
+import { clamp, loopDelta } from '../core/math';
+import { CAR } from './spec';
+import type { Vehicle } from './vehicle';
+
+const HL = (CAR.noseX + CAR.tailX) / 2, OFF = (CAR.noseX - CAR.tailX) / 2, HW = CAR.halfWidth;
+
+export interface Contact { a: Vehicle; b: Vehicle; force: number; x: number; z: number }
+
+/**
+ * Oriented-box contacts between cars. Side-by-side rubbing is deliberately forgiving:
+ * impulses move the cars apart but only a fraction of the spin reaches them.
+ */
+export function solveCarContacts(cars: Vehicle[], length: number, onContact: (c: Contact) => void) {
+  const n = cars.length;
+  for (let i = 0; i < n; i++) {
+    const A = cars[i], a = A.st;
+    if (a.retired || A.ghost > 0) continue;
+    for (let j = i + 1; j < n; j++) {
+      const B = cars[j], b = B.st;
+      if (b.retired || B.ghost > 0) continue;
+      if (Math.abs(loopDelta(a.s, b.s, length)) > 9) continue;
+      const pa = a.pit.phase, pb = b.pit.phase;
+      if ((pa !== 'none' && pa !== 'requested') || (pb !== 'none' && pb !== 'requested')) continue;
+      pair(A, B, onContact);
+    }
+  }
+}
+
+function pair(A: Vehicle, B: Vehicle, onContact: (c: Contact) => void) {
+  const a = A.st, b = B.st;
+  const sa = Math.sin(a.yaw), ca = Math.cos(a.yaw), sb = Math.sin(b.yaw), cb = Math.cos(b.yaw);
+  const ax = a.x + sa * OFF, az = a.z + ca * OFF, bx = b.x + sb * OFF, bz = b.z + cb * OFF;
+  const dx = bx - ax, dz = bz - az;
+  if (dx * dx + dz * dz > 4 * (HL * HL + HW * HW)) return;
+  // axes: forward/left of both
+  const axes = [sa, ca, ca, -sa, sb, cb, cb, -sb];
+  let best = 1e9, nx = 0, nz = 0;
+  for (let k = 0; k < 8; k += 2) {
+    const X = axes[k], Z = axes[k + 1];
+    const ra = Math.abs(sa * X + ca * Z) * HL + Math.abs(ca * X - sa * Z) * HW;
+    const rb = Math.abs(sb * X + cb * Z) * HL + Math.abs(cb * X - sb * Z) * HW;
+    const dist = dx * X + dz * Z, over = ra + rb - Math.abs(dist);
+    if (over <= 0) return;
+    if (over < best) { best = over; const s = dist < 0 ? -1 : 1; nx = X * s; nz = Z * s; }
+  }
+  // contact point: midpoint of the overlap along the centre line, clamped into A's box
+  const la = clamp((dx * sa + dz * ca) * 0.5, -HL, HL), lb = clamp((dx * ca - dz * sa) * 0.5, -HW, HW);
+  const cx = ax + sa * la + ca * lb, cz = az + ca * la - sa * lb;
+
+  // separate
+  const push = Math.min(best, 0.8) * 0.52;
+  a.x -= nx * push; a.z -= nz * push; b.x += nx * push; b.z += nz * push;
+
+  const avx = a.u * sa + a.v * ca, avz = a.u * ca - a.v * sa, bvx = b.u * sb + b.v * cb, bvz = b.u * cb - b.v * sb;
+  const rel = (bvx - avx) * nx + (bvz - avz) * nz;
+  if (rel >= 0) return;
+  const imp = -rel, m = CAR.mass;
+  const jn = ((1 + 0.12) * imp * m) / 2;
+  const jx = nx * jn, jz = nz * jn;
+  const apply = (V: Vehicle, sx: number, s: number, c: number) => {
+    const st = V.st;
+    let vx = st.u * s + st.v * c + (jx * sx) / m, vz = st.u * c - st.v * s + (jz * sx) / m;
+    // light tangential scrub
+    st.u = vx * s + vz * c; st.v = vx * c - vz * s;
+    const rx = cx - st.x, rz = cz - st.z;
+    // yaw is atan2(x,z): torque about +Y = rz*Fx - rx*Fz
+    const tq = (rz * jx - rx * jz) * sx;
+    const share = V.st.player >= 0 ? 0.16 : 0.2;
+    st.r = clamp(st.r + (tq / CAR.izz) * share, -1.6, 1.6);
+    st.v = clamp(st.v, -9, 9);
+  };
+  apply(A, -1, sa, ca); apply(B, 1, sb, cb);
+  if (imp > 0.8) onContact({ a: A, b: B, force: imp, x: cx, z: cz });
+}

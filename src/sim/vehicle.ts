@@ -1,0 +1,444 @@
+import { approach, clamp, clamp01, damp, lerp, loopDelta, smoothstep, wrapAngle } from '../core/math';
+import { emptyControls, type Assists, type CarState, type Compound, type Controls, type DriverDef, type TeamDef } from '../core/types';
+import { Surface, blankSample, type Track } from '../track/track';
+import { CAR, G } from './spec';
+import { TYRES, compoundGrip, tempGrip, wearCondition, wearGrip } from './tyres';
+
+/** slip angle (rad) at which each axle peaks */
+export const PEAK_F = 0.118;
+export const PEAK_R = 0.105;
+
+const SURF_MU = [1, 0.97, 0.94, 0.56, 0.6, 1];
+/** rolling drag in units of g, applied per axle fraction */
+const SURF_DRAG = [0, 0.004, 0.012, 0.1, 0.42, 0];
+/** km/h at redline for each gear */
+const GEAR_TOP = [0, 98, 138, 176, 212, 247, 281, 314, 352].map((v) => v / 3.6);
+
+export const PLAYER_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, autoBrake: false, autoDrs: true };
+export const AI_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.9, autoGear: true, autoBrake: false, autoDrs: false };
+
+/** normalised lateral force for normalised slip x = alpha/peak */
+export function tyreShape(x: number): number {
+  const a = Math.abs(x), s = x < 0 ? -1 : 1;
+  if (a <= 1) return s * a * (1.5 - 0.5 * a * a);
+  return s * (1 - 0.15 * (1 - Math.exp(-(a - 1) * 0.85)));
+}
+/** inverse of the rising part of tyreShape: slip needed for a force fraction 0..1 */
+export function tyreShapeInv(y: number): number {
+  const s = y < 0 ? -1 : 1, a = Math.min(1, Math.abs(y));
+  // solve 1.5x - 0.5x^3 = a
+  let x = a / 1.5;
+  for (let i = 0; i < 5; i++) { const f = 1.5 * x - 0.5 * x * x * x - a, d = 1.5 - 1.5 * x * x; x -= f / Math.max(d, 0.08); x = clamp(x, 0, 1); }
+  return s * x;
+}
+
+export interface StepEnv {
+  track: Track;
+  /** surface water off / on the racing line */
+  wet: number; wetLine: number;
+  /** tyre wear multiplier */
+  tyreWear: number;
+  damage: boolean;
+  onWall?: (car: Vehicle, force: number) => void;
+  onLockup?: (car: Vehicle) => void;
+}
+
+export function makeCarState(id: number, driver: DriverDef, team: TeamDef, player: number, compound: Compound): CarState {
+  return {
+    id, driver, team, player,
+    x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, heave: 0, roadPitch: 0, roadRoll: 0,
+    u: 0, v: 0, r: 0, speed: 0, ax: 0, ay: 0,
+    steerAngle: 0, wheelAngle: [0, 0, 0, 0], slip: [0, 0, 0, 0], lock: [0, 0], spin: 0, surf: [0, 0, 0, 0],
+    gear: 1, rpm: CAR.idle, shiftT: 9, shiftDir: 1, throttle: 0, brake: 0, boosting: false, battery: 1,
+    drsOpen: false, drsAllowed: false, tow: 0, dirty: 0,
+    compound, wear: [0, 0, 0, 0], temp: [88, 88, 88, 88], tyreLaps: 0, grip: 1, wingDamage: 0,
+    ti: -1, s: 0, d: 0, lap: -1, dist: 0, offTrack: false, relYaw: 0,
+    pit: { phase: 'none', next: 'M', t: 0, total: 0, stops: 0, history: [] },
+    retired: false, finished: false, hit: 0, hitT: 99,
+  };
+}
+
+export class Vehicle {
+  readonly st: CarState;
+  readonly ctl: Controls = emptyControls();
+  assists: Assists;
+  /** performance multipliers: engine power, downforce, tyre friction */
+  perf = { power: 1, aero: 1, grip: 1 };
+  /** multiplies rear traction during the launch phase, set by the session */
+  launch = 1;
+  /** hard speed cap (pit limiter), m/s; Infinity = off */
+  limiter = Infinity;
+  /** true while the car is held (grid, pit box) */
+  hold = false;
+  /** collision impulse share, lets the session protect cars briefly after a respawn */
+  ghost = 0;
+
+  private tyreFx = [0, 0];
+  private pitchV = 0; private rollV = 0;
+  private lastLock = 0;
+  /** share of each axle's grip left for cornering in the previous step */
+  private keepF = 1; private keepR = 1;
+  private smp = blankSample();
+  private cor: [number, number] = [0, 0];
+
+  constructor(st: CarState, assists: Assists = AI_ASSISTS) {
+    this.st = st;
+    this.assists = assists;
+  }
+
+  /** Put the car on the track facing along it. */
+  place(track: Track, s: number, d: number, speed = 0) {
+    const c = this.st, p = track.at(s, d, this.smp);
+    c.x = p.x; c.z = p.z; c.y = p.y;
+    c.yaw = Math.atan2(p.tx, p.tz);
+    c.u = speed; c.v = 0; c.r = speed * p.kappa; c.speed = speed;
+    c.ti = p.i; c.s = p.s; c.d = d; c.relYaw = 0;
+    c.ax = c.ay = 0; c.steerAngle = 0; c.lock[0] = c.lock[1] = 0; c.spin = 0;
+    c.gear = this.autoGearFor(speed); c.rpm = CAR.idle;
+    this.locate(track);
+  }
+
+  /** grip of each axle right now (without load), exposed for AI and UI */
+  axleMu(front: boolean, wetHere: number): number {
+    const c = this.st, a = front ? 0 : 2;
+    // outside tyre does the work
+    const w = Math.max(c.wear[a], c.wear[a + 1]) * 0.65 + Math.min(c.wear[a], c.wear[a + 1]) * 0.35;
+    const t = (tempGrip(c.temp[a]) + tempGrip(c.temp[a + 1])) / 2;
+    return CAR.mu * this.perf.grip * compoundGrip(c.compound, wetHere) * wearGrip(w) * t;
+  }
+  wetHere(env: StepEnv): number {
+    const c = this.st, off = Math.abs(c.d - env.track.line[c.ti < 0 ? 0 : c.ti]);
+    return lerp(env.wetLine, env.wet, smoothstep(1.3, 3.6, off));
+  }
+  /** approximate maximum lateral acceleration at a speed, m/s² */
+  maxLat(u: number, wetHere: number): number {
+    const mu = Math.min(this.axleMu(true, wetHere), this.axleMu(false, wetHere) * 1.05);
+    return mu * (G + (CAR.kDown * this.perf.aero * (1 - 0.22 * this.st.wingDamage) * u * u) / CAR.mass);
+  }
+
+  autoGearFor(u: number) {
+    for (let g = 1; g < 8; g++) if (u < GEAR_TOP[g] * 0.95) return g;
+    return 8;
+  }
+
+  step(dt: number, env: StepEnv) {
+    const n = 2, h = dt / n;
+    this.controls(dt);
+    for (let i = 0; i < n; i++) this.integrate(h, env);
+    this.locate(env.track);
+    this.walls(env);
+    this.thermals(dt, env);
+    this.attitude(dt);
+    const c = this.st;
+    c.hitT += dt; c.shiftT += dt;
+    const w = (c.u / CAR.wheelRadiusF) * dt;
+    c.wheelAngle[0] += w * (1 - c.lock[0]); c.wheelAngle[1] += w * (1 - c.lock[0]);
+    const wr = w * (1 - c.lock[1]) + c.spin * 40 * dt;
+    c.wheelAngle[2] += wr; c.wheelAngle[3] += wr;
+  }
+
+  private controls(dt: number) {
+    const c = this.st, q = this.ctl, as = this.assists;
+    c.throttle = approach(c.throttle, clamp01(q.throttle), dt * 9);
+    c.brake = approach(c.brake, clamp01(q.brake), dt * (q.brake > c.brake ? 11 : 16));
+    if (this.hold) { c.throttle = clamp01(q.throttle); c.brake = 1; }
+    const want = q.boost && c.battery > 0.002 && c.throttle > 0.5 && c.u > 15 && !this.hold;
+    c.boosting = want;
+    c.drsOpen = c.drsAllowed && c.brake < 0.05 && (q.drs || (c.drsOpen && !as.autoDrs) || as.autoDrs);
+    // gearbox
+    if (as.autoGear) {
+      const ratio = c.u / GEAR_TOP[c.gear];
+      if (ratio > 0.965 && c.gear < 8 && c.shiftT > 0.13) this.shift(1);
+      else if (c.gear > 1 && c.u / GEAR_TOP[c.gear - 1] < (c.throttle > 0.5 ? 0.8 : 0.88) && c.shiftT > (c.brake > 0.3 ? 0.085 : 0.16)) this.shift(-1);
+    } else if (q.shift !== 0 && c.shiftT > 0.05) {
+      if (q.shift > 0 && c.gear < 8) this.shift(1);
+      else if (q.shift < 0 && c.gear > 1 && c.u / GEAR_TOP[c.gear - 1] < 1.04) this.shift(-1);
+      q.shift = 0;
+    }
+    const slipRpm = this.hold || c.u < GEAR_TOP[1] * 0.75;
+    let rpm = (c.u / GEAR_TOP[c.gear]) * CAR.redline;
+    if (slipRpm) rpm = Math.max(rpm, lerp(CAR.idle, this.hold ? 11400 : 9800, c.throttle));
+    rpm += c.spin * 2600;
+    rpm = clamp(rpm, CAR.idle, CAR.redline * 1.01);
+    c.rpm = damp(c.rpm, rpm, this.hold ? 9 : 45, dt);
+  }
+  private shift(dir: number) {
+    this.st.gear += dir; this.st.shiftT = 0; this.st.shiftDir = dir;
+  }
+
+  private integrate(dt: number, env: StepEnv) {
+    const c = this.st, as = this.assists, m = CAR.mass, track = env.track;
+    if (this.hold) {
+      c.u = c.v = c.r = 0; c.ax = damp(c.ax, 0, 10, dt); c.ay = damp(c.ay, 0, 10, dt); c.speed = 0;
+      c.spin = 0; c.lock[0] = c.lock[1] = 0; c.slip.fill(0);
+      return;
+    }
+    const u = c.u, uu = Math.max(Math.abs(u), 3.5), wet = this.wetHere(env);
+
+    // ── loads
+    const q = u * u;
+    const down = CAR.kDown * this.perf.aero * q * (1 - 0.13 * c.dirty) * (c.drsOpen ? 0.84 : 1);
+    const af = CAR.aeroFront * (1 - 0.42 * c.wingDamage);
+    const trans = clamp((m * c.ax * CAR.cgH) / CAR.wheelbase, -5200, 4200);
+    const Fzf = Math.max(300, (m * G * CAR.b) / CAR.wheelbase + down * af - trans);
+    const Fzr = Math.max(300, (m * G * CAR.a) / CAR.wheelbase + down * (1 - CAR.aeroFront) + trans);
+
+    // ── surface under each axle
+    const s0 = SURF_MU[c.surf[0]], s1 = SURF_MU[c.surf[1]], s2 = SURF_MU[c.surf[2]], s3 = SURF_MU[c.surf[3]];
+    const wetLoose = 1 - 0.3 * env.wet;
+    const loose = (k: number) => (k < 0.8 ? k * wetLoose : k);
+    const sf = (loose(s0) + loose(s1)) / 2, sr = (loose(s2) + loose(s3)) / 2;
+    const aqua = 1 - 0.18 * smoothstep(0.55, 1, wet) * smoothstep(55, 85, u) * (c.compound === 'W' ? 0.25 : c.compound === 'I' ? 0.7 : 1);
+    const capF = this.axleMu(true, wet) * Fzf * sf * aqua;
+    // rear carries a touch more friction than the front so the limit is a gentle push, not a snap
+    const capR = this.axleMu(false, wet) * 1.07 * Fzr * sr * aqua;
+
+    // ── steering
+    const betaF = Math.atan2(c.v + CAR.a * c.r, uu);
+    const steer = clamp(this.ctl.steer, -1, 1);
+    const kMax = Math.min(0.105, ((capF + capR) / m) / Math.max(q, 60));
+    const direct = steer * Math.min(0.4, CAR.wheelbase * kMax + PEAK_F * 1.25);
+    // never ask the front for more yaw than the rear can hold right now (driving, braking, worn, on grass)
+    const hold = (CAR.b * capR * this.keepR) / Math.max(1, CAR.a * capF * this.keepF);
+    const room = hold >= 1.02 ? 1.02 : tyreShapeInv(clamp(hold * 0.975, 0.12, 1));
+    const slipAware = betaF + clamp(steer * 1.02, -room, room) * PEAK_F;
+    let target = lerp(direct, slipAware, as.steer * smoothstep(5, 14, u));
+    target = clamp(target, -0.44, 0.44);
+    c.steerAngle = approach(c.steerAngle, target, dt * 5.5);
+
+    // ── slip angles and demanded lateral fractions
+    const alF = c.steerAngle - betaF;
+    const alR = -Math.atan2(c.v - CAR.b * c.r, uu);
+    const xf = alF / PEAK_F, xr = alR / PEAK_R;
+    let yf = tyreShape(xf), yr = tyreShape(xr);
+
+    // ── longitudinal
+    const power = CAR.power * this.perf.power * powerCurve(c.rpm) + (c.boosting ? CAR.boostPower : 0);
+    const cut = c.shiftT < 0.045 && c.shiftDir > 0 ? 0.25 : 1;
+    let drive = u >= this.limiter ? 0 : (c.throttle * power * cut) / Math.max(u, 9);
+    if (u > this.limiter - 1.5 && this.limiter < 1e3) drive *= clamp01((this.limiter - u) / 1.5);
+    const engBrake = u > 1 ? (1 - c.throttle) * m * (1.4 + 1.6 * (c.rpm / CAR.redline)) : 0;
+    const brakeMax = m * CAR.maxBrakeDecel;
+    let brF = c.brake * brakeMax * 0.56, brR = c.brake * brakeMax * 0.44 + engBrake;
+    if (u > this.limiter + 0.5) { brF += m * 16; brR += m * 12; }
+
+    let fxF: number, fxR: number;
+    let lockF = 0, lockR = 0, spin = 0;
+    if (as.abs) {
+      const lim = capF * 0.955 * Math.sqrt(1 - sqr(0.76 * Math.min(1, Math.abs(yf))));
+      if (brF > lim) { lockF = clamp01((brF / lim - 1) * 0.1) * 0.35; brF = lim; }
+      const limR = capR * 0.9 * Math.sqrt(1 - sqr(0.95 * Math.min(1, Math.max(Math.abs(yr), Math.abs(yf) * 0.92))));
+      brR = Math.min(brR, limR);
+    } else {
+      if (brF > capF) { lockF = clamp01((brF / capF - 1) * 1.6 + 0.25); brF = capF * lerp(1, 0.8, lockF); }
+      if (brR > capR) { lockR = clamp01((brR / capR - 1) * 1.4 + 0.2); brR = capR * lerp(1, 0.8, lockR); }
+    }
+    if (drive > 0) {
+      const L = this.launch;
+      if (as.tc === 2) {
+        const lim = capR * L * 0.97 * Math.sqrt(1 - sqr(0.965 * Math.min(1, Math.max(Math.abs(yr), Math.abs(yf) * 0.94))));
+        if (drive > lim) { spin = L < 1 ? (1 - L) * 2.4 : clamp01((drive / lim - 1) * 0.12) * 0.25; drive = lim; }
+      } else {
+        const keep = as.tc === 1 ? 0.8 : 0.45;
+        const lim = capR * L * Math.sqrt(1 - sqr(keep * Math.min(1, Math.abs(yr))));
+        if (drive > lim) { spin = clamp01((drive / lim - 1) * (as.tc === 1 ? 0.45 : 1.1)) + (1 - L); drive = lim * lerp(1, 0.86, clamp01(spin)); }
+      }
+    }
+    c.lock[0] = damp(c.lock[0], lockF, 18, dt); c.lock[1] = damp(c.lock[1], lockR, 18, dt);
+    c.spin = damp(c.spin, clamp01(spin), 12, dt);
+    const dir = u > 0.3 ? 1 : u < -0.3 ? -1 : u / 0.3;
+    fxF = -brF * dir;
+    fxR = drive - brR * dir;
+    // reverse gear: brake at standstill rolls backwards slowly
+    if (u < 1.5 && this.ctl.brake > 0.5 && this.ctl.throttle < 0.1 && !as.autoBrake && c.pit.phase === 'none') {
+      fxF = 0; fxR = u > -7 ? -m * 4.5 : 0;
+    }
+
+    // ── friction ellipse on what is left for cornering
+    const lf = Math.sqrt(Math.max(0.03, 1 - sqr(Math.min(1, fxF / capF)))) * (1 - 0.72 * c.lock[0]);
+    const lr = Math.sqrt(Math.max(0.03, 1 - sqr(Math.min(1, fxR / capR)))) * (1 - 0.6 * c.lock[1]) * (1 - 0.42 * c.spin);
+    this.keepF = damp(this.keepF, lf, 30, dt); this.keepR = damp(this.keepR, lr, 30, dt);
+    const fyF = capF * yf * lf, fyR = capR * yr * lr;
+
+    // ── resistances
+    const drag = CAR.kDrag * q * (1 - 0.3 * c.tow) * (c.drsOpen ? 0.8 : 1) * (1 + 0.08 * c.wingDamage);
+    const sd = (SURF_DRAG[c.surf[0]] + SURF_DRAG[c.surf[1]] + SURF_DRAG[c.surf[2]] + SURF_DRAG[c.surf[3]]) / 4;
+    const roll = m * G * (0.011 + sd + 0.02 * wet * Math.min(1, u / 50));
+    const res = drag * Math.sign(u) + roll * dir;
+
+    const cs = Math.cos(c.steerAngle), sn = Math.sin(c.steerAngle);
+    let ax = (fxF * cs - fyF * sn * 0.6 + fxR - res) / m - G * Math.sin(c.roadPitch);
+    let ay = (fyF * cs + fyR + fxF * sn) / m + G * Math.sin(c.roadRoll);
+    let mz = CAR.a * (fyF * cs + fxF * sn) - CAR.b * fyR;
+
+    // ── stability assist: damps yaw only when the tail is really going
+    const beta = Math.atan2(c.v, uu);
+    const wantR = clamp(Math.abs(this.ctl.steer) > 0.02 ? ay / uu : 0, -3, 3);
+    const over = smoothstep(0.055, 0.2, Math.abs(beta));
+    mz -= as.stability * CAR.izz * (over * 7 * (c.r - wantR) - over * 9 * beta * Math.min(1, u / 20)) + CAR.izz * 0.9 * (c.r - wantR) * as.stability;
+
+    // integrate in the rotating frame
+    const du = ax + c.v * c.r, dv = ay - c.u * c.r;
+    c.u += du * dt; c.v += dv * dt; c.r += (mz / CAR.izz) * dt;
+    if (Math.abs(c.u) < 5) {
+      // low speed: roll like a trolley so it can never jitter or spin on the spot
+      const k = 1 - smoothstep(1.5, 5, Math.abs(c.u));
+      const rk = (c.u * Math.tan(c.steerAngle)) / CAR.wheelbase;
+      c.r = lerp(c.r, rk, k * Math.min(1, dt * 30));
+      c.v = lerp(c.v, rk * CAR.b, k * Math.min(1, dt * 30));
+      if (c.throttle < 0.02 && this.ctl.brake < 0.5 && Math.abs(c.u) < 0.25) c.u = 0;
+    }
+    c.r = clamp(c.r, -4.5, 4.5);
+    c.yaw = wrapAngle(c.yaw + c.r * dt);
+    const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
+    c.x += (c.u * sy + c.v * cy) * dt;
+    c.z += (c.u * cy - c.v * sy) * dt;
+    c.speed = Math.hypot(c.u, c.v);
+    c.ax = damp(c.ax, ax, 26, dt); c.ay = damp(c.ay, ay, 26, dt);
+
+    // battery
+    if (c.boosting) c.battery = Math.max(0, c.battery - (CAR.boostPower * dt) / CAR.boostEnergy);
+    else if (c.u > 14) {
+      const harvest = c.brake > 0.1 ? 150e3 * c.brake : c.throttle < 0.2 ? 45e3 : 9e3;
+      c.battery = Math.min(1, c.battery + (harvest * dt) / CAR.boostEnergy);
+    }
+
+    // tyre work bookkeeping
+    const useF = Math.hypot(fxF / capF, yf * lf), useR = Math.hypot(fxR / capR, yr * lr);
+    this.tyreFx[0] = damp(this.tyreFx[0], useF, 12, dt); this.tyreFx[1] = damp(this.tyreFx[1], useR, 12, dt);
+    const moving = smoothstep(3, 12, c.speed);
+    const slF = (clamp01((Math.abs(xf) - 1.04) * 0.9) + c.lock[0] * 1.2) * moving;
+    const slR = (clamp01((Math.abs(xr) - 0.98) * 0.9) + c.lock[1]) * moving + c.spin;
+    const side = clamp(c.ay / 30, -1, 1) * 0.3; // outer tyre slides more
+    c.slip[0] = clamp01(slF * (1 - side)); c.slip[1] = clamp01(slF * (1 + side));
+    c.slip[2] = clamp01(slR * (1 - side)); c.slip[3] = clamp01(slR * (1 + side));
+    c.grip = clamp01(((capF / Fzf + capR / Fzr) / 2) / CAR.mu);
+    if (c.lock[0] > 0.45 && env.onLockup && c.speed > 20) {
+      if (this.lastLock <= 0) env.onLockup(this);
+      this.lastLock = 2.5;
+    }
+    this.lastLock -= dt;
+  }
+
+  /** refresh track-space coordinates, road attitude, wheel surfaces */
+  locate(track: Track) {
+    const c = this.st, p = track.project(c.x, c.z, c.ti, this.smp);
+    c.ti = p.i; c.s = p.s; c.d = p.d; c.y = p.y;
+    const ty = Math.atan2(p.tx, p.tz), rel = wrapAngle(c.yaw - ty);
+    c.relYaw = rel;
+    const cr = Math.cos(rel), sr = Math.sin(rel), sb = Math.sin(p.bank);
+    c.roadPitch = Math.atan(p.slope * cr - sb * sr);
+    c.roadRoll = Math.atan(sb * cr + p.slope * sr);
+    let off = 0;
+    for (let i = 0; i < 4; i++) {
+      const fx = i < 2 ? CAR.a : -CAR.b, ly = (i % 2 === 0 ? 1 : -1) * 0.78;
+      const ds = fx * cr - ly * sr, dd = fx * sr + ly * cr;
+      const srf = track.surfaceAt(p.s + ds, p.d + dd);
+      c.surf[i] = srf;
+      if (srf !== Surface.Asphalt && srf !== Surface.Pit) off++;
+    }
+    c.offTrack = off === 4;
+  }
+
+  private walls(env: StepEnv) {
+    const c = this.st, t = env.track;
+    const cr = Math.abs(Math.cos(c.relYaw)), sr = Math.abs(Math.sin(c.relYaw));
+    const ext = cr * CAR.halfWidth + sr * CAR.noseX * 0.95;
+    const lim = t.corridor(c.s, c.d, this.cor);
+    let pen = 0, side = 0;
+    if (c.d + ext > lim[1]) { pen = c.d + ext - lim[1]; side = 1; }
+    else if (c.d - ext < lim[0]) { pen = lim[0] - (c.d - ext); side = -1; }
+    if (!side) return;
+    const i = c.ti;
+    // barrier normal pointing back to the road, corrected for barriers that run at an angle
+    const arr = side > 0 ? t.wallL : t.wallR, j = (i + 2) % t.n, h = (i + t.n - 2) % t.n;
+    const flare = t.pitWallAt(c.s) ? 0 : clamp((arr[j] - arr[h]) / (4 * t.ds), -0.6, 0.6);
+    let nx = -t.lx[i] * side + t.tx[i] * flare, nz = -t.lz[i] * side + t.tz[i] * flare;
+    const nl = Math.hypot(nx, nz); nx /= nl; nz /= nl;
+    pen = Math.min(pen, 3);
+    c.x += nx * pen; c.z += nz * pen;
+    const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
+    let vx = c.u * sy + c.v * cy, vz = c.u * cy - c.v * sy;
+    const vn = vx * nx + vz * nz;
+    if (vn < 0) {
+      const tx = -nz, tz = nx, vt = vx * tx + vz * tz;
+      const imp = -vn;
+      const vt2 = vt * (1 - clamp01(0.012 + imp * 0.013)) - Math.sign(vt) * Math.min(Math.abs(vt), 0.05 * imp);
+      const vn2 = imp * (imp > 14 ? 0.12 : 0.22);
+      vx = tx * vt2 + nx * vn2; vz = tz * vt2 + nz * vn2;
+      c.u = vx * sy + vz * cy; c.v = vx * cy - vz * sy;
+      // the nose is levered along the barrier: scrapes straighten the car instead of spinning it
+      const along = wrapAngle(Math.atan2(tx * Math.sign(vt || 1), tz * Math.sign(vt || 1)) - c.yaw);
+      if (Math.abs(along) < 1.3) c.r = lerp(c.r, clamp(along * 5, -2.4, 2.4), 0.55);
+      else c.r *= 0.5;
+      if (imp > 1.2 && c.hitT > 0.12) {
+        c.hit = imp; c.hitT = 0;
+        env.onWall?.(this, imp);
+        if (env.damage && imp > 7) c.wingDamage = clamp01(c.wingDamage + (imp - 7) * 0.035);
+      }
+    }
+    this.locate(t);
+  }
+
+  private thermals(dt: number, env: StepEnv) {
+    const c = this.st;
+    if (this.hold) return;
+    const sp = TYRES[c.compound], wet = this.wetHere(env), v = c.speed / 60;
+    const cond = wearCondition(c.compound, wet);
+    for (let i = 0; i < 4; i++) {
+      const ax = i < 2 ? 0 : 1, use = this.tyreFx[ax], outer = (i % 2 === 0 ? -1 : 1) * clamp(c.ay / 32, -1, 1);
+      const work = use * use * (1 + 0.55 * outer) * v + c.slip[i] * 1.5 * Math.min(1, v * 1.4);
+      const eq = 78 + 40 * Math.min(1.7, work * 1.25) + c.slip[i] * 45 - 26 * wet - (c.surf[i] >= Surface.Grass ? 12 : 0);
+      const rate = (eq > c.temp[i] ? 0.17 * sp.warm : 0.075) * (0.35 + Math.min(1, v * 1.4));
+      c.temp[i] = damp(c.temp[i], eq, rate, dt);
+      const hot = 1 + 1.6 * smoothstep(112, 145, c.temp[i]);
+      c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * sp.wear * cond * hot * work * 0.0021);
+    }
+  }
+
+  private attitude(dt: number) {
+    const c = this.st;
+    const bump = c.surf[0] !== 0 || c.surf[1] !== 0 || c.surf[2] !== 0 || c.surf[3] !== 0 ? 1 : 0;
+    const k = 190, d = 17;
+    const tp = clamp(-c.ax * 0.00042, -0.02, 0.026), tr = clamp(-c.ay * 0.00055, -0.03, 0.03);
+    const jit = bump * Math.min(1, c.speed / 40) * 0.9 * Math.sin(c.dist * 3.1 + c.id);
+    this.pitchV += ((tp - c.pitch) * k - this.pitchV * d) * dt + jit * dt * 0.6;
+    this.rollV += ((tr - c.roll) * k - this.rollV * d) * dt + jit * dt * 0.8;
+    c.pitch += this.pitchV * dt; c.roll += this.rollV * dt;
+    c.heave = damp(c.heave, -0.022 * Math.min(1, sqr(c.speed / 80)), 8, dt);
+  }
+
+  /** fresh rubber (and a new nose when damaged) */
+  fitTyres(cmp: Compound, repair = true) {
+    const c = this.st;
+    c.compound = cmp; c.wear.fill(0); c.temp.fill(82); c.tyreLaps = 0;
+    if (repair) c.wingDamage = 0;
+  }
+}
+
+const sqr = (v: number) => v * v;
+function powerCurve(rpm: number) {
+  const x = rpm / CAR.redline;
+  return x > 1.002 ? 0.2 : 0.72 + 0.28 * smoothstep(0.3, 0.86, x);
+}
+
+/**
+ * Turns on/off keys into a smooth steering command. This is where "easy to drive on a keyboard" lives:
+ * fast to react, slower to build at speed, always quicker to straighten than to turn in.
+ */
+export class KeySteer {
+  value = 0;
+  update(left: boolean, right: boolean, speed: number, dt: number): number {
+    const target = (left ? 1 : 0) - (right ? 1 : 0);
+    const hi = smoothstep(12, 85, speed);
+    const build = lerp(5.6, 2.9, hi), back = lerp(8.5, 6.2, hi);
+    if (target === 0) this.value = approach(this.value, 0, back * dt);
+    else if (Math.sign(target) !== Math.sign(this.value) && this.value !== 0) this.value = approach(this.value, target, (back + build) * dt);
+    else {
+      // progressive: the first half of the travel arrives quickly, the last bit slowly
+      const room = 1 - Math.abs(this.value);
+      this.value = approach(this.value, target, build * (0.42 + 0.95 * room) * dt);
+    }
+    return this.value;
+  }
+}
