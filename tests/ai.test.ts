@@ -24,21 +24,25 @@ describe.each(CIRCUITS.map((c) => [c.id] as const))('%s', (id) => {
 
   // Reported from the real game: the player touched a car from behind at the start and it crawled along for five seconds.
   it.each([[0.1, 0], [1.9, 0], [-1.9, 0], [1.9, 1], [-1.9, 1]])('never lifts for a car pushing its tail (offset %s, neighbour %s)', (off, neighbour) => {
-    const track = trackOf(id), s = new RaceSession(track, makeRaceConfig({ circuitId: id, cars: 4, laps: 3, seed: 11, weather: 'dry', players: [defaultPlayer()] }));
-    s.beginStart();
-    while (s.phase !== 'race') s.step(1 / 120);
-    for (let k = 0; k < 120 * 6; k++) s.step(1 / 120); // everybody is rolling and the start is over
-    const me = s.playerCar(0)!, ai = s.vehicles.filter((v) => v !== me), s0 = track.drs[track.drs.length - 1].s0;
-    ai[0].place(track, s0, 0, 20); me.place(track, s0 - 5.3, off, 21);
-    ai[1].place(track, neighbour ? s0 - 3 : s0 + 1500, neighbour ? -Math.sign(off) * 2.6 : 0, 20); ai[2].place(track, s0 + 1700, 0, 40);
-    let lift = 0, worst = 0;
-    for (let k = 0; k < 120 * 4; k++) {
-      s.setControls(0, { steer: steerToward(me, track, () => ai[0].st.d + off, 0), throttle: 1, brake: 0, boost: false, drs: false, shift: 0 });
-      s.step(1 / 120);
-      lift = ai[0].ctl.throttle < 0.3 ? lift + 1 / 120 : 0; worst = Math.max(worst, lift);
-    }
-    expect(worst).toBeLessThan(1);
-    expect(ai[0].st.speed).toBeGreaterThan(50);
+    const run = (pushed: boolean) => {
+      const track = trackOf(id), s = new RaceSession(track, makeRaceConfig({ circuitId: id, cars: 4, laps: 3, seed: 11, weather: 'dry', players: [defaultPlayer()] }));
+      s.beginStart();
+      while (s.phase !== 'race') s.step(1 / 120);
+      for (let k = 0; k < 120 * 6; k++) s.step(1 / 120); // everybody is rolling and the start is over
+      const me = s.playerCar(0)!, ai = s.vehicles.filter((v) => v !== me), s0 = track.drs[track.drs.length - 1].s0, near = pushed && neighbour;
+      ai[0].place(track, s0, 0, 20); s.drivers[ai[0].st.id]!.launch(); me.place(track, pushed ? s0 - 5.3 : s0 - 900, off, 21);
+      ai[1].place(track, near ? s0 - 3 : s0 + 1500, near ? -Math.sign(off) * 2.6 : 0, 20); ai[2].place(track, s0 + 1700, 0, 40); s.drivers[ai[1].st.id]!.launch(); // launch() takes the lane from where the car stands
+      let lift = 0, worst = 0;
+      for (let k = 0; k < 120 * 4; k++) {
+        s.setControls(0, { steer: steerToward(me, track, () => off, 0), throttle: pushed ? 1 : 0, brake: 0, boost: false, drs: false, shift: 0 });
+        s.step(1 / 120);
+        lift = ai[0].ctl.throttle < 0.3 ? lift + 1 / 120 : 0; worst = Math.max(worst, lift);
+      }
+      return { worst, speed: ai[0].st.speed };
+    };
+    const free = run(false), r = run(true);
+    expect(r.worst).toBeLessThan(1);
+    expect(r.speed).toBeGreaterThan(free.speed * 0.9);
   });
 });
 

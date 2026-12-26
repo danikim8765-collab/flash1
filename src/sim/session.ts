@@ -85,7 +85,7 @@ export class RaceSession implements SessionLike {
     // qualifying order: pace with a little luck
     const score = (e: (typeof entries)[0]) => {
       const t = TEAMS[e.team], d = t.drivers[e.seat];
-      return d.traits.pace * 1.0 + (t.power + t.aero - 2) * 6 + this.rng.gauss() * 0.13; // enough luck that quick cars start behind slow ones
+      return d.traits.pace * 1.0 + (t.power + t.aero - 2) * 6 + this.rng.gauss() * 0.2; // enough luck that quick cars start behind slow ones
     };
     const ai = entries.filter((e) => e.player < 0).map((e) => ({ e, q: score(e) })).sort((a, b) => b.q - a.q).map((x) => x.e);
     const humans = entries.filter((e) => e.player >= 0).sort((a, b) => a.player - b.player);
@@ -308,7 +308,7 @@ export class RaceSession implements SessionLike {
         const lat = Math.abs(o.d - c.d);
         const w = 1 - smoothstep(1.1, 3.1, lat);
         if (w <= 0) continue;
-        tow = Math.max(tow, w * (1 - smoothstep(24, 75, gap)));
+        tow = Math.max(tow, w * (1 + 0.3 * (1 - smoothstep(10, 26, gap))) * (1 - smoothstep(24, 75, gap))); // up to 1.3 when tucked right in
         // turbulence costs grip but must not hold followers half a second back, or nobody can ever attack
         dirty = Math.max(dirty, 0.5 * w * (1 - smoothstep(6, 26, gap)));
       }

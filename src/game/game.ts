@@ -343,7 +343,7 @@ export class Game implements UIHost {
     // controls
     for (let i = 0; i < P; i++) this.speeds[i] = s.playerCar(i)?.st.speed ?? 0;
     const ctl = this.input.poll(dt, this.speeds);
-    if (st === 'race') for (let i = 0; i < P; i++) { if (this.bot && s.phase === 'race') this.drive(i, ctl[i]); s.setControls(i, ctl[i]); }
+    if (st === 'race') for (let i = 0; i < P; i++) { if (this.bot && (s.phase === 'race' || s.phase === 'finished')) this.drive(i, ctl[i]); s.setControls(i, ctl[i]); }
 
     // world
     if (st === 'replay') this.updateReplay(dt);
@@ -440,7 +440,7 @@ export class Game implements UIHost {
     if (this.state === 'intro') this.toGrid();
     const ctl: Controls = { steer: 0, throttle: 0, brake: 0, boost: false, drs: false, shift: 0 };
     for (let t = 0; t < seconds; t += 1 / 60) {
-      for (let i = 0; i < s.config.players.length; i++) { if (s.phase === 'race' && this.bot) this.drive(i, ctl); s.setControls(i, ctl); }
+      for (let i = 0; i < s.config.players.length; i++) { if ((s.phase === 'race' || s.phase === 'finished') && this.bot) this.drive(i, ctl); s.setControls(i, ctl); }
       s.update(1 / 60); this.replay?.capture(1 / 60); for (const e of this.engineers) e.update(1 / 60);
       if (this.ghost) this.updateGhost(1 / 60);
     }

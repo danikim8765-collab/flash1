@@ -72,6 +72,8 @@ export class RaceDriver implements AiDriver {
   private laneT = 9;
   /** somebody worth attacking is within striking distance */
   private near45 = false;
+  /** I have been losing time behind them: worth a risk */
+  private quicker = false; private heldT = 0;
 
   // planner scratch
   private simX = new Float32Array(STEPS + 1); private simD = new Float32Array(STEPS + 1);
@@ -122,8 +124,8 @@ export class RaceDriver implements AiDriver {
     const t = this.veh.st.driver.traits, r = this.rng;
     const nerves = r.chance(0.06 * (1.3 - t.consistency)) ? r.range(0.12, 0.3) : 0;
     return {
-      reaction: clamp(lerp(0.36, 0.19, t.start) + this.level.react + r.gauss() * 0.03 + nerves, 0.16, 0.9),
-      grip: clamp(lerp(0.93, 1.045, t.start) + r.gauss() * 0.012 - nerves * 0.2, 0.86, 1.06),
+      reaction: clamp(lerp(0.4, 0.19, t.start) + this.level.react + r.gauss() * 0.045 + nerves, 0.16, 0.9),
+      grip: clamp(lerp(0.9, 1.05, t.start) + r.gauss() * 0.025 - nerves * 0.2, 0.84, 1.08),
     };
   }
   onPitStop() { this.wall.onStop(); this.w = 0; this.e = this.ev = this.shift = 0; }
@@ -194,6 +196,9 @@ export class RaceDriver implements AiDriver {
     const corner = toBrake < u * 2.2 || !straight;
     const tow = ahead >= 0 && aheadG > CAR_LEN && aheadG < 60 && straight;
     this.near45 = ahead >= 0 && aheadG < 45;
+    // patience: after a few seconds in somebody's exhaust the next gap looks bigger
+    this.heldT = ahead >= 0 && aheadG < 8 + u * 0.4 ? Math.min(12, this.heldT + 0.09) : Math.max(0, this.heldT - 0.3);
+    this.quicker = this.heldT > 5;
     for (let q = 0; q < LANES.length + 1; q++) {
       const w = q < LANES.length ? (q === 0 ? st.bias : LANES[q]) : this.w;
       if (q === LANES.length && Math.abs(w) <= 1.7 && (LANES.includes(w) || w === st.bias)) continue;
@@ -261,7 +266,7 @@ export class RaceDriver implements AiDriver {
       let tow = 0;
       for (let q = 0; q < this.nbN; q++) {
         const j = this.nb[q], o = cars[j], g = loopDelta(o.s, c.s, len) + f.planX[j * K + k] - x;
-        if (g > 5 && g < 60) { const lat = Math.abs(f.planD[j * K + k] - d); if (lat < 2.6) tow = Math.max(tow, (1 - lat / 2.8) * (1 - g / 75)); }
+        if (g > 5 && g < 60) { const lat = Math.abs(f.planD[j * K + k] - d); if (lat < 2.6) tow = Math.max(tow, (1 - lat / 2.8) * (1.3 - g / 70)); }
       }
       tw = tow > tw ? tow : Math.max(tow, tw * 0.73);
       const off = Math.abs(d - track.line[i]);
@@ -316,7 +321,7 @@ export class RaceDriver implements AiDriver {
     let gain = 0;
     for (let q = 0; q < this.nbN; q++) {
       const j = this.nb[q], r0 = this.rel[q], r1 = r0 + f.planX[j * K + STEPS] - x;
-      if (r0 > 0.5 && r1 < 3) gain += st.hunger * clamp01((3 - r1) / 6);
+      if (r0 > 0.5 && r1 < 3) gain += st.hunger * (this.quicker ? 1.5 : 1) * clamp01((3 - r1) / 6);
       else if (r0 < -0.5 && r1 > -3) gain -= st.pride * clamp01((r1 + 3) / 6);
     }
     return x + u * 0.28 + gain - cost;
@@ -402,10 +407,13 @@ export class RaceDriver implements AiDriver {
       const slow = o.u < u * 0.6;
       if (ds < CAR_LEN + 0.5 && !(ds > 3.9 && gap < 0.12)) {
         // alongside: hold a car's width, more when the cars are at an angle to each other
-        const need = CAR_WID + (human ? 0.5 : st.gap * 0.75) + 0.3 * load + (o.u < 15 ? 0.3 : 0) + 2.8 * Math.min(0.4, Math.abs(Math.sin(c.relYaw - o.relYaw)));
-        const side = dl === 0 ? (this.id > j ? 1 : -1) : Math.sign(dl), edge = f.dAt(j, tL - raw / Math.max(12, o.u)) + side * need;
+        const need = CAR_WID + (raw < -3 ? 0.15 : human ? 0.5 : st.gap * 0.75) + 0.3 * load + (o.u < 15 ? 0.3 : 0) + 2.8 * Math.min(0.4, Math.abs(Math.sin(c.relYaw - o.relYaw)));
+        // and the faster we drift toward each other, the earlier it has to stop
+        const side = dl === 0 ? (this.id > j ? 1 : -1) : Math.sign(dl), drift = clamp(-side * (f.dv[this.id] - odv), 0, 8) * 0.24, pred = f.dAt(j, tL - raw / Math.max(12, o.u));
+        // overlap is a fact, their plan only a hope: room is left where they are now, not where they might tuck in later
+        const edge = (raw > -4.4 ? (side > 0 ? Math.max(pred, od) : Math.min(pred, od)) : pred) + side * (need + drift);
         if (side > 0) lo = Math.max(lo, edge); else hi = Math.min(hi, edge);
-        if (ds > -3 && ds < CAR_LEN) half = side;
+        if (raw > -4.4 && ds < CAR_LEN) half = side;
         if (ds > 0) pinched = true;
         // only a nose at their rear wheel is no claim to the corner: tuck in rather than touch
         if (load > 0.35 && ds > 3 && gap < 0.6) give = Math.min(give, o.u + 0.8 - (0.6 - gap) * 2.6);
@@ -427,7 +435,9 @@ export class RaceDriver implements AiDriver {
       const goal = clamp(D, lo, hi), reach = 5.2 * Math.max(0, tt - 0.2); // a car does not step sideways at once
       const dMe = c.d + clamp(goal + (mineThere - this.lane(iL, this.w)) - c.d, -reach, reach);
       const angle = 2.4 * Math.min(0.4, Math.abs(Math.sin(c.relYaw - o.relYaw)));
-      if (Math.abs(dMe - odThen) < CAR_WID + 0.14 + 0.3 * load + angle + (human ? 0.15 : 0) || (gb < 2 && gap < 0.12 + 0.3 * load)) {
+      if (Math.abs(dMe - odThen) < CAR_WID + 0.14 + 0.3 * load + angle + (human ? 0.15 : 0) || (gb < 2 && gap < 0.12 + 0.3 * load)
+        // they are sweeping across my nose toward the apex: that corner is gone, back out now
+        || (gb < u * 0.16 && Math.abs(dl + (f.dv[this.id] - odv) * 0.38) < CAR_WID + 0.25 + angle)) {
         // follow: the car ahead will brake for its corner a moment before I do
         // (every margin here is bounded: ten cars each a little slower than the next would add up to a traffic jam)
         const m0 = 0.9 + (early ? 1.5 * clamp01(u / 45) : 0) + 0.035 * u * (human ? 1.25 : 1) * lerp(0.35, 0.95, load);
@@ -440,7 +450,8 @@ export class RaceDriver implements AiDriver {
     }
     // nobody drives through a wall of cars
     if (lo > hi) { const mid = (lo + hi) / 2; lo = hi = clamp(mid, -L.edgeR[iL] - 0.4, L.edgeL[iL] + 0.4); if (pinched) give = Math.min(give, Math.max(u - 2, 14)); }
-    lo = Math.min(lo, L.edgeL[iL] + 0.5); hi = Math.max(hi, -L.edgeR[iL] - 0.5);
+    // make room, but not by driving on the grass
+    lo = Math.min(lo, L.edgeL[iL] + 0.1); hi = Math.max(hi, -L.edgeR[iL] - 0.1);
     // the patience for it runs out after 0.6 s and takes a second to come back
     if (give < u + 0.3 && this.giveT < 0.6) { this.giveT += dt; cap = Math.min(cap, give); if (this.giveT >= 0.6) this.giveT = 1.6; }
     else this.giveT = this.giveT > 0.6 ? (this.giveT - dt <= 0.6 ? 0 : this.giveT - dt) : Math.max(0, this.giveT - dt);
@@ -467,7 +478,8 @@ export class RaceDriver implements AiDriver {
     if (this.slip === 'wide' && this.slipOn) v *= 1.05;
     if (this.slowAhead < 230 && u > 30) v = Math.min(v, Math.max(34, track.vRef[iv] * 0.86));
     const loose = c.surf[0] >= Surface.Grass || c.surf[1] >= Surface.Grass || c.surf[2] >= Surface.Grass;
-    if (loose) { v = Math.min(v, 46); this.settle = 1.2; }
+    // two wheels in the grass on a straight: breathe and steer back, no panic braking
+    if (loose) { v = Math.min(v, toBrake > u * 1.5 && Math.abs(c.relYaw) < 0.2 ? Math.max(46, u - 0.9) : 46); this.settle = Math.abs(kNow) < 0.002 ? 0.3 : 1.2; }
     if (this.settle > 0) { this.settle -= dt; v = Math.min(v, L.speed(iv, 0, g * 0.9)); }
     if (this.pitSide()) v = Math.min(v, 76);
     if (this.limping) v = Math.min(v, this.limpStop ? 0 : 27);

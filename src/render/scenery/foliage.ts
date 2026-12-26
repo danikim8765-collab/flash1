@@ -130,24 +130,25 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
   const sc = src.getContext('2d')!; paintTiles(sc, r, theme);
   const cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(src, 0, 0);
   const kinds: Record<string, PlantKind> = {}; let x = 4;
-  const add = (name: string, halfW: number, w: number, fn: (g: Geo) => number) => {
-    const g = new Geo(400), wr = rect(TILES.white); g.white = { u0: (wr.u0 + wr.u1) / 2, u1: (wr.u0 + wr.u1) / 2, v0: (wr.v0 + wr.v1) / 2, v1: (wr.v0 + wr.v1) / 2 };
-    g.frame(0, 0, 0); const H = fn(g), b: Box = [x, CARD_Y, w, CARD_H]; paintCard(c, src, g, b, H, halfW); x += w + 6;
+  const add = (name: string, halfW: number, w: number, fn: (g: Geo, low: boolean) => number) => {
+    const g = new Geo(400), full = low ? new Geo(400) : g, wr = rect(TILES.white); g.white = { u0: (wr.u0 + wr.u1) / 2, u1: (wr.u0 + wr.u1) / 2, v0: (wr.v0 + wr.v1) / 2, v1: (wr.v0 + wr.v1) / 2 };
+    full.white = g.white; g.frame(0, 0, 0); full.frame(0, 0, 0); const H = fn(g, low), b: Box = [x, CARD_Y, w, CARD_H]; if (low) fn(full, false); // cards always show the full model
+    paintCard(c, src, full, b, H, halfW); x += w + 6;
     kinds[name] = { name, geo: g.build({ aux: false }), card: rect(b), height: H, aspect: (halfW * 2) / H };
   };
   if (theme === 'forest') {
-    add('conifer', 4.1, 250, (g) => conifer(g, r, low)); add('conifer2', 3.9, 230, (g) => conifer(g, r, low));
-    add('birch', 2.9, 220, (g) => leafy(g, r, low, 'birch', { H: 11.5, trunk: '#e4e2da', tr: 0.17, crownR: 2.3, crownH: 7.2, cy: 7.6, cards: 26, size: 2.5, bare: 4.5 }));
-    add('leafy', 4.2, 280, (g) => leafy(g, r, low, 'leaf', { H: 10.5, trunk: '#5a4734', tr: 0.3, crownR: 3.7, crownH: 7, cy: 6.7, cards: 32, size: 3.4, bare: 3 }));
+    add('conifer', 4.1, 250, (g, lo) => conifer(g, r, lo)); add('conifer2', 3.9, 230, (g, lo) => conifer(g, r, lo));
+    add('birch', 2.9, 220, (g, lo) => leafy(g, r, lo, 'birch', { H: 11.5, trunk: '#e4e2da', tr: 0.17, crownR: 2.3, crownH: 7.2, cy: 7.6, cards: 26, size: 2.5, bare: 4.5 }));
+    add('leafy', 4.2, 280, (g, lo) => leafy(g, r, lo, 'leaf', { H: 10.5, trunk: '#5a4734', tr: 0.3, crownR: 3.7, crownH: 7, cy: 6.7, cards: 32, size: 3.4, bare: 3 }));
   } else if (theme === 'coast') {
-    add('palm', 4.4, 300, (g) => palm(g, r, low, false)); add('cypress', 1.45, 110, (g) => cypress(g, r, low));
-    add('olive', 3.3, 270, (g) => leafy(g, r, low, 'olive', { H: 6.4, trunk: '#6d5b48', tr: 0.32, crownR: 2.9, crownH: 4.2, cy: 4.0, cards: 26, size: 2.7, bare: 1.6 }));
-    add('pine', 4.6, 290, (g) => leafy(g, r, low, 'leaf', { H: 12.4, trunk: '#7a5a44', tr: 0.3, crownR: 4.3, crownH: 4.0, cy: 10.0, cards: 28, size: 3.3, bare: 7 }));
+    add('palm', 4.4, 300, (g, lo) => palm(g, r, lo, false)); add('cypress', 1.45, 110, (g, lo) => cypress(g, r, lo));
+    add('olive', 3.3, 270, (g, lo) => leafy(g, r, lo, 'olive', { H: 6.4, trunk: '#6d5b48', tr: 0.32, crownR: 2.9, crownH: 4.2, cy: 4.0, cards: 26, size: 2.7, bare: 1.6 }));
+    add('pine', 4.6, 290, (g, lo) => leafy(g, r, lo, 'leaf', { H: 12.4, trunk: '#7a5a44', tr: 0.3, crownR: 4.3, crownH: 4.0, cy: 10.0, cards: 28, size: 3.3, bare: 7 }));
   } else if (theme === 'desert') {
-    add('palm', 4.4, 330, (g) => palm(g, r, low, true)); add('shrub', 3.2, 280, (g) => leafy(g, r, low, 'olive', { H: 5.2, trunk: '#7a664c', tr: 0.22, crownR: 2.8, crownH: 3.2, cy: 3.3, cards: 20, size: 2.4, bare: 1.0 }));
+    add('palm', 4.4, 330, (g, lo) => palm(g, r, lo, true)); add('shrub', 3.2, 280, (g, lo) => leafy(g, r, lo, 'olive', { H: 5.2, trunk: '#7a664c', tr: 0.22, crownR: 2.8, crownH: 3.2, cy: 3.3, cards: 20, size: 2.4, bare: 1.0 }));
   } else {
-    add('plane', 3.5, 300, (g) => leafy(g, r, low, 'leaf', { H: 8.8, trunk: '#6d675c', tr: 0.2, crownR: 3.0, crownH: 5.2, cy: 5.9, cards: 28, size: 2.9, bare: 3.2 }));
-    add('birch', 2.9, 220, (g) => leafy(g, r, low, 'birch', { H: 10, trunk: '#8a8478', tr: 0.16, crownR: 2.4, crownH: 6.0, cy: 6.6, cards: 24, size: 2.5, bare: 4 }));
+    add('plane', 3.5, 300, (g, lo) => leafy(g, r, lo, 'leaf', { H: 8.8, trunk: '#6d675c', tr: 0.2, crownR: 3.0, crownH: 5.2, cy: 5.9, cards: 28, size: 2.9, bare: 3.2 }));
+    add('birch', 2.9, 220, (g, lo) => leafy(g, r, lo, 'birch', { H: 10, trunk: '#8a8478', tr: 0.16, crownR: 2.4, crownH: 6.0, cy: 6.6, cards: 24, size: 2.5, bare: 4 }));
   }
   const dryish = theme === 'coast' || theme === 'desert';
   const tex = cutoutTexture(cv, (u, v) => (v * S > CARD_Y ? (dryish ? [84, 98, 58] : theme === 'forest' ? [50, 66, 42] : [48, 74, 44]) : u > 0.35 && v < 0.13 ? [92, 116, 56] : [58, 84, 48]));
