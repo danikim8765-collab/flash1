@@ -12,6 +12,13 @@ import { Weather } from './weather';
 
 const MARK = 40; // metres between gap-timing marks
 
+/** Somebody who can take the wheel from the player for a moment, and who watches every step: the driving school, and rewinding in free practice. */
+export interface Tutor {
+  drives(v: Vehicle): boolean;
+  drive(v: Vehicle, dt: number): void;
+  after(dt: number): void;
+}
+
 /** One race (or time trial) from grid to flag. Pure simulation: no rendering, no DOM, runs headless. */
 export class RaceSession implements SessionLike {
   readonly events = new Emitter<RaceEvents>();
@@ -35,6 +42,11 @@ export class RaceSession implements SessionLike {
   sectorBest: [number, number, number] = [0, 0, 0];
   readonly rng: Rng;
   readonly env: StepEnv;
+  tutor: Tutor | null = null;
+  /** alone against the clock: time trial and free practice */
+  readonly solo: boolean;
+  /** grid, start lights, pit stops and a flag at the end */
+  readonly racing: boolean;
 
   private lightHold = 1;
   private react: number[] = [];
@@ -59,9 +71,10 @@ export class RaceSession implements SessionLike {
 
   constructor(track: Track, config: RaceConfig) {
     this.track = track; this.config = config;
+    this.solo = config.mode === 'timetrial' || config.mode === 'practice'; this.racing = !this.solo && config.mode !== 'school';
     this.rng = new Rng(config.seed);
     // a time trial has no distance (laps = 999): plan the sky for ten minutes
-    const est = config.mode === 'timetrial' ? 600 : Math.max(60, config.laps * track.refLap * 1.07);
+    const est = !this.racing ? 600 : Math.max(60, config.laps * track.refLap * 1.07);
     this.weather = new Weather(config.weather, track.def.rainChance, est, config.seed);
     this.weather.onEvent = (e) => this.events.emit('weather', e);
     this.env = {
@@ -105,12 +118,12 @@ export class RaceSession implements SessionLike {
       const st = makeCarState(i, driver, team, e.player, p ? p.compound : 'M');
       const v = new Vehicle(st, p ? { ...p.assists } : { ...AI_ASSISTS });
       v.perf.power = team.power; v.perf.aero = team.aero;
-      if (cfg.mode === 'duel' || cfg.mode === 'timetrial') { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
+      if (cfg.mode === 'duel' || !this.racing) { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
       this.vehicles.push(v); this.cars.push(st);
       this.laps.push({ cur: 0, last: 0, best: 0, sectors: [0, 0, 0], lastSectors: [0, 0, 0], bestSectors: [0, 0, 0], sector: 0, valid: true, delta: NaN });
       this.standings.push({ car: i, pos: i + 1, gapLeader: 0, gapAhead: 0, lapsDown: 0, startPos: i + 1, bestLap: 0, penalty: 0, finishTime: 0, delta: 0 });
       const marks = Math.ceil(((cfg.laps + 2) * this.track.length) / MARK) + 8;
-      this.marks.push(new Float32Array(cfg.mode === 'timetrial' ? 8 : marks));
+      this.marks.push(new Float32Array(this.solo ? 8 : marks));
       this.lapStart.push(0); this.secStart.push(0); this.refLap.push(null); this.curLap.push(new Float32Array(Math.ceil(this.track.length / 20) + 2));
       this.offT.push(0); this.offCount.push(0); this.order.push(i); this.drsArm.push(false); this.stuckT.push(0); this.spinT.push(0);
       this.react.push(0.3); this.launchGrip.push(1); this.heldEarly.push(0); this.launchDone.push(false);
@@ -139,19 +152,19 @@ export class RaceSession implements SessionLike {
   private placeGrid() {
     this.vehicles.forEach((v, i) => {
       const g = RaceSession.gridSlot(this.track, i);
-      if (this.config.mode === 'timetrial') {
+      if (!this.racing) {
         // flying start from the last corner
         v.place(this.track, this.track.length - 330, this.track.line[this.track.idx(this.track.length - 330)], 62);
       } else v.place(this.track, g.s, g.d, 0);
       v.st.dist = loopDelta(v.st.s, 0, this.track.length); v.st.lap = -1;
-      v.hold = this.config.mode !== 'timetrial';
+      v.hold = this.racing;
     });
   }
 
   /** leave the intro and start the procedure */
   beginStart() {
     if (this.phase !== 'intro') return;
-    if (this.config.mode === 'timetrial') { this.setPhase('race'); this.time = 0; return; }
+    if (!this.racing) { this.setPhase('race'); this.time = 0; return; }
     this.setPhase('grid');
   }
   private setPhase(p: RacePhase) { this.phase = p; this.phaseT = 0; this.events.emit('phase', { phase: p }); }
@@ -161,9 +174,17 @@ export class RaceSession implements SessionLike {
   setControls(slot: number, c: Controls) {
     const v = this.vehicles.find((q) => q.st.player === slot);
     if (!v) return;
-    if (this.autopiloted(v)) { v.ctl.boost = false; return; }
+    if (this.autopiloted(v) || this.tutor?.drives(v)) { v.ctl.boost = false; return; }
     v.ctl.steer = c.steer; v.ctl.throttle = c.throttle; v.ctl.brake = c.brake; v.ctl.boost = c.boost; v.ctl.drs = c.drs;
     if (c.shift) v.ctl.shift = c.shift;
+  }
+  /** a fresh start for one car anywhere on the track, as the driving school needs it */
+  setCar(id: number, s: number, d: number, speed: number, dist: number) {
+    const v = this.vehicles[id], c = v.st;
+    v.fitTyres(c.compound); c.temp.fill(98); v.place(this.track, s, d, speed); v.ghost = 0; v.hold = false; v.limiter = Infinity;
+    c.dist = dist; c.lap = 0; c.battery = 1; c.hit = 0; c.hitT = 9; c.tow = c.dirty = 0; c.boosting = c.drsOpen = false; c.shiftT = 9; c.shiftGrade = ''; c.denyT = 9; c.throttle = c.brake = 0;
+    c.pit.phase = 'none'; this.marks[id].fill(0); this.offT[id] = this.stuckT[id] = this.spinT[id] = 0; this.drsArm[id] = false;
+    if (this.drivers[id]) this.drivers[id] = createAiDriver(this, v);
   }
   playerCar(slot: number): Vehicle | undefined { return this.vehicles.find((q) => q.st.player === slot); }
   autopiloted(v: Vehicle) {
@@ -187,7 +208,7 @@ export class RaceSession implements SessionLike {
     if (compound) { p.next = compound; this.picked[id] = true; }
     else if (on && this.cars[id].player >= 0 && !this.picked[id]) p.next = this.adviseTyre(id);
     if (p.phase !== 'none' && p.phase !== 'requested') return;
-    const was = p.phase === 'requested', last = this.config.mode !== 'timetrial' && this.cars[id].lap >= this.config.laps - 1;
+    const was = p.phase === 'requested', last = this.racing && this.cars[id].lap >= this.config.laps - 1;
     if (last) on = false;
     p.phase = on ? 'requested' : 'none';
     if (was !== on || compound || last) this.events.emit('pitRequest', { car: id, on, compound: p.next });
@@ -230,7 +251,7 @@ export class RaceSession implements SessionLike {
       return;
     }
     this.time += dt;
-    this.weather.update(dt, this.time);
+    if (this.config.mode !== 'school') this.weather.update(dt, this.time); // every try at a lesson finds the same road
     this.env.wet = this.weather.wet; this.env.wetLine = this.weather.wetLine;
     this.airflow();
     for (let i = 0; i < this.vehicles.length; i++) this.stepCar(i, dt);
@@ -248,10 +269,11 @@ export class RaceSession implements SessionLike {
     this.updateStandings(dt);
     this.flags(dt);
     if (this.phase === 'finished') this.endCheck(dt);
+    this.tutor?.after(dt);
   }
 
   private idle(dt: number) {
-    for (const v of this.vehicles) { v.hold = this.config.mode !== 'timetrial'; if (v.st.player < 0) v.ctl.throttle = this.phase === 'lights' && this.lightsLit >= 3 ? 0.75 + 0.25 * Math.sin(this.phaseT * 5 + v.st.id) : 0.05; if (v.hold) v.step(dt, this.env); }
+    for (const v of this.vehicles) { v.hold = this.racing; if (v.st.player < 0) v.ctl.throttle = this.phase === 'lights' && this.lightsLit >= 3 ? 0.75 + 0.25 * Math.sin(this.phaseT * 5 + v.st.id) : 0.05; if (v.hold) v.step(dt, this.env); }
   }
 
   private lightsOut() {
@@ -290,10 +312,11 @@ export class RaceSession implements SessionLike {
   private stepCar(i: number, dt: number) {
     const v = this.vehicles[i], c = v.st, L = this.track.length;
     if (c.retired) { this.retiredStep(v, dt); return; }
-    if (this.config.mode !== 'timetrial') this.launchCar(i);
+    if (this.racing) this.launchCar(i);
     if (v.ghost > 0) v.ghost -= dt;
     this.pitLogic(v, dt);
     if (this.autopiloted(v)) this.autopilot(v, dt);
+    else if (this.tutor?.drives(v)) this.tutor.drive(v, dt);
     else this.drivers[i]?.update(dt);
     if (v.assists.autoBrake && c.player >= 0) this.brakeHelp(v);
     const s0 = c.s;
@@ -317,7 +340,7 @@ export class RaceSession implements SessionLike {
   // ───────────────────────── air
   private airflow() {
     const L = this.track.length, n = this.cars.length;
-    const drsOn = this.config.mode === 'timetrial' || (this.leaderLap >= 1 && this.weather.wetLine < 0.12);
+    const drsOn = !this.racing || (this.leaderLap >= 1 && this.weather.wetLine < 0.12);
     for (let i = 0; i < n; i++) {
       const c = this.cars[i];
       let tow = 0, dirty = 0;
@@ -339,18 +362,20 @@ export class RaceSession implements SessionLike {
       let allowed = false;
       if (drsOn) for (const z of this.track.drs) {
         const into = mod(c.s - z.detect, L), zoneIn = mod(z.s0 - z.detect, L), zoneOut = mod(z.s1 - z.detect, L);
-        if (into < 25) this.drsArm[i] = this.config.mode === 'timetrial' || (this.gapAheadOf(i) < 1.0);
+        if (into < 25) this.drsArm[i] = this.solo || (this.gapAheadOf(i) < 1.0);
         if (into >= zoneIn && into <= zoneOut && this.drsArm[i]) allowed = true;
       }
       c.drsAllowed = allowed && c.pit.phase !== 'lane';
     }
   }
+  /** as if the car had just crossed the detection line close behind another one */
+  armDrs(i: number, on: boolean) { this.drsArm[i] = on; }
   private gapAheadOf(i: number) { const s = this.standings.find((q) => q.car === i); return s && s.pos > 1 && s.lapsDown === 0 ? s.gapAhead : 99; }
 
   // ───────────────────────── pit lane
   private pitLogic(v: Vehicle, dt: number) {
     const c = v.st, p = c.pit, t = this.track, L = t.length, pl = t.pit;
-    if (c.player >= 0 && !this.picked[c.id] && !c.finished && this.config.mode !== 'timetrial' && (p.phase === 'none' || p.phase === 'requested' || p.phase === 'entry' || p.phase === 'lane')
+    if (c.player >= 0 && !this.picked[c.id] && !c.finished && this.racing && (p.phase === 'none' || p.phase === 'requested' || p.phase === 'entry' || p.phase === 'lane')
       && (this.adviseT[c.id] = (this.adviseT[c.id] ?? 0) - dt) <= 0) {
       this.adviseT[c.id] = 0.5;
       // until the driver picks a tyre, the crew has the sensible one ready: P alone must never fit slicks just before the rain
@@ -361,7 +386,7 @@ export class RaceSession implements SessionLike {
     if (p.phase === 'requested' && c.finished) { p.phase = 'none'; return; }
     if (p.phase === 'requested') {
       const to = mod(pl.s0 - c.s, L);
-      const lastLap = c.lap >= this.config.laps - 1 && this.config.mode !== 'timetrial';
+      const lastLap = c.lap >= this.config.laps - 1 && this.racing;
       if (lastLap) { p.phase = 'none'; return; }
       if (to < 40 && c.speed > 8) { p.phase = 'entry'; v.ghost = 0; this.events.emit('pitEntry', { car: c.id }); }
       return;
@@ -448,10 +473,11 @@ export class RaceSession implements SessionLike {
     if (b <= a) { lp.cur = c.lap >= 0 && !c.finished ? this.time - this.lapStart[i] : lp.cur; return; }
     const f = (x: number) => this.time - dt * ((b - x) / (b - a)); // time at distance x
     // gap marks
-    if (this.config.mode !== 'timetrial') {
+    if (!this.solo) {
       const m0 = Math.floor(Math.max(0, a) / MARK), m1 = Math.floor(b / MARK), arr = this.marks[i];
       if (b > 0) for (let m = a < 0 ? 0 : m0 + 1; m <= m1 && m < arr.length; m++) if (!arr[m]) arr[m] = f(m * MARK);
     }
+    if (this.config.mode === 'school') return; // a lesson keeps its own time
     // delta trace every 20 m
     if (c.lap >= 0 && !c.finished) {
       const inLap = b - c.lap * L, k = Math.floor(inLap / 20);
@@ -474,7 +500,7 @@ export class RaceSession implements SessionLike {
       const x = lapNow * L, tx = f(x);
       if (c.lap >= 0) {
         this.split(i, 2, tx);
-        const time = tx - this.lapStart[i], first = c.lap === 0 && this.config.mode !== 'timetrial';
+        const time = tx - this.lapStart[i], first = c.lap === 0 && this.racing;
         lp.last = time; lp.lastSectors = [...lp.sectors];
         const valid = lp.valid;
         const best = valid && (lp.best === 0 || time < lp.best);
@@ -487,7 +513,7 @@ export class RaceSession implements SessionLike {
       } else c.lap = lapNow;
       this.lapStart[i] = tx; this.secStart[i] = tx;
       lp.sectors = [0, 0, 0]; lp.sector = 0; lp.valid = !c.offTrack; this.curLap[i].fill(0);
-      if (this.config.mode !== 'timetrial') {
+      if (this.racing) {
         if (c.lap > this.leaderLap) { this.leaderLap = c.lap; if (c.lap === this.config.laps - 1) this.events.emit('finalLap', {}); }
         const chequered = this.phase === 'finished' || c.lap >= this.config.laps;
         if (chequered && c.lap >= 1) this.finishCar(i, tx);
@@ -571,7 +597,7 @@ export class RaceSession implements SessionLike {
       s.pos = i + 1;
       s.delta = Math.abs(s.delta) < dt ? 0 : s.delta - Math.sign(s.delta) * dt;
       if (i === 0) { s.gapLeader = 0; s.gapAhead = 0; s.lapsDown = 0; continue; }
-      if (this.config.mode === 'timetrial') continue;
+      if (this.solo) continue;
       s.lapsDown = Math.max(0, Math.floor((lead.dist - c.dist) / L));
       const ah = st[i - 1];
       if (s.finishTime && st[0].finishTime) {
@@ -596,14 +622,14 @@ export class RaceSession implements SessionLike {
   // ───────────────────────── rules
   private limits(i: number, dt: number) {
     const c = this.cars[i];
-    if (c.player < 0 || c.finished) return;
+    if (c.player < 0 || c.finished || this.config.mode === 'school') return;
     const off = c.offTrack && (c.pit.phase === 'none' || c.pit.phase === 'requested');
     if (off && c.speed > 20) {
       this.offT[i] += dt;
       if (this.offT[i] > 0.28 && this.offT[i] - dt <= 0.28) {
         this.laps[i].valid = false; this.offCount[i]++;
         this.events.emit('trackLimits', { car: i, count: this.offCount[i] });
-        if (this.config.mode !== 'timetrial' && this.offCount[i] >= 4) { this.penalise(i, 5, '트랙 이탈 반복'); this.offCount[i] = 0; }
+        if (this.racing && this.offCount[i] >= 4) { this.penalise(i, 5, '트랙 이탈 반복'); this.offCount[i] = 0; }
       }
     } else if (!off) this.offT[i] = 0;
   }
@@ -639,6 +665,7 @@ export class RaceSession implements SessionLike {
   }
 
   private flags(dt: number) {
+    if (!this.racing && this.config.mode !== 'timetrial') return; // nobody to warn
     let trouble = -1;
     for (const c of this.cars) if (!c.finished && (c.pit.phase === 'none' || c.pit.phase === 'requested') && this.time > 8 && c.speed < 14 && (!c.retired || c.speed > 0.5)) trouble = c.s;
     this.yellowT = trouble >= 0 ? 3 : this.yellowT - dt;

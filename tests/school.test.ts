@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { CIRCUITS, circuitById } from '../src/track/circuits';
+import { Track } from '../src/track/track';
+import { LESSONS, LessonRun, SCHOOL } from '../src/sim/school';
+import { Rewind } from '../src/sim/rewind';
+import { RaceSession } from '../src/sim/session';
+import { defaultPlayer } from '../src/sim/setup';
+import { PLAYER_ASSISTS } from '../src/sim/vehicle';
+import { pedalToward, steerToward } from '../src/sim/follow';
+import { gearLap } from '../tools/gears';
+import { attend, lessonSession, schoolTrack } from '../tools/school';
+
+const rank = { gold: 3, silver: 2, bronze: 1 } as const, val = (m: keyof typeof rank | null) => (m ? rank[m] : 0);
+
+describe('driving school', () => {
+  it.each(LESSONS.map((l) => [l.id, l] as const))('%s: gold is within reach of the keys, a beginner gets something, and advice always comes', (id, l) => {
+    const run = lessonSession(id), seeds = [11, 77, 5, 31];
+    // the instructor himself is clean and uses the whole lesson
+    expect(run.coach.trace.time).toBeGreaterThan(5); expect(run.coach.trace.time).toBeLessThan(25);
+    for (let k = 0; k <= run.coach.trace.last; k++) expect(Math.abs(run.coach.trace.d[k])).toBeLessThan(schoolTrack().hw[0] + 1);
+    const best = seeds.flatMap((seed) => attend(run, { lag: 0.05, sharp: true, pace: 0.96, shift: 0.03, spread: 0.03, seed }));
+    const poor = seeds.flatMap((seed) => attend(run, { lag: 0.2, pace: 0.76, shift: 0.3, spread: 0.3, seed }));
+    expect(Math.max(...best.map((g) => val(g.medal)))).toBe(3);
+    const mean = (a: typeof best) => a.reduce((s, g) => s + val(g.medal), 0) / a.length;
+    expect(mean(best)).toBeGreaterThan(mean(poor));
+    if (l.kind !== 'pass') expect(mean(poor)).toBeGreaterThan(0);
+    for (const g of [...best, ...poor]) { expect(g.advice.length).toBeGreaterThan(0); expect(g.advice.length).toBeLessThan(4); for (const a of g.advice) { expect(a.text).not.toMatch(/NaN|undefined|Infinity/); expect(a.text.endsWith('.')).toBe(true); } }
+  });
+  it('says what went wrong with the brake', () => {
+    const run = lessonSession('brake'), say = (early: number) => attend(run, { lag: 0.05, sharp: true, pace: 0.95, shift: 0, early })[0].advice.map((a) => a.text).join(' ');
+    expect(say(45)).toMatch(/브레이크가 \d+m 빨랐다/);
+    expect(say(-26)).toMatch(/브레이크가 \d+m 늦었다|빠르게 들어갔다/);
+  });
+  it('a run that never touches a pedal ends by itself, and starting again puts everything back', () => {
+    const run = lessonSession('brake'), s = run.s, idle = { steer: 0, throttle: 0, brake: 0, boost: false, drs: false, shift: 0 };
+    for (let i = 0; i < 60 * 60 && run.phase !== 'done'; i++) { s.setControls(0, idle); s.update(1 / 60); }
+    expect(run.phase).toBe('done'); expect(run.result!.medal).toBeNull();
+    run.restart();
+    expect(run.phase).toBe('roll'); expect(run.v.st.battery).toBe(1); expect(run.result).toBeNull(); expect(run.v.st.speed).toBeCloseTo(run.coach.u0, 1);
+  });
+});
+
+describe('manual gearbox', () => {
+  it.each(CIRCUITS.map((c) => [c.id, c] as const))('%s: worth learning, and forgetting it hurts', (_id, def) => {
+    const t = new Track(def), auto = gearLap(t, 'auto').lap, good = gearLap(t, 'good'), lazy = gearLap(t, 'careless');
+    expect(good.lap).toBeLessThan(auto - 0.2); expect(good.lap).toBeGreaterThan(auto - 0.8);
+    expect(lazy.lap).toBeGreaterThan(auto + 0.4);
+    expect(good.clean / good.ups).toBeGreaterThan(0.9); expect(good.off).toBeLessThan(0.3);
+  });
+});
+
+describe('rewinding in free practice', () => {
+  it('goes back before the corner, one further when asked twice, and never leaves a lap time behind', () => {
+    const t = new Track(circuitById(SCHOOL)), s = new RaceSession(t, { mode: 'practice', circuitId: SCHOOL, laps: 999, difficulty: 1, weather: 'dry', cars: 1, grid: 1, players: [{ ...defaultPlayer(0), assists: { ...PLAYER_ASSISTS } }], seed: 3, tyreWear: 0, damage: false }), rw = new Rewind(s), v = s.playerCar(0)!, c = v.st;
+    s.beginStart();
+    const drive = (sec: number) => { for (let i = 0; i < sec * 60; i++) { const ped = pedalToward(v, t.vRef[t.idx(c.s + c.u * 0.08)] * 0.95); s.setControls(0, { steer: steerToward(v, t, (k) => t.line[k], 0), throttle: Math.max(0, ped), brake: Math.max(0, -ped), boost: false, drs: false, shift: 0 }); s.update(1 / 60); } };
+    drive(30);
+    const was = c.dist; expect(rw.back()).toBe(true);
+    const one = c.dist; expect(one).toBeLessThan(was - 60); expect(was - one).toBeLessThan(900); expect(Math.abs(c.relYaw)).toBeLessThan(0.05); expect(c.speed).toBeGreaterThan(18);
+    for (let x = 0; x < c.u * 2; x += 10) expect(t.vRef[t.idx(c.s + x)]).toBeGreaterThan(c.u * 0.9); // two easy seconds before anything happens
+    drive(1); expect(rw.back()).toBe(true); expect(c.dist).toBeLessThan(one - 60);
+    const best = s.laps[0].best; drive(75); expect(s.laps[0].best).toBe(best); // the lap it happened in does not count
+    drive(100); expect(s.laps[0].best).toBeGreaterThan(60); // the next one does
+  });
+});
+void LessonRun;

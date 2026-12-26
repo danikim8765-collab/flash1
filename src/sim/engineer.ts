@@ -42,7 +42,7 @@ export class RaceEngineer {
     this.rng = new Rng(session.config.seed * 17 + 101 * slot + 5);
     this.math = new StintMath(session);
     this.posKnown = this.posShown = session.posOf(this.c.id);
-    if (session.config.mode !== 'timetrial' && session.playerCar(slot)) this.listen();
+    if (session.racing && session.playerCar(slot)) this.listen();
   }
 
   // ───────────────────────── events
@@ -165,7 +165,7 @@ export class RaceEngineer {
   // ───────────────────────── watching
   update(dt: number) {
     const s = this.session;
-    if (s.config.mode === 'timetrial') return;
+    if (!s.racing) return;
     this.now += dt;
     if (s.phase === 'race' && !this.c.finished && !this.c.retired) {
       this.tick += dt;

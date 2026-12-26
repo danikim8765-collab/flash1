@@ -112,10 +112,10 @@ export class RaceDriver implements AiDriver {
     this.thinkT = (c.id % 10) * 0.008;
     // leave the grid on the side of the road the box is on
     const side = RaceDriver.gridSide(c.id);
-    this.w = this.wS = cfg.mode === 'timetrial' ? 0 : side;
+    this.w = this.wS = session.racing ? side : 0;
     // rare mechanical failure, a little less rare for drivers who are hard on the car
     const p = 0.013 + 0.012 * (1 - c.driver.traits.consistency);
-    if (cfg.mode !== 'timetrial' && this.rng.chance(p)) this.failAt = cfg.laps * session.track.length * this.rng.range(0.25, 0.95);
+    if (session.racing && this.rng.chance(p)) this.failAt = cfg.laps * session.track.length * this.rng.range(0.25, 0.95);
   }
 
   private static gridSide(i: number) { return i % 2 === 0 ? 1 : -1; }

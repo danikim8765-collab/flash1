@@ -12,6 +12,20 @@ const SURF_MU = [1, 0.97, 0.94, 0.56, 0.6, 1];
 /** rolling drag in units of g, applied per axle fraction */
 const SURF_DRAG = [0, 0.004, 0.012, 0.1, 0.42, 0];
 /** km/h at redline for each gear */
+/**
+ * The manual gearbox. The automatic plays safe: it changes a little early and the drive breaks for a moment.
+ * A shift made by hand while the lamps are full keeps the turbo on song, a lazy one drops out of the power band.
+ */
+export const SHIFT = {
+  /** revs (1 = redline) from which an upshift is clean, and just acceptable */
+  clean: 0.945, ok: 0.89,
+  /** how long the engine may hang on the limiter before the shift counts as late, s */
+  limit: 0.13,
+  /** a downshift goes in once the engine survives it; asked for up to `wait` seconds early it is kept, earlier than that refused */
+  max: 1.04, wait: 0.2,
+  /** extra power right after a clean shift, and how fast it fades (1/s) */
+  bonus: 0.12, fade: 0.8,
+};
 const GEAR_TOP = [0, 98, 138, 176, 212, 247, 281, 314, 352].map((v) => v / 3.6);
 
 export const PLAYER_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, autoBrake: false, autoDrs: true };
@@ -49,7 +63,7 @@ export function makeCarState(id: number, driver: DriverDef, team: TeamDef, playe
     x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, heave: 0, roadPitch: 0, roadRoll: 0,
     u: 0, v: 0, r: 0, speed: 0, ax: 0, ay: 0,
     steerAngle: 0, wheelAngle: [0, 0, 0, 0], slip: [0, 0, 0, 0], lock: [0, 0], spin: 0, surf: [0, 0, 0, 0],
-    gear: 1, rpm: CAR.idle, shiftT: 9, shiftDir: 1, throttle: 0, brake: 0, boosting: false, battery: 1,
+    gear: 1, rpm: CAR.idle, shiftT: 9, shiftDir: 1, shiftGrade: '', denyT: 9, throttle: 0, brake: 0, boosting: false, battery: 1,
     drsOpen: false, drsAllowed: false, tow: 0, dirty: 0,
     compound, wear: [0, 0, 0, 0], temp: [88, 88, 88, 88], tyreLaps: 0, grip: 1, wingDamage: 0,
     ti: -1, s: 0, d: 0, lap: -1, dist: 0, offTrack: false, relYaw: 0,
@@ -73,6 +87,8 @@ export class Vehicle {
   /** collision impulse share, lets the session protect cars briefly after a respawn */
   ghost = 0;
 
+  /** manual gearbox: time on the limiter in this gear, a downshift waiting for the revs to fall, and turbo pressure kept by clean shifts */
+  private limT = 0; private downT = 0; private song = 0;
   private tyreFx = [0, 0];
   private pitchV = 0; private rollV = 0;
   private lastLock = 0;
@@ -116,6 +132,8 @@ export class Vehicle {
     return mu * (G + (CAR.kDown * this.perf.aero * (1 - 0.22 * this.st.wingDamage) * u * u) / CAR.mass);
   }
 
+  /** revs this speed would mean in a gear, 1 = redline */
+  gearRatio(gear: number) { return this.st.u / GEAR_TOP[gear]; }
   autoGearFor(u: number) {
     for (let g = 1; g < 8; g++) if (u < GEAR_TOP[g] * 0.95) return g;
     return 8;
@@ -150,12 +168,8 @@ export class Vehicle {
       const ratio = c.u / GEAR_TOP[c.gear];
       if (ratio > 0.965 && c.gear < 8 && c.shiftT > 0.13) this.shift(1);
       else if (c.gear > 1 && c.u / GEAR_TOP[c.gear - 1] < (c.throttle > 0.5 ? 0.8 : 0.88) && c.shiftT > (c.brake > 0.3 ? 0.085 : 0.16)) this.shift(-1);
-    } else if (q.shift !== 0 && c.shiftT > 0.05) {
-      if (q.shift > 0 && c.gear < 8) this.shift(1);
-      else if (q.shift < 0 && c.gear > 1 && c.u / GEAR_TOP[c.gear - 1] < 1.04) this.shift(-1);
-      q.shift = 0;
-    }
-    const slipRpm = this.hold || c.u < GEAR_TOP[1] * 0.75;
+    } else this.manual(dt);
+    const slipRpm = this.hold || (c.u < GEAR_TOP[1] * 0.75 && (as.autoGear || c.gear < 3));
     let rpm = (c.u / GEAR_TOP[c.gear]) * CAR.redline;
     if (slipRpm) rpm = Math.max(rpm, lerp(CAR.idle, this.hold ? 11400 : 9800, c.throttle));
     rpm += c.spin * 2600;
@@ -163,7 +177,28 @@ export class Vehicle {
     c.rpm = damp(c.rpm, rpm, this.hold ? 9 : 45, dt);
   }
   private shift(dir: number) {
-    this.st.gear += dir; this.st.shiftT = 0; this.st.shiftDir = dir;
+    this.st.gear += dir; this.st.shiftT = 0; this.st.shiftDir = dir; this.st.shiftGrade = '';
+  }
+  /** gears by hand: up whenever asked, down as soon as the engine can take it */
+  private manual(dt: number) {
+    const c = this.st, q = this.ctl, x = this.gearRatio(c.gear);
+    this.limT = x > 0.995 && c.throttle > 0.4 ? this.limT + dt : 0;
+    this.song = c.throttle < 0.3 ? 0 : this.song * Math.exp(-SHIFT.fade * dt);
+    c.denyT += dt;
+    if (q.shift > 0 && c.shiftT > 0.05) {
+      q.shift = 0; this.downT = 0;
+      if (c.gear < 8) {
+        // out of the pits, off the grid or off the throttle nobody is judging
+        const grade = c.throttle < 0.5 || this.hold ? '' : this.limT > SHIFT.limit ? 'late' : x >= SHIFT.clean ? 'clean' : x >= SHIFT.ok ? 'ok' : 'early';
+        this.shift(1); c.shiftGrade = grade; if (grade === 'clean') this.song = 1; this.limT = 0;
+      }
+    } else if (q.shift < 0) { q.shift = 0; if (c.gear > 1) this.downT = SHIFT.wait; }
+    if (this.downT > 0) {
+      if (c.gear > 1 && this.gearRatio(c.gear - 1) < SHIFT.max) { if (c.shiftT > 0.05) { this.shift(-1); this.downT = 0; } }
+      else if ((this.downT -= dt) <= 0) { this.downT = 0; c.denyT = 0; }
+    }
+    // anti-stall: at walking pace the clutch opens and first goes in by itself
+    if (c.u < 6 && c.gear > 1 && !this.hold && c.throttle > 0.1) this.shift(-1);
   }
 
   private integrate(dt: number, env: StepEnv) {
@@ -213,8 +248,9 @@ export class Vehicle {
     let yf = tyreShape(xf), yr = tyreShape(xr);
 
     // ── longitudinal
-    const power = CAR.power * this.perf.power * powerCurve(c.rpm) + (c.boosting ? CAR.boostPower : 0);
-    const cut = c.shiftT < 0.045 && c.shiftDir > 0 ? 0.25 : 1;
+    const hand = as.autoGear ? 1 : lug(c.rpm) * (1 + SHIFT.bonus * this.song);
+    const power = CAR.power * this.perf.power * powerCurve(c.rpm) * hand + (c.boosting ? CAR.boostPower : 0);
+    const cut = c.shiftT < 0.045 && c.shiftDir > 0 && c.shiftGrade !== 'clean' ? 0.25 : 1;
     let drive = u >= this.limiter ? 0 : (c.throttle * power * cut) / Math.max(u, 9);
     if (u > this.limiter - 1.5 && this.limiter < 1e3) drive *= clamp01((this.limiter - u) / 1.5);
     const engBrake = u > 1 ? (1 - c.throttle) * m * (1.4 + 1.6 * (c.rpm / CAR.redline)) : 0;
@@ -299,7 +335,9 @@ export class Vehicle {
     // battery
     if (c.boosting) c.battery = Math.max(0, c.battery - (CAR.boostPower * dt) / CAR.boostEnergy);
     else if (c.u > 14) {
-      const harvest = c.brake > 0.1 ? 150e3 * c.brake : c.throttle < 0.2 ? 45e3 : 9e3;
+      // high revs under braking feed the battery: the reason to bring the gears down in time
+      const revs = as.autoGear ? 1 : lerp(0.8, 1.35, smoothstep(0.55, 0.92, c.rpm / CAR.redline));
+      const harvest = c.brake > 0.1 ? 150e3 * c.brake * revs : c.throttle < 0.2 ? 45e3 : 9e3;
       c.battery = Math.min(1, c.battery + (harvest * dt) / CAR.boostEnergy);
     }
 
@@ -417,6 +455,8 @@ export class Vehicle {
 }
 
 const sqr = (v: number) => v * v;
+/** below the power band an engine in too high a gear just groans; the automatic never lets it get there */
+const lug = (rpm: number) => lerp(0.4, 1, smoothstep(0.36, 0.76, rpm / CAR.redline));
 function powerCurve(rpm: number) {
   const x = rpm / CAR.redline;
   return x > 1.002 ? 0.2 : 0.72 + 0.28 * smoothstep(0.3, 0.86, x);

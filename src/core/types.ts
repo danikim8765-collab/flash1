@@ -14,6 +14,7 @@ export interface Controls {
   /** gear shift requests, only used with manual gearbox: +1 / -1 / 0 */
   shift: number;
 }
+export type ShiftGrade = '' | 'early' | 'ok' | 'clean' | 'late';
 export const emptyControls = (): Controls => ({ steer: 0, throttle: 0, brake: 0, boost: false, drs: false, shift: 0 });
 
 export interface Assists {
@@ -70,6 +71,8 @@ export interface CarState {
   rpm: number;
   /** counts up from 0 after a shift, s; direction of the last shift */
   shiftT: number; shiftDir: number;
+  /** manual gearbox: how the last upshift was timed ('' = automatic or a downshift), and seconds since a downshift was refused */
+  shiftGrade: ShiftGrade; denyT: number;
   throttle: number; brake: number; // applied values 0..1
   boosting: boolean;
   battery: number; // 0..1
@@ -123,7 +126,8 @@ export interface PitState {
 
 // ───────────────────────── race ─────────────────────────
 
-export type GameMode = 'gp' | 'season' | 'timetrial' | 'duel';
+/** practice: alone on any circuit, with rewind. school: one short lesson (sim/school.ts) */
+export type GameMode = 'gp' | 'season' | 'timetrial' | 'duel' | 'practice' | 'school';
 export type Difficulty = 0 | 1 | 2 | 3; // 입문 / 보통 / 프로 / 레전드
 export type WeatherMode = 'dry' | 'dynamic' | 'rain' | 'storm';
 
@@ -136,6 +140,8 @@ export interface PlayerConfig {
   assists: Assists;
   compound: Compound;
 }
+/** a race with a grid, rivals, pit stops and a flag, as opposed to driving alone or in a lesson */
+export const isRace = (m: GameMode) => m !== 'timetrial' && m !== 'practice' && m !== 'school';
 export interface RaceConfig {
   mode: GameMode;
   circuitId: string;
@@ -151,6 +157,8 @@ export interface RaceConfig {
   /** tyre wear multiplier already scaled so a stint feels right for the race length */
   tyreWear: number;
   damage: boolean;
+  /** driving school: which lesson */
+  lesson?: string;
 }
 
 export type RacePhase = 'intro' | 'grid' | 'lights' | 'race' | 'finished';
@@ -231,6 +239,9 @@ export interface RaceEvents {
   chequered: { car: number };
   finish: { car: number; pos: number };
   sessionEnd: object;
+  /** driving school: the instructor rolls in, hands over, takes the car back */
+  lesson: { phase: 'roll' | 'count' | 'drive' | 'done'; n?: number };
+  gate: { index: number; ok: boolean };
 }
 
 // ───────────────────────── settings ─────────────────────────

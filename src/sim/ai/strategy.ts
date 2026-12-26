@@ -102,7 +102,7 @@ export class PitWall {
     this.trust = strategist ? 1 : clamp(plan + rng.range(-0.25, 0.15), 0.05, 1);
     this.margin = strategist ? -1 : lerp(4.5, 0.2, plan) + rng.range(-0.8, 1.4);
     this.rate = lerp(1.1, 0.9, t.tyreCare);
-    if (session.config.mode !== 'timetrial') c.compound = c.pit.next = this.startTyre();
+    if (session.racing) c.compound = c.pit.next = this.startTyre();
   }
 
   private startTyre(): Compound {
@@ -121,7 +121,7 @@ export class PitWall {
   /** called with every thought; the real decision happens once per lap, a little before the pit entry */
   think() {
     const s = this.session, c = this.veh.st, t = s.track, cfg = s.config;
-    if (cfg.mode === 'timetrial' || c.lap < 0 || c.finished || c.lap >= cfg.laps - 1) return;
+    if (!this.session.racing || c.lap < 0 || c.finished || c.lap >= cfg.laps - 1) return;
     if (c.pit.phase !== 'none' || this.lapAsked === c.lap) return;
     const to = loopDelta(t.pit.s0, c.s, t.length);
     if (to < 140 || to > 620) return;

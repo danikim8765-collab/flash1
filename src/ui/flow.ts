@@ -26,7 +26,7 @@ const TIPS = [
   '피트에 들어가면 약 20초를 잃는다. 그만큼 더 빨라질 수 있을 때 들어간다.',
   '문 닫는 남자 브레산을 안쪽으로 제치려면 두 번 속여야 한다.',
 ];
-const MODE: Record<GameMode, string> = { gp: '그랑프리', season: '시즌', timetrial: '타임 어택', duel: '2인 대결' };
+const MODE: Record<GameMode, string> = { gp: '그랑프리', season: '시즌', timetrial: '타임 어택', duel: '2인 대결', practice: '자유 연습', school: '드라이빙 스쿨' };
 export class Loading {
   readonly el: HTMLElement;
   private l = lamps(5, 'load__lamps'); private label = new Txt(span('load__label')); private road: SVGPathElement | null; private p = 0;
