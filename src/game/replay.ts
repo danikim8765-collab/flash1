@@ -10,7 +10,8 @@ export interface Highlight { t0: number; t1: number; car: number; label: string;
 export class Replay {
   private n: number; private buf: Float32Array; frames = 0; private acc = 0;
   readonly highlights: Highlight[] = [];
-  private savedPit: string[] = [];
+  private saved: { pit: string; x: number; z: number; yaw: number; u: number }[] = [];
+  private lastT = -9;
   constructor(private session: RaceSession, private track: Track) {
     this.n = session.cars.length;
     const est = Math.min(MAX_SECONDS, session.config.laps * track.refLap * 1.45 + 60);
@@ -69,6 +70,8 @@ export class Replay {
   apply(t: number, dt: number) {
     const s = this.session, b = this.buf, n = this.n;
     const f = clamp(t * HZ, 0, this.frames - 1.001), i0 = Math.floor(f), u = f - i0;
+    // a cut to another moment: the cars are somewhere else entirely, so look their track position up from scratch
+    const cut = Math.abs(t - this.lastT) > 0.4; this.lastT = t;
     for (let i = 0; i < n; i++) {
       const c = s.cars[i], a = (i0 * n + i) * F, d = a + n * F, v = s.vehicles[i];
       const jump = Math.hypot(b[d] - b[a], b[d + 1] - b[a + 1]) > 12;
@@ -90,10 +93,18 @@ export class Replay {
       c.lock[0] = flags & 16 ? 0.8 : 0; c.drsOpen = !!(flags & 32); c.pit.phase = flags & 64 ? 'box' : 'none';
       c.boosting = false; c.spin = 0;
       for (let q = 0; q < 4; q++) c.wheelAngle[q] += c.lock[0] && q < 2 ? 0 : (c.u / 0.36) * dt;
+      if (cut || jump) c.ti = -1;
       v.locate(this.track);
     }
   }
   /** remember what apply() overwrites that the results screen still needs */
-  begin() { this.savedPit = this.session.cars.map((c) => c.pit.phase); }
-  end() { this.session.cars.forEach((c, i) => { c.pit.phase = (this.savedPit[i] as any) ?? 'none'; }); }
+  begin() { this.lastT = -9; this.saved = this.session.cars.map((c) => ({ pit: c.pit.phase, x: c.x, z: c.z, yaw: c.yaw, u: c.u })); }
+  end() {
+    this.lastT = -9;
+    this.session.cars.forEach((c, i) => {
+      const q = this.saved[i]; if (!q) return;
+      c.pit.phase = q.pit as typeof c.pit.phase; c.x = q.x; c.z = q.z; c.yaw = q.yaw; c.u = q.u; c.v = 0; c.r = 0; c.ti = -1;
+      this.session.vehicles[i].locate(this.track);
+    });
+  }
 }

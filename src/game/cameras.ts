@@ -6,7 +6,7 @@ import { blankSample, type Track } from '../track/track';
 export interface AnchorSource { anchor(id: number, which: 'eye' | 'tcam' | 'nose', p: THREE.Vector3, q: THREE.Quaternion): void }
 
 const P = new THREE.Vector3(), T = new THREE.Vector3(), UP = new THREE.Vector3(), Q = new THREE.Quaternion(), FLIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
-const smp = blankSample(), smp2 = blankSample();
+const smp = blankSample(), smp2 = blankSample(), sight = blankSample();
 
 /** One player's camera: chase and onboard views with springs, speed-dependent lens and restrained shake. */
 export class CameraRig {
@@ -114,7 +114,17 @@ export class TvDirector {
       this.spots.push({ s: m.s, x: p.x, y: p.y + (m.kind === 1 ? 6.2 : m.kind === 2 ? 1.1 : 3.1), z: p.z, kind: m.kind });
     }
   }
-  cut() { this.cur = -1; }
+  cut() { this.cur = -1; this.blind = 0; }
+  private look = 0; private blind = 0;
+  /** is the line of sight inside the walls? Everything that can block a view (trees, houses, stands) stands behind them. */
+  private sees(q: { x: number; z: number }, p: THREE.Vector3): boolean {
+    const t = this.track;
+    for (let k = 1; k < 12; k++) {
+      const f = k / 12, r = t.project(q.x + (p.x - q.x) * f, q.z + (p.z - q.z) * f, -1, sight);
+      if ((r.d > t.wallL[r.i] + 0.8 || r.d < -t.wallR[r.i] - 0.8) && !t.inPitLane(r.s, r.d)) return false;
+    }
+    return true;
+  }
   update(c: CarState, dt: number) {
     const cam = this.cam, L = this.track.length;
     this.t += dt; this.hold += dt;
@@ -126,12 +136,21 @@ export class TvDirector {
       if (this.cur !== -2) { this.aim.copy(P); this.cur = -2; }
       this.aim.lerp(P, 1 - Math.exp(-6 * dt)); cam.up.set(0, 1, 0); cam.lookAt(this.aim); cam.fov = 34; this.project(); return;
     }
-    // pick the camera the car is approaching or has just passed
-    let best = 0, bd = 1e9;
-    this.spots.forEach((q, i) => { const g = loopDelta(q.s, c.s, L), w = g >= 0 ? g : -g * 2.1 + 10; if (w < bd) { bd = w; best = i; } });
-    if (this.cur < 0 || (best !== this.cur && this.hold > 1.1)) { this.cur = best; this.hold = 0; this.aim.copy(P); this.zoom = 0; }
-    const sp = this.spots[this.cur];
-    cam.position.set(sp.x, sp.y, sp.z);
+    // pick the camera the car is approaching or has just passed, among those that really see it
+    this.look -= dt;
+    if (this.cur === -1 || this.look <= 0) {
+      this.look = 0.2;
+      const lost = this.cur >= 0 && !this.sees(this.spots[this.cur], P);
+      this.blind = lost ? this.blind + 0.2 : 0;
+      let best = -3, bd = 260;
+      this.spots.forEach((q, i) => { const g = loopDelta(q.s, c.s, L), w = g >= 0 ? g : -g * 2.1 + 10; if (w < bd && this.sees(q, P)) { bd = w; best = i; } });
+      // hold a shot for a moment, unless something stands in the way; -3 = a camera car running ahead of the action
+      if (this.cur === -1 || (best !== this.cur && (this.hold > (this.cur === -3 ? 2 : 1.1) || this.blind > 0.3))) { this.cur = best; this.hold = 0; this.blind = 0; this.aim.copy(P); this.zoom = 0; }
+    }
+    if (this.cur === -3) {
+      const q = this.track.at(mod(c.s + 15 + c.u * 0.05, L), clamp(c.d * 0.5, -4, 4), smp);
+      cam.position.set(q.x, q.y + 1.9, q.z);
+    } else { const sp = this.spots[this.cur]; cam.position.set(sp.x, sp.y, sp.z); }
     this.aim.lerp(P, 1 - Math.exp(-14 * dt));
     const dist = cam.position.distanceTo(this.aim);
     const want = clamp((2 * Math.atan(6.2 / Math.max(6, dist)) * 180) / Math.PI, 7, 62);
