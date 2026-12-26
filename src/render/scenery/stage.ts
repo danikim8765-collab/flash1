@@ -212,7 +212,7 @@ export class Stage {
     let t = performance.now();
     const slice = async () => { if (performance.now() - t > 14) { await breathe(); t = performance.now(); } };
     for (const g of this.near) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, spec.detailFar, true, true, spec.detailFar * 0.5).name = 'near'; await slice(); }
-    for (const g of this.cells.values()) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, 2600, true, true, 1100).name = 'big'; await slice(); }
+    for (const g of this.cells.values()) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, 2600, true, true, 850).name = 'big'; await slice(); }
     for (const f of this.fences) if (f.idx.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(f.p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(f.uv, 2)); g.setIndex(f.idx); g.computeBoundingSphere();

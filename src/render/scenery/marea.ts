@@ -1,3 +1,4 @@
+import type { Track } from '../../track/track';
 import type { Edge } from './barriers';
 import type { PlantSet } from './foliage';
 import { Face, type Geo } from './geo';
@@ -65,7 +66,7 @@ async function countryside(st: Stage, P: PlantSet, low: boolean, dn: number, bre
       // lanes run along the slope: positions snap to rows 12.5 m apart, houses shoulder to shoulder in a row
       const r = 6.4 * Math.sqrt(k), t = k * 2.39996, u = r * Math.cos(t) * 1.25 + rng.range(-1.5, 1.5), v = Math.round((r * Math.sin(t) * 0.85) / 12.5) * 12.5 + rng.range(-1.2, 1.2), x = X + co * u + si * v, z = Z - si * u + co * v, w = rng.range(6.2, 11.5), d = rng.range(6, 8.6), a = a0 + rng.range(-0.09, 0.09);
       if (!inland(x, z) || !site.freeBox(x, z, a, w / 2 + 0.2, d / 2 + 0.2)) continue; const [lo, hi] = site.footing(x, z, a, w / 2, d / 2); if (hi - lo > 4.6) continue; site.claimBox(x, z, a, w / 2 - 0.4, d / 2 - 0.2);
-      house(st, st.cellAt(x, z), atlas, x, z, a, w, d, r < 17 ? (rng.chance(0.6) ? 3 : 2) : rng.chance(0.6) ? 2 : 1, VILLA, rng, low ? 0 : 1); made++;
+      house(st, st.cellAt(x, z), atlas, x, z, a, w, d, r < 17 ? (rng.chance(0.6) ? 3 : 2) : rng.chance(0.6) ? 2 : 1, VILLA, rng, low || roadside(track, x, z) > 80 ? 0 : 1); made++;
     }
     // gardens on the edge of the village, a file of cypresses along the lane that leads to it
     for (let k = 0; k < (low ? 5 : 13); k++) { const t = rng.range(0, 6.28), r = rng.range(12, 46); put(rng.pick(['cypress', 'olive', 'cypress', 'pine', 'palm']), X + Math.cos(t) * r, Z + Math.sin(t) * r, rng.range(0.6, 1.15), 2.9); }
@@ -80,7 +81,7 @@ async function countryside(st: Stage, P: PlantSet, low: boolean, dn: number, bre
   for (const [X, Z] of fields) {
     if (!inland(X, Z)) continue; const [yaw, sl] = down(X, Z), w = rng.range(34, 62), d = rng.range(26, 46);
     if (sl > 0.42) continue;
-    for (const f of [1, 0.72, 0.5]) { if (!site.freeBox(X, Z, yaw, (w * f) / 2 + 1, (d * f) / 2 + 1)) continue; site.claimBox(X, Z, yaw, (w * f) / 2, (d * f) / 2); if ((vines <= orch * 2 || orch >= maxO) && vines < maxV) { vineyard(st, X, Z, yaw, w * f, d * f, low, sl); vines++; } else if (orch < maxO) { orchard(X, Z, yaw, w * f, d * f); orch++; } break; }
+    for (const f of [1, 0.72, 0.5]) { if (!site.freeBox(X, Z, yaw, (w * f) / 2 + 1, (d * f) / 2 + 1)) continue; site.claimBox(X, Z, yaw, (w * f) / 2, (d * f) / 2); if ((vines <= orch * 2 || orch >= maxO) && vines < maxV) { vineyard(st, X, Z, yaw, w * f, d * f, low || roadside(track, X, Z) > 105, sl); vines++; } else if (orch < maxO) { orchard(X, Z, yaw, w * f, d * f); orch++; } break; }
   }
   function orchard(X: number, Z: number, yaw: number, w: number, d: number) { const co = Math.cos(yaw), si = Math.sin(yaw), p = low ? 9.5 : 7.6, k0 = rng.range(0.6, 0.85); for (let v = -d / 2 + 2; v < d / 2; v += p) for (let u = -w / 2 + 2; u < w / 2; u += p) { if (rng.chance(0.07)) continue; const x = X + co * u + si * v + rng.range(-0.5, 0.5), z = Z - si * u + co * v + rng.range(-0.5, 0.5); st.plant(K.olive, x, site.ground(x, z) - 0.15, z, k0 * rng.range(0.85, 1.2), rng.range(0, 6.28), warm(rng.range(0.92, 1.14))); } }
   await breathe();
@@ -101,6 +102,8 @@ async function countryside(st: Stage, P: PlantSet, low: boolean, dn: number, bre
   band(st, [K.palm], { step: low ? 26 : 17, rows: 1, from: 6.5, gap: 1, r: 3, scale: [0.72, 1.2], tint: warm, keep: (s, side) => noise2(s / 170, side, 5) > 0.5 });
   band(st, [K.cypress], { step: low ? 12 : 8, rows: 1, from: 9, gap: 1, r: 3, scale: [0.7, 1.25], tint: warm, keep: (s, side) => noise2(s / 130, side, 9) > 0.68, stretch: [0.9, 1.25] });
 }
+/** metres to the nearest piece of track, coarse */
+function roadside(t: Track, x: number, z: number) { let m = 1e9; for (let i = 0; i < t.n; i += 8) { const dx = t.x[i] - x, dz = t.z[i] - z, d = dx * dx + dz * dz; if (d < m) m = d; } return Math.sqrt(m); }
 /** rows of vines that follow the contour, dry-stone walls where the slope needs a terrace */
 function vineyard(st: Stage, X: number, Z: number, yaw: number, w: number, d: number, low: boolean, slope: number) {
   const { site } = st, rng = site.rng, g = st.cellAt(X, Z), co = Math.cos(yaw), si = Math.sin(yaw), gap = low ? 4 : 2.9, seg = low ? 15 : 10, green = rng.pick(['#4f6430', '#5a6c35', '#4a5f33', '#626b34', '#6d6233']), H = 1.15, every = slope > 0.12 ? 4 : 99, n = Math.max(2, Math.round(w / seg));

@@ -223,7 +223,7 @@ export class Game implements UIHost {
       this.ghost = tt ? new GhostRecorder() : null;
       if (this.ghost) this.ghost.best = load<TimeRecord>(ttKey(req.circuitId, req.weather))?.ghost ?? null;
       this.wire(session); this.scenery!.setLights(0); this.scenery!.setFlag('none');
-      this.input.duel = req.players.length > 1; this.engine.setSplit(req.players.length);
+      this.input.duel = req.players.length > 1; this.engine.setSplit(req.players.length); this.scenery!.setDuel(req.players.length > 1);
       this.ui.setLoading(0.88, '엔진 예열'); await nextFrame();
       await this.audio.startRace(session);
       this.ui.setLoading(0.94, '포메이션 랩'); await nextFrame();

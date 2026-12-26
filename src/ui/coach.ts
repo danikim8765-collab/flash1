@@ -1,4 +1,5 @@
 /** First-race help: which keys drive, when to go, when to brake. It disappears for good once a race has been finished. */
+import { compoundGrip } from '../sim/tyres';
 import type { CarState, SessionLike } from '../core/types';
 import { clamp01 } from '../core/math';
 import { Flag, div, span } from './dom';
@@ -44,15 +45,17 @@ export class Coach {
     if (this.knows || !driving || this.auto() || this.shown > 2) { this.brakeOn.set(false); return; }
     const need = this.need(), was = this.brakeOn.on;
     // early enough for somebody who still has to find the key: about a second before the last possible moment
-    const on = was ? need > 5 : need > 16 * (1 - 0.35 * clamp01(s.weather.wetLine));
+    const on = was ? need > 5 : need > 16 * this.grip() * (1 - 0.25 * clamp01(s.weather.wetLine * 1.6));
     if (on && !was) this.shown++;
     this.brakeOn.set(on);
   }
+  /** what these tyres hold on this road, against a dry one */
+  private grip() { return Math.min(1, compoundGrip(this.c.compound, this.s.weather.wetLine) / compoundGrip('M', 0)); }
   /** deceleration (m/s²) that would still make the next real corner */
   private need(): number {
-    const t = this.s.track, u = this.c.u, i0 = t.idx(this.c.s); let a = 0;
+    const t = this.s.track, u = this.c.u, i0 = t.idx(this.c.s), slow = Math.sqrt(this.grip()); let a = 0;
     if (u < 25) return 0;
-    for (let d = 10; d <= 240; d += 5) { const v = t.vRef[(i0 + Math.round(d / t.ds)) % t.n]; if (v < u - 8) a = Math.max(a, (u * u - v * v) / (2 * d)); }
+    for (let d = 10; d <= 320; d += 5) { const v = t.vRef[(i0 + Math.round(d / t.ds)) % t.n] * slow; if (v < u - 8) a = Math.max(a, (u * u - v * v) / (2 * d)); }
     return a;
   }
 }
