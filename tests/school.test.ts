@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CIRCUITS, circuitById } from '../src/track/circuits';
 import { Track } from '../src/track/track';
-import { LESSONS, LessonRun, SCHOOL } from '../src/sim/school';
+import { coachShift, LESSONS, LessonRun, SCHOOL } from '../src/sim/school';
 import { Rewind } from '../src/sim/rewind';
 import { RaceSession } from '../src/sim/session';
 import { defaultPlayer } from '../src/sim/setup';
@@ -9,7 +9,7 @@ import { PLAYER_ASSISTS } from '../src/sim/vehicle';
 import { pedalToward, steerToward } from '../src/sim/follow';
 import { gearLap } from '../tools/gears';
 import { PRESET, presetAssists, presetOf } from '../src/ui/settings';
-import { attend, lessonSession, schoolTrack } from '../tools/school';
+import { attend, lessonSession, schoolTrack, STUDENTS } from '../tools/school';
 
 const rank = { gold: 3, silver: 2, bronze: 1 } as const, val = (m: keyof typeof rank | null) => (m ? rank[m] : 0);
 
@@ -31,6 +31,21 @@ describe('driving school', () => {
     const run = lessonSession('brake'), say = (early: number) => attend(run, { lag: 0.05, sharp: true, pace: 0.95, shift: 0, early })[0].advice.map((a) => a.text).join(' ');
     expect(say(45)).toMatch(/브레이크가 \d+m 빨랐다/);
     expect(say(-26)).toMatch(/브레이크가 \d+m 늦었다|빠르게 들어갔다/);
+  });
+  it('blames only what cost time: soft feet that match the instructor hear no complaint, late throttle is measured', () => {
+    // pedals half way down, as on a gamepad: `late` metres of hesitation after the corner
+    const soft = (id: string, late: number) => {
+      const run = lessonSession(id), v = run.v, c = v.st, t = schoolTrack(), wet = run.s.weather.wetLine; let n = 0;
+      while (run.phase !== 'done' && n++ < 9000) {
+        const wait = late > 0 && run.p > run.w.apex - 20 && run.p < run.gasP + late, ped = pedalToward(v, run.coach.profile[t.idx(c.s + c.u * 0.06)]); v.ctl.shift = 0; if (!v.assists.autoGear) coachShift(v);
+        run.s.setControls(0, { steer: steerToward(v, t, (i) => t.line[i], wet), throttle: Math.max(0, wait ? Math.min(0.15, ped) : ped), brake: Math.max(0, -ped), boost: false, drs: false, shift: v.ctl.shift }); run.s.update(1 / 120);
+      }
+      return run.result!;
+    };
+    for (const id of ['brake', 'line', 'exit', 'down', 'wet']) { const q = soft(id, 0); expect(q.medal, id).toBe('gold'); expect(q.advice.filter((a) => !a.good).map((a) => a.text), id).toEqual([]); }
+    // whoever hit the wall is never told to go faster
+    for (const seed of [11, 77, 5]) { const run = lessonSession('exit'), q = attend(run, { ...STUDENTS.practised, seed }, 1)[0]; if (run.wall || run.out) expect(q.advice.some((a) => a.text.includes('더 빨리'))).toBe(false); }
+    const q = soft('exit', 40), m = /가속을 (\d+)m 늦게/.exec(q.advice.map((a) => a.text).join(' ')); expect(m).toBeTruthy(); expect(Math.abs(+m![1] - 40)).toBeLessThan(8);
   });
   it('a run that never touches a pedal ends by itself, and starting again puts everything back', () => {
     const run = lessonSession('brake'), s = run.s, idle = { steer: 0, throttle: 0, brake: 0, boost: false, drs: false, shift: 0 };

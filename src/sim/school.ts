@@ -318,23 +318,28 @@ function grade(run: LessonRun): LessonResult {
 
   // a corner, against the instructor's
   const dir = w.corner!.dir, bMe = me.press('brk', 0, w.apex, 0.3), bRef = run.brakeP, late = bMe < 0 ? 99 : bMe - bRef, kIn = me.k(w.in), kA = me.k(w.apex), hot = kmh(me.u[kIn] - r.u[r.k(w.in)]);
-  const gMe = me.press('thr', me.slowest(Math.max(0, bMe), w.out), w.span - 14, 0.85), gLate = (gMe < 0 ? w.span : gMe) - run.gasP, wide = (r.d[r.k(w.apex)] - me.d[kA]) * dir, tight = (me.d[kIn] - r.d[r.k(w.in)]) * dir;
+  // half a pedal counts as being on it: a trigger is not a key. In the exit lesson the green line is the promise, elsewhere his own foot
+  const gas = (q: Trace, from: number) => q.press('thr', q.slowest(Math.max(0, from), w.out), w.span - 14, 0.5), gMe = gas(me, bMe), gRef = l.id === 'exit' ? run.gasP : gas(r, bRef), gLate = gMe < 0 ? 0 : gMe - gRef, wide = (r.d[r.k(w.apex)] - me.d[kA]) * dir, tight = (me.d[kIn] - r.d[r.k(w.in)]) * dir;
   const D = (p: number) => me.timeAt(p) - r.timeAt(p), dIn = D(w.in), dMid = D(w.apex + 16) - dIn, dOut = gap - D(w.apex + 16), slow = kmh(Math.min(...r.u.slice(r.k(w.in), r.k(w.out) + 1)) - Math.min(...me.u.slice(kIn, me.k(w.out) + 1)));
-  let coast = 0; for (let k = Math.max(0, me.k(bRef - 60)); k < me.k(w.out); k++) if (me.thr[k] < 0.05 && me.brk[k] < 0.05) coast += GAP;
+  const rolling = (q: Trace) => { let m = 0; for (let k = Math.max(0, q.k(bRef - 60)); k < q.k(w.out); k++) if (q.thr[k] < 0.05 && q.brk[k] < 0.05) m += GAP; return m; }, coast = rolling(me);
   const ran = run.out || run.wall > 0, lost = run.wall > 7 || (ran && gap > l.medals[2]), where = w.corner ? boardText(run.s.track, w.corner, w.in - bRef) : '';
   if (ran) {
     const what = run.wall > 7 ? '벽에 부딪쳤다' : run.wall ? '벽을 스쳤다' : '도로 밖으로 나갔다';
-    bad.push({ w: 99, text: hot > 7 ? `${what}. 시속 ${hot}km 빠르게 들어갔다. 브레이크를 조금 일찍 밟는다.` : wide < -1.4 ? `${what}. 안쪽으로 너무 일찍 파고들어서 나갈 자리가 없었다.` : gLate < -14 ? `${what}. 가속이 ${Math.round(-gLate)}m 빨랐다. 차가 안쪽을 지난 다음에 밟는다.` : `${what}. 흰 선 안쪽이 전부 내 자리다.` });
+    bad.push({ w: 99, text: hot > 7 ? `${what}. 시속 ${hot}km 빠르게 들어갔다. 브레이크를 조금 일찍 밟는다.` : wide < -1.4 ? `${what}. 안쪽으로 너무 일찍 파고들어서 나갈 자리가 없었다.` : gLate < -14 ? `${what}. 가속이 ${Math.round(-gLate)}m 빨랐다. 차가 안쪽을 지난 다음에 밟는다.` : wide > 1.4 ? `${what}. 늦게 꺾어서 안쪽을 ${wide.toFixed(0)}m 놓쳤다. 조금 일찍 꺾는다.` : `${what}. 흰 선 안쪽이 전부 내 자리다.` });
   }
   if (bMe < 0) bad.push({ w: 9, text: '브레이크를 거의 밟지 않았다.' });
   else if (late < -7) bad.push({ w: 0.15 + dIn, text: `브레이크가 ${Math.round(-late)}m 빨랐다.${where ? ` ${where}까지 참는다.` : ' 조금 더 참는다.'}` });
+  else if (late > 7 && !ran && dIn + dMid < 0) good.push(`브레이크를 ${Math.round(late)}m 늦게 밟고도 코너를 지켰다.`);
   else if (late > 7) bad.push({ w: 0.2 + dMid, text: `브레이크가 ${Math.round(late)}m 늦었다.${where ? ` 기준은 ${where}.` : ''}` });
   else good.push(Math.abs(late) < 1.5 ? '브레이크 지점이 교관과 똑같았다.' : `브레이크 지점이 교관과 ${Math.abs(late).toFixed(0)}m 차이였다.`);
-  if (wide > 1.1) bad.push({ w: 0.1 + dMid * 0.9, text: `안쪽 연석에서 ${wide.toFixed(1)}m 떨어져 돌았다. 더 붙인다.` }); else if (Math.abs(wide) < 0.7 && !ran) good.push('안쪽 연석에 제대로 붙였다.');
-  if (tight > 1.8) bad.push({ w: dMid * 0.7, text: `들어갈 때 바깥쪽을 ${tight.toFixed(1)}m 남겼다. 끝까지 바깥에서 기다린다.` });
-  if (slow > 7 && Math.abs(late) <= 7) bad.push({ w: 0.05 + dMid, text: `코너 속도가 시속 ${slow}km 낮았다. 더 빨리 돌아도 버틴다.` });
-  if (gLate > 9) bad.push({ w: 0.1 + dOut + (l.id === 'exit' ? 0.4 : 0), text: `가속을 ${Math.round(gLate)}m 늦게 밟았다. 안쪽 연석을 지나면 바로 밟는다.` }); else if (Math.abs(gLate) <= 9 && !ran) good.push('가속을 제때 밟았다.');
-  if (coast > 34) bad.push({ w: 0.12 + coast * 0.004, text: `아무 페달도 안 밟고 ${Math.round(coast)}m를 굴러갔다. 브레이크 아니면 가속이다.` });
+  if (wide > 1.1 && dMid > 0 && !bad.some((b) => b.text.includes('안쪽을'))) bad.push({ w: 0.1 + dMid * 0.9, text: `안쪽 연석에서 ${wide.toFixed(1)}m 떨어져 돌았다. 더 붙인다.` }); else if (Math.abs(wide) < 0.7 && !ran) good.push('안쪽 연석에 제대로 붙였다.');
+  if (tight > 1.8 && dMid > 0.03) bad.push({ w: dMid * 0.7, text: `들어갈 때 바깥쪽을 ${tight.toFixed(1)}m 남겼다. 끝까지 바깥에서 기다린다.` });
+  if (slow > 7 && Math.abs(late) <= 7 && !ran) bad.push({ w: 0.05 + dMid, text: `코너 속도가 시속 ${slow}km 낮았다. 더 빨리 돌아도 버틴다.` });
+  // only what cost time is worth a red lamp
+  if (gMe < 0 && dOut > 0.05) bad.push({ w: 0.2 + dOut, text: '나갈 때 가속을 제대로 밟지 않았다. 안쪽 연석을 지나면 끝까지 밟는다.' });
+  else if (gLate > 9 && dOut > 0.03) bad.push({ w: 0.1 + dOut + (l.id === 'exit' ? 0.4 : 0), text: `가속을 ${Math.round(gLate)}m 늦게 밟았다. 안쪽 연석을 지나면 바로 밟는다.` });
+  else if (gMe >= 0 && gLate <= 9 && dOut < 0.15 && !ran) good.push('가속을 제때 밟았다.');
+  if (coast > 34 && coast > rolling(r) + 20) bad.push({ w: 0.12 + coast * 0.004, text: `아무 페달도 안 밟고 ${Math.round(coast)}m를 굴러갔다. 브레이크 아니면 가속이다.` });
   let medal = tier(gap, l.medals);
   if (l.kind === 'gates') {
     const hit = run.gates.filter((g) => g.state === 'hit').length, miss = run.gates.findIndex((g) => g.state !== 'hit');
