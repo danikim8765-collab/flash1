@@ -121,7 +121,7 @@ export class World {
       const m = new THREE.ShaderMaterial({
         name, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, lights: true, fog: true,
         uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...fogUniforms(), ...shared },
-        defines: { ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), DAMP: (pal.damp ?? 0).toFixed(3), GROOVE: (pal.groove ?? 1).toFixed(3), SHEEN: (pal.sheen ?? 1).toFixed(3), PUDDLE: (pal.puddle ?? 0.12).toFixed(3), TURF: (pal.turf ?? 1).toFixed(3), ...(pal.streak ? { STREAK: pal.streak.toFixed(3) } : {}), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...defines },
+        defines: { ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), DAMP: (params.tier === 'low' ? 0 : pal.damp ?? 0).toFixed(3), GROOVE: (pal.groove ?? 1).toFixed(3), SHEEN: (pal.sheen ?? 1).toFixed(3), PUDDLE: (pal.puddle ?? 0.12).toFixed(3), TURF: (pal.turf ?? 1).toFixed(3), ...(pal.streak ? { STREAK: pal.streak.toFixed(3) } : {}), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...defines },
         ...extra,
       });
       w.trash.push(m);

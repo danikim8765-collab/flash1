@@ -250,7 +250,7 @@ export class Game implements UIHost {
    */
   private rehearse(s: RaceSession) {
     const w = s.weather as { rain: number; wet: number; wetLine: number; cloud: number }, keep = { rain: w.rain, wet: w.wet, wetLine: w.wetLine, cloud: w.cloud };
-    const view = this.views[0]; view.camera = this.rigs[0].cam; view.focusCar = s.playerCar(0)?.st.id ?? 0; view.speed = 60; view.rect.x = view.rect.y = 0; view.rect.w = view.rect.h = 1;
+    const view = this.views[0]; view.camera = this.rigs[0].cam; view.focusCar = s.playerCar(0)?.st.id ?? 0; view.speed = 60; view.ownCar = 0; view.rect.x = view.rect.y = 0; view.rect.w = view.rect.h = 1;
     this.activeViews.length = 0; this.activeViews.push(view);
     for (let k = 0; k < 3; k++) {
       const wet = k < 2; if (wet) { w.rain = 1; w.wet = 0.9; w.wetLine = 0.8; w.cloud = 1; } else Object.assign(w, keep);
@@ -423,6 +423,8 @@ export class Game implements UIHost {
       }
       view.camera = cam; view.focusCar = car.id;
       view.speed = mode === 'tv' ? 0 : car.speed;
+      // the player's own car rides with the camera, so speed must not smear it
+      view.ownCar = mode === 'tcam' ? 3.7 : mode === 'cockpit' ? 3.2 : mode === 'nose' ? 1.4 : 0;
       const rain = s.weather.rain, onboard = mode === 'cockpit' || mode === 'tcam' || mode === 'nose';
       this.lens[i] = damp(this.lens[i], mode === 'tv' ? rain * 0.35 : clamp01(rain * 0.9 + car.dirty * s.weather.wet * 0.9) * (onboard ? 1 : 0.55), 1.4, dt);
       view.wetLens = this.lens[i];
