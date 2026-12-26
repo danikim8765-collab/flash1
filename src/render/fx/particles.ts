@@ -16,11 +16,12 @@ attribute vec4 iE; // colour, alpha
 attribute vec4 iF; // stretch, owner car (+0.25 = smoke), emission, wind share
 uniform float uT, uFocus, uOwn, uMaxSize, uCover;
 uniform vec2 uWind;
-uniform vec3 uSunDir;
+uniform vec3 uSunDir; uniform sampler2D uAirMap; uniform vec4 uAirRect; varying vec3 vLamp;
 varying vec2 vUv; varying vec4 vCol; varying vec3 vL, vUp; varying vec4 vP; // kind, erode, emission, forward scatter
 varying float vH, vAo, vSoft;
 #define GONE { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vCol = vec4(0.0); vL = vUp = vec3(0.0); vP = vec4(0.0); vFog = vec4(0.0); vH = vAo = vSoft = 0.0; return; }
 void main(){
+  vLamp = vec3(0.0);
   float t = uT - iA.w, f = t / max(iB.w, 1e-6), kind = iD.w;
   if (t < 0.0 || f >= 1.0 || iB.w <= 0.0) GONE
   float k = iD.x, ex = exp(-k * t), e = k > 0.01 ? (1.0 - ex) / k : t;
@@ -83,6 +84,7 @@ void main(){
   float keep = min(1.0, uCover * (1.0 + 4.5 * step(0.9, vSoft) + 2.0 * mine) / max(r2, 1e-6)), lot = 0.03 + 0.97 * fract(iC.z * 43.17 + iA.w * 7.31);
   alpha *= smoothstep(lot * 0.82, lot, keep) * mix(1.0, min(2.2, 1.0 / keep), 0.35 - 0.2 * vSoft);
   float h = p.y - iD.z;
+  vLamp = textureLod(uAirMap, (p.xz - uAirRect.xy) * uAirRect.zw, 2.4).rgb;      // spray takes the colour of the lamp it drifts under
   // what the followed car itself throws up must not blind its driver: water strongly, smoke (owner + 0.25) a little
   if (abs(iF.y - uFocus) < 0.5) {
     float soft = step(0.1, fract(iF.y + 0.01));
@@ -121,7 +123,7 @@ void main(){
 const FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uAtlas;
-uniform vec3 uSunCol, uSky, uGnd;
+uniform vec3 uSunCol, uSky, uGnd; varying vec3 vLamp;
 varying vec2 vUv; varying vec4 vCol; varying vec3 vL, vUp; varying vec4 vP; varying float vH, vAo, vSoft;
 ${OUT_GLSL}
 void main(){
@@ -148,7 +150,7 @@ void main(){
   vec3 sunC = mix(uSunCol, vec3(dot(uSunCol, vec3(0.2126, 0.7152, 0.0722))), 0.5); // light scattered many times inside loses its tint
   float sun = d * d * (0.55 + 0.6 * s.a) * vAo + vP.w * (1.35 - s.r) * 1.6;
   vec3 amb = mix(uGnd, uSky, dot(n, vUp) * 0.5 + 0.5) * (0.72 + 0.35 * s.a) * vAo;
-  vec3 col = vCol.rgb * (sunC * sun + amb);
+  vec3 col = vCol.rgb * (sunC * sun + amb + vLamp * (0.9 + 0.8 * s.a) * (0.6 + 0.4 * vAo));
   col += vec3(1.0, 0.045, 0.03) * vP.z; // rear light inside the spray
   fxOut(col, min(a, 0.96), 0.0);
 }`;

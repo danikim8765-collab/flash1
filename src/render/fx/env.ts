@@ -18,12 +18,16 @@ export interface EnvUniforms {
   uNight: U<number>; uWet: U<number>;
   uFocus: U<number>;
   uViewport: U<THREE.Vector2>;
+  /** light of the street lamps and signs from above (engine/lightmaps.ts) */
+  uAirMap: U<THREE.Texture | null>; uAirRect: U<THREE.Vector4>;
 }
 export function makeEnv(): EnvUniforms {
+  const dark = new THREE.DataTexture(new Uint8Array(4), 1, 1); dark.needsUpdate = true;
   return {
     uT: { value: 0 }, uSunDir: { value: new THREE.Vector3(0.4, 0.6, 0.3).normalize() }, uSunCol: { value: new THREE.Color(1, 0.95, 0.88) },
     uSky: { value: new THREE.Color(0.5, 0.6, 0.72) }, uGnd: { value: new THREE.Color(0.24, 0.23, 0.21) },
     uNight: { value: 0 }, uWet: { value: 0 }, uFocus: { value: -1 }, uViewport: { value: new THREE.Vector2(1280, 720) },
+    uAirMap: { value: dark }, uAirRect: { value: new THREE.Vector4(0, 0, 1, 1) },
     uFogP: fogUniforms().uFogP,
   };
 }
@@ -53,6 +57,8 @@ export class EnvReader {
     if (sc instanceof THREE.Color) e.uSunCol.value.copy(sc).multiplyScalar(1 / Math.PI);
     else if (sun) e.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity / Math.PI);
 
+    const air = this.raw('uAirMap'), rect = this.raw('uAirRect');
+    if (air instanceof THREE.Texture && rect instanceof THREE.Vector4) { e.uAirMap.value = air; e.uAirRect.value.copy(rect); }
     const sky = this.raw('uAmbSky'), gnd = this.raw('uAmbGround');
     if (sky instanceof THREE.Color) e.uSky.value.copy(sky);
     else e.uSky.value.setRGB(lerp(0.5, 0.2, night), lerp(0.58, 0.215, night), lerp(0.68, 0.25, night));

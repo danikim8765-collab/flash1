@@ -19,6 +19,8 @@ export class ViewLod extends THREE.LOD {
   readonly fields: Field[] = [];
   /** two views share the machine: everything ends sooner */
   duel = false;
+  /** how far the mirror in the wet road looks: small things, big things (m) */
+  mirrorNear = 150; mirrorFar = 700;
   place(o: THREE.Mesh, far: number, duel: number) {
     const g = o.geometry;
     if (!g.boundingSphere) g.computeBoundingSphere();
@@ -35,7 +37,7 @@ export class ViewLod extends THREE.LOD {
     if (camera.userData.mirror) {
       // the picture in the wet road is small and broken up: near things only, no fences, no people; plants as the last view left them
       for (let i = 0; i < this.items.length; i++) {
-        const q = this.items[i], dx = q.c.x - x, dy = q.c.y - y, dz = q.c.z - z, m = (q.full > 1500 ? 700 : 150) + q.r;
+        const q = this.items[i], dx = q.c.x - x, dy = q.c.y - y, dz = q.c.z - z, m = (q.full > 1500 ? this.mirrorFar : this.mirrorNear) + q.r;
         q.o.visible = q.o.name !== 'fence' && q.o.name !== 'crowd' && dx * dx + dy * dy + dz * dz < m * m;
       }
       if (two) for (const f of this.fields) for (const s of f.slots) s.im.visible = false;
@@ -117,6 +119,7 @@ export class Stage {
     this.nearLen = track.length / n;
     this.cellSize = spec.tier === 'low' ? 900 : 720;
     for (let i = 0; i < n; i++) { this.near.push(this.geo(6000)); this.fences.push({ p: [], uv: [], idx: [] }); this.crowds.push({ pos: [], spr: [], tin: [] }); }
+    if (spec.tier === 'medium') { this.lod.mirrorNear = 90; this.lod.mirrorFar = 420; }
     this.group.add(this.lod);
     this.group.name = 'scenery';
   }
@@ -137,7 +140,7 @@ export class Stage {
   }
   private props = new Map<string, PropKind>();
   /** a shape that will be repeated all over the circuit: one instanced draw per kind, only the copies near the camera (Field) */
-  propKind(name: string, far: number, build: (g: Geo) => void) { const geo = this.geo(400); geo.frame(0, 0, 0); build(geo); this.props.set(name, { geo, m: [], c: [], far }); }
+  propKind(name: string, far: number, build: (g: Geo) => void) { const geo = this.geo(400); geo.frame(0, 0, 0); build(geo); this.props.set(name, { geo, m: [], c: [], far: this.spec.tier === 'medium' ? far * 0.6 : far }); }
   prop(name: string, x: number, y: number, z: number, yaw: number, sx = 1, sy = 1, sz = 1, shade = 1) {
     const k = this.props.get(name); if (!k) return;
     const c = Math.cos(yaw), s = Math.sin(yaw); k.m.push(c * sx, 0, -s * sx, 0, 0, sy, 0, 0, s * sz, 0, c * sz, 0, x, y, z, 1); k.c.push(shade, shade, shade);

@@ -130,10 +130,10 @@ export async function dressHanbit(st: Stage, edges: Edges, plants: PlantSet, bre
 const yawOf = (e: Edge, i: number) => e.yaw(i);
 
 function tower(tw: Towers, x: number, y: number, z: number, yaw: number, w: number, d: number, h: number, seed: number, r: number, c: number, low: boolean) {
-  const wall = TOWN[c % TOWN.length], neon = STRIP[(c * 7 + Math.floor(r * 13)) % STRIP.length], style = h > 85 ? (r < 0.55 ? Fac.Glass : Fac.Office) : r < 0.5 ? Fac.Flats : r < 0.85 ? Fac.Office : Fac.Dark, edge = h > 100 ? 1 + Math.floor(r * 2.99) : r > 0.78 ? 3 : 0;
+  const wall = TOWN[c % TOWN.length], neon = STRIP[(c * 7 + Math.floor(r * 13)) % STRIP.length], style = h > 85 ? (r < 0.55 ? Fac.Glass : Fac.Office) : r < 0.5 ? Fac.Flats : r < 0.85 ? Fac.Office : Fac.Dark, edge = h > 100 ? (r < 0.4 ? 0 : 1 + Math.floor(r * 2.99)) : r > 0.88 ? 3 : 0;
   if (low || h < 34) { tw.box(x, y, z, yaw, w, h, d, style, wall, neon, seed, edge); if (!low) tw.box(x + 2, y + h, z - 1, yaw, w * 0.3, 3, d * 0.35, Fac.Dark, '#1c1e25', neon, seed); return; }
   const h1 = h * (r < 0.4 ? 0.62 : 0.8);
-  tw.box(x, y, z, yaw, w * 1.12, Math.min(16, h * 0.2), d * 1.12, Fac.Office, wall, neon, seed + 3, 3);
+  tw.box(x, y, z, yaw, w * 1.12, Math.min(16, h * 0.2), d * 1.12, Fac.Office, wall, neon, seed + 3, r > 0.55 ? 3 : 0);
   tw.box(x, y, z, yaw, w, h1, d, style, wall, neon, seed, edge === 1 ? 1 : 0);
   tw.box(x + (r - 0.5) * 3, y + h1, z, yaw, w * 0.76, h - h1, d * 0.76, style, wall, neon, seed + 1, edge);
   if (h > 100) { tw.box(x, y + h, z, yaw, w * 0.34, h * 0.07, d * 0.34, Fac.Dark, '#1c1e25', neon, seed, 3); tw.box(x, y + h * 1.07, z, yaw, 0.7, h * 0.12, 0.7, Fac.Dark, '#5a5e6a', neon, seed); }
@@ -155,7 +155,7 @@ function frontBuilding(st: Stage, tw: Towers, x: number, y: number, z: number, y
   // the window shader draws the upper storeys; two-step massing for the tall ones
   if (tall) { tw.box(x, y + 4.4, z, yaw, w, 13, d, Fac.Flats, wall, strip, seed, 0); tw.box(x, y + 17.4, z, yaw, w * 0.84, h - 17.4, d * 0.84, k % 2 ? Fac.Glass : Fac.Office, wall, strip, seed + 1, 1 + (k % 3)); }
   const office = !tall && !rng.chance(0.65);
-  if (!tall) tw.box(x, y + 4.4, z, yaw, w, h - 4.4, d, office ? Fac.Office : Fac.Flats, wall, strip, seed, k % 4 === 0 ? 1 : k % 5 === 0 ? 3 : 0);
+  if (!tall) tw.box(x, y + 4.4, z, yaw, w, h - 4.4, d, office ? Fac.Office : Fac.Flats, wall, strip, seed, k % 9 === 4 ? 1 : k % 7 === 0 ? 3 : 0);
   g.frame(x, y, z, yaw); const zf = d / 2;
   g.paint(wall, 0.8, 0, 0, 1).ao(0.7, 1); g.box(0, -1.5, 0, w, 5.9, d, Face.L | Face.R | Face.B); g.quad(-w / 2, -1.5, zf, w / 2, -1.5, zf, w / 2, 0.02, zf, -w / 2, 0.02, zf); g.quad(-w / 2, 3.1, zf, w / 2, 3.1, zf, w / 2, 4.45, zf, -w / 2, 4.45, zf);
   const n = Math.max(2, Math.round(w / 5.4)), m = w / n, deep = st.spec.pbr;
@@ -168,7 +168,7 @@ function frontBuilding(st: Stage, tw: Towers, x: number, y: number, z: number, y
     g.paint(wall, 0.8).ao(0.8, 1); g.box(X - m / 2, 0, zf, 0.28, 3.2, 0.22, Face.F | Face.L | Face.R);
     // sign box
     g.paint('#17181d', 0.6).ao(1, 1); g.box(X, 3.12, zf + 0.12, m - 0.3, 1.22, 0.26, Face.L | Face.R | Face.T | Face.D);
-    g.paint('#ffffff', 0.4, 0, shut ? 0.1 : 1.15, 0).ao(1, 1); g.panel(X, 3.12, zf + 0.26, m - 0.3, 1.22, atlas.get(`shop${si}`));
+    g.paint('#ffffff', 0.4, 0, shut ? 0.1 : 0.98, 0).ao(1, 1); g.panel(X, 3.12, zf + 0.26, m - 0.3, 1.22, atlas.get(`shop${si}`));
     if (!low && !shut && (u + k) % 3 === 0) { const a = SHOPS[si][1]; g.paint(a, 0.8, 0, 0.12, 0.3).ao(0.8, 1); g.quad(X - m / 2 + 0.2, 2.5, zf + 1.35, X + m / 2 - 0.2, 2.5, zf + 1.35, X + m / 2 - 0.2, 3.1, zf + 0.1, X - m / 2 + 0.2, 3.1, zf + 0.1); g.paint('#ffe2b0', 0.8, 0, 0.35).ao(1, 1); g.quad(X + m / 2 - 0.2, 2.48, zf + 1.35, X - m / 2 + 0.2, 2.48, zf + 1.35, X - m / 2 + 0.2, 3.08, zf + 0.1, X + m / 2 - 0.2, 3.08, zf + 0.1); }
   }
   const c = Math.cos(yaw), q = Math.sin(yaw), W = (lx: number, lz: number): [number, number] => [x + c * lx + q * lz, z - q * lx + c * lz];
@@ -184,7 +184,7 @@ function frontBuilding(st: Stage, tw: Towers, x: number, y: number, z: number, y
   for (let v = 0; v < cols; v++) {
     const X = v === 0 ? -w / 2 + 0.5 : v === 1 ? w / 2 - 0.5 : 0, name = (k * 3 + v * 5) % VSHOPS.length, hh = Math.min(h - 6, rng.range(3.6, 5.6)), y0 = 4.9 + (v === 2 ? hh * 0.3 : rng.range(0, Math.max(0, Math.min(6, h - hh - 6)))), ww = hh * 0.28;
     g.paint('#14151a', 0.6).ao(1, 1); g.box(X, y0 - 0.05, zf + 0.35 + ww / 2, 0.3, hh + 0.1, ww + 0.12, Face.F | Face.T | Face.D);
-    g.paint('#ffffff', 0.4, 0, 1.35, 0); for (const f of [1, -1]) g.sub(X + f * 0.16, 0, zf + 0.35 + ww / 2, (f * Math.PI) / 2, () => g.panel(0, y0, 0, ww, hh, atlas.get(`vshop${name}`)));
+    g.paint('#ffffff', 0.4, 0, 1.12, 0); for (const f of [1, -1]) g.sub(X + f * 0.16, 0, zf + 0.35 + ww / 2, (f * Math.PI) / 2, () => g.panel(0, y0, 0, ww, hh, atlas.get(`vshop${name}`)));
     if (v === 0) { const [a, b] = W(X, zf + 1.4), col = VSHOPS[name][1] === '#ffffff' || VSHOPS[name][1] === '#f4f7fa' ? VSHOPS[name][2] : VSHOPS[name][1]; st.light(a, y + y0 + hh / 2, b, col, 1.0, 13, 'sign'); if (!low) st.halo(a, y + y0 + hh / 2, b, col, 2.4, 0.16); }
   }
   // flat signs on upper floors
@@ -210,7 +210,7 @@ function landmark(st: Stage, tw: Towers) {
   g.lathe(0, 0, 0, [[9, -2], [6.2, 14], [4.4, 60], [3.6, 150]], 16);
   g.paint('#22252e', 0.4, 0.3); g.lathe(0, 0, 0, [[3.6, 148], [11, 158], [13.5, 163], [13.5, 170], [9, 176], [5, 181], [1.6, 190]], 24, (i) => { if (i === 2) g.paint('#ffe2b4', 0.3, 0, 2.4, 0); else if (i === 1) g.paint('#38c8ff', 0.4, 0, 2.2, 0); else if (i === 4) g.paint('#ff2f7d', 0.4, 0, 1.6, 0); else g.paint('#3a3f4c', 0.4, 0.3, 0.05); });
   g.paint('#dfe4ee', 0.4, 0.4, 0.1); g.lathe(0, 0, 0, [[1.4, 188], [0.9, 214], [0.25, 244]], 8, (i) => g.paint(i ? '#ff5a4a' : '#ffffff', 0.4, 0, i ? 1.2 : 0.4, 0));
-  for (let k = 0; k < 8; k++) { const a = (k / 8) * 6.2832; g.sub(0, 0, 0, a, () => { for (let q = 0; q < 6; q++) st.led.quad(...ledQuad(g, 0.62 - q * 0.05, 14 + q * 22.3, 36.3 + q * 22.3, 6.35 - (q ? 1.55 + q * 0.17 : 0), 6.35 - (1.55 + (q + 1) * 0.17)), k % 2 ? '#38c8ff' : '#ff3b9a', st.atlas.get('white'), 6, 2.2, 1.5); }); }
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * 6.2832; g.sub(0, 0, 0, a, () => { for (let q = 0; q < 6; q++) st.led.quad(...ledQuad(g, 0.62 - q * 0.05, 14 + q * 22.3, 36.3 + q * 22.3, 6.35 - (q ? 1.55 + q * 0.17 : 0), 6.35 - (1.55 + (q + 1) * 0.17)), k % 2 ? '#9fd8ff' : '#ffb056', st.atlas.get('white'), 6, 2.2, 1.5); }); }
   st.halo(x, y + 167, z, '#ffd9a0', 30, 0.16); st.halo(x, y + 244, z, '#ff2a18', 4, 1.1);
   tw.box(x, y - 1, z, 0.3, 34, 9, 34, Fac.Glass, '#2a2e3a', '#38c8ff', 0.4, 3);
 }
@@ -237,7 +237,7 @@ function flyover(st: Stage, edges: Edges) {
   for (let u = -R; u < R; u += 20) {
     const [cx, cz] = P(u + 10, 0), g = st.cellAt(cx, cz); g.frame(cx, y, cz, yaw);
     g.paint('#7d828c', 0.8, 0, 0, 0.9).ao(0.7, 0.9); g.box(0, H, 0, W, 1.1, 20.05, Face.L | Face.R); g.paint('#4a4d55', 0.9).ao(0.5, 0.5); g.box(0, H, 0, W, 1.1, 20.05, Face.D); g.paint('#33353b', 0.7).ao(1, 1); g.box(0, H, 0, W, 1.1, 20.05, Face.T);
-    g.paint('#9aa0aa', 0.7).ao(1, 1); for (const a of [-1, 1]) { g.box((a * (W - 0.4)) / 2, H + 1.1, 0, 0.3, 0.9, 20.05); g.paint(a > 0 ? '#38c8ff' : '#ff3b9a', 0.5, 0, 3, 0); g.box((a * (W + 0.12)) / 2, H + 0.42, 0, 0.1, 0.16, 20.05, Face.L | Face.R); g.paint('#9aa0aa', 0.7); }
+    g.paint('#9aa0aa', 0.7).ao(1, 1); for (const a of [-1, 1]) { g.box((a * (W - 0.4)) / 2, H + 1.1, 0, 0.3, 0.9, 20.05); g.paint(a > 0 ? '#bfe4ff' : '#ffab52', 0.5, 0, 3, 0); g.box((a * (W + 0.12)) / 2, H + 0.42, 0, 0.1, 0.16, 20.05, Face.L | Face.R); g.paint('#9aa0aa', 0.7); }
     if (Math.abs(u + 10) > 34) { const [px, pz] = P(u + 10, 0); if (site.freeBox(px, pz, yaw, 2.4, 1.6, Occ.Road | Occ.Built)) { g.paint('#7d828c', 0.85, 0, 0, 1).ao(0.55, 0.9); g.box(0, -3, 0, 4.4, H + 3, 2.2, Face.Sides); g.box(0, H - 1.6, 0, W * 0.82, 1.6, 2.4, Face.Sides | Face.D); } }
     site.claimBox(cx, cz, yaw, W / 2 + 1, 10.5);
   }
@@ -246,8 +246,8 @@ function flyover(st: Stage, edges: Edges) {
     const u = a * (Math.max(site.wall(bs, 1), site.wall(bs, -1)) + 9), [cx, cz] = P(u, 0), g = st.cellAt(cx, cz), T = 62; g.frame(cx, y, cz, yaw);
     g.paint('#cfd4de', 0.6, 0.1, 0.1, 0.5).ao(0.85, 1); for (const q of [-1, 1]) { g.beam(q * (W / 2 + 1.4), -3, 0, q * 1.2, T, 0, 1.5, 2.2); }
     g.box(0, T - 1, 0, 4, 5, 2.4, Face.All); g.box(0, H - 1.8, 0, W + 4, 1.4, 2.0, Face.All);
-    g.paint('#ff3b9a', 0.4, 0, 3.2, 0); g.box(0, T + 4, 0, 4.1, 0.4, 2.5, Face.Sides); const n = low ? 5 : 9;
-    for (let k = 1; k <= n; k++) for (const q of [-1, 1]) for (const f of [-1, 1]) { g.paint(k % 2 ? '#bfe6ff' : '#ffd0e6', 0.4, 0, 0.9, 0); const zz = f * (k / n) * 74; g.beam(q * 1.4, T - (k - 1) * 0.9 * (10 / n), 0, q * (W / 2 - 0.2), H + 1.2, zz, 0.11); }
+    g.paint('#ffb46a', 0.4, 0, 3.2, 0); g.box(0, T + 4, 0, 4.1, 0.4, 2.5, Face.Sides); const n = low ? 5 : 9;
+    for (let k = 1; k <= n; k++) for (const q of [-1, 1]) for (const f of [-1, 1]) { g.paint(k % 2 ? '#bfe6ff' : '#ffe2bd', 0.4, 0, 0.9, 0); const zz = f * (k / n) * 74; g.beam(q * 1.4, T - (k - 1) * 0.9 * (10 / n), 0, q * (W / 2 - 0.2), H + 1.2, zz, 0.11); }
     st.halo(cx, y + T + 5, cz, '#ff2a18', 2.4, 1); st.light(cx, y + H - 1, cz, '#9fdcff', 2, 22, 'sign'); site.claimBox(cx, cz, yaw, W / 2 + 3, 3);
   }
   st.marks.flyover = [p.x, y, p.z];

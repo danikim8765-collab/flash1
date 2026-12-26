@@ -247,22 +247,28 @@ export function addCommonTiles(a: Atlas, corners: { number: number; name: string
 
 /** Hangul shop signs of Hanbit: name, background, text, accent */
 export const SHOPS: [string, string, string, string][] = [
-  ['달밤치킨', '#ffcf24', '#b3120e', '#b3120e'], ['노래방', '#2a0a3a', '#ff5fd0', '#47e6ff'], ['한빛약국', '#0a7a3d', '#ffffff', '#c9ffd9'], ['심야식당', '#1a0f08', '#ffb347', '#ff6a3d'],
-  ['만화방', '#0f2d73', '#fff27a', '#ff6a8a'], ['24시 편의점', '#0b5fd0', '#ffffff', '#7dff9a'], ['달토끼다방', '#30201a', '#ffe9c9', '#ffe9c9'], ['은하수 PC방', '#0a0a24', '#6ff0ff', '#ff4fb4'],
-  ['할매국밥', '#8f1512', '#fff3d6', '#ffd23f'], ['네온오락실', '#120626', '#47e6ff', '#ff4fb4'], ['새벽분식', '#ff5a2a', '#ffffff', '#ffe36a'], ['고래횟집', '#063a55', '#c9f4ff', '#ff7a5a'],
-  ['한빛사진관', '#f4f0e6', '#23211e', '#c23a2a'], ['골목포차', '#d6451a', '#fff6df', '#ffe36a'], ['구름안경', '#e8f7ff', '#0f4fa8', '#0f4fa8'], ['남문서점', '#1d3b2a', '#ffe9b0', '#ffe9b0'],
-  ['미래전자상가', '#ffffff', '#d3121f', '#1a4fd0'], ['정든세탁', '#1590c9', '#ffffff', '#dff5ff'], ['소리악기', '#241a12', '#ffd27a', '#ff8a4a'], ['청춘고기집', '#14100e', '#ff5a3a', '#ffd23f'],
-  ['라라노래타운', '#ff2f7d', '#ffffff', '#fff27a'], ['한강떡집', '#fff3d6', '#7a1f3a', '#2a7a4a'], ['야시장', '#c5121f', '#ffe36a', '#ffffff'], ['우주당구장', '#073d2a', '#b6ff6a', '#ffffff'],
+  ['달밤치킨', '#ffcf24', '#b3120e', '#b3120e'], ['노래방', '#241012', '#ff8f78', '#ffd27a'], ['한빛약국', '#0a7a3d', '#ffffff', '#c9ffd9'], ['심야식당', '#1a0f08', '#ffb347', '#ff6a3d'],
+  ['만화방', '#0f2d73', '#fff27a', '#ff6a8a'], ['24시 편의점', '#f1f4f0', '#0b57a0', '#0a8a4a'], ['달토끼다방', '#30201a', '#ffe9c9', '#ffe9c9'], ['은하수 PC방', '#0a0d1c', '#8fe6f7', '#ffb45e'],
+  ['할매국밥', '#8f1512', '#fff3d6', '#ffd23f'], ['네온오락실', '#0b0f1a', '#7fe4ff', '#ff6a5a'], ['새벽분식', '#eaa53c', '#2a1206', '#8f1512'], ['고래횟집', '#063a55', '#c9f4ff', '#ff7a5a'],
+  ['한빛사진관', '#f4f0e6', '#23211e', '#c23a2a'], ['골목포차', '#a23410', '#fff0d2', '#ffd58a'], ['구름안경', '#e8f7ff', '#0f4fa8', '#0f4fa8'], ['남문서점', '#1d3b2a', '#ffe9b0', '#ffe9b0'],
+  ['미래전자상가', '#ffffff', '#d3121f', '#1a4fd0'], ['정든세탁', '#e6eeee', '#14658f', '#14658f'], ['소리악기', '#241a12', '#ffd27a', '#ff8a4a'], ['청춘고기집', '#14100e', '#ff5a3a', '#ffd23f'],
+  ['라라노래타운', '#f6e7cc', '#b0183a', '#b0183a'], ['한강떡집', '#fff3d6', '#7a1f3a', '#2a7a4a'], ['야시장', '#c5121f', '#ffe36a', '#ffffff'], ['우주당구장', '#073d2a', '#b6ff6a', '#ffffff'],
 ];
 export const VSHOPS: [string, string, string][] = [
-  ['치킨', '#ffcf24', '#b3120e'], ['노래방', '#ff2f7d', '#ffffff'], ['24시', '#0b5fd0', '#ffffff'], ['만화방', '#fff27a', '#0f2d73'], ['약국', '#0a8a45', '#ffffff'], ['PC방', '#0a0a24', '#6ff0ff'], ['심야식당', '#1a0f08', '#ffb347'], ['오락실', '#2a0a5a', '#47e6ff'],
-  ['찜질방', '#e8590c', '#fff3d6'], ['당구장', '#0a5a3a', '#d8ff9a'], ['분식', '#ffffff', '#e8330c'], ['횟집', '#053a5c', '#aef0ff'], ['호프', '#f2a516', '#2a1505'], ['학원', '#f4f7fa', '#1a4fd0'], ['사우나', '#c2185b', '#ffe3ee'], ['여관', '#1c1c22', '#ff5a4a'],
+  ['치킨', '#ffcf24', '#b3120e'], ['노래방', '#f8e6c6', '#b0183a'], ['24시', '#ecf0ef', '#0b57a0'], ['만화방', '#fff27a', '#0f2d73'], ['약국', '#e8f3e8', '#0a7a3d'], ['PC방', '#0a0a24', '#6ff0ff'], ['심야식당', '#1a0f08', '#ffb347'], ['오락실', '#10131f', '#62dcf5'],
+  ['찜질방', '#c04a10', '#ffeccb'], ['당구장', '#0a5a3a', '#d8ff9a'], ['분식', '#ffffff', '#e8330c'], ['횟집', '#053a5c', '#aef0ff'], ['호프', '#f2a516', '#2a1505'], ['학원', '#f4f7fa', '#1a4fd0'], ['사우나', '#b3202c', '#ffeedd'], ['여관', '#1c1c22', '#ff5a4a'],
 ];
+
+/** tubes behind acrylic: bright in the middle, tired toward the edges, a streak of dirt below the screws */
+function lightbox(c: CanvasRenderingContext2D, w: number, h: number, b: string) {
+  bg(c, w, h, b); const long = Math.max(w, h), g = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.2, w / 2, h / 2, long * 0.62); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(20,10,0,.42)'); c.fillStyle = g; c.fillRect(-PAD, -PAD, w + 2 * PAD, h + 2 * PAD);
+  for (let k = 0; k < 5; k++) { const x = (k + 0.5) * (w / 5), q = c.createLinearGradient(0, 0, 0, h * 0.8); q.addColorStop(0, 'rgba(30,18,6,.32)'); q.addColorStop(1, 'rgba(30,18,6,0)'); c.fillStyle = q; c.fillRect(x, 0, 1.5 + (k % 3), h * 0.8); }
+}
 
 export function addThemeTiles(a: Atlas, theme: ThemeId) {
   if (theme === 'city') {
     SHOPS.forEach(([t, b, f, ac], i) => a.add(`shop${i}`, 256, 64, (c, w, h) => {
-      bg(c, w, h, b);
+      lightbox(c, w, h, b);
       const round = i % 3;
       if (round === 0) { c.strokeStyle = ac; c.lineWidth = 4; c.strokeRect(6, 6, w - 12, h - 12); }
       if (round === 1) { c.fillStyle = ac; c.fillRect(-PAD, h - 9, w + 10, 5); }
@@ -270,7 +276,7 @@ export function addThemeTiles(a: Atlas, theme: ThemeId) {
       text(c, t, round === 2 ? w / 2 + 20 : w / 2, h / 2, w - (round === 2 ? 76 : 34), 44, f, { font: KO, weight: 900 });
     }));
     VSHOPS.forEach(([t, b, f], i) => a.add(`vshop${i}`, 56, 200, (c, w, h) => {
-      bg(c, w, h, b); c.strokeStyle = f; c.globalAlpha = 0.7; c.lineWidth = 3; c.strokeRect(5, 5, w - 10, h - 10); c.globalAlpha = 1;
+      lightbox(c, w, h, b); c.strokeStyle = f; c.globalAlpha = 0.7; c.lineWidth = 3; c.strokeRect(5, 5, w - 10, h - 10); c.globalAlpha = 1;
       const ch = [...t], s = Math.min(44, (h - 24) / ch.length);
       ch.forEach((k, q) => text(c, k, w / 2, 12 + ((h - 24) / ch.length) * (q + 0.5), w - 14, s, f, { font: KO, weight: 900 }));
     }));

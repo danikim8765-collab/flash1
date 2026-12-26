@@ -368,7 +368,7 @@ void main() {
 	vec3 N = normalize( N0 + T * dn.x + B * dn.y + nAdd * ( 1.0 - water ) );
 
 	// ---- wet look: water fills the pores, the ground turns dark and saturated
-	alb = mix( alb, pow( max( alb, 0.0 ), vec3( 1.12 ) ) * mix( 0.46, 0.34, uNight ), film );
+	alb = mix( alb, pow( max( alb, 0.0 ), vec3( 1.12 ) ) * mix( 0.46, 0.25, uNight ), film );
 	alb *= 1.0 - water * 0.28;
 
 	// ---- light
@@ -421,11 +421,13 @@ void main() {
 		vec3 refl = vec3( 0.0 );
 		if ( F > 0.0 ) {
 		#ifdef REAL_MIRROR
-		if ( uMirrorOn > 0.5 ) {
+		if ( uMirrorOn > 0.0 ) {
 			// the film follows the grain of the asphalt: every facet sees the lamp at another height, which draws the image out into a
 			// broken column. Rain and wind keep the water moving.
 			float stir = 0.35 + 0.65 * uRain;
-			vec2 w1 = texture2D( uNoise, vWP.xz * vec2( 0.34, 0.41 ) + uTime * vec2( 0.021, 0.034 ) * stir ).rb - 0.5, w2 = texture2D( uNoise, vWP.zx * 1.63 - uTime * vec2( 0.09, 0.07 ) * stir ).rb - 0.5;
+			vec2 w1 = texture2D( uNoise, vWP.xz * vec2( 0.34, 0.41 ) + uTime * vec2( 0.021, 0.034 ) * stir ).rb - 0.5;
+			// turned and bent by the slow waves, so the tile of the noise never lines up into rows down the road
+			vec2 w2 = texture2D( uNoise, mat2( 0.82, 0.57, -0.57, 0.82 ) * vWP.xz * 0.71 + w1 * 0.55 - uTime * vec2( 0.05, 0.04 ) * stir ).rb - 0.5;
 			vec2 wv = ( w1 * 0.050 + w2 * mix( 0.105, 0.050, water ) ) * ( 0.55 + 0.45 * uRain );
 			vec3 fw = vec3( - V.x, 0.0, - V.z ) / max( length( V.xz ), 1e-3 ), sw = vec3( - fw.z, 0.0, fw.x );
 			vec2 gr = dn * mix( 0.42, 0.06, water );
@@ -498,7 +500,7 @@ void main() {
 			if ( i >= uCarLights ) break;
 			vec4 cl = uCarLight[ i ];
 			#ifdef REAL_MIRROR
-				if ( uMirrorOn > 0.5 ) { if ( i > 2 ) break; cl.w *= 0.35; }        // the lamps themselves are in the mirror, this is only their glow
+				if ( uMirrorOn > 0.0 ) { if ( i > 2 ) break; cl.w *= 0.35; }        // the lamps themselves are in the mirror, this is only their glow
 			#endif
 			vec3 lv = cl.xyz - vWP; float l2 = dot( lv, lv );
 			if ( l2 > 1600.0 ) continue;

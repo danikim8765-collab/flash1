@@ -58,16 +58,20 @@ export function crowdTexture(theme: ThemeId): THREE.DataTexture {
   const cv = document.createElement('canvas'); cv.width = COLS * 32; cv.height = 128;
   const c = cv.getContext('2d')!;
   const skin = ['#f0c8a0', '#e0ac7c', '#c68b5c', '#8d5a34', '#5c3a22', '#f3d3b3'], hair = ['#1b1512', '#3a2618', '#6b4526', '#c9a15a', '#0f0f12', '#8a8a8a'];
-  const fan = TEAMS.map((t) => (t.id === 'noctis' ? t.secondary : t.primary));
-  const plain = theme === 'desert' ? ['#f4efe4', '#ffffff', '#e8dcc4', '#c9b48e', '#1f6f73'] : theme === 'city' ? ['#1b1d26', '#e9ecf2', '#3a4152', '#8d95a8', '#ff4fb4'] : theme === 'forest' ? ['#d8351f', '#2b4a38', '#f2efe6', '#e9a21a', '#274a7a'] : ['#ffffff', '#f7e6c4', '#79b8c9', '#e2572b', '#2f4b6b'];
+  // cloth in a crowd is worn, folded and half in shadow: team colours read as a hint, not as paint
+  const dull = (hex: string, k: number, q: number) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255, l = r * 0.3 + g * 0.59 + b * 0.11, f = (v: number) => Math.round((v + (l - v) * k) * q); return `rgb(${f(r)},${f(g)},${f(b)})`; };
+  const K = theme === 'city' ? 0.66 : 0.4, Q = theme === 'city' ? 0.62 : 0.86;
+  const fan = TEAMS.map((t) => dull(t.id === 'noctis' ? t.secondary : t.primary, K, Q));
+  const plain = theme === 'desert' ? ['#f4efe4', '#ffffff', '#e8dcc4', '#c9b48e', '#1f6f73'] : theme === 'city' ? ['#1b1d26', '#e9ecf2', '#3a4152', '#8d95a8', '#57606f'] : theme === 'forest' ? ['#d8351f', '#2b4a38', '#f2efe6', '#e9a21a', '#274a7a'] : ['#ffffff', '#f7e6c4', '#79b8c9', '#e2572b', '#2f4b6b'];
   for (let i = 0; i < COLS; i++) for (let fr = 0; fr < 2; fr++) {
-    const x = i * 32, y = fr ? 0 : 64, sk = skin[(i * 5) % 6], team = i % 10, isFan = i % 3 !== 2, shirt = isFan ? fan[team] : plain[i % 5], cap = i % 4 === 1 ? (isFan ? TEAMS[team].accent : '#ffffff') : null;
+    const x = i * 32, y = fr ? 0 : 64, sk = skin[(i * 5) % 6], team = i % 10, isFan = i % 3 !== 2, shirt = isFan ? fan[team] : plain[i % 5], cap = i % 4 === 1 ? (isFan ? dull(TEAMS[team].accent, K, Q) : dull('#ffffff', 0, Q)) : null;
     c.save(); c.beginPath(); c.rect(x, y, 32, 64); c.clip(); c.translate(x + 16, y);
     c.fillStyle = ['#1e2a3c', '#2d2d30', '#4a5a72', '#6e6250', '#20242a'][(i * 3) % 5]; c.fillRect(-6, 42, 5.4, 22); c.fillRect(0.8, 42, 5.4, 22);
-    c.fillStyle = shirt; c.beginPath(); c.moveTo(-8, 24); c.quadraticCurveTo(0, 19, 8, 24); c.lineTo(7, 45); c.lineTo(-7, 45); c.fill();
+    c.fillStyle = shirt.startsWith('#') ? dull(shirt, 0, Q) : shirt; c.beginPath(); c.moveTo(-8, 24); c.quadraticCurveTo(0, 19, 8, 24); c.lineTo(7, 45); c.lineTo(-7, 45); c.fill();
     c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(2.5, 24, 5, 21);
-    if (isFan) { c.fillStyle = TEAMS[team].secondary; c.fillRect(-7, 30, 14, 3.4); }
-    c.lineWidth = 4; c.lineCap = 'round'; c.strokeStyle = shirt;
+    if (isFan) { c.fillStyle = dull(TEAMS[team].secondary, K, Q); c.fillRect(-7, 30, 14, 3.4); }
+    { const f = c.createLinearGradient(0, 22, 0, 46); f.addColorStop(0, 'rgba(255,255,255,.10)'); f.addColorStop(0.35, 'rgba(0,0,0,0)'); f.addColorStop(1, 'rgba(0,0,0,.42)'); c.fillStyle = f; c.fillRect(-8, 21, 16, 25); }
+    c.lineWidth = 4; c.lineCap = 'round'; c.strokeStyle = shirt.startsWith('#') ? dull(shirt, 0, Q) : shirt;
     if (fr) {
       const s = i % 3; c.beginPath(); c.moveTo(-7, 26); c.lineTo(-11, 14); c.moveTo(7, 26); c.lineTo(11, 14); c.stroke();
       c.strokeStyle = sk; c.lineWidth = 3.2; c.beginPath(); c.moveTo(-11, 14); c.lineTo(s === 1 ? -5 : -10, 5); c.moveTo(11, 14); c.lineTo(s === 1 ? 5 : 11, 5); c.stroke();
@@ -86,7 +90,7 @@ export function crowdTexture(theme: ThemeId): THREE.DataTexture {
 export interface StandPalette { frame: string; roof: string; roofUnder: string; seatA: string; seatB: string; back: string; fascia: string; canvas: boolean }
 export const STANDS: Record<ThemeId, StandPalette> = {
   coast: { frame: '#f2ede2', roof: '#f7f3ea', roofUnder: '#d8cbb2', seatA: '#1f7f95', seatB: '#f0b24a', back: '#e6dcc8', fascia: '#e2572b', canvas: true },
-  city: { frame: '#3a3e49', roof: '#22252e', roofUnder: '#4a4f5e', seatA: '#1d3fae', seatB: '#c2245e', back: '#2a2d37', fascia: '#ff3b6b', canvas: false },
+  city: { frame: '#3a3e49', roof: '#22252e', roofUnder: '#4a4f5e', seatA: '#26345a', seatB: '#4d2f38', back: '#2a2d37', fascia: '#ffb056', canvas: false },
   forest: { frame: '#5a4634', roof: '#3f4a42', roofUnder: '#8a6a48', seatA: '#b8301e', seatB: '#e8e4d8', back: '#6b5238', fascia: '#d8351f', canvas: false },
   desert: { frame: '#d8bf98', roof: '#efe2c8', roofUnder: '#c9a878', seatA: '#177a7d', seatB: '#c8752e', back: '#cfae80', fascia: '#177a7d', canvas: true },
 };

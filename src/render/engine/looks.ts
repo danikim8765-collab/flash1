@@ -88,15 +88,15 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
     minCover: 0.42, stars: 0, night: 1, lightElevation: 62,
     clear: {
       zenith: [0.0055, 0.0095, 0.0165], haze: [0.022, 0.028, 0.038], hazeSun: [0.052, 0.042, 0.036],
-      sun: [0.62, 0.68, 0.78], cloudLit: [0.050, 0.043, 0.038], cloudShade: [0.012, 0.016, 0.022],
+      sun: [0.44, 0.49, 0.56], cloudLit: [0.050, 0.043, 0.038], cloudShade: [0.012, 0.016, 0.022],
       ground: [0.034, 0.031, 0.030], fogDensity: 0.0006, fogFalloff: 0.008, fogBase: 0,
-      exposure: 1.62, shadowTint: [0.88, 1.0, 1.10], lightTint: [1.04, 1.0, 0.94], saturation: 1.0, contrast: 1.13, bloom: 0.095, bloomTint: [1.0, 0.90, 0.78], vignette: 0.36, grain: 0.02, shade: 0.8, mist: 0.30, shafts: 0, flood: 1.75, mirror: 1.25,
+      exposure: 1.62, shadowTint: [0.88, 1.0, 1.10], lightTint: [1.04, 1.0, 0.94], saturation: 1.0, contrast: 1.13, bloom: 0.095, bloomTint: [1.0, 0.90, 0.78], vignette: 0.36, grain: 0.02, shade: 0.8, mist: 0.5, shafts: 0, flood: 0.92, mirror: 1.45,
     },
     rain: {
       zenith: [0.0085, 0.0165, 0.0215], haze: [0.024, 0.033, 0.038], hazeSun: [0.046, 0.041, 0.035],
-      sun: [0.52, 0.58, 0.66], cloudLit: [0.029, 0.036, 0.040], cloudShade: [0.0115, 0.0195, 0.0245],
+      sun: [0.34, 0.385, 0.43], cloudLit: [0.029, 0.036, 0.040], cloudShade: [0.0115, 0.0195, 0.0245],
       ground: [0.026, 0.024, 0.023], fogDensity: 0.0015, fogFalloff: 0.006, fogBase: 0,
-      exposure: 1.75, shadowTint: [0.86, 1.0, 1.10], lightTint: [1.05, 1.0, 0.93], saturation: 0.98, contrast: 1.16, bloom: 0.11, bloomTint: [1.0, 0.89, 0.75], vignette: 0.42, grain: 0.022, shade: 0.85, mist: 1.0, shafts: 0, flood: 1.5, mirror: 1.1,
+      exposure: 1.75, shadowTint: [0.86, 1.0, 1.10], lightTint: [1.05, 1.0, 0.93], saturation: 0.98, contrast: 1.16, bloom: 0.11, bloomTint: [1.0, 0.89, 0.75], vignette: 0.42, grain: 0.022, shade: 0.85, mist: 1.3, shafts: 0, flood: 1.2, mirror: 1.15,
     },
   },
 };

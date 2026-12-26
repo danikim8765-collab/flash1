@@ -85,7 +85,7 @@ function street(st: Stage) {
     q = 0;
     for (let s = 3; s < L; s += low ? 14 : 8, q++) {
       const i = t.idx(s), e = side0(t, i, side); if (site.pitSide(s, side, 10)) continue; t.at(s, side * (e.wall + 0.13), p);
-      const g = st.nearAt(s); g.frame(p.x, p.y, p.z, Math.atan2(-side * p.lx, -side * p.lz)); g.paint(q % 2 ? '#38c8ff' : '#ff3b9a', 0.4, 0, 5.5, 0).ao(1, 1); g.box(0, 1.09, 0, 0.42, 0.07, 0.1, Face.F | Face.L | Face.R | Face.T);
+      const g = st.nearAt(s); g.frame(p.x, p.y, p.z, Math.atan2(-side * p.lx, -side * p.lz)); g.paint(q % 2 ? '#cfe9ff' : '#ffb056', 0.4, 0, 4.2, 0).ao(1, 1); g.box(0, 1.09, 0, 0.42, 0.07, 0.1, Face.F | Face.L | Face.R | Face.T);
     }
   }
 }

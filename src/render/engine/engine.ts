@@ -108,7 +108,7 @@ export class Engine {
     // HDR path: the curve lives in the composite. Direct path: in every material.
     this.renderer.toneMapping = p.post ? THREE.NoToneMapping : THREE.CustomToneMapping;
     const opt: PostOptions = { edgeAA: p.fxaa, ao: this.params.ao, air: this.params.air };
-    if (p.post) { if (!this.post) this.post = new Post(opt); else { this.dropTargets(); this.post.configure(opt); } }
+    if (p.post) { if (!this.post) this.post = new Post(opt); else { this.dropTargets(); this.post.configure(opt); } this.post.prepare(this.renderer); }
     else if (this.post) { this.dropTargets(); this.post.dispose(); this.post = null; }
     this.world?.applyShadow(this.shadowParams(), shadows);
     this.gov.configure(Math.min(1, Math.max(0.5, s.renderScale)), s.targetFps, s.dynamicRes);
@@ -221,6 +221,8 @@ export class Engine {
           // follows the dynamic resolution in three coarse steps, a new size means a new target
           const q = this.params.mirror * (k > 0.84 ? 1 : k > 0.68 ? 0.82 : 0.66);
           this.mirror.render(r, scene, cam, this.mp, this.mn, t.w * q, t.h * q, m);
+          // comes in with the water, not with a jump when the first drops fall
+          if (m.uMirrorOn.value) m.uMirrorOn.value = Math.max(0.001, THREE.MathUtils.smoothstep(world.uniforms.uWet.value, 0.02, 0.2));
         }
         // last frame's lit mist is mirrored too
         m.uAirVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); m.uAirTex.value = t.air?.texture ?? null; m.uAirUv.value.set(t.air && this.airOn ? 1 : 0, 0, 0);

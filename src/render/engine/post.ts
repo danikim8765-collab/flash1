@@ -233,7 +233,16 @@ export class Post {
   configure(o: PostOptions): void {
     const p = this.opt; if (p.edgeAA === o.edgeAA && p.ao === o.ao && p.air === o.air) return;
     this.opt = o; this.air.dispose(); this.air = new AirPasses(o.ao, o.air);
-    this.comp.defines = this.defines(); this.comp.needsUpdate = true;
+    this.comp.defines = this.defines(); this.comp.needsUpdate = true; this.warm = false;
+  }
+  private warm = false;
+  /** the first look into the sun or the first lamp must not cost a frame: compile the depth passes now */
+  prepare(r: THREE.WebGLRenderer): void {
+    if (this.warm) return; this.warm = true;
+    const t = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }), a = this.air, was = r.getRenderTarget();
+    if (this.opt.ao) for (const m of [a.ao, a.blurAo]) this.pass(r, t, m);
+    if (this.opt.air) for (const m of [a.lamps, a.shafts, a.blurAir]) this.pass(r, t, m);
+    r.setRenderTarget(was); t.dispose();
   }
 
   createTarget(w: number, h: number, samples: number, bloom: boolean): ViewTarget {

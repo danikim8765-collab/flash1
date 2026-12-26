@@ -47,7 +47,7 @@ export class Towers {
         /** shelves full of things: colour of one pixel, p in metres */
         vec3 shelf(vec2 p, float seed){
           float row = floor(p.y / 0.46), y = fract(p.y / 0.46); vec2 c = vec2(floor(p.x / 0.17), row); float h = h21(c + seed * 7.0), hh = 0.35 + 0.5 * h21(c.yx + seed);
-          vec3 col = 0.10 + 0.75 * pow(vec3(h, h21(c + 3.7 + seed), h21(c + 8.3 + seed)), vec3(1.7)); col = mix(vec3(dot(col, vec3(0.33))), col, 0.65); if (h21(c * 1.3 + seed) < 0.16) hh = 0.0;      // sold out
+          vec3 col = 0.10 + 0.75 * pow(vec3(h, h21(c + 3.7 + seed), h21(c + 8.3 + seed)), vec3(1.7)); col = mix(vec3(dot(col, vec3(0.33))) * vec3(1.05, 1.0, 0.9), col, 0.42); if (h21(c * 1.3 + seed) < 0.16) hh = 0.0;      // sold out
           return y < 0.09 ? vec3(0.30, 0.26, 0.22) : y - 0.09 < hh ? col * (0.45 + 0.35 * step(0.12, fract(p.x / 0.17))) : vec3(0.10, 0.085, 0.07);
         }
         /** p = where the ray enters the room (m), rd = its direction (z into the building), S = room size. Returns light toward the eye */
@@ -60,7 +60,7 @@ export class Towers {
             vec2 w = t == t3.z ? q.xy : vec2(q.z, q.y); float side = t == t3.z ? 1.0 : 0.72;
             if (shop > 0.5 && h2 < 0.42) alb = (q.y < 2.35 ? shelf(w + h1 * 3.0, floor(seed * 13.0)) : paint) * side;
             else if (shop > 0.5) { // a bar or kitchen: dark panelling, bottles above a counter, a lit menu
-              alb = vec3(0.30, 0.17, 0.09) * (0.5 + 0.5 * h1) * (0.75 + 0.25 * step(0.07, fract(w.x * 2.3))) * side;
+              alb = vec3(0.17, 0.105, 0.065) * (0.4 + 0.9 * h1) * (0.75 + 0.25 * step(0.07, fract(w.x * 2.3))) * side;
               if (w.y < 1.05) alb = vec3(0.16, 0.10, 0.07) * (0.8 + 0.4 * step(0.98, w.y / 1.05));
               else if (w.y > 1.35 && w.y < 1.75) alb = shelf(vec2(w.x * 1.6, w.y - 1.35), floor(seed * 7.0)) * vec3(1.0, 0.8, 0.5);
               else if (w.y > 2.05 && w.y < 2.5 && t == t3.z) alb = vec3(1.5, 1.15, 0.7) * (0.35 + 0.65 * step(0.35, h21(floor(w * vec2(7.0, 6.0)) + seed)));
@@ -108,7 +108,7 @@ export class Towers {
             // offices are wide: several panes look into one room
             float span = st > 3.5 ? 1.0 : st < 0.5 ? 1.0 : 3.0, cx = floor(id.x / span), rs = h21(vec2(cx, id.y) + seed * 0.7);
             vec3 S = vec3(cs.x * span, cs.y, st > 3.5 ? 6.5 : st < 0.5 ? 3.8 : 6.0);
-            inside = room(vec2(q.x - cx * span, f.y) * cs, vRay, S, rs * 97.0 + 1.0, step(3.5, st), tone) * (st > 3.5 ? 1.25 : 0.95);
+            inside = room(vec2(q.x - cx * span, f.y) * cs, vRay, S, rs * 97.0 + 1.0, step(3.5, st), tone) * (st > 3.5 ? 1.1 : 0.95);
             float bl = st > 3.5 ? 0.0 : step(1.0 - r1 * 1.5 * step(0.45, r2), (f.y - bx.z) / (bx.w - bx.z));      // half-drawn blinds
             inside = mix(inside, tone * 0.34 * (0.7 + 0.3 * step(0.4, fract(f.y * cs.y * 14.0))), bl);
             // frames and mullions
@@ -151,7 +151,7 @@ export class Towers {
             float ex = min(vF.x, vDim.x - vF.x), wx = wm.x, top = vDim.y - vF.y, fy = fract(vF.y / 12.0), k = e < 1.5 ? fall(0.1, 0.26 + wx, ex) * min(1.0, 0.36 / max(wx, 0.36)) : 0.0;
             float cr = smoothstep(0.0, 0.2, top) * fall(1.2, 1.5, top); if (e > 1.5 && e < 2.5) cr = max(cr, smoothstep(0.5, 0.55, fy) * fall(0.57, 0.62, fy) * 0.7);
             float run = 0.45 + 0.55 * smoothstep(0.35, 1.0, sin(vF.y * 0.045 - uTime * 0.8 + seed) * 0.5 + 0.5);
-            facE += vE2.rgb * vE2.rgb * (k * run * 1.5 + cr * 1.2);
+            facE += vE2.rgb * vE2.rgb * (k * run * 0.8 + cr * 0.75);
           }
           if (vF.y < 0.6) facE *= 0.0;
         } else { diffuseColor.rgb = wallC * 0.5; }`)

@@ -65,18 +65,18 @@ void main() {
 		float f = ( float( i ) + n ) / float( STEPS ), t = end * f * f, dt = t - last; last = t;
 		if ( i == 0 ) dt = t;
 		vec3 p = uEye + ray * t; float h = p.y - uGroundY, below = clamp( ( uLampH - h ) / uLampH, 0.0, 1.0 );
-		if ( h > uLampH + 14.0 ) continue;
+		if ( h > uLampH + 18.0 ) continue;
 		vec2 uv = ( p.xz - uAirRect.xy ) * uAirRect.zw;
 		// far away one step spans several lamps: read a wider average instead of hitting or missing them
 		float lod = max( 0.4 + 3.1 * sqrt( below ), log2( max( dt * 0.35, 1.0 ) ) );
 		vec3 L = textureLod( uAir, uv, lod ).rgb * ( 1.0 + 1.6 * below );      // the eye wants the beam to reach the road
-		float over = exp( - max( h - uLampH, 0.0 ) * 0.75 ), mist = 0.55 + 0.9 * textureLod( uNoise, p.xz * 0.021 + vec2( uTime * 0.011, h * 0.05 ), 1.0 ).g;
+		float over = exp( - max( h - uLampH, 0.0 ) * 0.32 ), mist = 0.55 + 0.9 * textureLod( uNoise, p.xz * 0.021 + vec2( uTime * 0.011, h * 0.05 ), 1.0 ).g;
 		float d = uDensity * mist * over * ( 0.65 + 0.35 * below ) * smoothstep( 5.0, 34.0, t );      // never a veil on the lens itself
 		sum += L * d * dt * T; T *= exp( - uDensity * 0.022 * dt );
 	}
 	// the row of lamps down the street adds up without burning out
 	sum = mix( sum, vec3( dot( sum, vec3( 0.3, 0.6, 0.1 ) ) ), 0.12 );
-	gl_FragColor = vec4( sum / ( 1.0 + 1.5 * dot( sum, vec3( 0.3, 0.6, 0.1 ) ) ), 1.0 );
+	gl_FragColor = vec4( sum / ( 1.0 + 1.25 * dot( sum, vec3( 0.3, 0.6, 0.1 ) ) ), 1.0 );
 }`;
 const SHAFTS = /* glsl */ `
 ${COMMON}
