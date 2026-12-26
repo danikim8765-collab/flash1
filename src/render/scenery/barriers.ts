@@ -73,7 +73,7 @@ export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, them
   for (const side of [1, -1] as const) {
     const e = edges[side];
     // curvature of the barrier line decides the segment length
-    let i = 0, uFence = 0, sinceAd = 0, ad = rng.int(0, AD_COUNT - 1), adRun = 0;
+    let i = 0, uFence = 0, sinceAd = 0, ad = rng.int(0, AD_COUNT - 1), adRun = 0, adTotal = 0;
     while (i < n) {
       let step = base;
       const c0 = (i + n - 1) % n, c1 = (i + base * 2) % n, bend = Math.abs(e.ox[c0] * e.oz[c1] - e.oz[c0] * e.ox[c1]);
@@ -105,18 +105,17 @@ export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, them
         const adLen = 8;
         let rect: Rect = white, painted = false;
         if (adRun > 0 && !pad) { painted = true; }
-        else if (sinceAd > (theme === 'city' ? 14 : 22) && !pad && len > 3) { adRun = rng.int(3, 6) * adLen; ad = (ad + rng.int(1, 9)) % AD_COUNT; sinceAd = 0; painted = true; }
+        else if (sinceAd > (theme === 'city' ? 14 : 22) && !pad && len > 3) { adRun = adTotal = rng.int(3, 6) * adLen; ad = (ad + rng.int(1, 9)) % AD_COUNT; sinceAd = 0; painted = true; }
         if (painted) {
-          const u = (adRun % adLen) / adLen;
-          // whole board per segment when the segment is long, otherwise a slice of it
-          const cnt = Math.max(1, Math.round(len / adLen));
-          for (let k = 0; k < cnt; k++) {
-            const f0 = k / cnt, f1 = (k + 1) / cnt, a = side > 0 ? f0 : f1, b = side > 0 ? f1 : f0;
-            const L = (f: number, arr: Float32Array) => arr[i] + (arr[j] - arr[i]) * f;
-            if (cnt === 1 && len < adLen * 0.75) { const w = len / adLen, a0 = side > 0 ? 1 - u : Math.max(0, u - w), q0 = mod(a0, 1); rect = atlas.part(`ad${ad}`, Math.min(q0, 1 - w), 0, Math.min(1, q0 + w), 1); }
-            else rect = atlas.get(`ad${ad}`);
-            g.paint('#ffffff', 0.55, 0, 0, 0.55).ao(0.82, 1);
+          // cut the segment at board edges so that every board shows its sponsor exactly once, also through corners
+          const p0 = adTotal - adRun, L = (f: number, arr: Float32Array) => arr[i] + (arr[j] - arr[i]) * f;
+          for (let p = p0; p < p0 + len - 1e-3;) {
+            const edge = Math.min(p0 + len, (Math.floor(p / adLen + 1e-4) + 1) * adLen), f0 = (p - p0) / len, f1 = (edge - p0) / len, q0 = Math.max(0, p / adLen - Math.floor(p / adLen + 1e-4)), q1 = Math.min(1, q0 + (edge - p) / adLen), a = side > 0 ? f0 : f1, b = side > 0 ? f1 : f0;
+            const over = p >= adTotal - 1e-3;
+            if (over) { rect = white; g.paint(sty.concrete, 0.88, 0, 0, 1).ao(0.7, 0.95); }
+            else { rect = side > 0 ? atlas.part(`ad${ad}`, q0, 0, q1, 1) : atlas.part(`ad${ad}`, 1 - q1, 0, 1 - q0, 1); g.paint('#ffffff', 0.55, 0, 0, 0.55).ao(0.82, 1); }
             g.quad(L(a, e.x), L(a, e.y) + 0.1, L(a, e.z), L(b, e.x), L(b, e.y) + 0.1, L(b, e.z), L(b, e.x), L(b, e.y) + H - 0.02, L(b, e.z), L(a, e.x), L(a, e.y) + H - 0.02, L(a, e.z), rect);
+            p = edge;
           }
           g.paint(sty.concrete, 0.85).ao(0.5, 0.7); seg(g, e, i, j, 0, -0.5, 0, 0.1);
           adRun -= len; if (adRun <= 0) sinceAd = 0;

@@ -111,13 +111,13 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
       s.on = true; s.car = c.id; s.gone = -1; s.lit = 0; s.k = 0;
       { const t = c.team, dark = t.id === 'noctis' || t.id === 'graphen'; this.col.set(t.primary).toArray(s.rgb, 0); this.col.set(t.secondary).toArray(s.rgb, 3); this.col.set(t.accent).toArray(s.rgb, 6); this.col.set(dark ? t.accent : t.secondary).toArray(s.rgb, 9); }
       if (ph === 'box') this.place(s, c.x, c.y, c.z, c.yaw, c.roadPitch, c.roadRoll);
-      else { const T = this.track!, bs = T.pit.boxS[Math.max(0, TEAMS.findIndex((t) => t.id === c.team.id))], a = T.at(bs, T.pitPathD(bs)); this.place(s, a.x, a.y, a.z, Math.atan2(a.tx, a.tz), Math.atan(a.slope), Math.atan(Math.sin(a.bank))); }
+      else { const T = this.track!, bs = T.pit.boxS[Math.max(0, TEAMS.findIndex((t) => t.id === c.team.id))], a = T.at(bs, T.pit.side * T.pit.boxD); this.place(s, a.x, a.y, a.z, Math.atan2(a.tx, a.tz), Math.atan(a.slope), Math.atan(Math.sin(a.bank))); }
     }
     for (let i = 0; i < STOPS; i++) {
       const s = this.stops[i]; if (!s.on) continue; const c = this.carOf(s.car); if (!c) { s.on = false; continue; }
       const ph = c.pit.phase; if (s.gone < 0 && (ph === 'none' || ph === 'exit' || c.retired)) s.gone = 0;
       if (s.gone >= 0) { s.gone += dt; if (s.gone > 6) { s.on = false; continue; } }
-      if (ph === 'box' && s.k === 0) { s.k = 1; this.place(s, c.x, c.y, c.z, c.yaw, c.roadPitch, c.roadRoll); }
+      if ((ph === 'box' || ph === 'release') && s.k === 0) { s.k = 1; this.place(s, c.x, c.y, c.z, c.yaw, c.roadPitch, c.roadRoll); }
       s.p = s.gone >= 0 ? 1 : this.clock(c); s.lit = s.p > .955 ? 1 : 0; any = true; this.solve(i, s, c, i * PEOPLE);
     }
     if (any) this.tex.needsUpdate = true; this.mesh.visible = any; if (!any) this.mesh.count = 0;
@@ -149,7 +149,7 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
   }
 
   private solve(slot: number, s: Stop, c: CarState, row: number) {
-    const p = s.p, lift = s.gone < 0 ? this.lift(c) : 0, waiting = s.gone < 0 && c.pit.phase === 'lane', g = Math.max(0, s.gone), up = ease(.86, .95, p) * (1 - ease(1.2, 2.2, g)), rest = ease(1.0, 2.4, g), T = this.t;
+    const p = s.p, lift = s.gone < 0 ? this.lift(c) : 0, g = Math.max(0, s.gone), up = ease(.86, .95, p) * (1 - ease(1.2, 2.2, g)), rest = ease(1.0, 2.4, g), T = this.t;
     let r = row; const swap = p > .37;
     for (let w = 0; w < 4; w++) {
       const sg = w % 2 ? -1 : 1, f = w < 2 ? 1 : -1, wx = WX[w], wz = WZ[w], hubY = HUB + lift, face = -sg * Math.PI / 2, n = Math.sin(T * 2.1 + w * 1.7) * .006;
@@ -173,12 +173,13 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
       this.ha[h * 4] = .4 + w; this.ha[h * 4 + 1] = 0; this.ha[h * 4 + 2] = 0; this.ha[h * 4 + 3] = swap ? .9 : .02;
     }
     // ── jacks
+    const side = this.track ? this.track.pit.side : -1; // towards the garage
     for (let q = 0; q < 2; q++) {
-      const fr = q === 0, sg = fr ? 1 : -1, z0 = fr ? 2.92 : -2.32, down = 1 - ease(.02, .11, p) + ease(.80, .88, p), hy = .72 + down * .30, len = .93, hz = z0 + sg * Math.sqrt(Math.max(.05, len * len - (hy - .10) * (hy - .10))), away = fr ? -ease(.88, .97, p) : 0, n = Math.sin(T * 1.8 + q) * .006;
-      const jx = away * 1.55, jz = hz - sg * away * .15, bz = jz + sg * (.30 + (1 - down) * .05), ry = fr ? Math.PI : 0;
+      const fr = q === 0, sg = fr ? 1 : -1, z0 = fr ? 2.92 : -2.32, down = 1 - ease(.02, .11, p) + ease(.80, .88, p), hy = .72 + down * .30, len = .93, hz = z0 + sg * Math.sqrt(Math.max(.05, len * len - (hy - .10) * (hy - .10))), away = side * (fr ? ease(.88, .97, p) : s.gone < 0 ? 1 - ease(0, .06, p) : 0), n = Math.sin(T * 1.8 + q) * .006;
+      const jx = away * 1.55, jz = hz + sg * Math.abs(away) * .15, bz = jz + sg * (.30 + (1 - down) * .05), ry = fr ? Math.PI : 0;
       this.person(r, jx, bz, ry + away * .5, .84 + n - .05 * (1 - down), .22 + .16 * (1 - down), .15, .16, 0, -.15, -.18, 0, jx + (fr ? -.16 : .16), hy, jz, jx - (fr ? -.16 : .16), hy, jz, -.1);
-      this.bone(r, B.jack, jx, .10, z0 - sg * away * .15, jx, hy, jz, 0, .5, sg);
-      if (fr) this.bone(r, B.stand, 1.72, 0, 3.55, 1.72, 1, 3.55, .32, 0, 1); r++;
+      this.bone(r, B.jack, jx, .10, z0 + sg * Math.abs(away) * .15, jx, hy, jz, 0, .5, sg);
+      if (fr) this.bone(r, B.stand, -side * 1.72, 0, 3.55, -side * 1.72, 1, 3.55, .32, 0, 1); r++;
     }
   }
 

@@ -92,6 +92,7 @@ export class Game implements UIHost {
 
   async start() {
     this.showroom = new Showroom(this.engine);
+    this.engine.afterRestore.add(() => void this.rebuildCars());
     this.ui.showTitle();
     const loop = (now: number) => { requestAnimationFrame(loop); this.frame(now); };
     requestAnimationFrame(loop);
@@ -194,7 +195,7 @@ export class Game implements UIHost {
       if (tt) { const c = session.vehicles[0]; c.st.temp.fill(98); }
       await preloadCars(session.cars, this.engine.tier, (p) => this.ui.setLoading(0.82 + p * 0.05, '차량 배치'));
       if (stale()) return;
-      this.fleet = new CarFleet(this.engine.scene, session.cars, this.engine.tier);
+      this.fleet = new CarFleet(this.engine.scene, session.cars, this.engine.tier); this.fleet.attachTrack(track);
       this.fx = new RaceFx(this.engine.scene, track, session.cars, this.engine.tier, world);
       this.rigs = req.players.map(() => new CameraRig(track, () => this.settings));
       const savedCam = load<CameraMode>('camera'); if (savedCam) this.rigs.forEach((r) => (r.mode = savedCam));
@@ -212,8 +213,10 @@ export class Game implements UIHost {
       if (stale()) return;
       // draw once with everything on stage so shaders compile behind the loading screen
       this.fleet.update(1 / 60, session.weather, track.def.night); this.updateActors(1 / 60);
-      const v = this.views[0]; v.camera.position.set(session.cars[0].x, session.cars[0].y + 6, session.cars[0].z - 14); v.camera.updateMatrixWorld();
-      await this.engine.renderer.compileAsync(this.engine.scene, this.rigs[0].cam).catch(() => {});
+      this.rigs.forEach((r, i) => { r.reset(); r.update(session.playerCar(i)?.st ?? session.cars[0], 1 / 60, this.fleet!, false); r.cam.updateMatrixWorld(); });
+      await this.engine.compile(this.rigs[0].cam);
+      if (stale()) return;
+      this.rehearse(session);
       this.ui.setLoading(1, '출발 준비'); await nextFrame(); await nextFrame();
       if (stale()) return;
       this.last = performance.now(); this.resultsShown = false; this.ttRecord = false; this.lights = 0;
@@ -223,6 +226,28 @@ export class Game implements UIHost {
       console.error(err);
       if (!stale()) { this.ui.toast('서킷을 불러오지 못했어요. 화질을 한 단계 낮춰서 다시 시도해 보세요.'); this.quitToMenu(); }
     }
+  }
+  /**
+   * Draws a few hidden frames of the worst case (downpour, spray, lens drops) under the loading screen,
+   * so the first real drop of rain does not stall the race while its shaders compile.
+   */
+  private rehearse(s: RaceSession) {
+    const w = s.weather as { rain: number; wet: number; wetLine: number; cloud: number }, keep = { rain: w.rain, wet: w.wet, wetLine: w.wetLine, cloud: w.cloud };
+    const view = this.views[0]; view.camera = this.rigs[0].cam; view.focusCar = s.playerCar(0)?.st.id ?? 0; view.speed = 60; view.rect.x = view.rect.y = 0; view.rect.w = view.rect.h = 1;
+    this.activeViews.length = 0; this.activeViews.push(view);
+    for (let k = 0; k < 3; k++) {
+      const wet = k < 2; if (wet) { w.rain = 1; w.wet = 0.9; w.wetLine = 0.8; w.cloud = 1; } else Object.assign(w, keep);
+      view.wetLens = wet ? 0.8 : 0; this.updateActors(1 / 30); this.engine.render(this.activeViews, 1 / 30);
+    }
+    Object.assign(w, keep); view.speed = 0; view.wetLens = 0; this.fx?.clear(); this.activeViews.length = 0;
+  }
+  /** the browser took the GPU away and gave it back: car paint lives only on the GPU, so build it again */
+  private async rebuildCars() {
+    this.showroom?.invalidate();
+    const s = this.session, f = this.fleet; if (!s || !f) return;
+    await preloadCars(s.cars, this.engine.tier); if (this.session !== s || this.fleet !== f) return;
+    f.dispose(); this.fleet = new CarFleet(this.engine.scene, s.cars, this.engine.tier); this.fleet.attachTrack(s.track);
+    this.fleet.update(1 / 60, s.weather, s.track.def.night);
   }
   private toGrid() {
     const s = this.session!; this.state = 'race'; this.input.clear(); this.input.driving = true; this.rigs.forEach((r) => r.reset());
@@ -247,7 +272,9 @@ export class Game implements UIHost {
     h.push(on('yellow', (e) => this.scenery?.setFlag(e.on ? 'yellow' : 'none')));
     h.push(on('chequered', () => this.scenery?.setFlag('chequered')));
     h.push(on('collision', (e) => {
-      this.fx?.sparks(e.x, e.y, e.z, e.force);
+      // sparks trail the impact: carried along by both cars
+      const A = s.cars[e.a], B = s.cars[e.b];
+      this.fx?.sparks(e.x, e.y, e.z, e.force, (Math.sin(A.yaw) * A.u + Math.sin(B.yaw) * B.u) / 2, (Math.cos(A.yaw) * A.u + Math.cos(B.yaw) * B.u) / 2);
       for (const id of [e.a, e.b]) { const p = this.slotOf(id); if (p >= 0) { this.rigs[p]?.kick(clamp(e.force * 0.07, 0.1, 1)); this.input.rumble(p, e.force * 0.08, 0.5, 160); } }
     }));
     h.push(on('wall', (e) => {

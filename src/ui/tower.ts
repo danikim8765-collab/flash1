@@ -61,6 +61,7 @@ export class Tower {
     }
   }
   private gap(q: Standing, i: number, st: Standing[]): string {
+    if (this.s.phase === 'race' && this.s.time < 7) return ''; // off the grid at walking pace a gap in seconds means nothing
     if (this.s.phase !== 'race' && this.s.phase !== 'finished') return '';
     if (i === 0) return this.interval ? '선두' : '리더';
     const f = (t: number) => (t >= 60 ? `+${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}` : `+${Math.max(0, t).toFixed(3)}`);

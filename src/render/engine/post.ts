@@ -70,7 +70,8 @@ uniform vec3 uShadowTint, uLightTint;
 ${FILMIC_GLSL}
 float lum( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }
 float h12( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
-vec3 src( vec2 uv ) { return texture2D( tHdr, clamp( uv, vec2( 0.0005 ), vec2( 0.9995 ) ) * uUv ).rgb; }
+/** never negative: one bad pixel must not spread through blur and sharpening */
+vec3 src( vec2 uv ) { return max( texture2D( tHdr, clamp( uv, vec2( 0.0005 ), vec2( 0.9995 ) ) * uUv ).rgb, vec3( 0.0 ) ); }
 
 /** water on the lens: beads that sit still and evaporate, plus runners pushed outward by the airflow */
 vec3 drops( vec2 uv, float amount ) {

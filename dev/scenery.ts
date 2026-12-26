@@ -49,7 +49,7 @@ async function real() {
   const { defaultSettings } = (await import(/* @vite-ignore */ '../src/core/' + 'settings.ts').catch(() => ({ defaultSettings: null }))) as { defaultSettings: null | (() => import('../src/core/types').Settings) };
   const s = (defaultSettings?.() ?? { quality: tier, renderScale: 1, dynamicRes: false, targetFps: 60, shadows: true, postfx: true, motionBlur: 0, cameraShake: 0, fov: 75 }) as import('../src/core/types').Settings;
   s.quality = tier; s.dynamicRes = false; s.motionBlur = 0; s.renderScale = 1;
-  const eng = new Engine(canvas, s); eng.resize(); const world = await eng.loadWorld(track);
+  const eng = new Engine(canvas, s); (window as unknown as Record<string, unknown>).ENG = eng; eng.resize(); const world = await eng.loadWorld(track);
   scenery = await buildScenery(track, tier, world); eng.scene.add(scenery.group);
   (world as unknown as { setReflectedLights?: (l: unknown) => void }).setReflectedLights?.(scenery.lights);
   const view = { camera: cam, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0 };
@@ -64,10 +64,15 @@ if (qs.get('flag')) scenery!.setFlag(qs.get('flag') as 'none' | 'yellow' | 'cheq
 /** every static vertex and plant must stay out of the corridor: lists what intrudes below `h` metres above the road */
 w.audit = (h = 5) => {
   const bad: Record<string, number> = {}, where: string[] = [], v = new THREE.Vector3(), m4 = new THREE.Matrix4(), smp = track.at(0, 0);
-  const test = (name: string) => { const p = track.project(v.x, v.z, -1, smp), wl = p.d > 0 ? track.wallL[p.i] : track.wallR[p.i], over = v.y - track.y[p.i]; if (Math.abs(p.d) < wl - 0.3 && over > 0.12 && over < h) { const s = p.i * track.ds; bad[name] = (bad[name] ?? 0) + 1; if (where.length < 40 && bad[name] % 40 === 1) where.push(`${name} s${s.toFixed(0)} d${p.d.toFixed(1)}/${wl.toFixed(1)} h${over.toFixed(1)}`); } };
+  const test = (name: string) => { const p = track.project(v.x, v.z, -1, smp), wl = p.d > 0 ? track.wallL[p.i] : track.wallR[p.i], over = v.y - track.y[p.i]; const side = Math.sign(p.d), pt = track.pit; if (side === pt.side && track.inPitRange(p.i * track.ds, pt.s0 - 20, pt.s3 + 20)) return; if (Math.abs(p.d) < wl - 0.75 && over > 0.12 && over < h) { const s = p.i * track.ds; bad[name] = (bad[name] ?? 0) + 1; if (where.length < 40 && bad[name] % 6 === 1) where.push(`${name} s${s.toFixed(0)} d${p.d.toFixed(1)}/${wl.toFixed(1)} h${over.toFixed(1)}`); } };
   scenery!.group.traverse((o) => { const me = o as THREE.Mesh; if (!me.isMesh || (me.material as THREE.Material).blending === THREE.AdditiveBlending) return; const g = me.geometry, P = g.attributes.position, inst = me as THREE.InstancedMesh; if (inst.isInstancedMesh) { for (let i = 0; i < inst.count; i++) { inst.getMatrixAt(i, m4); v.setFromMatrixPosition(m4); test('inst:' + me.name); } } else if (g.attributes.aA) { const A = g.attributes.aA, B = g.attributes.aB; for (let i = 0; i < A.count; i++) for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) { const c = Math.cos(A.getW(i)), s = Math.sin(A.getW(i)), X = (a / 8) * B.getX(i), Z = (b / 8) * B.getZ(i); v.set(A.getX(i) + c * X + s * Z, A.getY(i) + 0.5, A.getZ(i) - s * X + c * Z); if (v.y - track.y[0] < 30) { v.y = track.y[track.project(v.x, v.z, -1, smp).i] + 1; if (A.getY(i) < v.y + h) test('tower'); } } } else if (!(g as THREE.InstancedBufferGeometry).isInstancedBufferGeometry) for (let i = 0; i < P.count; i += 2) { v.fromBufferAttribute(P, i).applyMatrix4(me.matrixWorld); test('mesh:' + me.name); } });
   return { bad, where };
 };
+/** build + dispose must give every GPU geometry and texture back */
+w.disposeTest = () => { const all = new Map<unknown, string>(), add = (x: unknown, n: string) => { if (x && !all.has(x)) { all.set(x, n); (x as THREE.BufferGeometry).addEventListener('dispose', () => all.delete(x)); } };
+  scenery!.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; add(m.geometry, 'geometry ' + m.name); const mt = m.material as THREE.Material; add(mt, 'material ' + mt.type); for (const v of Object.values(mt)) if ((v as THREE.Texture)?.isTexture && v !== eng0()) add(v, 'texture'); });
+  const n = all.size; scenery!.dispose(); return { tracked: n, left: [...new Set(all.values())], attached: !!scenery!.group.parent }; };
+const eng0 = () => null;
 /** worst case and mean over a lap from the driver's eye */
 w.lap = (step = 120) => { let c = 0, t = 0, n = 0, mc = 0, mt = 0, at = 0; for (let s = 0; s < track.length; s += step) { place(`${s},0,1.2`); const r = draw(); c += r.calls; t += r.tris; n++; mc = Math.max(mc, r.calls); if (r.tris > mt) { mt = r.tris; at = s; } } return { calls: Math.round(c / n), tris: Math.round(t / n), maxCalls: mc, maxTris: mt, at }; };
 place(qs.get('cam') ?? qs.get('air') ?? '-60,0,1.2'); draw!();

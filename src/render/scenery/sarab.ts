@@ -8,7 +8,7 @@ import { Occ } from './site';
 import type { Stage } from './stage';
 
 const ADOBE: HouseStyle = { kind: 'adobe', walls: ['#d9b488', '#cfa679', '#e2c49c', '#c99b70', '#e8d3b0'], roofs: ['#d9b488'], wins: ['winA', 'winB', 'winC'], doors: ['doorA', 'doorB'], glow: 0.62, plinth: '#b88d62' };
-const STRATA = ['#a9714e', '#b98260', '#9f6848', '#bd8a66', '#ab7552', '#96634a', '#c4946f'];
+const STRATA = ['#8f674d', '#9c745a', '#865d46', '#a17b60', '#936a51', '#7f5a47', '#a88367'];
 
 export async function dressSarab(st: Stage, edges: Record<1 | -1, Edge>, P: PlantSet, breathe: () => Promise<void>) {
   const { track, site, spec, atlas } = st, rng = site.rng, low = spec.tier === 'low', b = track.bounds, L = track.length, dn = Math.min(1.2, spec.density), K = P.kinds;
@@ -64,7 +64,7 @@ function mesa(g: Geo, x: number, y: number, z: number, r: number, h: number, rng
   const lv = Math.max(4, Math.min(9, Math.round(h / 4))), ph = rng.range(0, 9), plan: number[] = []; for (let i = 0; i < seg; i++) { const a = (i / seg) * 6.2832; plan.push(0.8 + 0.42 * noise2(Math.cos(a) * 1.7 + ph, Math.sin(a) * 1.7 + ph) + rng.range(-0.05, 0.05)); }
   const V = (i: number, rr: number, yy: number): [number, number, number] => { const a = ((i % seg) / seg) * 6.2832, k = plan[i % seg] * rr; return [x + Math.sin(a) * k * 1.15, yy + (yy > y + 0.5 && yy < y + h - 0.5 ? Math.sin(i * 2.7 + ph) * h * 0.035 : 0), z + Math.cos(a) * k * 0.9]; }; g.frame(0, 0, 0); let r0 = r * 1.25, y0 = y;
   for (let k = 0; k < lv; k++) { const f = (k + 1) / lv, y1 = y + h * f * (k === lv - 1 ? 1 : rng.range(0.96, 1.02)), r1 = r * (1.16 - 0.5 * f ** 0.7) * rng.range(0.92, 1.05), ry = r1 * rng.range(0.86, 0.985); g.paint(STRATA[Math.floor(rng.next() * STRATA.length)], 0.95, 0, 0, 1).ao(0.82, 1); for (let i = 0; i < seg; i++) { const a = V(i, r0, y0), b = V(i + 1, r0, y0), c = V(i + 1, r1, y1), d = V(i, r1, y1); g.quad(...a, ...b, ...c, ...d); const e = V(i + 1, ry, y1 + 0.02), q = V(i, ry, y1 + 0.02); g.quad(...d, ...c, ...e, ...q); } r0 = ry; y0 = y1; }
-  g.paint('#c4946f', 0.95, 0, 0, 1).ao(1, 1); for (let i = 0; i < seg; i++) { const a = V(i, r0, y0), b = V(i + 1, r0, y0); g.tri3(...a, ...b, x, y0 + 0.5, z); }
+  g.paint('#a88367', 0.95, 0, 0, 1).ao(1, 1); for (let i = 0; i < seg; i++) { const a = V(i, r0, y0), b = V(i + 1, r0, y0); g.tri3(...a, ...b, x, y0 + 0.5, z); }
 }
 function camel(g: Geo, rider: boolean) {
   g.paint('#a9794c', 0.95, 0, 0, 0.8).ao(0.75, 1); for (const a of [-0.28, 0.28]) for (const b of [-0.75, 0.7]) { g.box(a, 0, b, 0.17, 1.25, 0.19, 15); } g.box(0, 1.15, 0, 0.72, 0.72, 2.0, Face.All); g.dome(0, 1.8, -0.05, 0.42, 0.75, 7, 3); g.beam(0, 1.6, 0.95, 0, 1.55, 1.55, 0.32, 0.42); g.beam(0, 1.5, 1.5, 0, 2.6, 1.85, 0.24, 0.3); g.box(0, 2.45, 2.05, 0.26, 0.3, 0.62, Face.All); g.beam(0, 1.7, -1.0, 0, 0.9, -1.12, 0.07);

@@ -5,7 +5,7 @@ import { band, field, house, noise2, rock, Occ, type HouseStyle } from './kit';
 import { balloons } from './props';
 import type { Stage } from './stage';
 
-const VILLA: HouseStyle = { kind: 'villa', walls: ['#f6f1e6', '#fbf8f1', '#f3e4c8', '#f1d3b4', '#eec9a8', '#f7efdf', '#e9d6bd'], roofs: ['#b5593a', '#a94f33', '#c0683f', '#9c4a34'], wins: ['winA', 'winB', 'winC'], doors: ['doorA', 'doorB'], glow: 0.08, plinth: '#b9a88e' };
+const VILLA: HouseStyle = { kind: 'villa', walls: ['#ffffff', '#fbfaf6', '#fffdf8', '#f6ead4', '#f3d9bd', '#fdf8ee', '#f8f4ea'], roofs: ['#b5593a', '#a94f33', '#c0683f', '#9c4a34'], wins: ['winA', 'winB', 'winC'], doors: ['doorA', 'doorB'], glow: 0.08, plinth: '#b9a88e' };
 
 export async function dressMarea(st: Stage, edges: Record<1 | -1, Edge>, P: PlantSet, breathe: () => Promise<void>) {
   const { track, site, spec, atlas } = st, rng = site.rng, low = spec.tier === 'low', b = track.bounds, dn = Math.min(1, spec.density);
@@ -21,7 +21,8 @@ export async function dressMarea(st: Stage, edges: Record<1 | -1, Edge>, P: Plan
   // ── church with a campanile on the hill inside the lap ──
   { let best = -1, X = 0, Z = 0; for (let k = 0; k < 260; k++) { const x = rng.range(b.minX + 300, b.maxX - 500), z = rng.range(b.maxZ - 330, b.maxZ - 90); if (!site.free(x, z, 17)) continue; const v = site.ground(x, z); if (v > best) { best = v; X = x; Z = z; } }
     if (best > 0) { site.claim(X, Z, 18); const g = st.cellAt(X, Z), [lo, hi] = site.footing(X, Z, 0, 13, 13), y = hi; st.marks.church = [X, y, Z]; g.frame(X, y, Z, 0.15);
-      g.paint('#b9a88e', 0.95).ao(0.6, 0.9); g.box(0, lo - y - 1, 0, 30, y - lo + 1.3, 22); g.paint('#fbf5e8', 0.85, 0, 0, 0.7).ao(0.85, 1); g.box(-3, 0, 0, 20, 10, 11, Face.Sides); g.paint('#b5593a', 0.85, 0, 0, 1).ao(1, 1); g.gable(-3, 10, 0, 20, 11, 3.4, 0.5, '#fbf5e8');
+      g.paint('#b9a88e', 0.95).ao(0.6, 0.9); g.box(0, lo - y - 1, 0, 30, y - lo + 1.3, 22); g.paint('#fbf5e8', 0.85, 0, 0, 0.7).ao(0.85, 1); g.box(-3, 0, 0, 20, 10, 11, Face.Sides); g.paint('#ffffff', 0.8).ao(1, 1); for (const f of [0, Math.PI]) g.sub(-3, 0, 0, f, () => { for (let k = -2; k <= 2; k++) g.panel(k * 3.7, 3.4, 5.56, 1.7, 3.6, atlas.get('winC')); }); for (const f of [1, -1]) g.sub(-3, 0, 0, (f * Math.PI) / 2, () => { g.panel(0, 0.3, 10.06, 3, 4.4, atlas.get('doorB')); g.panel(0, 6.2, 10.06, 2, 2, atlas.get('winC')); });
+      g.paint('#b5593a', 0.85, 0, 0, 1).ao(1, 1); g.gable(-3, 10, 0, 20, 11, 3.4, 0.5, '#fbf5e8');
       g.paint('#fbf5e8', 0.85).ao(1, 1); g.cyl(-7, 10, 0, 4, 4, 4.5, 16, false); g.paint('#3c8fa0', 0.45, 0.1, 0, 0.4); g.dome(-7, 14.5, 0, 4.3, 4.4, 18, 5); g.paint('#e9c46a', 0.3, 0.8); g.cyl(-7, 18.8, 0, 0.14, 0.03, 2.4, 5);
       g.paint('#f3e4c8', 0.85, 0, 0, 0.7).ao(0.85, 1); g.box(10, 0, 0, 5.2, 24, 5.2, Face.Sides); g.paint('#33414a', 0.9).ao(1, 1); for (const f of [0, 1, 2, 3]) g.sub(10, 0, 0, (f * Math.PI) / 2, () => { g.panel(0, 18, 2.64, 2.2, 4); }); g.paint('#fbf5e8', 0.85); g.box(10, 24, 0, 5.9, 0.6, 5.9, Face.All); g.paint('#b5593a', 0.85); g.hip(10, 24.7, 0, 5.4, 5.4, 4.4, 0.2); } }
   await breathe();
@@ -29,10 +30,10 @@ export async function dressMarea(st: Stage, edges: Record<1 | -1, Edge>, P: Plan
   marina(st, shore, low); await breathe();
 
   // ── villages climbing the slopes ──
-  let made = 0; const want = Math.round((low ? 110 : 430) * (low ? 1 : dn));
+  let made = 0; const want = Math.round((low ? 130 : 640) * (low ? 1 : dn));
   for (let k = 0; k < want * 12 && made < want; k++) {
     const x = rng.range(site.x0 + 120, site.x0 + site.w * 3 - 120), z = rng.range(b.minZ - 260, b.maxZ + 90), y = site.ground(x, z); if (y < 2.4) continue;
-    const c = noise2(x / 150, z / 150, 3); if (c < 0.52 && rng.next() > 0.05) continue;
+    const c = noise2(x / 150, z / 150, 3); if (c < 0.47 && rng.next() > 0.06) continue;
     const e = 6, gx = site.ground(x + e, z) - site.ground(x - e, z), gz = site.ground(x, z + e) - site.ground(x, z - e), yaw = Math.hypot(gx, gz) > 0.8 ? Math.atan2(-gx, -gz) : 0; if (Math.hypot(gx, gz) > 6.5) continue;
     const w = rng.range(7.5, 13), d = rng.range(6.5, 9.5), a = Math.round(yaw / 0.35) * 0.35; if (!site.freeBox(x, z, a, w / 2 + 3, d / 2 + 4)) continue; site.claimBox(x, z, a, w / 2 + 0.5, d / 2 + 1);
     house(st, st.cellAt(x, z), atlas, x, z, a, w, d, rng.chance(0.25) ? 3 : rng.chance(0.75) ? 2 : 1, VILLA, rng, low ? 0 : 1); made++;

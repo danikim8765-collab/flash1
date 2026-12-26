@@ -22,6 +22,9 @@ export class Showroom {
 
   setOffset(k: number): void { this.offset = k; this.room?.setOffset(k); }
 
+  /** throw the scene away; the next update builds a fresh one */
+  invalidate(): void { this.room?.dispose(); this.room = null; }
+
   update(dt: number): ViewSpec {
     if (!this.room || this.tier !== this.engine.tier) this.build();
     const r = this.room!, el = this.engine.renderer.domElement;

@@ -14,7 +14,7 @@ import { WHEEL_HW } from './wheel';
 const RF = CAR.wheelRadiusF;
 const WX = [CAR.trackF / 2, -CAR.trackF / 2, CAR.trackR / 2, -CAR.trackR / 2], WZ = [CAR.a, CAR.a, -CAR.b, -CAR.b], WW = [.30, .30, .38, .38], CAMBER = [.045, -.045, .018, -.018];
 /** LOD0 radius, LOD0 count, LOD1 radius, shadow casters: near (LOD1 mesh) / total */
-const BUDGET: Record<QualityTier, [number, number, number, number, number]> = { low: [6, 1, 22, 0, 0], medium: [13, 3, 42, 2, 12], high: [20, 5, 75, 5, 20], ultra: [32, 8, 120, 8, 24] };
+const BUDGET: Record<QualityTier, [number, number, number, number, number]> = { low: [6, 1, 22, 0, 0], medium: [13, 2, 32, 2, 12], high: [20, 5, 75, 5, 20], ultra: [32, 8, 120, 8, 24] };
 
 /** One instanced mesh with per-instance vec4 channels, rewritten for every view. */
 class Batch {

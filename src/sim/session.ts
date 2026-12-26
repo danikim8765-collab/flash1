@@ -85,7 +85,7 @@ export class RaceSession implements SessionLike {
     // qualifying order: pace with a little luck
     const score = (e: (typeof entries)[0]) => {
       const t = TEAMS[e.team], d = t.drivers[e.seat];
-      return d.traits.pace * 1.0 + (t.power + t.aero - 2) * 6 + this.rng.gauss() * 0.085; // enough luck that quick cars start behind slow ones
+      return d.traits.pace * 1.0 + (t.power + t.aero - 2) * 6 + this.rng.gauss() * 0.13; // enough luck that quick cars start behind slow ones
     };
     const ai = entries.filter((e) => e.player < 0).map((e) => ({ e, q: score(e) })).sort((a, b) => b.q - a.q).map((x) => x.e);
     const humans = entries.filter((e) => e.player >= 0).sort((a, b) => a.player - b.player);

@@ -150,7 +150,7 @@ export function table(rows: RaceStats[]) {
   const by = new Map<string, RaceStats[]>();
   for (const r of rows) { const k = r.key; (by.get(k) ?? by.set(k, []).get(k)!).push(r); }
   const cols: [string, (r: RaceStats) => number, number][] = [
-    ['pass', (r) => r.passes, 1], ['gift', (r) => r.gifts, 1], ['L1', (r) => r.lap1, 0], ['lead', (r) => r.leads, 1], ['sprd', (r) => r.spread, 0], ['top10', (r) => r.spread10, 0],
+    ['pass', (r) => r.passes, 1], ['gift', (r) => r.gifts, 1], ['L1', (r) => r.lap1, 0], ['lead', (r) => r.leads, 1], ['shuf', (r) => mean(r.cars.filter((c) => !c.dnf).map((c) => Math.abs(c.start - c.pos))), 1], ['sprd', (r) => r.spread, 0], ['top10', (r) => r.spread10, 0],
     ['train%', (r) => r.train * 100, 1], ['chain%', (r) => r.chain * 100, 1], ['side s', (r) => r.beside, 2], ['duel', (r) => r.duels, 0], ['off50', (r) => r.off50, 2], ['off90', (r) => r.off90, 1], ['off%', (r) => r.offShare * 100, 0],
     ['cont', (r) => r.contacts, 2], ['>4', (r) => r.hard, 1], ['>8', (r) => r.severe, 1], ['wall', (r) => r.walls, 1], ['offs', (r) => r.offs, 1], ['lock', (r) => r.lockups, 1], ['wide', (r) => r.wides, 1], ['spin', (r) => r.spins, 1],
     ['dnf', (r) => r.dnf, 1], ['stop', (r) => r.stops, 1], ['pile', (r) => r.pile, 1], ['stuck', (r) => r.stuck, 1], ['resp', (r) => r.respawns, 1], ['pitX', (r) => r.pitCrash, 0], ['best', (r) => r.bestLap, 1], ['med', (r) => r.medLap, 1], ['ai ms', (r) => r.aiMs, 2],

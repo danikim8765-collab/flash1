@@ -50,6 +50,12 @@ function pair(A: Vehicle, B: Vehicle, onContact: (c: Contact) => void) {
   // separate
   const push = Math.min(best, 0.8) * 0.52;
   a.x -= nx * push; a.z -= nz * push; b.x += nx * push; b.z += nz * push;
+  // nose-to-tail with only a corner overlapping: let the cars slide off each other instead of hooking up
+  const side = (dx * ca - dz * sa), hook = 2 * HW - Math.abs(side);
+  if (Math.abs(nx * sa + nz * ca) > 0.8 && hook > 0 && hook < 0.55) {
+    const k = 0.014 * (side < 0 ? -1 : 1);
+    a.x -= ca * k; a.z += sa * k; b.x += ca * k; b.z -= sa * k;
+  }
 
   const avx = a.u * sa + a.v * ca, avz = a.u * ca - a.v * sa, bvx = b.u * sb + b.v * cb, bvz = b.u * cb - b.v * sb;
   const rel = (bvx - avx) * nx + (bvz - avz) * nz;

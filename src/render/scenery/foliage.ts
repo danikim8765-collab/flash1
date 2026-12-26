@@ -28,7 +28,7 @@ function paintTiles(c: CanvasRenderingContext2D, r: Rng, theme: ThemeId) {
     const dry = theme === 'desert';
     for (const s of [-1, 1]) for (let q = 0.02; q < 0.99; q += 0.0125) {
       const x = q * w, l = h * 0.5 * Math.sin(Math.min(1, q * 3.2 + 0.18) * 1.57) * (1 - q * q * 0.72), g = 78 + r.next() * 50 + q * 26;
-      c.strokeStyle = dry ? `rgb(${g * 0.78},${g * 0.92},${g * 0.42})` : `rgb(${g * 0.55},${g},${g * 0.4})`; c.lineWidth = 3.2; c.beginPath(); c.moveTo(x, h / 2); c.quadraticCurveTo(x + l * 0.35, h / 2 + s * l * 0.5, x + l * 0.75, h / 2 + s * l * 0.96); c.stroke();
+      c.strokeStyle = dry ? `rgb(${g * 0.78},${g * 0.92},${g * 0.42})` : `rgb(${g * 0.66},${g * 0.86},${g * 0.46})`; c.lineWidth = 3.2; c.beginPath(); c.moveTo(x, h / 2); c.quadraticCurveTo(x + l * 0.35, h / 2 + s * l * 0.5, x + l * 0.75, h / 2 + s * l * 0.96); c.stroke();
     }
     c.strokeStyle = dry ? '#9a8a4e' : '#8b9a4e'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w * 0.97, h / 2); c.stroke();
   });
@@ -38,7 +38,7 @@ function paintTiles(c: CanvasRenderingContext2D, r: Rng, theme: ThemeId) {
   leaves('leaf', 330, 10, (g) => `rgb(${g * 0.64},${g * 0.9},${g * 0.42})`);
   leaves('birch', 230, 7, (g) => `rgb(${g * 0.86},${g * 1.04},${g * 0.38})`);
   leaves('olive', 300, 8, (g) => `rgb(${g * 0.72},${g * 0.86},${g * 0.56})`);
-  at('dense', (w, h) => { for (let k = 0; k < 900; k++) { const x = r.range(8, w - 8), y = r.range(4, h), g = 40 + r.next() * 44; c.strokeStyle = `rgb(${g * 0.6},${g},${g * 0.5})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x + r.range(-3, 3), y - r.range(9, 20)); c.stroke(); } });
+  at('dense', (w, h) => { for (let k = 0; k < 900; k++) { const x = r.range(8, w - 8), y = 4 + (h - 4) * r.next() ** 0.8, g = 40 + r.next() * 44; c.strokeStyle = `rgb(${g * 0.6},${g},${g * 0.5})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x + r.range(-3, 3), y - r.range(9, 20)); c.stroke(); } });
 }
 const rect = (b: Box): Rect => ({ u0: b[0] / S, v0: 1 - (b[1] + b[3]) / S, u1: (b[0] + b[2]) / S, v1: 1 - b[1] / S });
 
@@ -88,13 +88,13 @@ function leafy(g: Geo, r: Rng, low: boolean, tile: string, o: { H: number; trunk
   }
   return o.H;
 }
-function cypress(g: Geo, low: boolean) {
-  const t = rect(TILES.dense), H = 11, seg = low ? 5 : 7, P: [number, number][] = [[0.5, 0.3], [1.15, 2.2], [1.1, 5.2], [0.7, 8.4], [0.03, 11]];
+function cypress(g: Geo, r: Rng, low: boolean) {
+  const t = rect(TILES.dense), H = 11.2, seg = low ? 5 : 7, J = Array.from({ length: 64 }, () => r.range(0.86, 1.14)), P: [number, number][] = low ? [[0.5, 0.3], [1.15, 2.2], [1.1, 5.2], [0.7, 8.4], [0.03, 11]] : [[0.55, 0.3], [1.05, 1.9], [1.2, 3.9], [1.08, 5.9], [0.86, 7.8], [0.52, 9.5], [0.03, 11.2]];
   g.paint('#5a4632'); g.cyl(0, -0.6, 0, 0.18, 0.15, 1.6, 5, false);
   for (let k = 0; k + 1 < P.length; k++) for (let i = 0; i < seg; i++) {
-    const a = (i / seg) * 6.2832, b = ((i + 1) / seg) * 6.2832, [r0, y0] = P[k], [r1, y1] = P[k + 1], y00 = y0 - (k ? 0.5 : 0), rr = r0 * (k ? 1.12 : 1);
+    const a = (i / seg) * 6.2832, b = ((i + 1) / seg) * 6.2832, [r0, y0] = P[k], [r1, y1] = P[k + 1], y00 = y0 - (k ? 0.75 : 0), rr = r0 * (k ? 1.16 : 1), ja = J[(k * 9 + i) % 64], jb = J[(k * 9 + ((i + 1) % seg)) % 64];
     g.paint('#ffffff'); const v = (an: number, q: number, y: number, u: number, w: number, s: number) => g.vert(Math.sin(an) * q, y, Math.cos(an) * q, Math.sin(an), 0.35, Math.cos(an), u, w, s);
-    const A = v(a, rr, y00, t.u0, t.v0, 0.95), B = v(b, rr, y00, t.u1, t.v0, 0.95), C = v(b, r1, y1, t.u1, t.v1, 0.8), D = v(a, r1, y1, t.u0, t.v1, 0.8); g.tri(A, B, C); g.tri(A, C, D);
+    const A = v(a, rr * ja, y00 - (ja - 1) * 2, t.u0, t.v0, 1.05), B = v(b, rr * jb, y00 - (jb - 1) * 2, t.u1, t.v0, 1.05), C = v(b, r1, y1, t.u1, t.v1, 0.68), D = v(a, r1, y1, t.u0, t.v1, 0.68); g.tri(A, B, C); g.tri(A, C, D);
   }
   return H;
 }
@@ -140,7 +140,7 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
     add('birch', 2.9, 220, (g) => leafy(g, r, low, 'birch', { H: 11.5, trunk: '#e4e2da', tr: 0.17, crownR: 2.3, crownH: 7.2, cy: 7.6, cards: 26, size: 2.5, bare: 4.5 }));
     add('leafy', 4.2, 280, (g) => leafy(g, r, low, 'leaf', { H: 10.5, trunk: '#5a4734', tr: 0.3, crownR: 3.7, crownH: 7, cy: 6.7, cards: 32, size: 3.4, bare: 3 }));
   } else if (theme === 'coast') {
-    add('palm', 4.4, 300, (g) => palm(g, r, low, false)); add('cypress', 1.45, 110, (g) => cypress(g, low));
+    add('palm', 4.4, 300, (g) => palm(g, r, low, false)); add('cypress', 1.45, 110, (g) => cypress(g, r, low));
     add('olive', 3.3, 270, (g) => leafy(g, r, low, 'olive', { H: 6.4, trunk: '#6d5b48', tr: 0.32, crownR: 2.9, crownH: 4.2, cy: 4.0, cards: 26, size: 2.7, bare: 1.6 }));
     add('pine', 4.6, 290, (g) => leafy(g, r, low, 'leaf', { H: 12.4, trunk: '#7a5a44', tr: 0.3, crownR: 4.3, crownH: 4.0, cy: 10.0, cards: 28, size: 3.3, bare: 7 }));
   } else if (theme === 'desert') {
