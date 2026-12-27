@@ -65,7 +65,8 @@ function firstPage(c: Ctx): Page {
     });
     return r;
   });
-  const e = page('first', null, [H_MOVE, H_OK], brand('main__brand'), div('first__l', el('h1', 'first__q', '어떻게 달릴까?'), ...rows, el('p', 'first__n', '언제든 설정에서 바꿀 수 있다.')));
+  const ask = el('h1', 'first__q', '어떻게 달릴까?'), later = el('p', 'first__n', '언제든 설정에서 바꿀 수 있다.'); ask.dataset.in = later.dataset.in = 's';
+  const e = page('first', null, [H_MOVE, H_OK], brand('main__brand'), div('first__l', ask, ...rows, later));
   host.showCar(me.teamId, me.seat); host.stage('first');
   return { id: 'first', el: e, first: () => rows[0], pane: [34, 0], depth: 0.5 };
 }
@@ -86,7 +87,7 @@ export function mainPage(c: Ctx): Page {
     ['설정', `화질 ${quality}`, '화질, 조작 보조, 소리, HUD', () => c.settings(() => c.main())],
     ['조작법', '', '키보드와 게임패드 배치', () => c.controls(() => c.main())],
   ];
-  const note = div('main__note'); note.dataset.in = '-';
+  const note = div('main__note'); note.dataset.in = 's';
   const list = div('main__list', ...rows.map(([k, v, n, f], i) => {
     const r = div('mrow f', span('mrow__s'), span('mrow__lamp'), span('mrow__k', k), span('mrow__v', v));
     r.tabIndex = 0; r.setAttribute('role', 'button'); r.setAttribute('aria-label', `${k}. ${n}`);

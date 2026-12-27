@@ -45,8 +45,9 @@ export class RaceAudio {
     on('light', () => { S.play('light', ui, { gain: 0.95, keep: true }); this.excite = Math.max(this.excite, 0.5); });
     on('lightsOut', () => { S.play('lightsOut', ui, { gain: 1.05, keep: true }); this.excite = 1.25; });
     on('overtake', (e) => { if (this.human(e.car)) this.excite = Math.min(1.25, this.excite + 0.55); else if (this.human(e.passed)) this.excite = Math.min(1, this.excite + 0.25); });
-    on('fastestLap', (e) => { if (this.human(e.car)) S.play('purple', ui, { gain: 0.55, keep: true }); this.excite = Math.min(1.1, this.excite + 0.2); });
-    on('lap', (e) => { if (this.human(e.car) && e.best && !e.fastest && e.lap > 1) S.play('good', ui, { gain: 0.42 }); });
+    let told = 0;
+    on('fastestLap', (e) => { told = e.time; if (this.human(e.car)) S.play('purple', ui, { gain: 0.55, keep: true }); this.excite = Math.min(1.1, this.excite + 0.2); });
+    on('lap', (e) => { if (!this.human(e.car) || !e.best || e.lap < 2 || (e.fastest && told === e.time)) return; if (e.fastest) S.play('purple', ui, { gain: 0.55, keep: true }); else S.play('good', ui, { gain: 0.42 }); });
     on('launch', (e) => { if (this.human(e.car) && e.quality === 'perfect') S.play('good', ui, { gain: 0.4 }); });
     on('trackLimits', (e) => { if (this.human(e.car)) S.play('warn', ui, { gain: 0.42 }); });
     on('penalty', (e) => { if (this.human(e.car)) S.play('warn', ui, { gain: 0.62, keep: true }); });
