@@ -138,6 +138,14 @@ Load time to first race ≤ ~4 s of CPU on a laptop; build heavy things in slice
 - Put your test page in `dev/<area>.html` + `dev/<area>.ts` (use `dev/harness.ts` for a real running race). Set `window.__ready = true` when a frame has been rendered. Screenshot with `node tools/shot.cjs "http://127.0.0.1:<port>/dev/<area>.html?..." shots/<area>-x.png` then **look at the PNG with the Read tool and iterate**. This machine has no GPU (SwiftShader software rendering, 4 shared cores), so a frame may take seconds: render few frames, keep viewport ≤1280×720, never judge fps here; judge draw calls/triangles/shader cost instead.
 - Several other agents are working in the same tree at the same time: never run git commands that change state, never touch files you don't own, ignore type errors in other people's folders.
 
+## Help with the pedals (`RaceSession.help`, `keepOn`)
+- `assists.autoGas` is on for new players: the car accelerates, the player brakes and steers. `assists.autoBrake` adds the brake. `assists.guide` (0..1) leans the wheel back only when the car is about to run off. All three are for player cars only; `AI_ASSISTS` and `PLAYER_ASSISTS` have them off, so AI cars, lessons and the measuring tools stay numerically the same.
+- The safe speed is taken from where the car is: `track.vRef` on the racing line, `track.vMid` (tighter, much slower) 3 m away from it. Numbers are in `HELP` in `src/sim/session.ts`.
+- With only the gas on automatic, a net brakes at `HELP.net` times the safe speed. It must stay loose enough that braking in time is clearly better than not braking at all.
+- On the easiest level (`LEVELS[0].wait`) cars ahead of the best-placed player slow down, more the further away they are. The other levels wait for nobody.
+- `npx tsx tools/novice.ts` drives like somebody who has never played (late eyes, wrong braking points, middle of the road). Run it before and after touching any of this; `tests/help.test.ts` holds the limits.
+- `Profile.way` marks that the question about how to drive has been answered. Settings saved before `autoGas` existed are completed in `loadSettings`.
+
 ## Gears by hand
 - `SHIFT` in `src/sim/vehicle.ts` holds every number. The automatic is the default and must not change: manual rules run only when `!assists.autoGear`, so AI cars and automatic players stay numerically the same (`npx tsx tools/gears.ts`, `tests/school.test.ts`).
 - An upshift is graded into `CarState.shiftGrade` (`clean` = fifth lamp lit, not yet stuck on the limiter). Clean shifts keep the drive; early and late ones lose it. A downshift the engine would not survive waits 0.2 s, then is refused (`denyT = 0`).

@@ -97,6 +97,8 @@ export class Track {
   readonly line: Float32Array;
   readonly lineK: Float32Array;
   readonly vRef: Float32Array;
+  /** the same for a car that stays in the middle of the road, where every corner is tighter */
+  readonly vMid: Float32Array;
   readonly corners: Corner[] = [];
   readonly pit: PitLane;
   /** three equal-ish sectors: start s of S1,S2,S3 */
@@ -129,7 +131,7 @@ export class Track {
     this.slope = f(); this.kappa = f(); this.bank = f(); this.hw = f();
     this.kerbL = f(); this.kerbR = f(); this.wallL = f(); this.wallR = f();
     this.runL = new Uint8Array(n); this.runR = new Uint8Array(n);
-    this.line = f(); this.lineK = f(); this.vRef = f();
+    this.line = f(); this.lineK = f(); this.vRef = f(); this.vMid = f();
 
     for (let i = 0; i < n; i++) {
       const p = (i + n - 1) % n, q = (i + 1) % n;
@@ -201,6 +203,7 @@ export class Track {
     this.layoutSides();
     solveRacingLine(this);
     this.refLap = this.speedProfile(this.line, 1, this.vRef, this.lineK);
+    this.speedProfile(new Float32Array(n), 1, this.vMid);
     for (const c of this.corners) {
       const i0 = this.idx(c.s0), cnt = Math.max(1, Math.round(loopDelta(c.s1, c.s0, L) / ds));
       let best = 1e9;

@@ -92,12 +92,12 @@
 @keyframes lampOn { to { background: var(--signal); } }
 
 /* ── first launch ── */
-.first__l { position: absolute; left: 4rem; bottom: 6.4rem; width: 26rem; display: grid; gap: 2px; }
-.first__q { font-weight: 900 !important; font-size: 3.4rem !important; line-height: 1 !important; letter-spacing: -.06em; margin-bottom: 1.8rem !important; }
-.ask1 { display: grid; gap: .55rem; padding: 1.25rem 1.4rem 1.3rem; background: var(--ink2); cursor: pointer; } .ask1__h { display: flex; align-items: center; gap: .8rem; } .ask1__k { font-weight: 900; font-size: 1.9rem; line-height: 1; letter-spacing: -.05em; }
-.ask1__tag { padding: .2rem .5rem; background: var(--signal); color: var(--ink); font-weight: 800; font-size: .9rem; line-height: 1.1; } .ask1__n { color: var(--mute); font-weight: 500; font-size: 1.05rem; line-height: 1.45; } .ask1 .btn__l { position: absolute; right: 1.3rem; top: 1.5rem; font-size: .8rem; }
+.first__l { position: absolute; left: 4rem; bottom: 5.8rem; width: 26rem; display: grid; gap: 2px; }
+.first__q { font-weight: 900 !important; font-size: 3.4rem !important; line-height: 1 !important; letter-spacing: -.06em; margin-bottom: 1.3rem !important; }
+.ask1 { display: grid; gap: .4rem; padding: .95rem 1.4rem 1rem; background: var(--ink2); cursor: pointer; } .ask1__h { display: flex; align-items: center; gap: .8rem; } .ask1__k { font-weight: 900; font-size: 1.9rem; line-height: 1; letter-spacing: -.05em; }
+.ask1__tag { padding: .2rem .5rem; background: var(--signal); color: var(--ink); font-weight: 800; font-size: .9rem; line-height: 1.1; } .ask1__n { color: var(--mute); font-weight: 500; font-size: 1.05rem; line-height: 1.45; } .ask1 .btn__l { position: absolute; right: 1.3rem; top: 1.2rem; font-size: .8rem; }
 .ask1:focus { color: var(--ink); } .ask1:focus .ask1__n { color: #4a525e; } .ask1:focus .btn__l i { background: var(--signal); }
-.first__n { margin-top: 1rem !important; color: var(--mute); }
+.first__n { margin-top: .8rem !important; color: var(--mute); }
 
 /* ── race set-up ── */
 .setup > .scr__title { position: absolute; left: 4rem; top: 3.1rem; }

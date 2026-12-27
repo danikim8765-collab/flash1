@@ -14,8 +14,8 @@ export interface Profile {
   seasonLaps: number;
   /** starting tyre for the season round it was picked for */
   seasonTyre: { round: number; c: Compound };
-  /** the first-launch question has been answered */
-  asked: boolean;
+  /** the question about how to drive has been answered; everybody gets it once more since the car can accelerate by itself */
+  way: boolean;
   /** races, duels and time trials finished: help on the track stays until the first one is done */
   done: { race: number; duel: number; tt: number };
   /** timing tower: the cars that matter to me, or always the whole field */
@@ -26,15 +26,14 @@ export const LAPS = [3, 5, 8, 12, 20];
 export function loadProfile(): Profile {
   const base: Profile = {
     players: [defaultPlayer(0), defaultPlayer(1)], circuit: CIRCUITS[0].id, laps: 5, weather: 'dynamic', grid: 0,
-    ttCircuit: CIRCUITS[0].id, ttWet: false, practice: { circuit: CIRCUITS[0].id, weather: 'dry' }, duel: { circuit: CIRCUITS[0].id, laps: 3, weather: 'dry', ai: 8 }, seasonLaps: 5, seasonTyre: { round: 0, c: 'M' }, asked: false, done: { race: 0, duel: 0, tt: 0 }, tower: 'short',
+    ttCircuit: CIRCUITS[0].id, ttWet: false, practice: { circuit: CIRCUITS[0].id, weather: 'dry' }, duel: { circuit: CIRCUITS[0].id, laps: 3, weather: 'dry', ai: 8 }, seasonLaps: 5, seasonTyre: { round: 0, c: 'M' }, way: false, done: { race: 0, duel: 0, tt: 0 }, tower: 'short',
   };
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Profile> | null;
     if (s) {
       const p = { ...base, ...s, practice: { ...base.practice, ...(s.practice ?? {}) }, duel: { ...base.duel, ...(s.duel ?? {}) } };
       p.players = [0, 1].map((i) => ({ ...base.players[i], ...(s.players?.[i] ?? {}) })) as Profile['players'];
-      // a profile from before the question existed belongs to somebody who has played already
-      p.asked = s.asked ?? true; p.done = { ...base.done, ...(s.done ?? {}) };
+      p.done = { ...base.done, ...(s.done ?? {}) };
       p.seasonTyre = { ...base.seasonTyre, ...(s.seasonTyre ?? {}) };
       const ok = (id: string) => CIRCUITS.some((c) => c.id === id);
       if (!ok(p.circuit)) p.circuit = base.circuit; if (!ok(p.ttCircuit)) p.ttCircuit = base.circuit; if (!ok(p.practice.circuit)) p.practice.circuit = base.circuit; if (!ok(p.duel.circuit)) p.duel.circuit = base.circuit;

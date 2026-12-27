@@ -10,11 +10,15 @@ export function save(k: string, v: unknown) { try { localStorage.setItem(NS + k,
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto', renderScale: 1, dynamicRes: true, targetFps: 60, shadows: true, postfx: true, motionBlur: 0.45, cameraShake: 0.6, fov: 72,
   master: 0.8, engine: 0.85, sfx: 0.85, ambience: 0.7, music: 0.55, radioVoice: false, units: 'kmh', racingLine: 'corners', hud: 'full', splitDir: 'horizontal',
-  assists: { ...PLAYER_ASSISTS }, keySteer: 1, difficulty: 1,
+  // the car accelerates by itself unless somebody asks for the pedal
+  assists: { ...PLAYER_ASSISTS, autoGas: true, guide: 0.6 }, keySteer: 1, difficulty: 0,
 };
 export function loadSettings(): Settings {
   const s = load<Partial<Settings>>('settings') ?? {};
-  return { ...DEFAULT_SETTINGS, ...s, assists: { ...DEFAULT_SETTINGS.assists, ...(s.assists ?? {}) } };
+  const a = { ...DEFAULT_SETTINGS.assists, ...(s.assists ?? {}) };
+  // saved before the gas could be automatic: whoever had turned the help down keeps their pedals
+  if (s.assists && s.assists.autoGas === undefined) { a.autoGas = a.tc === 2 && a.stability >= 0.7; a.guide = !a.autoGas ? 0 : a.autoBrake ? 1 : 0.6; }
+  return { ...DEFAULT_SETTINGS, ...s, assists: a };
 }
 
 export type Medal = 'gold' | 'silver' | 'bronze' | null;

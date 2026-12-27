@@ -30,7 +30,7 @@ export function titlePage(c: Ctx): Page {
     div('title__press', c.touchOnly
       ? span('title__touch', '이 게임은 키보드나 게임패드로 달려요. 노트북에서 열어 주세요.')
       : span('title__key', '아무 키나 누르면 시작')));
-  const go = () => { c.host.uiSound('start'); if (c.profile.asked) c.main(); else c.open(firstPage(c)); };
+  const go = () => { c.host.uiSound('start'); if (c.profile.way) c.main(); else c.open(firstPage(c)); };
   e.addEventListener('click', go);
   let t: number[] = [];
   if (quick) setLamps(l, 5);
@@ -52,23 +52,25 @@ export function titlePage(c: Ctx): Page {
 function firstPage(c: Ctx): Page {
   const { host, profile: p } = c, me = p.players[0];
   const opts: [string, string, string][] = [
-    ['편하게', '코너 앞에서 차가 알아서 속도를 줄인다. 상대도 여유 있게 달린다.', '추천'],
-    ['보통', '브레이크는 직접 밟는다. 미끄러짐은 차가 잡아 준다.', ''],
+    ['편하게', '방향만 잡으면 된다. 가속과 브레이크는 차가 알아서 한다.', ''],
+    ['브레이크만', '가속은 차가 알아서 한다. 코너 앞에서 브레이크를 밟는다.', '추천'],
+    ['수동 기어', '브레이크와 변속을 직접. E로 올리고 Q로 내린다.', ''],
     ['스쿨부터', '짧은 레슨으로 브레이크와 코너부터 익힌다.', ''],
   ];
   const rows = opts.map(([k, n, tag], i) => {
     const r = div('ask1 f', div('ask1__h', span('ask1__k', k), tag ? span('ask1__tag', tag) : null), span('ask1__n', n), lamps(5, 'btn__l'));
     r.tabIndex = 0; r.setAttribute('role', 'button'); r.setAttribute('aria-label', `${k}. ${n}`);
     r.addEventListener('click', () => {
-      const school = i === 2; host.updateSettings({ assists: { ...PRESET[school ? 1 : i].a }, difficulty: school ? 0 : (i as 0 | 1) });
-      p.asked = true; c.save(); host.uiSound('select'); if (school) c.open(schoolPage(c)); else c.main();
+      // somebody who had already asked for a harder field keeps it
+      const school = i === 3; host.updateSettings({ assists: { ...PRESET[Math.min(i, 1)].a, autoGear: i !== 2 }, difficulty: host.settings.difficulty > 1 ? host.settings.difficulty : 0 });
+      p.way = true; p.done.race = 0; c.save(); host.uiSound('select'); if (school) c.open(schoolPage(c)); else c.main();
     });
     return r;
   });
   const ask = el('h1', 'first__q', '어떻게 달릴까?'), later = el('p', 'first__n', '언제든 설정에서 바꿀 수 있다.'); ask.dataset.in = later.dataset.in = 's';
   const e = page('first', null, [H_MOVE, H_OK], brand('main__brand'), div('first__l', ask, ...rows, later));
   host.showCar(me.teamId, me.seat); host.stage('first');
-  return { id: 'first', el: e, first: () => rows[0], pane: [34, 0], depth: 0.5 };
+  return { id: 'first', el: e, first: () => rows[1], pane: [34, 0], depth: 0.5 };
 }
 
 // ───────────────────────── main menu: a timing tower with live values in the gap column

@@ -154,8 +154,19 @@ export class RaceDriver implements AiDriver {
     const mu = Math.min(v.axleMu(true, wl), v.axleMu(false, wl) * 1.05) / CAR.mu;
     let g = mu * this.level.grip * this.style.pace;
     if (wl > 0.03) g *= lerp(1, this.style.wet, smoothstep(0.03, 0.25, wl)) * (1 - 0.03 * smoothstep(0.5, 0.9, wl));
+    if (this.level.wait > 0) g *= 1 - this.level.wait * this.runaway();
     this.grip = g;
     this.offGrip = compoundGrip(c.compound, wx.wet) / compoundGrip(c.compound, wl);
+  }
+
+  /** 0..1 how much this car waits for the best-placed player: the further ahead of them, and the further back they are, the more */
+  private runaway() {
+    const s = this.session; if (!s.racing || s.time < 12) return 0;
+    let best = -1e9, behind = 0; for (const o of s.cars) if (o.player >= 0 && !o.retired && !o.finished) best = Math.max(best, o.dist);
+    const ahead = this.veh.st.dist - best; if (best < -1e8 || ahead <= 0) return 0;
+    for (const o of s.cars) if (o.player < 0 && o.dist > best) behind++;
+    const low = 0.75 * smoothstep(0.35, 0.95, behind / Math.max(1, s.cars.length - 1));
+    return lerp(low * smoothstep(0, 25, ahead), 1, smoothstep(60, 600, ahead));
   }
 
   private think() {

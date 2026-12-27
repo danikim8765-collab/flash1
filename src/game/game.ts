@@ -134,7 +134,7 @@ export class Game implements UIHost {
   /** two people on one keyboard have no keys to spare for gears and DRS: the car does both */
   private assistsFor(mode: string, a: Settings['assists'], lesson?: string): Settings['assists'] {
     // a lesson switches on or off what it is about, whatever the settings say
-    return mode === 'duel' ? { ...a, autoGear: true, autoDrs: true } : mode === 'school' ? { ...a, ...lessonById(lesson).assists } : { ...a };
+    return mode === 'duel' ? { ...a, autoGear: true, autoDrs: true } : mode === 'school' ? { ...a, guide: 0, autoGas: false, ...lessonById(lesson).assists } : { ...a };
   }
   perf() { return { fps: this.engine.stats.fps, tier: this.engine.tier, scale: this.engine.stats.scale }; }
   uiSound(kind: Parameters<AudioEngine['ui']>[0]) { this.audio.ui(kind); }

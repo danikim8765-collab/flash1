@@ -90,7 +90,7 @@ switch (screen) {
   case 'tt': ctx.profile.ttCircuit = qs.get('c') ?? 'marea'; open(timeTrialPage(ctx)); break;
   case 'school': open(schoolPage(ctx, qs.get('l') ?? '')); break;
   case 'practice': open(practicePage(ctx)); break;
-  case 'first': ctx.profile.asked = false; ui.showTitle(); break;
+  case 'first': ctx.profile.way = false; ui.showTitle(); break;
   case 'lesson': {
     const run = lessonSession(qs.get('l') ?? 'brake'), s = run.s, at = qs.get('at') ?? 'done', w = { lag: 0.1, sharp: true, pace: +(qs.get('pace') ?? 0.86), shift: 0.12, spread: 0.12, seed: +(qs.get('seed') ?? 11) };
     if (run.lesson.assists.autoGear === false) settings.assists.autoGear = false;

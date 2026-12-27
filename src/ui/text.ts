@@ -4,7 +4,7 @@ import type { Compound } from '../data/teams';
 import { compoundGrip } from '../sim/tyres';
 
 export const DIFFICULTY: { name: string; note: string }[] = [
-  { name: '입문', note: '상대가 여유 있게 달린다. 트랙을 익히기 좋다.' },
+  { name: '입문', note: '앞선 차들이 너무 멀어지지 않게 기다려 준다. 트랙을 익히기 좋다.' },
   { name: '보통', note: '실수 없이 달리면 앞줄에서 다툴 수 있다.' },
   { name: '프로', note: '틈을 보이면 바로 들어온다. 타이어 관리가 필요하다.' },
   { name: '레전드', note: '모든 차가 한계로 달린다. 한 번의 실수가 순위다.' },

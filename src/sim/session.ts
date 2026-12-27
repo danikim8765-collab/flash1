@@ -20,6 +20,9 @@ export interface Tutor {
 }
 
 /** One race (or time trial) from grid to flag. Pure simulation: no rendering, no DOM, runs headless. */
+/** pedal help: how far ahead it looks (s), the share of the safe speed it brakes down to, where the safety net catches, how close the gas goes, and when it starts by itself */
+export const HELP = { look: 0.14, mid: 0.9, full: 0.94, net: 1.25, gas: 0.95, line: 1, bend: 0.8, start: 0.45, ahead: 0.8 };
+
 export class RaceSession implements SessionLike {
   readonly events = new Emitter<RaceEvents>();
   readonly track: Track;
@@ -175,7 +178,7 @@ export class RaceSession implements SessionLike {
     const v = this.vehicles.find((q) => q.st.player === slot);
     if (!v) return;
     if (this.autopiloted(v) || this.tutor?.drives(v)) { v.ctl.boost = false; return; }
-    v.ctl.steer = c.steer; v.ctl.throttle = c.throttle; v.ctl.brake = c.brake; v.ctl.boost = c.boost; v.ctl.drs = c.drs;
+    v.ctl.steer = this.steerIn[v.st.id] = c.steer; v.ctl.throttle = this.gasIn[v.st.id] = c.throttle; v.ctl.brake = this.brakeIn[v.st.id] = c.brake; v.ctl.boost = c.boost; v.ctl.drs = c.drs;
     if (c.shift) v.ctl.shift = c.shift;
   }
   /** a fresh start for one car anywhere on the track, as the driving school needs it */
@@ -292,7 +295,11 @@ export class RaceSession implements SessionLike {
     if (this.launchDone[i]) return;
     if (c.player >= 0) {
       if (this.react[i] < 0) {
-        if (v.ctl.throttle > 0.3) {
+        // with the gas on automatic the car leaves by itself; a well-timed press still beats it, a key held on the grid costs nothing
+        if (v.assists.autoGas && (this.heldEarly[i] > 0.12 || v.ctl.throttle <= 0.3)) {
+          if (this.time < HELP.start) return;
+          this.launchGrip[i] = 0.94; this.react[i] = this.time;
+        } else if (v.ctl.throttle > 0.3) {
           const early = this.heldEarly[i] > 0.12, rt = early ? 0 : this.time;
           const quality = early ? 'early' : rt < 0.24 ? 'perfect' : rt < 0.38 ? 'good' : rt < 0.6 ? 'ok' : 'slow';
           this.launchGrip[i] = { early: 0.8, perfect: 1.05, good: 1, ok: 0.94, slow: 0.92 }[quality];
@@ -317,8 +324,8 @@ export class RaceSession implements SessionLike {
     this.pitLogic(v, dt);
     if (this.autopiloted(v)) this.autopilot(v, dt);
     else if (this.tutor?.drives(v)) this.tutor.drive(v, dt);
+    else if (c.player >= 0) this.help(v);
     else this.drivers[i]?.update(dt);
-    if (v.assists.autoBrake && c.player >= 0) this.brakeHelp(v);
     const s0 = c.s;
     v.step(dt, this.env);
     let ds = loopDelta(c.s, s0, L);
@@ -330,11 +337,37 @@ export class RaceSession implements SessionLike {
     this.recover(i, dt);
   }
 
-  /** optional assist: brakes for the reference speed */
-  private brakeHelp(v: Vehicle) {
-    const c = v.st, k = Math.sqrt(v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0));
-    const want = this.track.vRef[this.track.idx(c.s + c.u * 0.12)] * k * 0.93;
-    if (c.u > want) { v.ctl.throttle = 0; v.ctl.brake = Math.max(v.ctl.brake, clamp((c.u - want) * 0.3, 0, 1)); }
+  /** what the player's own feet do; the helpers below write over the car's pedals */
+  private gasIn = new Float32Array(32); private brakeIn = new Float32Array(32); private steerIn = new Float32Array(32);
+  /**
+   * Optional help with the pedals. The safe speed belongs to where the car really is: the racing line is wide and quick,
+   * the middle of the road is a good deal tighter, and that is where people who are new to this drive.
+   */
+  private help(v: Vehicle) {
+    const c = v.st, a = v.assists, t = this.track, q = v.ctl; if (a.guide > 0) this.keepOn(v, a.guide); if (!a.autoGas && !a.autoBrake) return;
+    const gas = this.gasIn[c.id], brake = this.brakeIn[c.id]; q.throttle = gas; q.brake = brake;
+    if (v.hold) return; // still on the grid
+    const i = t.idx(c.s + c.u * HELP.look), away = clamp01(Math.abs(c.d - t.line[c.ti]) / 3), k = Math.sqrt(v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0));
+    const safe = Math.cos(c.relYaw) < 0 ? 12 : lerp(t.vRef[i], t.vMid[i] * HELP.mid, away) * k, over = c.u - safe * (a.autoBrake ? HELP.full : HELP.net);
+    // braking all the way, or only catching what was missed
+    if (over > 0) q.brake = Math.max(brake, clamp01(over * 0.3));
+    if (a.autoGas) {
+      const room = safe * lerp(HELP.line, HELP.gas, away) - c.u, bend = Math.abs(c.ay) / v.maxLat(Math.max(8, c.u), this.weather.wetLine);
+      q.throttle = Math.max(gas, clamp01(0.3 + room * 0.5) * (1 - 0.85 * smoothstep(HELP.bend, 0.98, bend)));
+    }
+    if (q.brake > 0.05) q.throttle = 0;
+  }
+
+  private guideD = 0; private guideAt = () => this.guideD;
+  /** the player steers; only when the car is about to run off the road does the wheel lean back towards it */
+  private keepOn(v: Vehicle, much: number) {
+    const c = v.st, t = this.track, i = c.ti, u = c.speed; if (u < 12 || c.pit.phase !== 'none' && c.pit.phase !== 'requested' || Math.abs(c.relYaw) > 1) return;
+    const a = c.yaw + Math.atan2(c.v, Math.max(4, c.u)), T = HELP.ahead, steer = this.steerIn[c.id];
+    const to = c.d + u * (Math.sin(a) * t.tz[i] - Math.cos(a) * t.tx[i]) * T + 0.5 * (c.ay - u * u * t.kappa[t.idx(c.s + u * T * 0.5)]) * T * T, side = Math.sign(to), hw = t.hw[i];
+    v.ctl.steer = steer; const need = smoothstep(hw - 2.4, hw + 0.6, Math.abs(to)) * much; if (need <= 0) return;
+    this.guideD = side * Math.min(Math.abs(c.d), hw - 2.6);
+    const back = steerToward(v, t, this.guideAt, this.weather.wetLine);
+    if ((back - steer) * side < 0) v.ctl.steer = lerp(steer, back, need);
   }
 
   // ───────────────────────── air

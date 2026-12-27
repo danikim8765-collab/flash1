@@ -28,8 +28,8 @@ export const SHIFT = {
 };
 const GEAR_TOP = [0, 98, 138, 176, 212, 247, 281, 314, 352].map((v) => v / 3.6);
 
-export const PLAYER_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, autoBrake: false, autoDrs: true };
-export const AI_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.9, autoGear: true, autoBrake: false, autoDrs: false };
+export const PLAYER_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: true };
+export const AI_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.9, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: false };
 
 /** normalised lateral force for normalised slip x = alpha/peak */
 export function tyreShape(x: number): number {

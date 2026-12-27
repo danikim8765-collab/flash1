@@ -19,10 +19,10 @@ const QUALITY: Record<Settings['quality'], [string, string]> = {
 const TIER: Record<string, string> = { low: '낮음', medium: '중간', high: '높음', ultra: '최고' };
 /** one-press driving help levels */
 export const PRESET: { name: string; note: string; a: Assists }[] = [
-  { name: '편하게', note: '코너 앞에서 알아서 속도를 줄인다. 처음 몇 바퀴에 추천.', a: { steer: 1, abs: true, tc: 2, stability: 0.9, autoGear: true, autoBrake: true, autoDrs: true } },
-  { name: '보통', note: '브레이크는 직접, 미끄러짐은 차가 잡아 준다.', a: { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, autoBrake: false, autoDrs: true } },
-  { name: '익숙함', note: '도움을 줄인 만큼 한계까지 쓸 수 있다.', a: { steer: 0.8, abs: true, tc: 1, stability: 0.4, autoGear: true, autoBrake: false, autoDrs: false } },
-  { name: '전부 직접', note: '잠기고, 돌고, 변속까지 내 몫. 가장 빠르고 가장 어렵다.', a: { steer: 0.6, abs: false, tc: 0, stability: 0.1, autoGear: false, autoBrake: false, autoDrs: false } },
+  { name: '편하게', note: '방향만 잡으면 된다. 가속과 브레이크는 차가 알아서 한다.', a: { steer: 1, abs: true, tc: 2, stability: 0.9, autoGear: true, guide: 1, autoGas: true, autoBrake: true, autoDrs: true } },
+  { name: '브레이크만', note: '가속은 차가 알아서 한다. 코너 앞에서 브레이크를 밟는다.', a: { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, guide: 0.6, autoGas: true, autoBrake: false, autoDrs: true } },
+  { name: '페달 직접', note: '가속도 직접 밟는다. 도움을 줄인 만큼 한계까지 쓸 수 있다.', a: { steer: 0.8, abs: true, tc: 1, stability: 0.4, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: false } },
+  { name: '전부 직접', note: '잠기고, 돌고, 변속까지 내 몫. 가장 빠르고 가장 어렵다.', a: { steer: 0.6, abs: false, tc: 0, stability: 0.1, autoGear: false, guide: 0, autoGas: false, autoBrake: false, autoDrs: false } },
 ];
 /** shifting by hand is a choice of its own: it goes with every level, only the last one insists on it */
 export const presetOf = (a: Assists) => PRESET.findIndex((p, i) => (Object.keys(p.a) as (keyof Assists)[]).every((k) => p.a[k] === a[k] || (k === 'autoGear' && i < 3)));
@@ -42,7 +42,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
   const asst = (p: Partial<Assists>) => put({ assists: { ...host.settings.assists, ...p } });
   const notes = new Map<HTMLElement, string | (() => string)>();
   const R = <T extends Row>(r: T, note: string | (() => string)): T => { notes.set(r.el, note); return r; };
-  const groups: { name: string; keys: (keyof Settings)[]; rows: Row[] }[] = [
+  const groups: { name: string; keys: (keyof Settings)[]; help?: (keyof Assists)[]; rows: Row[] }[] = [
     { name: '화면', keys: ['quality', 'renderScale', 'dynamicRes', 'targetFps', 'shadows', 'postfx', 'motionBlur', 'cameraShake', 'fov'], rows: [
       R(choice(host, { label: '화질', values: ['auto', 'low', 'medium', 'high', 'ultra'] as Settings['quality'][], get: () => host.settings.quality, set: (v) => { put({ quality: v }); syncAll(); }, show: (v) => QUALITY[v][0] }), () => QUALITY[host.settings.quality][1]),
       R(slider(host, { label: '해상도', min: 0.5, max: 1, step: 0.05, get: () => host.settings.renderScale, set: (v) => put({ renderScale: v }), show: pct }), '끊길 때 가장 먼저 낮출 항목. 80%까지는 눈에 잘 띄지 않는다.'),
@@ -54,18 +54,22 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
       R(slider(host, { label: '카메라 흔들림', min: 0, max: 1, step: 0.05, get: () => host.settings.cameraShake, set: (v) => put({ cameraShake: v }), show: pct }), '노면과 충격이 카메라로 전해지는 정도.'),
       R(slider(host, { label: '시야각', min: 60, max: 100, step: 2, get: () => host.settings.fov, set: (v) => put({ fov: v }), show: (v) => `${v}°` }), '넓을수록 빨라 보이고, 좁을수록 앞이 크게 보인다.'),
     ] },
-    { name: '조작 보조', keys: ['assists', 'keySteer', 'racingLine', 'difficulty'], rows: [
+    { name: '조작 보조', keys: ['racingLine', 'difficulty'], help: ['autoGas', 'autoBrake', 'autoGear', 'autoDrs', 'guide'], rows: [
       R(choice(host, { label: '한 번에 고르기', values: [0, 1, 2, 3, -1], get: () => presetOf(host.settings.assists), set: (v) => { asst(presetAssists(v < 0 ? 1 : v, host.settings.assists)); syncAll(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name), marks: false, wrap: true }), () => PRESET[presetOf(host.settings.assists)]?.note ?? '아래 항목을 하나씩 맞춘 상태.'),
-      R(slider(host, { label: '방향키 반응', min: 0.6, max: 1.6, step: 0.1, get: () => host.settings.keySteer, set: (v) => put({ keySteer: v }), show: pct }), '낮으면 묵직하고 차분하게, 높으면 바로바로 꺾인다. 키보드에만 쓰인다.'),
-      R(slider(host, { label: '조향 보정', min: 0, max: 1, step: 0.1, get: () => host.settings.assists.steer, set: (v) => { asst({ steer: v }); syncAll(); }, show: pct }), '키보드로 꺾어도 타이어가 버티는 만큼만 바퀴를 돌린다.'),
-      R(toggle(host, { label: '잠김 방지 브레이크', get: () => host.settings.assists.abs, set: (v) => { asst({ abs: v }); syncAll(); } }), '끄면 세게 밟을 때 앞바퀴가 잠겨 연기를 낸다.'),
-      R(choice(host, { label: '헛바퀴 방지', values: [0, 1, 2] as const, get: () => host.settings.assists.tc, set: (v) => { asst({ tc: v }); syncAll(); }, show: (v) => ['끔', '약하게', '충분히'][v] }), '코너를 나오며 가속할 때 뒤가 도는 것을 막는다.'),
-      R(slider(host, { label: '차체 안정', min: 0, max: 1, step: 0.05, get: () => host.settings.assists.stability, set: (v) => { asst({ stability: v }); syncAll(); }, show: pct }), '높으면 스핀이 잘 안 나고, 낮으면 더 날카롭게 꺾인다.'),
-      R(toggle(host, { label: '자동 변속', get: () => host.settings.assists.autoGear, set: (v) => { asst({ autoGear: v }); syncAll(); } }), '끄면 E로 올리고 Q로 내린다. 램프 다섯 개가 다 켜졌을 때 올리면 자동보다 빠르다.'),
+      R(toggle(host, { label: '자동 가속', get: () => host.settings.assists.autoGas, set: (v) => { asst({ autoGas: v }); syncAll(); } }), '가속을 대신 밟아 준다. 익숙해지면 끄는 쪽이 빠르다.'),
       R(toggle(host, { label: '자동 브레이크', get: () => host.settings.assists.autoBrake, set: (v) => { asst({ autoBrake: v }); syncAll(); } }), '코너 앞에서 브레이크를 대신 밟아 준다. 익숙해지면 끄는 쪽이 빠르다.'),
+      R(toggle(host, { label: '자동 변속', get: () => host.settings.assists.autoGear, set: (v) => { asst({ autoGear: v }); syncAll(); } }), '끄면 E로 올리고 Q로 내린다. 램프 다섯 개가 다 켜졌을 때 올리면 자동보다 빠르다.'),
       R(toggle(host, { label: '자동 DRS', get: () => host.settings.assists.autoDrs, set: (v) => { asst({ autoDrs: v }); syncAll(); } }), '열 수 있는 구간에서 뒷날개를 알아서 연다. 끄면 Space로 연다.'),
+      R(slider(host, { label: '길 지키기', min: 0, max: 1, step: 0.1, get: () => host.settings.assists.guide, set: (v) => { asst({ guide: v }); syncAll(); }, show: pct }), '길 밖으로 나가려 할 때만 핸들을 안쪽으로 살짝 되돌린다.'),
       R(choice(host, { label: '주행선 표시', values: ['off', 'corners', 'full'] as const, get: () => host.settings.racingLine, set: (v) => put({ racingLine: v }), show: (v) => ({ off: '끔', corners: '코너만', full: '전체' })[v] }), '트랙 위에 이상적인 길을 그린다. 붉어지면 브레이크를 밟을 때.'),
       R(choice(host, { label: 'AI 난이도', values: [0, 1, 2, 3] as const, get: () => host.settings.difficulty, set: (v) => put({ difficulty: v }), show: (v) => difficultyName(v) }), () => DIFFICULTY[host.settings.difficulty].note),
+    ] },
+    { name: '차 반응', keys: ['keySteer'], help: ['steer', 'stability', 'tc', 'abs'], rows: [
+      R(slider(host, { label: '방향키 반응', min: 0.6, max: 1.6, step: 0.1, get: () => host.settings.keySteer, set: (v) => put({ keySteer: v }), show: pct }), '낮으면 묵직하고 차분하게, 높으면 바로바로 꺾인다. 키보드에만 쓰인다.'),
+      R(slider(host, { label: '조향 보정', min: 0, max: 1, step: 0.1, get: () => host.settings.assists.steer, set: (v) => { asst({ steer: v }); syncAll(); }, show: pct }), '키보드로 꺾어도 타이어가 버티는 만큼만 바퀴를 돌린다.'),
+      R(slider(host, { label: '차체 안정', min: 0, max: 1, step: 0.05, get: () => host.settings.assists.stability, set: (v) => { asst({ stability: v }); syncAll(); }, show: pct }), '높으면 스핀이 잘 안 나고, 낮으면 더 날카롭게 꺾인다.'),
+      R(choice(host, { label: '헛바퀴 방지', values: [0, 1, 2] as const, get: () => host.settings.assists.tc, set: (v) => { asst({ tc: v }); syncAll(); }, show: (v) => ['끔', '약하게', '충분히'][v] }), '코너를 나오며 가속할 때 뒤가 도는 것을 막는다.'),
+      R(toggle(host, { label: '잠김 방지 브레이크', get: () => host.settings.assists.abs, set: (v) => { asst({ abs: v }); syncAll(); } }), '끄면 세게 밟을 때 앞바퀴가 잠겨 연기를 낸다.'),
     ] },
     { name: '소리', keys: ['master', 'engine', 'sfx', 'ambience', 'music', 'radioVoice'], rows: [
       ...([['전체 음량', 'master', '모든 소리를 한꺼번에 조절한다.'], ['엔진', 'engine', '내 차와 주변 차의 엔진 소리.'], ['효과음', 'sfx', '타이어, 연석, 충돌, 메뉴 소리.'], ['주변 소리', 'ambience', '바람, 빗소리, 관중.'], ['음악', 'music', '메뉴와 결과 화면의 음악.']] as const).map(([k, id, n]) =>
@@ -85,7 +89,8 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
   const say = () => { const n = notes.get(document.activeElement as HTMLElement); note.textContent = n ? (typeof n === 'string' ? n : n()) : ''; };
   let tab = 0;
   const reset = button('이 탭을 기본값으로', () => {
-    const p: Partial<Settings> = {}; for (const k of groups[tab].keys) (p as Record<string, unknown>)[k] = k === 'assists' ? { ...DEFAULT_SETTINGS.assists } : DEFAULT_SETTINGS[k];
+    const p: Partial<Settings> = {}; for (const k of groups[tab].keys) (p as Record<string, unknown>)[k] = DEFAULT_SETTINGS[k];
+    const g = groups[tab]; if (g.help) p.assists = { ...host.settings.assists, ...Object.fromEntries(g.help.map((k) => [k, DEFAULT_SETTINGS.assists[k]])) } as Assists;
     if (groups[tab].name === 'HUD') { c.profile.tower = 'short'; c.save(); }
     put(p); host.uiSound('toggle'); syncAll();
   }, 'btn--sub');
@@ -135,7 +140,7 @@ const P1_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', K
 const P2_USE: Record<string, string> = { ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftRight: '배터리', Slash: '배터리', Enter: '피트', Period: '타이어', KeyM: '카메라', Comma: '뒤 보기', Backspace: '복귀' };
 
 const HOWTO: Record<'solo' | 'duel' | 'pad', [string, string][]> = {
-  solo: [['출발', '신호등이 모두 꺼진 뒤에 가속을 누른다. 미리 밟고 있으면 헛바퀴로 손해를 본다.'], ['추월', '앞차 뒤에 붙어 바람을 피하고, 직선에서 배터리(Shift 또는 F)와 DRS를 함께 쓴다.'], ['피트', 'P로 요청하고 숫자 키로 타이어를 고른다. 피트 레인은 차가 알아서 달린다.']],
+  solo: [['출발', '신호등이 모두 꺼진 뒤에 가속을 누른다. 자동 가속이면 알아서 나가고, 맞춰 누르면 더 빠르다. 직접 밟을 때 미리 밟고 있으면 헛바퀴로 손해를 본다.'], ['추월', '앞차 뒤에 붙어 바람을 피하고, 직선에서 배터리(Shift 또는 F)와 DRS를 함께 쓴다.'], ['피트', 'P로 요청하고 숫자 키로 타이어를 고른다. 피트 레인은 차가 알아서 달린다.']],
   duel: [['자리', 'P1은 키보드 왼쪽, P2는 오른쪽을 쓴다. 기어와 DRS는 자동.'], ['패드', '게임패드를 하나 꽂으면 P2가 쓰고, 두 개를 꽂으면 순서대로 나눈다.'], ['멈춤', 'Esc를 누르면 두 사람 모두 멈춘다.']],
   pad: [['조향', '왼쪽 스틱. 살짝 기울인 만큼만 꺾인다.'], ['페달', '오른쪽 트리거가 가속, 왼쪽 트리거가 브레이크. 반만 당겨도 된다.'], ['연결', '게임패드의 아무 버튼이나 한 번 누르면 인식한다.']],
 };

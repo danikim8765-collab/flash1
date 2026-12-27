@@ -22,12 +22,14 @@ export interface Level {
   boost: number;
   /** scales everything that varies from corner to corner, lap to lap and day to day */
   vary: number;
+  /** share of the grip left unused by a car that has got far away from the best-placed player */
+  wait: number;
 }
 export const LEVELS: Record<Difficulty, Level> = {
-  0: { grip: 0.775, max: 0.875, spread: 1, power: 0.93, craft: 0.55, errors: 1.35, react: 0.16, boost: 0.25, vary: 1 },
-  1: { grip: 0.885, max: 0.96, spread: 1, power: 0.97, craft: 0.8, errors: 1.1, react: 0.07, boost: 0.55, vary: 1 },
-  2: { grip: 0.945, max: 0.967, spread: 0.7, power: 1, craft: 1, errors: 0.8, react: 0.02, boost: 0.85, vary: 0.6 },
-  3: { grip: 0.988, max: 0.995, spread: 0.3, power: 1, craft: 1.12, errors: 0.5, react: 0, boost: 1, vary: 0.3 },
+  0: { grip: 0.775, max: 0.875, spread: 1, power: 0.93, craft: 0.55, errors: 1.35, react: 0.16, boost: 0.25, vary: 1, wait: 0.48 },
+  1: { grip: 0.885, max: 0.96, spread: 1, power: 0.97, craft: 0.8, errors: 1.1, react: 0.07, boost: 0.55, vary: 1, wait: 0 },
+  2: { grip: 0.945, max: 0.967, spread: 0.7, power: 1, craft: 1, errors: 0.8, react: 0.02, boost: 0.85, vary: 0.6, wait: 0 },
+  3: { grip: 0.988, max: 0.995, spread: 0.3, power: 1, craft: 1.12, errors: 0.5, react: 0, boost: 1, vary: 0.3, wait: 0 },
 };
 
 /** A driver's traits turned into numbers the race-craft code can use, plus the form of the day. */
