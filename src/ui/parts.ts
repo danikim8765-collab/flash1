@@ -2,6 +2,7 @@
 import type { UIHost } from './contract';
 import { div, el, lamps, raw, setLamps, span, type Kid } from './dom';
 import { ICON } from './icons';
+import { nudge, pop } from './motion';
 import type { Focusable } from './nav';
 import { logoSvg } from '../data/logos';
 import { COMPOUNDS, teamById, type Compound, type TeamDef } from '../data/teams';
@@ -34,7 +35,7 @@ function rowShell(host: UIHost, o: RowBase, cls: string, role: string): { el: Fo
   return { el: e, v };
 }
 /** ◀ value ▶ with one lamp per value */
-export function choice<T>(host: UIHost, o: RowBase & { values: readonly T[]; get: () => T; set: (v: T) => void; show: (v: T) => Kid; aria?: (v: T) => string; marks?: boolean; wrap?: boolean; open?: () => void }): Row {
+export function choice<T>(host: UIHost, o: RowBase & { values: readonly T[]; get: () => T; /** way: -1 turned left, 1 turned right */ set: (v: T, way: -1 | 1) => void; show: (v: T) => Kid; aria?: (v: T) => string; marks?: boolean; wrap?: boolean; open?: () => void }): Row {
   const { el: e, v } = rowShell(host, o, 'opt--choice', 'spinbutton');
   const L = raw(ICON.left, 'opt__a opt__a--l'), R = raw(ICON.right, 'opt__a opt__a--r'), t = span('opt__t');
   const marks = o.marks !== false && o.values.length <= 6 ? lamps(o.values.length, 'opt__m') : null;
@@ -49,15 +50,15 @@ export function choice<T>(host: UIHost, o: RowBase & { values: readonly T[]; get
   const go = (d: number) => {
     const i = idx(), n = o.values.length; let j = i + d;
     if (o.wrap) j = (j + n) % n; else if (j < 0 || j >= n) return;
-    o.set(o.values[j]); host.uiSound('toggle'); sync();
-    t.classList.remove('nudge-l', 'nudge-r'); void t.offsetWidth; t.classList.add(d < 0 ? 'nudge-l' : 'nudge-r');
+    o.set(o.values[j], d < 0 ? -1 : 1); host.uiSound('toggle'); sync();
+    nudge(t, d * 1.5); const a = d < 0 ? L : R; pop(a, 1.7, 260);
   };
   e.adjust = (d) => { go(d); return true; };
   e.addEventListener('click', (ev) => {
     const tgt = (ev.target as Element).closest?.('.opt__a');
     if (tgt === L) go(-1); else if (tgt === R) go(1);
     else if (o.open) { host.uiSound('select'); o.open(); }
-    else { const i = idx(); if (i === o.values.length - 1 && !o.wrap) { o.set(o.values[0]); host.uiSound('toggle'); sync(); } else go(1); }
+    else { const i = idx(); if (i === o.values.length - 1 && !o.wrap) { o.set(o.values[0], 1); host.uiSound('toggle'); sync(); } else go(1); }
   });
   sync();
   return { el: e, sync };
@@ -66,7 +67,7 @@ export function toggle(host: UIHost, o: RowBase & { get: () => boolean; set: (v:
   const { el: e, v } = rowShell(host, o, 'opt--toggle', 'switch');
   const t = span('opt__t'), lamp = lamps(1, 'opt__lamp'); v.append(t, lamp);
   const sync = () => { const b = o.get(); t.textContent = b ? o.on ?? '켬' : o.off ?? '끔'; setLamps(lamp, b ? 1 : 0); e.setAttribute('aria-checked', String(b)); };
-  const flip = (b: boolean) => { if (b !== o.get()) { o.set(b); host.uiSound('toggle'); sync(); } };
+  const flip = (b: boolean) => { if (b !== o.get()) { o.set(b); host.uiSound('toggle'); sync(); pop(lamp, b ? 1.9 : 0.5, 340); nudge(t, b ? 0.7 : -0.7); } };
   e.adjust = (d) => { flip(d > 0); return true; };
   e.addEventListener('click', () => flip(!o.get()));
   sync(); return { el: e, sync };

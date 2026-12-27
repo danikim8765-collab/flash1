@@ -12,9 +12,11 @@ import { Rewind } from '../sim/rewind';
 import { LessonRun } from '../sim/school';
 import { revsOf } from '../sim/vehicle';
 import type { UIHost } from './contract';
-import { Bar, Cls, Flag, Sty, Txt, div, el, lamps, raw, replay, setLamps, span } from './dom';
+import { Burst } from './burst';
+import { Bar, Cls, Flag, Sty, Txt, div, el, lamps, raw, reducedMotion, replay, setLamps, span } from './dom';
 import { ICON, skyIcon, type IconName } from './icons';
 import { MiniMap } from './minimap';
+import { SNAP, pop, slide } from './motion';
 import { cap, teamLogo, teamVar } from './parts';
 import { GearLight, revLamps } from './gearlight';
 import { LessonCenter, LessonPanel, PracticePanel, lessonFigure } from './lessons';
@@ -50,23 +52,46 @@ class Notices {
   }
 }
 
+/** the speed ribbon ends here, km/h */
+const VMAX = 350;
 /** Speed, gear, revs, pedals, battery, wing. Runs every frame. */
 class Cluster {
   readonly el: HTMLElement;
   private rev = lamps(5, 'clu__rev'); private revN = -1; private cut: Flag;
   private gear = new Txt(span('clu__gear')); private spd = new Txt(span('clu__spd')); private unit = new Txt(span('clu__unit'));
   private thr: Bar; private brk: Bar; private bat: Bar; private low: Flag; private boost: Flag; private drs: Cls; private drsT: Txt; private tow: Flag;
+  /** the ribbon: how fast, and behind it in red what the brakes just took away */
+  private vel: Bar; private was: Bar; private lost = 0; private lastGear = -1; private hundred = 0; private top: Flag; private gearBox: HTMLElement; private beat = el('i', 'clu__beat'); private batBox: HTMLElement; private wake = 0;
   private tr = el('canvas', 'clu__trace'); private g = this.tr.getContext('2d')!; private tw = 0; private th = 0;
   constructor(private c: CarState, private host: UIHost, private trace: boolean, key: boolean, private auto: () => boolean) {
     const thr = el('b', 'p-thr'), brk = el('b', 'p-brk'), bat = el('b'), drs = div('clu__drs'), batBox = div('clu__bat', raw(ICON.bolt, 'clu__bolt'), key ? keyOr(['Shift'], 'A') : null, span('clu__batb', bat));
     this.thr = new Bar(thr, 'Y', 40); this.brk = new Bar(brk, 'Y', 40); this.bat = new Bar(bat, 'X', 100);
     this.drsT = new Txt(drs); this.drsT.set('DRS');
     const tow = span('clu__tow', '슬립스트림');
-    this.el = div('clu', this.rev, div('clu__main', this.gear.el, div('clu__sp', this.spd.el, div('clu__un', this.unit.el, tow)), trace ? this.tr : null, div('clu__ped', span('clu__pb', brk), span('clu__pb', thr))), div('clu__foot', batBox, drs));
+    const v = el('b', 'clu__v'), w = el('b', 'clu__w'); this.vel = new Bar(v, 'X', 175); this.was = new Bar(w, 'X', 175); this.top = new Flag(this.spd.el, 'top'); this.batBox = batBox;
+    this.gearBox = div('clu__gb', this.beat, this.gear.el);
+    this.el = div('clu', this.rev, div('clu__vel', w, v, el('i'), el('i'), el('i')), div('clu__main', this.gearBox, div('clu__sp', this.spd.el, div('clu__un', this.unit.el, tow)), trace ? this.tr : null, div('clu__ped', span('clu__pb', brk), span('clu__pb', thr))), div('clu__foot', batBox, drs));
     this.cut = new Flag(this.rev, 'cut'); this.low = new Flag(batBox, 'low'); this.boost = new Flag(batBox, 'on'); this.drs = new Cls(drs); this.tow = new Flag(this.unit.el.parentElement!, 'tow');
   }
-  update() {
-    const c = this.c, hand = !this.auto(), x = hand ? revsOf(c) : c.rpm / CAR.redline, n = revLamps(x);
+  /** the needles run once up to the stop and back when the display comes on */
+  start() { if (!reducedMotion()) this.wake = 1; }
+  update(dt: number) {
+    const c = this.c, hand = !this.auto(), x = hand ? revsOf(c) : c.rpm / CAR.redline, v = Math.abs(c.u) * 3.6 / VMAX;
+    let n = revLamps(x), show = v;
+    if (this.wake > 0) { this.wake -= dt / 0.9; const k = Math.sin(Math.PI * clamp01(1 - this.wake)) ** 0.7; n = Math.max(n, Math.round(k * 5)); show = Math.max(v, k); }
+    this.lost = v > this.lost ? v : Math.max(v, this.lost - (this.lost - v) * Math.min(1, 1.7 * dt) - 0.02 * dt);
+    this.vel.set(show); this.was.set(this.wake > 0 ? show : this.lost); this.top.set(v > 300 / VMAX);
+    // every hundred on the way up is a step you can see
+    const h = Math.floor(v * VMAX / 100); if (h > this.hundred && this.wake <= 0) pop(this.spd.el, 1.3, 380); if (h > this.hundred || v * VMAX < this.hundred * 100 - 12) this.hundred = h;
+    if (c.gear !== this.lastGear) {
+      if (this.lastGear >= 0 && this.wake <= 0 && !reducedMotion()) {
+        const up = c.gear > this.lastGear;
+        this.gear.el.animate([{ translate: `0 ${up ? 60 : -60}%`, opacity: 0 }, { opacity: 1, offset: 0.25 }, { translate: '0 0', opacity: 1 }], { duration: 230, easing: SNAP });
+        this.beat.animate([{ opacity: up ? 0.95 : 0.4, scale: '1 1' }, { opacity: 0, scale: up ? '1 .2' : '1 1' }], { duration: up ? 240 : 150, easing: 'ease-out' });
+      }
+      this.lastGear = c.gear;
+    }
+    if (c.boosting && !this.boost.on) pop(this.batBox, 1.08, 300); if (c.drsOpen && this.drs.now !== 'open') pop(this.drs.el, 1.3, 340);
     if (n !== this.revN) { this.revN = n; setLamps(this.rev, n); }
     this.cut.set(x > (hand ? 0.985 : 0.953) && c.throttle > 0.5);
     this.gear.set(c.gear === 0 ? 'N' : String(c.gear)); this.spd.set(String(kmh(Math.abs(c.u), this.host.settings.units)));
@@ -96,11 +121,11 @@ class Timing {
   readonly el: HTMLElement;
   private cur = new Txt(span('tim__cur')); private dl = new Txt(span('tim__dl')); private dc: Cls; private cc: Cls; private bad: Flag;
   private sec: { t: Txt; c: Cls; run: Flag }[] = []; private last = new Txt(span('tim__v'));
-  pos = new Txt(span('pos__n')); lap = new Txt(span('pos__l')); readonly posEl: HTMLElement; wide: Flag;
+  private pos = new Txt(span('pos__n')); lap = new Txt(span('pos__l')); readonly posEl: HTMLElement; private wide: Flag; private flash = el('i', 'pos__f'); private p = 0;
   private hold = 0; private colors: string[] = ['', '', '']; private freeze = 0;
   constructor(private s: SessionLike, private c: CarState, tt: boolean) {
     this.dc = new Cls(this.dl.el);
-    this.posEl = div('pos', this.pos.el, this.lap.el); this.wide = new Flag(this.posEl, 'd2');
+    this.posEl = div('pos', this.flash, this.pos.el, this.lap.el); this.wide = new Flag(this.posEl, 'd2');
     const secs = div('tim__secs', ...[0, 1, 2].map((i) => { const t = new Txt(span('tim__st')), e = div('tim__s', span('tim__sl', `S${i + 1}`), t.el); this.sec.push({ t, c: new Cls(e), run: new Flag(e, 'run') }); return e; }));
     const top = div('tim__top', this.cur.el, this.dl.el);
     this.cc = new Cls(top);
@@ -108,7 +133,14 @@ class Timing {
     this.bad = new Flag(this.el, 'bad');
   }
   adopt(o: Timing) { this.hold = o.hold; this.freeze = o.freeze; this.colors = [...o.colors]; this.cc.set(o.cc.now); }
-  lapDone(time: number, col: string, now: number) { this.hold = now + 5; this.freeze = time; this.cc.set(col); }
+  lapDone(time: number, col: string, now: number) { this.hold = now + 5; this.freeze = time; this.cc.set(col); pop(this.cur.el, 1.3, 420); }
+  /** the number turns over like a board: from below when places are won, from above when they are lost */
+  place(p: number, loud: boolean) {
+    if (p === this.p) return; const up = p < this.p; this.p = p; this.pos.set(String(p)); this.wide.set(p > 9);
+    if (!loud || reducedMotion()) return;
+    this.flash.dataset.k = up ? 'up' : 'dn'; this.flash.animate([{ opacity: 1 }, { opacity: 1, offset: 0.35 }, { opacity: 0 }], { duration: 720, easing: 'ease-in' });
+    this.pos.el.animate([{ translate: `0 ${up ? 115 : -115}%` }, { translate: '0 0' }], { duration: 420, easing: SNAP }); pop(this.posEl, up ? 1.18 : 1.08, 420);
+  }
   sector(i: number, col: string) { this.colors[i] = col; replay(this.sec[i].c.el as HTMLElement, 'pop'); }
   update(now: number) {
     const l = this.s.laps[this.c.id], held = now < this.hold;
@@ -240,7 +272,7 @@ const who = (c: CarState, sub: string, pos?: number, tag = '') => teamVar(div('l
 export class HudView {
   readonly el: HTMLElement;
   private car: CarState; private tower: Tower | null = null; private map: MiniMap; private clu: Cluster; private tim: Timing; private sky: Sky; private tyr: Tyres; private rad: Radio; private l3 = new LowerThird(); private l3off = new Flag(this.l3.el, 'off'); private ntc = new Notices();
-  private lights: HTMLElement; private lightL: HTMLElement; private launch = div('launch'); private big = div('fin'); private tv = false; private wrong: Flag; private hint: Flag; private ttp: TimeTrialPanel | PracticePanel | LessonPanel | null = null; private les: LessonCenter | null = null; private run: LessonRun | null = null; private rew: Rewind | null = null; private back: { on: Flag; t: Txt } | null = null; private light: GearLight; private handOn: Flag; private bigD: { t: Txt; c: Cls } | null = null; private flag: HTMLElement; private flagT: Txt; private flagOn: Flag; private stop: HTMLElement; private stopT: Txt; private stopOn: Flag; private stopS: Txt; private stopL: HTMLElement; private call = div('call');
+  private lights: HTMLElement; private lightL: HTMLElement; private launch = div('launch'); private big = div('fin'); private brst = new Burst(); private pb = 0; private posT = 0; private shownPos = 0; private tv = false; private wrong: Flag; private hint: Flag; private ttp: TimeTrialPanel | PracticePanel | LessonPanel | null = null; private les: LessonCenter | null = null; private run: LessonRun | null = null; private rew: Rewind | null = null; private back: { on: Flag; t: Txt } | null = null; private light: GearLight; private handOn: Flag; private bigD: { t: Txt; c: Cls } | null = null; private flag: HTMLElement; private flagT: Txt; private flagOn: Flag; private stop: HTMLElement; private stopT: Txt; private stopOn: Flag; private stopS: Txt; private stopL: HTMLElement;
   private now = 0; private clock = 0; private tick = 0; private off: (() => void)[] = []; private mode: Cls; private said = 0; private sayT = 0; private lastCall = -9; private passed: CarState | null = null; private battleT = 0; private battleAt = new Map<number, number>(); private wrongT = 0; private stuckT = 0; private st: Standing; private drsHinted = false; private coach: Coach | null = null; private padOn: Flag;
   constructor(private host: UIHost, private s: HudSession, readonly slot: number, private split: Split, profile: Profile, help = false, private pad = false) {
     const car = (this.car = s.cars.find((c) => c.player === slot) ?? s.cars[0]), tt = !isRace(s.config.mode), small = split !== null;
@@ -262,14 +294,20 @@ export class HudView {
     if (this.rew) { const t = new Txt(span('sch__t')), b = div('sch__b', t.el); this.back = { on: new Flag(b, 'on'), t }; }
     this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (run ? ' hud--school' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
       div('hud__l', this.tower?.el ?? this.ttp!.el, this.flag, this.map.el), div('hud__rt', this.tim.el, this.sky.el, this.rad.el), div('hud__rb', this.tyr.el, this.clu.el),
-      div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.call, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.strip ?? null, this.stop, this.l3.el), this.light.el, this.big), car.team.id);
+      div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.brst.el, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.strip ?? null, this.stop, this.l3.el), this.light.el, this.big, this.brst.rim), car.team.id);
     this.mode = new Cls(this.el); this.handOn = new Flag(this.el, 'hand'); this.padOn = new Flag(this.el, 'pad'); this.device();
     if (!duel) { const f = () => { this.pad = false; this.padOn.set(false); }; window.addEventListener('keydown', f); this.off.push(() => window.removeEventListener('keydown', f)); }
-    this.listen(); this.said = this.st.pos; this.clock = s.time;
+    this.pb = s.laps[car.id].best; this.listen(); this.said = this.shownPos = this.st.pos; this.tim.place(this.st.pos, false); this.clock = s.time;
     // filled in before the first frame, the turns below take over from there
     this.prime();
     if (s.phase === 'lights' || s.phase === 'grid') this.lights.classList.add('on');
     for (let i = 1; i <= s.lightsLit; i++) this.lightL.children[i - 1].classList.add('on');
+  }
+  /** the graphics come on one after another, from the sides they live on */
+  arrive() {
+    const left = this.tower?.el ?? this.ttp?.el;
+    slide(left, -14, 0, 40); this.tower?.arrive(110); slide(this.map.el, -14, 0, 260);
+    [this.tim.el, this.sky.el, this.tyr.el, this.clu.el].forEach((e, i) => slide(e, 17, 0, 90 + i * 75)); this.clu.start();
   }
   /** which prompts to show: in a duel whoever has a pad is on it, alone it is the last thing touched */
   private device() { const duel = this.s.config.mode === 'duel', g = padOf(duel, this.slot); if (duel) this.pad = !!g; else if (g && padBusy(g)) this.pad = true; else if (!g) this.pad = false; this.padOn.set(this.pad); }
@@ -277,7 +315,7 @@ export class HudView {
   /** take over from a view that was laid out for another screen split */
   adopt(o: HudView): this {
     this.now = o.now; this.clock = o.clock; this.said = o.said; this.lastCall = o.lastCall; this.battleAt = o.battleAt; this.drsHinted = o.drsHinted;
-    this.tim.adopt(o.tim); this.map.yellow = o.map.yellow; this.flagT.set(o.flag.textContent ?? ''); this.flagOn.set(o.flagOn.on);
+    this.tim.adopt(o.tim); this.shownPos = o.shownPos; this.tim.place(o.shownPos, false); this.pb = o.pb; this.map.yellow = o.map.yellow; this.flagT.set(o.flag.textContent ?? ''); this.flagOn.set(o.flagOn.on);
     if (this.tower && o.tower) this.tower.fastest = o.tower.fastest;
     this.prime(); return this;
   }
@@ -293,9 +331,12 @@ export class HudView {
       const b = div('launch__b ' + k, e.quality === 'early' ? null : span('launch__n', e.reaction.toFixed(3)), span('launch__t', t)); this.launch.replaceChildren(b); setTimeout(() => { b.classList.add('bye'); setTimeout(() => b.remove(), 240); }, 2300);
     });
     on('sector', (e) => { if (e.car === me) this.tim.sector(e.sector, e.color); });
-    on('lap', (e) => { if (e.car !== me) return; this.tim.lapDone(e.time, !e.valid ? 'void' : e.fastest && s.time > 100 ? 'purple' : e.best ? 'green' : 'yellow', this.now); if (this.ttp && 'lap' in this.ttp) this.ttp.lap(e.lap, e.time, e.valid, e.best); });
+    on('lap', (e) => { if (e.car !== me) return;
+      if (e.valid && e.best && !isRace(s.config.mode) && !this.run) { const was = this.pb; this.brst.record('pb', e.time, was > 0 ? '이번 주행 최고' : '첫 기록', was > 0 ? `${signed(e.time - was, 3)}초` : ''); this.host.punch?.(this.slot, 'record'); }
+      if (e.valid && (e.time < this.pb || !this.pb)) this.pb = e.time;
+      this.tim.lapDone(e.time, !e.valid ? 'void' : e.fastest && s.time > 100 ? 'purple' : e.best ? 'green' : 'yellow', this.now); if (this.ttp && 'lap' in this.ttp) this.ttp.lap(e.lap, e.time, e.valid, e.best); });
     on('lesson', (e) => { this.les?.event(e); if (e.phase === 'roll') this.ntc.clear(); });
-    on('fastestLap', (e) => { if (this.tower) this.tower.fastest = e.car; const c = cars[e.car]; N({ id: 'fast', k: 'purple', t: e.car === me ? `내가 가장 빠른 랩을 기록` : `${c.driver.code} 가장 빠른 랩`, sub: formatTime(e.time), pr: e.car === me ? 3 : 1, ms: 3.4 }); });
+    on('fastestLap', (e) => { if (this.tower) this.tower.fastest = e.car; const c = cars[e.car]; if (e.car === me) { if (!this.tv) { this.brst.record('rec', e.time, '가장 빠른 랩', this.pb > 0 && this.pb > e.time ? `내 기록보다 ${(this.pb - e.time).toFixed(3)}초 빠르다` : '지금 이 서킷에서 가장 빠르다'); this.host.punch?.(this.slot, 'record'); } } else N({ id: 'fast', k: 'purple', t: `${c.driver.code} 가장 빠른 랩`, sub: formatTime(e.time), pr: 1, ms: 3 }); });
     on('penalty', (e) => { if (e.car === me) N({ id: 'pen', k: 'warn', icon: 'flag', t: `${e.seconds}초 페널티`, sub: e.reason, pr: 5, ms: 4 }); });
     on('trackLimits', (e) => { if (e.car === me) N({ id: 'lim', k: 'info', t: '트랙 이탈', sub: !isRace(s.config.mode) ? '이 랩은 기록되지 않는다' : e.count >= 3 ? '한 번 더 나가면 5초 페널티' : '이 랩은 기록에서 빠진다', lamps: !isRace(s.config.mode) ? undefined : [Math.min(4, e.count), 4], pr: 3, ms: 2.8 }); });
     on('overtake', (e) => {
@@ -328,12 +369,13 @@ export class HudView {
   }
   /** my race is over and the director has the picture: tower and result only */
   toTv(result?: string): this {
-    if (!this.tv) { this.tv = true; this.el.classList.add('hud--tv'); this.flagOn.set(false); this.ntc.clear(); if (this.tower) { this.tower.all = true; this.tower.update(this.now); } }
+    if (!this.tv) { this.tv = true; this.el.classList.add('hud--tv'); this.flagOn.set(false); this.ntc.clear(); this.brst.clear(); if (this.tower) { this.tower.all = true; this.tower.update(this.now); } }
     if (result) this.banner(result);
     return this;
   }
   resize() { this.map.resize(); this.clu.resize(); }
-  dispose() { this.off.forEach((f) => f()); this.el.remove(); }
+  /** deaf from now on; whoever owns the screen takes the element away */
+  dispose() { this.off.forEach((f) => f()); this.off = []; this.brst.clear(); }
 
   update(dt: number) {
     // messages age with the race, even when it ran on while nothing was drawn
@@ -341,7 +383,7 @@ export class HudView {
     const now = (this.now += ran > dt ? ran : dt), k = this.tick++, c = this.car, h = this.host.settings.hud;
     this.mode.set(h === 'full' ? '' : 'hud-' + h);
     if (h === 'off') { if (k % 6 === 0) this.ntc.update(now); return; }
-    this.clu.update(); this.light.update(dt); this.handOn.set(this.light.shown); this.les?.update(dt); if (k % 2 === 0) this.coach?.update();
+    this.clu.update(dt); this.light.update(dt); this.handOn.set(this.light.shown); this.les?.update(dt); if (k % 2 === 0) this.coach?.update();
     if (this.back) { const w = this.rew!.wait; this.back.on.set(w > 0); if (w > 0) this.back.t.set(w > 0.45 ? '되감는 중' : '지금부터 내 차례'); }
     // everything else takes turns, so no frame carries more than one heavy part
     const f = k % 6;
@@ -360,7 +402,8 @@ export class HudView {
     if (c.finished || c.retired) this.toTv();
     if (this.tick % 30 < 6) this.device();
     this.ntc.update(now); this.l3.update(now); this.l3off.set(c.pit.phase !== 'none' && c.pit.phase !== 'requested');
-    this.tim.pos.set(String(st.pos)); this.tim.wide.set(st.pos > 9); this.tim.lap.set(`${Math.min(s.config.laps, Math.max(1, c.lap + 1))}/${s.config.laps}랩`);
+    // the board turns once a change of places has held for a moment, so two cars side by side do not make it flutter
+    if (st.pos === this.shownPos) this.posT = 0; else if (s.phase !== 'race' || (this.posT += dt) > 0.22) { this.shownPos = st.pos; this.posT = 0; this.tim.place(st.pos, s.phase === 'race'); } this.tim.lap.set(`${Math.min(s.config.laps, Math.max(1, c.lap + 1))}/${s.config.laps}랩`);
     if (this.bigD && this.run) { const [t, q] = lessonFigure(this.run); this.bigD.t.set(t); this.bigD.c.set(q); }
     else if (this.bigD) { const d = s.laps[c.id].delta; this.bigD.t.set(isFinite(d) ? signed(d) : ''); this.bigD.c.set(!isFinite(d) ? 'none' : d < 0 ? 'fast' : 'slow'); }
     if (c.pit.phase === 'box') this.ntc.drop('pit', now);
@@ -375,13 +418,14 @@ export class HudView {
     this.hint.set(works && (this.stuckT > 1.6 || this.wrongT > 2.5));
     if (!racing || !isRace(s.config.mode)) return;
     // position call-out, once the change has settled
-    if (st.pos !== this.said && !inPit) { this.sayT += dt; if (this.sayT > 0.6 && now - this.lastCall > 1.6 && s.time > 3) { const up = st.pos < this.said, o = this.passed; this.callout(st.pos, up, o); this.said = st.pos; this.lastCall = now; this.sayT = 0; this.passed = null; } } else this.sayT = 0;
+    if (st.pos !== this.said && !inPit) { this.sayT += dt; if (this.sayT > 0.35 && now - this.lastCall > 1.4 && s.time > 3) { const up = st.pos < this.said, o = this.passed; this.callout(st.pos, up, o); this.said = st.pos; this.lastCall = now; this.sayT = 0; this.passed = null; } } else this.sayT = 0;
     if (!this.drsHinted && c.drsAllowed && !c.drsOpen && !this.split) { this.drsHinted = true; this.ntc.push({ id: 'drs', k: 'green', t: 'DRS 사용 가능', sub: this.host.settings.assists.autoDrs ? '뒷날개가 자동으로 열린다' : `${this.pad ? 'RB를' : 'Space를'} 누르면 뒷날개가 열린다`, ms: 2.6 }, now); }
     this.battle(now, dt);
   }
   private callout(pos: number, up: boolean, o: CarState | null) {
-    const b = div('call__b ' + (up ? 'up' : 'dn'), span('call__p', String(pos)), div('call__x', span('call__t', up ? '▲' : '▼'), span('call__s', o ? (up ? `${o.driver.code} 추월` : `${o.driver.code}에게 내줌`) : up ? '한 자리 위로' : '한 자리 아래로')));
-    this.call.replaceChildren(b); setTimeout(() => { b.classList.add('bye'); setTimeout(() => b.remove(), 240); }, 2000);
+    const n = Math.abs(pos - this.said);
+    this.brst.place(pos, up, o ? (up ? `${o.driver.code} 추월` : `${o.driver.code}에게 내줌`) : up ? '순위 상승' : '순위 하락', n > 1 ? `${n}자리 ${up ? '위로' : '아래로'}` : pos === 1 && up ? '선두' : '');
+    this.host.punch?.(this.slot, up ? 'gain' : 'loss');
   }
   private battle(now: number, dt: number) {
     const s = this.s, st = this.st; if (s.time < 20 || this.split) return;

@@ -69,6 +69,7 @@ uniform vec2 uUv, uTexel, uCentre, uAirTexel;
 uniform sampler2D tAo; uniform highp sampler2D tDepth; uniform vec2 uAoTexel; uniform vec4 uProj; uniform float uAo;
 #endif
 uniform vec4 uSun;
+uniform vec4 uWhip; // a fast pan: xy = how far the picture is dragged this frame in screen widths, z = 1 keeps the subject sharp, w = where across the screen it stands
 uniform float uOwn; // onboard cameras: everything closer than this (in 16 m units) is the player's own car, 0 = off
 uniform float uExposure, uBloom, uSat, uContrast, uBlur, uWetLens, uTime, uAspect, uVignette, uSharp, uAir, uGrain;
 uniform vec3 uShadowTint, uLightTint, uBloomTint;
@@ -134,13 +135,18 @@ void main() {
 	float keep = smoothstep( 0.16, 0.62, length( ( uv - vec2( 0.5, 0.36 ) ) * vec2( uAspect * 0.62, 1.0 ) ) );
 	float amt = uBlur * smoothstep( 0.18, 1.0, r ) * keep;
 	if ( uOwn > 0.0 && amt > 0.0012 ) amt *= notOwn( src4( uv ).a );
+	vec2 pan = uWhip.xy;
+	bool whip = dot( pan, pan ) > 4e-6;
+	if ( whip ) pan *= mix( 1.0, smoothstep( 0.06, 0.62, length( ( uv - vec2( uWhip.w, 0.42 ) ) * vec2( uAspect * 0.72, 1.0 ) ) ), uWhip.z );
 	vec3 col;
-	if ( amt > 0.0012 ) {
+	if ( amt > 0.0012 || whip ) {
 		// the sample offset changes every frame, so its pattern averages out instead of sitting on the picture
 		float j = fract( 52.9829189 * fract( dot( gl_FragCoord.xy + 5.588238 * mod( floor( uTime * 60.0 ), 64.0 ), vec2( 0.06711056, 0.00583715 ) ) ) );
 		vec4 sum = vec4( 0.0 );
-		for ( int i = 0; i < 7; i ++ ) {
-			vec4 q = src4( uv - rad * amt * ( ( float( i ) + j ) / 7.0 ) );
+		int taps = whip ? 11 : 7;
+		for ( int i = 0; i < taps; i ++ ) {
+			float f = ( float( i ) + j ) / float( taps );
+			vec4 q = src4( uv - rad * amt * f - pan * ( f - 0.5 ) );
 			sum += vec4( min( q.rgb, vec3( 8.0 ) ), 1.0 ) * ( uOwn > 0.0 ? notOwn( q.a ) + 1e-3 : 1.0 );   // the own car is not dragged into the road either
 		}
 		col = sum.rgb / sum.a;
@@ -222,7 +228,7 @@ export class Post {
       name: 'flash-composite', vertexShader: COMP_VERT, fragmentShader: COMP_FRAG, depthTest: false, depthWrite: false, defines: this.defines(),
       uniforms: {
         tHdr: { value: null }, tBloom: { value: null }, uUv: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() }, uCentre: { value: new THREE.Vector2(0.5, 0.5) },
-        uSun: { value: new THREE.Vector4() }, uSunTint: { value: new THREE.Color() }, uExposure: { value: 1 }, uBloom: { value: 0.05 }, uSat: { value: 1 }, uContrast: { value: 1 }, uBlur: { value: 0 }, uOwn: { value: 0 }, uWetLens: { value: 0 },
+        uSun: { value: new THREE.Vector4() }, uSunTint: { value: new THREE.Color() }, uExposure: { value: 1 }, uBloom: { value: 0.05 }, uSat: { value: 1 }, uContrast: { value: 1 }, uBlur: { value: 0 }, uWhip: { value: new THREE.Vector4() }, uOwn: { value: 0 }, uWetLens: { value: 0 },
         uTime: { value: 0 }, uAspect: { value: 1.78 }, uVignette: { value: 0.2 }, uSharp: { value: 0.25 }, uAir: { value: 0 }, uGrain: { value: 0 }, tAir: { value: null }, uAirTexel: { value: new THREE.Vector2() }, tAo: { value: null }, tDepth: { value: null }, uAoTexel: { value: new THREE.Vector2() }, uProj: { value: new THREE.Vector4() }, uAo: { value: 0 }, uBloomTint: { value: new THREE.Vector3(1, 1, 1) }, uShadowTint: { value: new THREE.Vector3(1, 1, 1) }, uLightTint: { value: new THREE.Vector3(1, 1, 1) },
       },
     });

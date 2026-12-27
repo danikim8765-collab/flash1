@@ -113,9 +113,9 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
   };
   raf = requestAnimationFrame(loop);
   const e = page('set' + (inRace ? ' set--race' : ''), '설정', [H_MOVE, H_ADJ, H_BACK], div('set__tabs', ...tabs), body, note, perf);
-  show(0);
+  show(0); host.stage('settings');
   return {
-    id: 'settings', el: e, first: () => tabs[tab],
+    id: 'settings', el: e, pane: [55, 0], depth: 2, first: () => tabs[tab],
     back: () => { if (tabs.includes(document.activeElement as HTMLElement) || !body.contains(document.activeElement)) back(); else tabs[tab].focus(); },
     leave: () => cancelAnimationFrame(raf),
   };
@@ -167,7 +167,8 @@ export function controlsPage(c: Ctx, back: () => void, start: 'solo' | 'duel' | 
   const e = page('ctl', '조작법', [[['←', '→'], '✛', '보기 바꾸기'], H_BACK], div('ctl__tabs', ...tabs), view, how);
   // letters only light up here instead of moving the cursor
   const swallow = (k: KeyboardEvent) => /^(Key|Digit|Space|Shift|Backspace|Enter|Comma|Period|Slash)/.test(k.code);
-  return { id: 'controls', el: e, first: () => tabs.find((t) => t.dataset.m === mode), back, key: swallow, leave: () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); } };
+  host.stage('controls');
+  return { id: 'controls', el: e, pane: [104, 0, 0.82], depth: 2, first: () => tabs.find((t) => t.dataset.m === mode), back, key: swallow, leave: () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); } };
 }
 function padDrawing(): HTMLElement {
   // labels sit left and right of the drawing, one line each, joined by leader lines

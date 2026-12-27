@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { clamp, clamp01, damp, lerp, loopDelta, mod, noise2, smoothstep, wrapAngle } from '../core/math';
+import { TAU, clamp, clamp01, damp, lerp, loopDelta, mod, noise2, smoothstep, wrapAngle } from '../core/math';
+import { Spring, ease } from '../core/spring';
 import type { CameraMode, CarState, Settings } from '../core/types';
+import { ShotRig, blankShot, placeShot, readShot, shiftView, type Shot } from '../render/shot';
 import { blankSample, type Track } from '../track/track';
 
 export interface AnchorSource { anchor(id: number, which: 'eye' | 'tcam' | 'nose', p: THREE.Vector3, q: THREE.Quaternion): void }
@@ -15,16 +17,21 @@ export class CameraRig {
   private lx = 0; private lz = 0; private lyaw = 0;
   private yaw = 0; private yawV = 0; private dist = 6; private height = 2; private side = 0; private roll = 0; private fov = 65; private yoff = 0;
   private shake = 0; private t = 0; private init = false; private look = 0;
+  /** short blows on springs of their own, on top of everything else: lens (degrees), sideways and up (metres) */
+  private zoom = new Spring(0, 9, 0.62); private sway = new Spring(0, 15, 0.42); private bob = new Spring(0, 15, 0.42); private boosted = false; private gear = 0; private open = false;
   constructor(private track: Track, private settings: () => Settings) {}
 
-  kick(force: number) { this.shake = Math.min(1.6, this.shake + force); }
+  /** side: which way the blow goes, + = to the car's left */
+  kick(force: number, side = 0) { this.shake = Math.min(1.6, this.shake + force); this.sway.v += side * Math.min(1, force) * 5; this.bob.v += Math.min(1, force) * 1.6; }
+  /** degrees per second thrown at the lens; the spring brings it back within half a second. + opens it: the world rushes away */
+  punch(v: number) { this.zoom.v += v; }
   cycle(): CameraMode {
     const order: CameraMode[] = ['chase', 'far', 'tcam', 'cockpit', 'nose'];
     this.mode = order[(order.indexOf(this.mode) + 1) % order.length] ?? 'chase';
     this.init = false;
     return this.mode;
   }
-  reset() { this.init = false; this.shake = 0; }
+  reset() { this.init = false; this.shake = 0; this.zoom.set(0); this.sway.set(0); this.bob.set(0); }
 
   update(c: CarState, dt: number, src: AnchorSource, lookBack: boolean, narrow = false) {
     const s = this.settings(), cam = this.cam, sp = c.speed, k = s.cameraShake;
@@ -33,8 +40,13 @@ export class CameraRig {
     this.lx = c.x; this.lz = c.z; this.lyaw = c.yaw;
     this.t += dt;
     this.shake = Math.max(0, this.shake - dt * 3.2 * (0.4 + this.shake));
+    const feel = Math.min(1.3, k / 0.6), h2 = Math.min(dt, 0.05);
+    if (c.boosting && !this.boosted) this.punch(62); if (c.drsOpen && !this.open) this.punch(34); this.boosted = c.boosting; this.open = c.drsOpen;
+    // the pause in the pull while a gear goes in: a hair closer, then away again
+    if (c.gear > this.gear && this.gear > 0 && c.throttle > 0.5) { this.punch(-20); this.bob.v += 0.16; } this.gear = c.gear;
+    const zoom = this.zoom.step(0, h2) * feel, sway = this.sway.step(0, h2) * feel, bob = this.bob.step(0, h2) * feel;
     const kerb = (c.surf[0] === 1 || c.surf[1] === 1 || c.surf[2] === 1 || c.surf[3] === 1 ? 0.5 : 0) + (c.surf[2] >= 3 && c.surf[2] <= 4 ? 0.9 : 0);
-    const buzz = (smoothstep(45, 92, sp) * 0.22 + kerb * smoothstep(5, 40, sp) + this.shake * 1.4) * k;
+    const buzz = (smoothstep(45, 92, sp) * 0.22 + kerb * smoothstep(5, 40, sp) + this.shake * this.shake * 1.1 + this.shake * 0.7) * k;
     const n1 = noise2(this.t * 23, 1.7), n2 = noise2(this.t * 27, 9.1), n3 = noise2(this.t * 19, 4.4);
     const wide = (narrow ? 6 : 0) + (s.fov - 72);
     const onboard = this.mode === 'tcam' || this.mode === 'cockpit' || this.mode === 'nose';
@@ -50,7 +62,7 @@ export class CameraRig {
         cam.rotateY(this.look);
       }
       if (lookBack) cam.rotateY(Math.PI);
-      cam.position.y += n1 * 0.006 * buzz; cam.rotateX(n2 * 0.0045 * buzz); cam.rotateZ(n3 * 0.004 * buzz);
+      cam.position.y += n1 * 0.006 * buzz; cam.rotateX(n2 * 0.0045 * buzz - bob * 0.05); cam.rotateY(sway * 0.09); cam.rotateZ(n3 * 0.004 * buzz + sway * 0.05);
       const f = (this.mode === 'cockpit' ? 66 : this.mode === 'nose' ? 74 : 68) + wide + 9 * smoothstep(30, 92, sp);
       this.fov = this.init ? damp(this.fov, f, 4, dt) : f;
       cam.near = 0.05;
@@ -76,16 +88,16 @@ export class CameraRig {
       if (P.y < g) P.y = g;
       const la = 7.5;
       T.set(c.x + sy * la, this.yoff + 1.12 + rise * la * 0.85, c.z + cy * la);
-      P.x += n1 * 0.02 * buzz; P.y += n2 * 0.018 * buzz; T.y += n3 * 0.028 * buzz; T.x += n2 * 0.02 * buzz;
+      P.x += n1 * 0.02 * buzz + cy * sway; P.z -= sy * sway; P.y += n2 * 0.018 * buzz + bob * 0.6; T.y += n3 * 0.028 * buzz; T.x += n2 * 0.02 * buzz;
       cam.position.copy(P);
       UP.set(-cy * Math.sin(this.roll), Math.cos(this.roll), sy * Math.sin(this.roll));
       cam.up.copy(UP); cam.lookAt(T);
       const f = 60 + wide + 20 * smoothstep(18, 95, sp) + (c.boosting ? 3 : 0) + (c.drsOpen ? 1.5 : 0) - clamp01(-c.ax / 50) * 4;
-      this.fov = this.init ? damp(this.fov, f, 3.2, dt) : f;
+      this.fov = this.init ? damp(this.fov, f, f < this.fov ? 4.6 : 3.2, dt) : f;
       cam.near = 0.15;
     }
     this.init = true;
-    cam.fov = clamp(this.fov, 40, 108);
+    cam.fov = clamp(this.fov + zoom, 40, 112);
     cam.updateProjectionMatrix();
   }
 }
@@ -172,39 +184,92 @@ export class TvDirector {
   }
 }
 
-/** Pre-race fly-by: helicopter over the circuit, a low run down the grid, then settle behind the player. */
+/**
+ * Pre-race fly-by in a single take. It begins on the picture the garage ended with, rises over the grid, dives under the lights,
+ * turns round in front of the pole and runs back down the field until it hangs behind the player's car again.
+ */
 export class IntroCamera {
-  readonly cam = new THREE.PerspectiveCamera(45, 16 / 9, 0.3, 9000);
+  readonly cam = new THREE.PerspectiveCamera(45, 16 / 9, 0.15, 9000);
   t = 0;
-  readonly length = 13.5;
-  constructor(private track: Track, private focus: CarState) {}
+  readonly length = 8.4;
+  /** per key: time, s and d on the track, height, heading (0 = driving direction), pitch, lens, shift x, shift y */
+  private k: number[][] = [];
+  constructor(private track: Track, private focus: CarState, from: Shot | null) {
+    const L = track.length, f = focus, cam = this.cam, here = loopDelta(f.s, 0, L), side = f.d >= 0 ? 1 : -1, edge = track.def.halfWidth - 0.5;
+    const key = (t: number, s: number, d: number, h: number, yaw: number, pitch: number, fov: number, x = 0, y = 0) => this.k.push([t, s, d, h, yaw, pitch, fov, x, y]);
+    // where the last picture was taken from, in track terms
+    const pose = (t: number, sh: Shot, turn: number) => {
+      placeShot(cam, sh, f.x, f.y, f.z, f.yaw); const q = track.project(cam.position.x, cam.position.z, f.ti, smp); cam.getWorldDirection(T);
+      key(t, loopDelta(q.s, 0, L), q.d, cam.position.y - q.y, wrapAngle(Math.atan2(T.x, T.z) - Math.atan2(q.tx, q.tz)) + turn, Math.asin(clamp(T.y, -1, 1)), sh.fov, sh.x, sh.y);
+    };
+    pose(0, from ?? CHASE, 0);
+    key(1.5, here - 9, f.d * 0.4, 7.4, 0, -0.27, 52);
+    key(3.05, lerp(here, -8, 0.62), side * 0.6, 5.2, 0, -0.16, 56);
+    key(4.1, 12, side * 0.8, 2.7, 0.5 * side, -0.02, 58);
+    key(4.85, 22, side * 3.4, 1.8, Math.PI * 0.94 * side, -0.03, 46);
+    key(5.45, 13, side * edge, 1.4, (Math.PI + 0.10) * side, -0.02, 46);
+    key(6.7, lerp(here, -8, 0.4), side * edge, 1.25, (Math.PI + 0.10) * side, -0.02, 52);
+    key(7.6, here - 1.5, f.d + side * Math.min(3.2, edge + 1.2 - Math.abs(f.d)), 1.5, (Math.PI + 1.25) * side, -0.12, 56);
+    pose(this.length, CHASE, TAU * side);
+    cam.fov = 45;
+  }
   update(dt: number): boolean {
     this.t += dt;
-    const t = this.t, tr = this.track, cam = this.cam, L = tr.length;
-    cam.up.set(0, 1, 0);
-    if (t < 4.6) {
-      // sweep over a signature corner
-      const k = t / 4.6, c = tr.corners[Math.floor(tr.corners.length * 0.35)] ?? { apex: L * 0.4, dir: 1 };
-      const a = tr.at(c.apex - 260 + k * 190, 0, smp), side = (c as any).dir * 46;
-      P.set(a.x + a.lx * side, a.y + 44 - k * 15, a.z + a.lz * side);
-      const b = tr.at(c.apex - 60 + k * 190, 0, smp2);
-      T.set(b.x, b.y, b.z); cam.fov = 52;
-    } else if (t < 8.6) {
-      // crane along the start straight
-      const k = (t - 4.6) / 4, e = k * k * (3 - 2 * k);
-      const a = tr.at(60 - e * 30, -tr.pit.side * (tr.def.halfWidth + 1.2), smp);
-      P.set(a.x, a.y + 9.5 - e * 7.4, a.z);
-      const b = tr.at(-26 - e * 46, 0, smp2);
-      T.set(b.x, b.y + 0.7, b.z); cam.fov = 46 - e * 8;
-    } else {
-      // low glide past the grid to the player's car
-      const k = clamp01((t - 8.6) / (this.length - 8.6)), e = k * k * (3 - 2 * k), f = this.focus;
-      const sy = Math.sin(f.yaw), cy = Math.cos(f.yaw), a = 0.55 - e * 0.62 + Math.PI * (1 - e) * 0.92, r = lerp(7.2, 6.1, e);
-      const an = Math.atan2(sy, cy) + Math.PI + a;
-      P.set(f.x + Math.sin(an) * r, f.y + lerp(0.75, 2.15, e), f.z + Math.cos(an) * r);
-      T.set(f.x + sy * lerp(0.4, 7.5, e), f.y + lerp(0.5, 1.12, e), f.z + cy * lerp(0.4, 7.5, e)); cam.fov = lerp(38, 60, e);
-    }
-    cam.position.copy(P); cam.lookAt(T); cam.updateProjectionMatrix();
-    return t >= this.length;
+    const K = this.k, t = Math.min(this.t, this.length), cam = this.cam; let i = 0; while (i < K.length - 2 && t >= K[i + 1][0]) i++;
+    // one smooth curve through all keys: speed carries over at every one of them
+    const a = K[i], b = K[i + 1], h = b[0] - a[0], u = (t - a[0]) / h, u2 = u * u, u3 = u2 * u, p = K[i - 1], n = K[i + 2];
+    const v = (c: number) => { const m0 = p ? (b[c] - p[c]) / (b[0] - p[0]) : 0, m1 = n ? (n[c] - a[c]) / (n[0] - a[0]) : 0; return (2 * u3 - 3 * u2 + 1) * a[c] + (u3 - 2 * u2 + u) * h * m0 + (3 * u2 - 2 * u3) * b[c] + (u3 - u2) * h * m1; };
+    const tr = this.track, q = tr.at(mod(v(1), tr.length), v(2), smp), yaw = Math.atan2(q.tx, q.tz) + v(4), pitch = v(5), c = Math.cos(pitch);
+    P.set(q.x, q.y + Math.max(0.5, v(3)), q.z); T.set(P.x + Math.sin(yaw) * c, P.y + Math.sin(pitch), P.z + Math.cos(yaw) * c);
+    cam.position.copy(P); cam.up.set(0, 1, 0); cam.lookAt(T); cam.fov = v(6); shiftView(cam, v(7), v(8));
+    return this.t >= this.length;
   }
 }
+/** the chase camera of a standing car, as a shot */
+const CHASE: Shot = { ...blankShot(), az: Math.PI, el: Math.atan2(2.15 - 1.12, 13.6), r: Math.hypot(13.6, 2.15 - 1.12), fov: 60, ty: 1.12, tz: 7.5 };
+
+/** A camera that walks round one car while it drives: after the flag, behind the results, wherever the car is the subject. */
+export class OrbitView {
+  readonly cam = new THREE.PerspectiveCamera(45, 16 / 9, 0.15, 6000);
+  readonly rig = new ShotRig();
+  private yaw = 0; private t = 0; private y = 0; private side = 1; private tmp = blankShot();
+  constructor(private track: Track) {}
+  /** take over from another camera without moving the picture */
+  take(from: THREE.PerspectiveCamera, c: CarState) { this.yaw = c.yaw; this.y = c.y; this.rig.cut(readShot(from, c.x, c.y, c.z, c.yaw, this.tmp)); this.side = this.track.at(c.s, 0, smp) && c.d > 0 ? -1 : 1; }
+  /** az is given for the side with more room */
+  to(s: Partial<Shot>, w: number) { const g = { ...blankShot(), ...s }; g.az *= this.side; this.rig.to(g, w); }
+  update(c: CarState, dt: number) {
+    this.t += dt; this.yaw = wrapAngle(this.yaw + wrapAngle(c.yaw - this.yaw) * (1 - Math.exp(-7 * dt))); this.y = damp(this.y, c.y, 20, dt);
+    this.rig.step(dt, Math.sin(this.t * 0.21) * 0.34);
+    const cam = this.cam, t = this.track; placeShot(cam, this.rig.now, c.x, this.y, c.z, this.yaw);
+    // stay inside the walls and above the road; keep the car where it was on the screen
+    const q = t.project(cam.position.x, cam.position.z, c.ti, smp), lim = clamp(q.d, -t.wallR[q.i] + 0.9, t.wallL[q.i] - 0.9), low = q.y + 0.45;
+    if ((lim !== q.d && !t.inPitLane(q.s, q.d)) || cam.position.y < low) {
+      F.set(0, 0, -1).applyQuaternion(cam.quaternion).multiplyScalar(this.rig.now.r).add(cam.position);
+      cam.position.x += q.lx * (lim - q.d); cam.position.z += q.lz * (lim - q.d); cam.position.y = Math.max(cam.position.y, low); cam.lookAt(F);
+    }
+  }
+}
+const F = new THREE.Vector3();
+
+/** Glides from the last picture to the camera that has taken over, both seen from the moving car. */
+export class CamBlend {
+  private cam = new THREE.PerspectiveCamera(); private p = new THREE.Vector3(); private q = new THREE.Quaternion(); private fov = 60; private t = 1; private len = 0.3; private yq = new THREE.Quaternion(); private sx = 0; private sy = 0;
+  start(from: THREE.PerspectiveCamera, c: CarState, len: number) {
+    this.p.copy(from.position).sub(P.set(c.x, c.y, c.z)); this.yq.setFromAxisAngle(Y, -c.yaw); this.p.applyQuaternion(this.yq); this.q.copy(from.quaternion).premultiply(this.yq);
+    this.fov = from.fov; this.sx = from.view?.enabled ? from.view.offsetX : 0; this.sy = from.view?.enabled ? from.view.offsetY : 0; this.t = 0; this.len = len;
+  }
+  get on() { return this.t < this.len; }
+  stop() { this.t = this.len; }
+  apply(to: THREE.PerspectiveCamera, c: CarState, dt: number): THREE.PerspectiveCamera {
+    if (!this.on) return to;
+    this.t += dt; const k = ease(this.t / this.len), cam = this.cam; if (k >= 1) return to;
+    this.yq.setFromAxisAngle(Y, c.yaw); P.copy(this.p); T.copy(to.position).sub(F.set(c.x, c.y, c.z)).applyQuaternion(Q.copy(this.yq).invert());
+    // round the car, not through it
+    const a0 = Math.atan2(P.x, P.z), a1 = a0 + wrapAngle(Math.atan2(T.x, T.z) - a0) * k, r = lerp(Math.hypot(P.x, P.z), Math.hypot(T.x, T.z), k);
+    cam.position.set(Math.sin(a1) * r, lerp(P.y, T.y, k), Math.cos(a1) * r).applyQuaternion(this.yq).add(F);
+    cam.quaternion.copy(this.q).premultiply(this.yq).slerp(to.quaternion, k); cam.fov = lerp(this.fov, to.fov, k); cam.near = Math.min(0.15, to.near); cam.far = to.far; cam.up.copy(to.up);
+    shiftView(cam, -2 * this.sx * (1 - k), 2 * this.sy * (1 - k)); return cam;
+  }
+}
+const Y = new THREE.Vector3(0, 1, 0);

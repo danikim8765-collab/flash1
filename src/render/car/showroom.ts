@@ -7,6 +7,8 @@ import { CAR } from '../../sim/spec';
 import { blobTexture, bodyData, dashTexture, finishOf, livery, loadFonts, wheelData, wheelTextures } from './assets';
 import { bodyMaterial, streetUniforms, toGeometry, wheelMaterial, type CarUniforms } from './material';
 import { WHEEL_HW } from './wheel';
+import { CircuitLight, type CircuitShape } from './circuit3d';
+import { ShotRig, blankShot, placeShot, type Shot } from '../shot';
 
 const one = (v: number[]) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(v), 4); a.setUsage(THREE.DynamicDrawUsage); return a; };
 
@@ -70,15 +72,24 @@ function studioEnv(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
 
 export interface ShowroomScene {
   scene: THREE.Scene;
-  /** 16:9 framing with the car in the right 60 %; adapts itself to other aspect ratios in update() */
   camera: THREE.PerspectiveCamera;
   car: ShowroomCar;
   setTeam(teamId: string, seat: 0 | 1): void;
+  /** the camera swings round the car to a new place; `cut` = be there already */
+  setShot(s: Shot, cut?: boolean, w?: number): void;
+  /** what the camera shows right now */
+  readonly shot: Shot;
+  /** how fast the picture sweeps sideways, screen widths per second */
+  readonly sweep: number;
+  /** hang a circuit in the light, null takes it down */
+  setCircuit(c: CircuitShape | null): void;
+  /** a push through the lights: start pressed, team changed */
+  surge(k: number): void;
   update(dt: number): void;
-  /** 0 = car centred, 1 = room for the menu on the left (default) */
-  setOffset(k: number): void;
   dispose(): void;
 }
+/** the picture nobody asked for anything yet */
+export const HOME: Shot = { ...blankShot(), az: .82, el: .05, r: 11.95, fov: 26, ty: .8, x: .375 };
 
 export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: QualityTier = 'high'): ShowroomScene {
   void loadFonts();
@@ -90,16 +101,20 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
   const key = new THREE.DirectionalLight('#fff6ea', 1.5); key.position.set(-3.4, 7, 4.6); key.castShadow = tier !== 'low'; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0006; key.shadow.normalBias = .02; key.shadow.radius = 4; const k = key.shadow.camera; k.left = k.bottom = -3.4; k.right = k.top = 3.4; k.near = 2; k.far = 14;
   const rimL = new THREE.DirectionalLight('#cfe2ff', 2.2), rimR = new THREE.DirectionalLight('#ffe2c4', 1.5); rimL.position.set(-6, 3.2, -7); rimR.position.set(7, 2.6, -5); scene.add(key, rimL, rimR);
 
-  // ── back wall: five tubes, their glow, a wash of team colour
-  const wallU = { uLit: { value: new Float32Array(5) }, uCol: { value: new THREE.Color() }, uT: { value: 0 } };
+  // ── a ring of light tubes round the car, five to a group like the start lights: wherever the camera swings, it looks into them
+  const wallU = { uLit: { value: new Float32Array(5) }, uCol: { value: new THREE.Color() }, uSpin: { value: 0 }, uTube: { value: 1 }, uGlow: { value: 0 } };
   const outChunk = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n';
-  const wallM = new THREE.ShaderMaterial({ uniforms: wallU, vertexShader: 'varying vec3 p; void main(){ p = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }', fragmentShader: `uniform float uLit[5]; uniform vec3 uCol; varying vec3 p;
-    void main(){ vec3 c = vec3(0.0045, 0.0052, 0.0065); float fl = exp(-max(p.y, 0.0) * 0.55), sum = 0.0;
-      for (int i = 0; i < 5; i++) { float x = p.x - (float(i) - 2.0) * 2.8, dy = max(max(0.45 - p.y, p.y - 5.4), 0.0), d = length(vec2(max(abs(x) - 0.045, 0.0), dy)); float l = uLit[i]; sum += l;
+  const wallM = new THREE.ShaderMaterial({ uniforms: wallU, vertexShader: 'varying vec3 p; void main(){ p = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }', fragmentShader: `uniform float uLit[5]; uniform vec3 uCol; uniform float uSpin, uTube, uGlow; varying vec3 p;
+    void main(){ vec3 c = vec3(0.0045, 0.0052, 0.0065); float fl = exp(-max(p.y, 0.0) * 0.55), sum = uLit[0] + uLit[1] + uLit[2] + uLit[3] + uLit[4];
+      const float GAP = 0.285599; float b = atan(p.x, -p.z), n = (b + uSpin) / GAP, n0 = floor(n + 0.5), side = b * 10.0, dy = max(max(0.45 - p.y, p.y - 5.4), 0.0); // metres round the wall from the middle of the picture
+      float far = 0.35 + 0.65 * exp(-side * side * 0.012);
+      for (int i = 0; i < 5; i++) { float q = n0 + float(i) - 2.0, x = (n - q) * GAP * 10.0, d = length(vec2(max(abs(x) - 0.045, 0.0), dy)); float l = uLit[int(mod(q + 2.0, 5.0))] * far * uTube;
         c += vec3(0.95, 0.98, 1.05) * l * (0.017 / (0.09 + d * d * 2.4)); float core = (1.0 - smoothstep(0.035, 0.06, abs(x))) * (1.0 - smoothstep(0.0, 0.03, dy)); c = mix(c, vec3(3.0, 3.1, 3.35) * l + vec3(0.015), core); }
-      c += uCol * sum * 0.2 * (0.012 + 0.11 * fl) * exp(-p.x * p.x * 0.010); c *= 0.25 + 0.75 * exp(-p.x * p.x * 0.004);
+      c += uCol * sum * (0.2 + uGlow) * (0.012 + 0.11 * fl) * exp(-side * side * 0.010); c *= 0.25 + 0.75 * exp(-side * side * 0.004);
       gl_FragColor = vec4(c, 1.0); ${outChunk} }` });
-  const wallG = new THREE.PlaneGeometry(90, 26), wall = new THREE.Mesh(wallG, wallM); wall.position.set(0, 12.9, -10); scene.add(wall);
+  wallM.side = THREE.BackSide;
+  const wallG = new THREE.CylinderGeometry(10, 10, 26, 72, 1, true), wall = new THREE.Mesh(wallG, wallM); wall.position.set(0, 12.9, 0); scene.add(wall);
+  const light = new CircuitLight(); light.group.position.set(0, 3.3, -1.2); scene.add(light.group);
 
   // ── floor: planar reflection, contact shadow, turntable ring
   const refl = tier !== 'low', rt = new THREE.WebGLRenderTarget(refl ? 960 : 4, refl ? 540 : 4, { type: THREE.HalfFloatType, samples: refl ? 2 : 0, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
@@ -107,8 +122,9 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
   const floorU = { tR: { value: rt.texture }, tB: { value: blobTexture() }, uTM: { value: tm }, uYaw: { value: new THREE.Vector2(0, 1) }, uCol: wallU.uCol, uOn: { value: 0 }, uRefl: { value: refl ? 1 : 0 }, uCam: { value: new THREE.Vector3() }, uLit: wallU.uLit };
   const floorM = new THREE.ShaderMaterial({ uniforms: floorU, vertexShader: 'uniform mat4 uTM; varying vec4 vR; varying vec3 p; void main(){ p = (modelMatrix * vec4(position, 1.0)).xyz; vR = uTM * vec4(p, 1.0); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }', fragmentShader: `uniform sampler2D tR; uniform sampler2D tB; uniform vec2 uYaw; uniform vec3 uCol; uniform vec3 uCam; uniform float uOn; uniform float uRefl; varying vec4 vR; varying vec3 p;
     float ring(float r, float a, float w){ return 1.0 - smoothstep(w, w + fwidth(r) * 1.5 + 1e-5, abs(r - a)); }
-    void main(){ float r = length(p.xz), ang = r > 0.01 ? atan(p.z, p.x) : 0.0;
+    void main(){ float r = length(p.xz);
       vec2 q = vec2(p.x * uYaw.y - p.z * uYaw.x, p.x * uYaw.x + p.z * uYaw.y); // into car space
+      float ang = r > 0.01 ? atan(q.y, q.x) : 0.0;
       vec2 bu = vec2((q.x + 1.35) / 2.7, (3.35 - q.y) / 6.1); float sh = all(greaterThan(bu, vec2(0.0))) && all(lessThan(bu, vec2(1.0))) ? texture2D(tB, bu).r : 0.0;
       float disc = 1.0 - smoothstep(3.35, 3.37, r), grain = 0.5 + 0.5 * sin(r * 420.0) * (1.0 - smoothstep(0.3, 0.9, fwidth(r * 420.0) / 3.1416));
       vec3 c = mix(vec3(0.012, 0.0125, 0.014), vec3(0.020, 0.0205, 0.022) * (0.85 + 0.15 * grain), disc); c += vec3(0.055, 0.056, 0.060) * exp(-r * r * 0.085) * uOn;
@@ -132,23 +148,33 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     const old = r.getRenderTarget(), au = r.shadowMap.autoUpdate, tone = r.toneMapping; floor.visible = false; r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(rt); r.state.buffers.depth.setMask(true); r.clear(); r.render(scene, vcam); r.setRenderTarget(old); r.shadowMap.autoUpdate = au; r.toneMapping = tone; floor.visible = true;
   }; else floor.onBeforeRender = (_r, _s, cam) => { floorU.uCam.value.setFromMatrixPosition(cam.matrixWorld); };
 
-  let yaw = -.82, t = 0, since = 0, dim = 0, pend: [string, 0 | 1] | null = null, cur = '', offset = 1, offK = 1;
-  const frame = () => {
-    // lens shift keeps verticals upright while the car sits right of centre
-    const a = camera.aspect, wide = smoothstep(1.2, 1.6, a); camera.fov = a > 1.5 ? 26 : 26 * Math.min(2, 1.5 / Math.max(a, .5));
-    camera.filmOffset = -.375 * offK * wide * 35 * Math.tan((camera.fov * Math.PI) / 360) * a; camera.updateProjectionMatrix();
+  let t = 0, since = 0, dim = 0, pend: [string, 0 | 1] | null = null, cur = '', surge = 0;
+  const rig = new ShotRig(), eye = blankShot(); rig.cut(HOME);
+  const pose = () => {
+    // the camera stays on its axis and the room turns under it: the soft lights keep following the camera, so the paint is always lit at its best
+    const a = camera.aspect, wide = smoothstep(1.2, 1.6, a), now = rig.now;
+    Object.assign(eye, now, { az: 0, x: now.x * wide, fov: a > 1.5 ? now.fov : now.fov * Math.min(2, 1.5 / Math.max(a, .5)), el: now.el + .012 * Math.sin(t * .17), r: now.r * (1 - .05 * surge) });
+    const yaw = -now.az, sy = Math.sin(yaw), cy = Math.cos(yaw); eye.tx = now.tx * cy + now.tz * sy; eye.tz = now.tz * cy - now.tx * sy;
+    placeShot(camera, eye, 0, 0, 0, 0);
+    pivot.rotation.y = yaw; floorU.uYaw.value.set(sy, cy); wallU.uSpin.value = yaw;
   };
-  const pose = () => { const s = Math.sin(t * .11); camera.position.set(s * .5, 1.40 + .16 * Math.sin(t * .17), 11.9); camera.lookAt(0, .80, 0); };
-  const setTeam = (id: string, seat: 0 | 1) => { if (id === cur && !pend) { car.setTeam(id, seat); return; } pend = [id, seat]; if (!cur) dim = 0; };
+  const setTeam = (id: string, seat: 0 | 1) => { if (id === cur && !pend) { car.setTeam(id, seat); return; } if (cur && !pend) rig.push('az', 1.5); pend = [id, seat]; if (!cur) dim = 0; };
   const update = (dt: number) => {
-    t += dt; since += dt; offK = damp(offK, offset, 4, dt);
-    if (pend) { dim = Math.max(0, dim - dt * 5.5); if (dim <= 0) { car.setTeam(pend[0], pend[1]); cur = pend[0]; pend = null; since = 0; yaw = -.82; wallU.uCol.value.copy(car.color); } }
-    else if (cur) dim = damp(dim, since > .34 ? 1 : 0, 5, dt);
-    for (let i = 0; i < 5; i++) { const v = pend ? wallU.uLit.value[i] * Math.exp(-dt * 14) : cur ? clamp01((since - i * .085) * 16) : 0; wallU.uLit.value[i] = v; }
-    yaw += dt * .085 * dim; pivot.rotation.y = yaw; floorU.uYaw.value.set(Math.sin(yaw), Math.cos(yaw));
-    const flick = dim * (since < .62 ? .55 + .45 * Math.sin(since * 90) ** 2 : 1); scene.environmentIntensity = 0.02 + 1.18 * dim; key.intensity = 2.0 * flick; rimL.intensity = .3 + 1.9 * dim; rimR.intensity = .2 + 1.3 * dim; floorU.uOn.value = dim;
-    car.update(dt); pose(); frame();
+    t += dt; since += dt; surge = damp(surge, 0, 3.2, dt);
+    // never quite still: a slow walk round the subject, less when standing close
+    rig.step(dt, Math.sin(t * .16) * .16 * clamp01((rig.goal.r - 2) / 9));
+    if (pend) { dim = Math.max(0, dim - dt * 6.5); if (dim <= 0) { car.setTeam(pend[0], pend[1]); cur = pend[0]; pend = null; since = 0; } }
+    else if (cur) dim = damp(dim, since > .16 ? 1 : 0, 6.5, dt);
+    for (let i = 0; i < 5; i++) { const v = pend ? wallU.uLit.value[i] * Math.exp(-dt * 14) : cur ? clamp01((since - i * .055) * 16) : 0; wallU.uLit.value[i] = v; }
+    light.update(dt); const k = light.level; wallU.uTube.value = 1 - .88 * k; wallU.uGlow.value = .75 * k + .5 * surge; wallU.uCol.value.copy(car.color).lerp(light.color, k);
+    const flick = dim * (since < .45 ? .55 + .45 * Math.sin(since * 90) ** 2 : 1); scene.environmentIntensity = 0.02 + (1.18 + .5 * surge) * dim; key.intensity = 2.0 * flick; rimL.intensity = .3 + 1.9 * dim; rimR.intensity = .2 + 1.3 * dim; floorU.uOn.value = dim;
+    car.update(dt); pose();
   };
-  pose(); frame();
-  return { scene, camera, car, setTeam, update, setOffset: (v) => { offset = v; }, dispose() { car.dispose(); env.dispose(); rt.dispose(); wallG.dispose(); wallM.dispose(); floorG.dispose(); floorM.dispose(); key.shadow.map?.dispose(); } };
+  pose();
+  return {
+    scene, camera, car, setTeam, update, setShot: (s, cut, w) => { if (cut) rig.cut(s); else rig.to(s, w ?? 6.4); }, shot: rig.now,
+    get sweep() { return rig.spin / (2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)); },
+    setCircuit: (c) => light.show(c), surge: (k) => { surge = Math.max(surge, k); },
+    dispose() { car.dispose(); env.dispose(); rt.dispose(); wallG.dispose(); wallM.dispose(); floorG.dispose(); floorM.dispose(); light.dispose(); key.shadow.map?.dispose(); },
+  };
 }

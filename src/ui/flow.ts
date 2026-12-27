@@ -35,8 +35,10 @@ export class Loading {
     const d = circuitById(circuitId), name = div('load__name', d.name), map = raw(mapSvg(circuitId, { drs: false, corners: false, pad: 60 }), 'load__map');
     this.road = map.querySelector('.map__road');
     const facts = !isRace(cfg.mode) ? [MODE[cfg.mode], ...(cfg.lesson ? [cfg.lesson] : [])] : [MODE[cfg.mode], `${cfg.laps}랩`, WEATHER[cfg.weather].name];
-    this.el = div('scr load poster--' + d.theme, map, div('load__txt', div('load__fit', name), div('load__sub', el('strong', '', d.nameKo), ...facts.map((f) => span('', f)))),
-      div('load__foot', this.l, this.label.el, el('p', 'load__tip', TIPS[Math.floor(Math.random() * TIPS.length)])));
+    const fits = div('load__fit', name), sub = div('load__sub', el('strong', '', d.nameKo), ...facts.map((f) => span('', f))), foot = div('load__foot', this.l, this.label.el, el('p', 'load__tip', TIPS[Math.floor(Math.random() * TIPS.length)]));
+    map.dataset.in = 'r'; fits.dataset.in = 'r'; sub.dataset.in = 'r'; foot.dataset.in = 'u';
+    // light running past: the compositor keeps it going while the circuit is being built
+    this.el = div('scr load poster--' + d.theme, div('load__run', el('i'), el('i'), el('i'), el('i'), el('i'), el('i')), div('load__shade'), map, div('load__txt', fits, sub), foot);
     fit(name, 9);
     this.set(0, '준비 중');
   }
@@ -63,6 +65,7 @@ export function introPage(c: Ctx, s: SessionLike): Page {
     return g;
   }));
   if (grid) { grid.style.setProperty('--cols', String(Math.ceil(s.standings.length / 2))); }
+  plate.dataset.in = 'l'; sk.dataset.in = 'l'; sk.dataset.at = '70';
   const e = div('scr intro', div('intro__top', plate, sk), grid, hints([[['Enter', 'Space'], 'A', '바로 출발선으로'], [['Esc'], 'Start', '일시정지']]));
   fit(name, 4.6);
   return { id: 'intro', el: e, start: () => c.host.skip(), key: (k) => { if (k.repeat) return false; if (k.code === 'Space' || k.code === 'Enter') { c.host.uiSound('select'); c.host.skip(); return true; } return false; } };
@@ -82,7 +85,7 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
     [alone ? '스쿨로 나가기' : '메뉴로 나가기', () => host.quitToMenu(), alone ? undefined : '이 레이스를 포기할까?'],
   ];
   const list = div('main__list', ...rows.map(([k, f, ask]) => {
-    const kEl = span('mrow__k', k), r = div('mrow f', span('mrow__lamp'), kEl); r.tabIndex = 0; r.setAttribute('role', 'button');
+    const kEl = span('mrow__k', k), r = div('mrow f', span('mrow__s'), span('mrow__lamp'), kEl); r.tabIndex = 0; r.setAttribute('role', 'button');
     r.addEventListener('click', () => {
       if (ask && armed !== r) { armed = r; r.classList.add('ask'); kEl.textContent = ask; host.uiSound('toggle'); return; }
       host.uiSound('select'); f();

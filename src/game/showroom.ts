@@ -1,26 +1,55 @@
-/** The car that stands in the light behind the menus. Built lazily, kept between races. */
+/** The car that stands in the light behind the menus. Every screen is a place to look at it from; going there is the transition. */
 import { createShowroomScene, type ShowroomScene } from '../render/car/index';
 import type { Engine, ViewSpec } from '../render/engine/engine';
+import { blankShot, mixShot, type Shot } from '../render/shot';
+import { circuitById } from '../track/circuits';
+import type { Stage } from '../ui/contract';
+import { mapOf } from '../ui/maps';
+
+const shot = (o: Partial<Shot>): Shot => ({ ...blankShot(), fov: 26, ty: .8, ...o });
+const STAGES: Record<Stage, Shot> = {
+  title: shot({ az: 1.02, el: .02, r: 10.4, ty: .95, x: .34, y: -.24 }),
+  first: shot({ az: .5, el: .05, r: 11.4, x: .38 }),
+  main: shot({ az: .857, el: .055, r: 11.95, x: .375 }),
+  gp: shot({ az: .62, el: .05, r: 16.4, ty: .55, x: .42, y: -.09 }),
+  timetrial: shot({ az: 1.42, el: .04, r: 16.4, ty: .55, x: .42, y: -.09 }),
+  season: shot({ az: 2.42, el: .24, r: 11.6, ty: .6, x: .4, y: .02 }),
+  hub: shot({ az: 2.6, el: .16, r: 8.6, x: .3, y: -.1 }),
+  champion: shot({ az: -.2, el: .02, r: 12.4, ty: .7, x: .04, y: 0 }),
+  school: shot({ az: .24, el: .3, r: 11.2, ty: .5, x: .4, y: -.3 }),
+  duel: shot({ az: 0, el: .06, r: 17.8, ty: .6, y: .6 }),
+  duel1: shot({ az: .62, el: .06, r: 17, ty: .6, y: .6 }),
+  duel2: shot({ az: -.62, el: .06, r: 17, ty: .6, y: .6 }),
+  settings: shot({ az: 2.5, el: .46, r: 6.1, fov: 34, ty: .72, tz: -.1, x: .7, y: .12 }),
+  controls: shot({ az: 3.05, el: .72, r: 3.3, fov: 38, ty: .78, tz: .35, y: .1 }),
+  team: shot({ az: .55, el: .04, r: 12.4, ty: .62, x: .28, y: .06 }),
+  launch: shot({ az: Math.PI, el: .12, r: 9.2, fov: 40, ty: .75, tz: .6 }),
+};
 
 export class Showroom {
   private room: ShowroomScene | null = null;
   private tier = '';
   private team = 'mirae';
   private seat: 0 | 1 = 0;
-  /** 0 = car centred, 1 = pushed right to leave room for the menu */
-  private offset = 1;
+  private at: Shot = STAGES.title;
+  private circuit: string | null = null;
   private view: ViewSpec | null = null;
-  /** false while an opaque menu page covers the canvas: nothing is drawn, the laptop stays cool */
-  visible = true;
+  private whip = { x: 0, y: 0, hold: 1, cx: .5 };
 
   constructor(private engine: Engine) {}
 
-  show(team: string | null, seat: 0 | 1): void {
-    this.visible = team !== null;
-    if (team) { this.team = team; this.seat = seat; this.room?.setTeam(team, seat); }
+  show(team: string, seat: 0 | 1): void { this.team = team; this.seat = seat; this.room?.setTeam(team, seat); }
+  /** swing over to a screen's place. `toward` leans part of the way to another one: what the cursor is pointing at */
+  stage(at: Stage, o: { toward?: Stage; circuit?: string | null; fast?: boolean } = {}): void {
+    this.at = o.toward ? mixShot(STAGES[at], { ...STAGES[o.toward], x: STAGES[at].x, y: STAGES[at].y, r: Math.max(8.5, STAGES[o.toward].r), fov: 26, tz: 0 }, .42) : STAGES[at];
+    this.room?.setShot(this.at, false, o.fast ? 8.5 : 6.4);
+    this.circuit = o.circuit ?? null; this.hang();
   }
-
-  setOffset(k: number): void { this.offset = k; this.room?.setOffset(k); }
+  /** start the next menu from a given picture: the car is already on the screen, only the world changes round it */
+  from(s: Shot): void { if (this.room) { this.room.setShot(s, true); this.room.setShot(this.at); } }
+  get shot(): Shot | null { return this.room?.shot ?? null; }
+  /** a race is chosen: in behind the car, at once */
+  depart(): void { this.circuit = null; this.hang(); this.at = STAGES.launch; this.room?.setShot(this.at, false, 7.2); this.room?.surge(1); }
 
   /** throw the scene away; the next update builds a fresh one */
   invalidate(): void { this.room?.dispose(); this.room = null; }
@@ -30,14 +59,22 @@ export class Showroom {
     const r = this.room!, el = this.engine.renderer.domElement;
     r.camera.aspect = Math.max(0.5, el.clientWidth / Math.max(1, el.clientHeight));
     r.update(dt);
+    // the room smears past a quick swing, the car in the middle of it does not
+    this.whip.x = Math.max(-.12, Math.min(.12, r.sweep * .02)); this.whip.cx = .5 + r.shot.x / 2;
     return this.view!;
   }
 
+  private hang(): void {
+    if (!this.circuit) { this.room?.setCircuit(null); return; }
+    const m = mapOf(this.circuit); this.room?.setCircuit({ id: m.id, p: m.p, h: m.h, drs: m.drs, box: m.box, color: GLOW[circuitById(m.id).theme] });
+  }
   private build(): void {
     this.room?.dispose();
     this.tier = this.engine.tier;
     const r = (this.room = createShowroomScene(this.engine.renderer, this.engine.tier));
-    r.setTeam(this.team, this.seat); r.setOffset(this.offset);
-    this.view = { scene: r.scene, camera: r.camera, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0 };
+    r.setTeam(this.team, this.seat); r.setShot(this.at, true); this.hang();
+    this.view = { scene: r.scene, camera: r.camera, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0, whip: this.whip };
   }
 }
+const GLOW = { coast: '#23c4dd', city: '#8a5bff', forest: '#4fd684', desert: '#ff7a3a' } as const;
+export { STAGES };

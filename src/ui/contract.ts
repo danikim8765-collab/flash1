@@ -16,7 +16,9 @@ export interface StartRequest { mode: GameMode; circuitId: string; laps: number;
 /** best result per lesson; only lessons with a medal are in here */
 export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score: number }>>;
 export interface LessonReport { run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null }
-export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error';
+export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss';
+/** places in the garage to look at the car from, one per screen */
+export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'launch';
 export interface UIHost {
   readonly settings: Settings;
   updateSettings(patch: Partial<Settings>): void;
@@ -24,7 +26,11 @@ export interface UIHost {
   resume(): void; restart(): void; quitToMenu(): void; skip(): void; watchReplay(): void;
   /** the compound is for the next round only; without it the season's own player settings count */
   nextSeasonRace(compound?: Compound): void;
-  showCar(teamId: string | null, seat: 0 | 1): void;
+  showCar(teamId: string, seat: 0 | 1): void;
+  /** swing the garage camera over to a screen's place. toward = lean to where the cursor points; circuit = hang its outline over the car. No effect outside the garage */
+  stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void;
+  /** something the player should feel: a camera punch in time with the graphics */
+  punch?(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost'): void;
   uiSound(kind: UiSound): void;
   requestPit(slot: number, on: boolean, compound?: Compound): void;
   season(): SeasonState | null;

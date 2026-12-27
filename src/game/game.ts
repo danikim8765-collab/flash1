@@ -19,7 +19,9 @@ import { circuitById } from '../track/circuits';
 import { Track } from '../track/track';
 import { UI, type UIHost } from '../ui/index';
 import type { LessonReport, SchoolRecords, SeasonState, StartRequest } from '../ui/contract';
-import { CameraRig, IntroCamera, TvDirector } from './cameras';
+import { CamBlend, CameraRig, IntroCamera, OrbitView, TvDirector } from './cameras';
+import { blankShot, readShot, type Shot } from '../render/shot';
+import { easeOut } from '../core/spring';
 import { GhostRecorder } from './ghost';
 import { Replay, type Highlight } from './replay';
 import { applyRace, createSeason, pointsFor } from './season';
@@ -43,6 +45,14 @@ export class Game implements UIHost {
   track: Track | null = null; world: World | null = null; scenery: Scenery | null = null;
   session: RaceSession | null = null; fleet: CarFleet | null = null; fx: RaceFx | null = null;
   rigs: CameraRig[] = []; tv: TvDirector | null = null; intro: IntroCamera | null = null;
+  /** after the flag: a camera walking round the car, one per player */
+  private orbits: OrbitView[] = []; private blends = [new CamBlend(), new CamBlend()];
+  /** the camera each view had on the last frame, so the next one can take over from it */
+  private shown: (THREE.PerspectiveCamera | null)[] = [null, null];
+  /** 1 right after a hard cut, runs down to 0: the picture is torn sideways for a blink */
+  private whip = 0; private whipWay = 1;
+  /** the menu is over but the garage is still on screen: the camera swings in behind the car */
+  private leaving = 0;
   replay: Replay | null = null;
   private worldKey = '';
   private engineers: RaceEngineer[] = []; private guides: GuideLine[] = [];
@@ -128,7 +138,10 @@ export class Game implements UIHost {
   }
   perf() { return { fps: this.engine.stats.fps, tier: this.engine.tier, scale: this.engine.stats.scale }; }
   uiSound(kind: Parameters<AudioEngine['ui']>[0]) { this.audio.ui(kind); }
-  showCar(teamId: string | null, seat: 0 | 1) { this.showroom?.show(teamId, seat); }
+  /** lens and sound of a burst, in step with its graphics */
+  punch(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost') { this.rigs[slot]?.punch({ gain: 78, loss: -46, record: 92, boost: 62 }[kind]); if (kind === 'gain' || kind === 'loss') this.audio.ui(kind); }
+  showCar(teamId: string, seat: 0 | 1) { this.showroom?.show(teamId, seat); }
+  stage(...a: Parameters<UIHost['stage']>) { if (this.state === 'menu') this.showroom?.stage(...a); }
   requestPit(slot: number, on: boolean, compound?: Compound) { const v = this.session?.playerCar(slot); if (v) this.session!.requestPit(v.st.id, on, compound); }
   season() { return this.seasonState; }
   newSeason(p: StartRequest['players'][0], difficulty: Settings['difficulty'], laps: number) { this.seasonState = createSeason(p, difficulty, laps); save('season', this.seasonState); }
@@ -161,11 +174,29 @@ export class Game implements UIHost {
     const tt = this.session;
     if (this.state === 'race' && tt?.config.mode === 'timetrial' && tt.laps[0].best > 0) {
       this.paused = false; this.audio.setPaused(false); this.input.driving = false; tt.cars[0].finished = true; this.fleet?.setGhost(null);
-      this.state = 'results'; this.tvCar = 0; this.tvT = 0; this.tv!.cut(); this.ui.hidePause(); this.showResults(); this.audio.music('results'); return;
+      this.state = 'results'; this.tvT = 0; this.takeOrbit(0); this.ui.hidePause(); this.showResults(); this.audio.music('results'); return;
     }
-    const mode = this.request?.mode;
-    this.token++; this.paused = false; this.audio.setPaused(false); this.endRace(); this.state = 'menu'; this.input.driving = false; this.engine.setSplit(1);
+    const mode = this.request?.mode, s = this.session, car = s ? s.playerCar(0)?.st ?? s.cars[0] : null, cam = this.shown[0];
+    // the car stays where it is on the screen, the garage comes up round it
+    const at = car && cam && this.state !== 'loading' ? readShot(cam, car.x, car.y, car.z, car.yaw, blankShot()) : null;
+    if (at && !this.leaving) this.hold(); else this.ui.veil.drop();
+    this.leaving = 0; this.token++; this.paused = false; this.audio.setPaused(false); this.endRace(); this.state = 'menu'; this.input.driving = false; this.engine.setSplit(1);
     this.audio.music('menu'); this.ui.showMenu(this.seasonRace ? 'season' : mode === 'school' || mode === 'practice' ? 'school' : 'main');
+    if (at) { at.r = Math.max(5, at.r); this.showroom?.from(at); this.reveal = () => this.ui.veil.melt(420); }
+  }
+  /** done once the first frame of the new world is on the canvas */
+  private reveal: (() => void) | null = null;
+  /** keep the last picture on the screen while the world behind it is exchanged */
+  private hold(o?: { drift?: number; ms?: number }) {
+    const v = this.activeViews.length && this.session && this.world && !this.leaving ? this.activeViews : null;
+    if (v) this.engine.render(v, 0); else if (this.showroom?.shot) this.engine.render([this.showroom.update(0)], 0); else return;
+    if (this.engine.still(this.ui.veil.still)) this.ui.veil.hold(o);
+  }
+  /** a camera cut the way television does it: the old picture is wiped off and the new one snaps into focus */
+  private cut(way: 1 | -1 = 1, ms = 360) { this.hold(); this.reveal = () => this.ui.veil.slash(way, ms); this.whip = 1; this.whipWay = way; }
+  private takeOrbit(i: number, w = 3.2) {
+    const s = this.session!, c = s.playerCar(i)?.st ?? s.cars[0], from = this.shown[i] ?? this.rigs[i]?.cam; const o = (this.orbits[i] ??= new OrbitView(s.track));
+    if (from) o.take(from, c); o.to({ az: 0.62, el: 0.1, r: 7.4, fov: 40, ty: 0.55 }, w);
   }
   /** the same lesson again, at once: only the car goes back */
   private relesson() {
@@ -184,8 +215,9 @@ export class Game implements UIHost {
   }
   private startClip() {
     const h = this.clips[this.clip];
-    if (!h) { this.replay?.end(); this.state = 'results'; this.ui.showReplayBar(null); this.showResults(); this.audio.music('results'); return; }
-    this.clipT = h.t0; this.tv?.cut(); this.tv!.style = h.cam === 'heli' ? 'heli' : 'auto'; this.fx?.clear(); this.ui.hideAll(); this.ui.showReplayBar(h.label);
+    if (!h) { this.cut(-1); this.replay?.end(); this.state = 'results'; this.ui.showReplayBar(null); this.showResults(); this.audio.music('results'); return; }
+    this.cut(this.clip % 2 ? -1 : 1);
+    this.clipT = h.t0; this.tv?.cut(); this.tv!.style = h.cam === 'heli' ? 'heli' : 'auto'; this.fx?.clear(); if (this.clip === 0) this.ui.hideAll(); this.ui.showReplayBar(h.label);
   }
   startRace(cfg: StartRequest) {
     this.seasonRace = cfg.mode === 'season';
@@ -200,10 +232,20 @@ export class Game implements UIHost {
     const lesson = req.mode === 'school' ? lessonById(req.lesson) : null, tt = req.mode === 'timetrial', solo = !isRace(req.mode);
     if (lesson) { req.circuitId = SCHOOL; req.weather = lesson.weather; req.cars = lesson.kind === 'pass' ? 2 : 1; req.players = [{ ...req.players[0], compound: lesson.compound }]; }
     for (const p of req.players) p.assists = this.assistsFor(req.mode, p.assists, req.lesson);
-    this.request = req; this.endRace(); this.state = 'loading'; this.audio.music('none'); this.input.driving = false;
-    this.ui.hideAll(); this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name });
+    const stale = () => token !== this.token, garage = this.state === 'menu' && !!this.showroom?.shot, again = !garage && !!this.session && req.circuitId === this.session.config.circuitId && req.mode === this.session.config.mode && req.mode !== 'school';
+    this.request = req; let from: Shot | null = null;
+    if (garage) {
+      // out of the garage: the camera swings in behind the car while the loading graphics slide over it
+      this.state = 'loading'; this.leaving = 0.001; this.showroom!.depart(); this.audio.music('none'); this.input.driving = false;
+      this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name });
+      while (this.leaving && this.leaving < 0.78 && !stale()) await nextFrame();
+      if (stale()) return;
+      this.hold({ drift: 1.14, ms: 14000 }); from = { ...this.showroom!.shot! }; this.leaving = 0; this.endRace(true);
+    } else {
+      this.hold({ drift: 1.06, ms: 9000 }); this.endRace(); this.state = 'loading'; this.audio.music('none'); this.input.driving = false;
+      this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name });
+    }
     await nextFrame(); await nextFrame();
-    const stale = () => token !== this.token;
     try {
       this.engine.settle();
       const key = req.circuitId + this.engine.tier;
@@ -238,7 +280,7 @@ export class Game implements UIHost {
       this.guides = req.players.map(() => new GuideLine(track, this.engine.scene));
       this.tv = new TvDirector(track); this.replay = solo ? null : new Replay(session, track);
       this.engineers = solo ? [] : req.players.map((_, i) => new RaceEngineer(session, i));
-      this.intro = new IntroCamera(track, session.playerCar(0)?.st ?? session.cars[0]);
+      this.orbits = []; this.shown = [null, null]; this.blends.forEach((b) => b.stop());
       if (solo) session.beginStart();
       this.run = lesson ? new LessonRun(session, lesson) : null; this.marks = this.run ? new LessonMarks(track, this.engine.scene, this.run) : null;
       this.rewind = req.mode === 'practice' ? new Rewind(session) : null;
@@ -259,11 +301,16 @@ export class Game implements UIHost {
       this.ui.setLoading(1, '출발 준비'); await nextFrame(); await nextFrame();
       if (stale()) return;
       this.last = performance.now(); this.resultsShown = false; this.ttRecord = false; this.lights = 0;
-      if (solo) { this.state = 'race'; this.input.driving = true; this.ui.hideAll(); this.ui.startHud(session, null); this.run?.restart(); }
-      else { this.state = 'intro'; this.input.driving = true; this.ui.hideAll(); this.ui.showIntro(session); }
+      const veil = this.ui.veil, me = session.playerCar(0)?.st ?? session.cars[0];
+      // the held picture has crept closer by now: start the new camera from exactly what it shows
+      if (from) { const z = veil.zoom; from.fov = (2 * Math.atan(Math.tan((from.fov * Math.PI) / 360) / z) * 180) / Math.PI; from.x *= z; from.y *= z; }
+      if (solo) {
+        this.state = 'race'; this.input.driving = true; this.ui.startHud(session, null); this.run?.restart(); this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1;
+      } else if (again) { this.toGrid(); this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1; }
+      else { this.intro = new IntroCamera(track, me, from); this.state = 'intro'; this.input.driving = true; this.ui.showIntro(session); this.reveal = from ? () => veil.melt(520) : () => veil.slash(1, 420); }
     } catch (err) {
       console.error(err);
-      if (!stale()) { this.ui.toast('서킷을 불러오지 못했어요. 화질을 한 단계 낮춰서 다시 시도해 보세요.'); this.quitToMenu(); }
+      if (!stale()) { this.ui.veil.drop(); this.ui.toast('서킷을 불러오지 못했어요. 화질을 한 단계 낮춰서 다시 시도해 보세요.'); this.quitToMenu(); }
     }
   }
   /**
@@ -289,18 +336,20 @@ export class Game implements UIHost {
     this.fleet.update(1 / 60, s.weather, s.track.def.night);
   }
   private toGrid() {
-    const s = this.session!; this.state = 'race'; this.input.clear(); this.input.driving = true; this.rigs.forEach((r) => r.reset());
-    this.ui.hideAll();
+    const s = this.session!, fly = this.state === 'intro' ? this.intro : null, car = s.playerCar(0)?.st ?? s.cars[0], split = s.config.players.length > 1;
+    if (fly && split) this.cut(); // two pictures from one: there is nothing to glide between
+    else if (fly && (fly.t < fly.length || this.rigs[0].mode !== 'chase')) this.blends[0].start(fly.cam, car, fly.t < fly.length ? 0.55 : 0.4);
+    this.state = 'race'; this.input.clear(); this.input.driving = true; this.rigs.forEach((r) => r.reset());
     this.ui.startHud(s, s.config.players.length > 1 ? this.settings.splitDir : null);
     if (s.startSwap) this.ui.toast(s.startSwap === 'I' || s.startSwap === 'W' ? `출발선이 젖어 있어서 ${COMPOUNDS[s.startSwap].nameKo} 타이어로 바꿔 끼웠어요.` : '출발선이 말라 있어서 미디엄 타이어로 바꿔 끼웠어요.');
     s.beginStart();
   }
-  private endRace() {
+  private endRace(keepScreen = false) {
     this.unhook.forEach((f) => f()); this.unhook = [];
     this.audio.stopRace(); this.fleet?.dispose(); this.fx?.dispose(); this.guides.forEach((g) => g.dispose());
     this.run?.dispose(); this.marks?.dispose(); this.run = null; this.marks = null; this.rewind = null; this.report = null; this.coachOn = false; this.ghost = null;
-    this.fleet = null; this.fx = null; this.guides = []; this.session?.events.clear(); this.session = null; this.replay = null; this.rigs = []; this.engineers = [];
-    this.ui.hideAll();
+    this.fleet = null; this.fx = null; this.guides = []; this.session?.events.clear(); this.session = null; this.replay = null; this.rigs = []; this.engineers = []; this.activeViews.length = 0;
+    if (!keepScreen) this.ui.hideAll();
   }
 
   private slotOf(car: number) { return this.session?.cars[car]?.player ?? -1; }
@@ -309,18 +358,18 @@ export class Game implements UIHost {
   private wire(s: RaceSession) {
     const on = s.events.on.bind(s.events), h = this.unhook;
     h.push(on('light', (e) => { this.lights = e.n; this.scenery?.setLights(e.n); }));
-    h.push(on('lightsOut', () => { this.lights = 0; this.scenery?.setLights(0); this.rigs.forEach((r) => r.kick(0.35)); this.input.rumble(0, 0.9, 0.9, 320); }));
+    h.push(on('lightsOut', () => { this.lights = 0; this.scenery?.setLights(0); this.rigs.forEach((r) => { r.kick(0.35); r.punch(70); }); this.input.rumble(0, 0.9, 0.9, 320); }));
     h.push(on('yellow', (e) => this.scenery?.setFlag(e.on ? 'yellow' : 'none')));
     h.push(on('chequered', () => this.scenery?.setFlag('chequered')));
     h.push(on('collision', (e) => {
       // sparks trail the impact: carried along by both cars
       const A = s.cars[e.a], B = s.cars[e.b];
       this.fx?.sparks(e.x, e.y, e.z, e.force, (Math.sin(A.yaw) * A.u + Math.sin(B.yaw) * B.u) / 2, (Math.cos(A.yaw) * A.u + Math.cos(B.yaw) * B.u) / 2);
-      for (const id of [e.a, e.b]) { const p = this.slotOf(id); if (p >= 0) { this.rigs[p]?.kick(clamp(e.force * 0.07, 0.1, 1)); this.input.rumble(p, e.force * 0.08, 0.5, 160); } }
+      for (const id of [e.a, e.b]) { const p = this.slotOf(id); if (p >= 0) { const o = id === e.a ? B : A, me = s.cars[id]; this.rigs[p]?.kick(clamp(e.force * 0.07, 0.1, 1), Math.sign((me.x - o.x) * Math.cos(me.yaw) - (me.z - o.z) * Math.sin(me.yaw))); this.input.rumble(p, e.force * 0.08, 0.5, 160); } }
     }));
     h.push(on('wall', (e) => {
       const c = s.cars[e.car]; this.fx?.sparks(e.x, e.y, e.z, e.force, Math.sin(c.yaw), Math.cos(c.yaw));
-      const p = this.slotOf(e.car); if (p >= 0) { this.rigs[p]?.kick(clamp(e.force * 0.09, 0.1, 1.4)); this.input.rumble(p, e.force * 0.1, 0.6, 220); }
+      const p = this.slotOf(e.car); if (p >= 0) { this.rigs[p]?.kick(clamp(e.force * 0.09, 0.1, 1.4), c.d > 0 ? -1 : 1); this.input.rumble(p, e.force * 0.1, 0.6, 220); }
     }));
     h.push(on('lesson', (e) => {
       if (e.phase === 'roll') { this.rigs.forEach((r) => r.reset()); this.fx?.clear(); this.fleet?.setGhost(null); this.coachOn = false; this.doneT = 0; this.report = null; }
@@ -362,10 +411,10 @@ export class Game implements UIHost {
     if (this.state !== 'race' || this.paused) return;
     const v = s.playerCar(e.slot); if (!v) return;
     const p = v.st.pit;
-    if (e.action === 'camera') { const m = this.rigs[e.slot]?.cycle(); if (m && e.slot === 0) save('camera', m); }
+    if (e.action === 'camera') { const r = this.rigs[e.slot], was = this.shown[e.slot]; if (r && was) this.blends[e.slot].start(was, v.st, 0.3); const m = r?.cycle(); if (m && e.slot === 0) save('camera', m); this.audio.ui('move'); }
     else if (e.action === 'reset') {
-      if (this.run) this.run.restart();
-      else if (this.rewind?.back()) { this.rigs.forEach((r) => r.reset()); this.fx?.clear(); this.audio.ui('back'); }
+      if (this.run) { this.cut(-1, 300); this.run.restart(); }
+      else if (this.rewind?.back()) { this.cut(-1, 300); this.rigs.forEach((r) => r.reset()); this.fx?.clear(); this.audio.ui('back'); }
       else s.resetCar(v.st.id);
     }
     else if (e.action === 'hud') { const order: Settings['hud'][] = ['full', 'minimal', 'off']; this.hudLevel = order[(order.indexOf(this.hudLevel) + 1) % 3]; this.updateSettings({ hud: this.hudLevel }); }
@@ -403,7 +452,7 @@ export class Game implements UIHost {
     const s = this.session, st = this.state;
     if (st === 'menu' || st === 'loading' || !s || !this.world) {
       this.input.poll(dt, this.speeds);
-      if (st === 'menu' && this.showroom?.visible) { const v = this.showroom.update(dt); this.engine.render([v], dt); }
+      if ((st === 'menu' || this.leaving) && this.showroom) { if (this.leaving) this.leaving += dt; const v = this.showroom.update(dt); this.engine.render([v], dt); this.unveil(); }
       this.audio.update(dt, []); return;
     }
     const P = s.config.players.length;
@@ -425,11 +474,12 @@ export class Game implements UIHost {
     this.fleet!.update(dt, s.weather, s.track.def.night);
     this.updateCameras(dt);
     this.updateActors(dt);
-    this.engine.render(this.activeViews, dt);
+    this.engine.render(this.activeViews, dt); this.unveil();
     this.ui.updateHud(dt);
     this.audio.update(dt, this.activeListeners);
     this.flow(dt);
   }
+  private unveil() { const f = this.reveal; if (f) { this.reveal = null; f(); } }
   private activeViews: ViewSpec[] = []; private activeListeners: Listener[] = [];
 
   private updateGhost(dt: number) {
@@ -449,22 +499,25 @@ export class Game implements UIHost {
 
   private updateCameras(dt: number) {
     const s = this.session!, st = this.state, P = s.config.players.length, split = P > 1 && (st === 'race');
+    this.whip = Math.max(0, this.whip - dt * 4.6); const tear = this.whip > 0 ? this.whipWay * 0.2 * (1 - easeOut(1 - this.whip)) : 0;
     const V = this.activeViews; V.length = 0; this.activeListeners.length = 0;
     const horiz = this.settings.splitDir === 'horizontal';
     const n = split ? P : 1;
     for (let i = 0; i < n; i++) {
       const view = this.views[i], ls = this.listeners[i];
       let cam: THREE.PerspectiveCamera, car = s.playerCar(i)?.st ?? s.cars[0], mode: CameraMode = 'tv';
-      if (st === 'intro') { if (this.intro!.update(dt)) { this.toGrid(); } cam = this.state === 'intro' ? this.intro!.cam : this.rigs[0].cam; if (this.state !== 'intro') this.rigs[0].update(car, dt, this.fleet!, false); }
+      if (st === 'intro') { if (this.intro!.update(dt)) this.toGrid(); if (this.state === 'intro') cam = this.intro!.cam; else { this.rigs[0].update(car, dt, this.fleet!, false); cam = this.blends[0].apply(this.rigs[0].cam, car, dt); } }
       else if (st === 'replay') { this.tv!.shift = 0; car = s.cars[this.clips[this.clip]?.car ?? 0]; this.tv!.update(car, dt); cam = this.tv!.cam; }
-      else if (st === 'race' && !car.finished && car.player >= 0) { const rig = this.rigs[i]; rig.update(car, dt, this.fleet!, this.input.look[i], split && horiz); cam = rig.cam; mode = rig.mode; }
+      else if (st === 'race' && !car.finished && car.player >= 0) { const rig = this.rigs[i]; rig.update(car, dt, this.fleet!, this.input.look[i], split && horiz); cam = this.input.look[i] ? rig.cam : this.blends[i].apply(rig.cam, car, dt); mode = rig.mode; }
       else {
-        // after the flag: broadcast pictures, own car first, then the front of the field
+        // after the flag the camera lets go of the tail and walks round the car; left alone it goes on to show the rest of the podium
         this.tvT += dt / n;
-        if (st === 'results' && this.tvT > 9) { this.tvT = 0; this.tvCar = (this.tvCar + 1) % Math.min(5, s.standings.length); this.tv!.cut(); }
-        if (st === 'results' && !this.run) car = s.cars[s.standings[this.tvCar].car];
-        this.tv!.style = 'auto'; this.tv!.shift = st !== 'results' ? 0 : isRace(s.config.mode) ? -0.45 : 0.5; this.tv!.update(car, dt); cam = this.tv!.cam;
+        const o = this.orbits[i] ?? (this.takeOrbit(i), this.orbits[i]);
+        if (st === 'results' && !this.run && isRace(s.config.mode) && this.tvT > 13) { this.tvT = 4; this.cut(); this.tvCar = (this.tvCar + 1) % Math.min(4, s.standings.length); }
+        const other = st === 'results' && this.tvCar > 0 ? s.cars[s.standings[this.tvCar - 1].car] : car;
+        if (other !== car) { car = other; this.tv!.style = 'auto'; this.tv!.shift = -0.45; this.tv!.update(car, dt); cam = this.tv!.cam; } else { o.update(car, dt); cam = o.cam; }
       }
+      this.shown[i] = cam; view.whip = tear ? this.tear : undefined; this.tear.x = tear;
       view.camera = cam; view.focusCar = car.id;
       view.speed = mode === 'tv' ? 0 : car.speed;
       // the player's own car rides with the camera, so speed must not smear it
@@ -482,6 +535,7 @@ export class Game implements UIHost {
     this.guides.forEach((g, i) => { const v = s.playerCar(i); if (v) g.update(v.st, v.maxLat(50, s.weather.wetLine) / v.maxLat(50, 0) * v.st.grip / Math.max(0.3, v.axleMu(true, 0) / 1.78) || 1, st === 'race' && !v.st.finished ? this.settings.racingLine : 'off', dt); });
   }
 
+  private tear = { x: 0, y: 0, hold: 0, cx: 0.5 };
   private focus: THREE.Vector3[] = [];
   private updateActors(dt: number) {
     const s = this.session!, w = this.world!;
@@ -523,18 +577,20 @@ export class Game implements UIHost {
     const s = this.session; if (!s) return;
     if (this.run) {
       // a breath to see where it ended, then the verdict
-      if (this.state === 'race' && this.run.phase === 'done' && (this.doneT += dt) > 1.5) { this.state = 'results'; this.input.driving = false; this.tvT = -1e9; this.tv!.cut(); this.fleet!.setGhost(null); this.ui.hideAll(); this.ui.showLesson(s, this.report!); }
+      if (this.state === 'race' && this.run.phase === 'done' && (this.doneT += dt) > 1.5) { this.state = 'results'; this.input.driving = false; this.tvT = 0; this.takeOrbit(0); this.orbits[0].to({ az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.5 }, 3.4); this.fleet!.setGhost(null); this.ui.showLesson(s, this.report!); }
     } else if (this.state === 'race' && isRace(s.config.mode)) {
       const humans = s.cars.filter((c) => c.player >= 0);
-      if (humans.length && (humans.every((c) => c.finished || c.retired) || s.over)) { this.state = 'after'; this.afterT = 0; this.input.driving = false; this.engine.setSplit(1); this.tv!.cut(); }
+      if (humans.length && (humans.every((c) => c.finished || c.retired) || s.over)) { if (humans.length > 1) this.cut(); this.state = 'after'; this.afterT = 0; this.tvCar = 0; this.input.driving = false; this.engine.setSplit(1); if (!this.orbits[0]) this.takeOrbit(0); }
     } else if (this.state === 'after') {
       this.afterT += dt;
-      if (this.afterT > 7.5) { this.state = 'results'; this.tvCar = 0; this.tvT = 0; this.showResults(); this.audio.music('results'); }
+      if (this.afterT > 5) { this.state = 'results'; this.tvCar = 0; this.tvT = 0; this.showResults(); this.audio.music('results'); }
     }
   }
   private lastExtra: Parameters<UI['showResults']>[1] | null = null;
   private showResults() {
-    const s = this.session!;
+    const s = this.session!; if (!this.orbits[0]) this.takeOrbit(0);
+    // the tables come in over one side: the car moves over to the other
+    this.tvCar = 0; this.orbits[0].to(isRace(s.config.mode) ? { az: 0.78, el: 0.11, r: 8.6, fov: 40, ty: 0.6, x: -0.42, y: 0.1 } : { az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.52 }, 3.6);
     if (!this.resultsShown) {
       this.resultsShown = true; s.classify();
       const points = pointsFor(s);
@@ -544,7 +600,7 @@ export class Game implements UIHost {
         gained: s.config.players.map((_, slot) => { const v = s.playerCar(slot)!, st = s.standings.find((q) => q.car === v.st.id)!; return { slot, from: st.startPos, to: st.pos }; }),
       };
     }
-    this.ui.hideAll(); this.ui.showResults(s, this.lastExtra!);
+    this.ui.showResults(s, this.lastExtra!);
   }
 }
 void smoothstep;

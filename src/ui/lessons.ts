@@ -9,7 +9,7 @@ import type { Ctx } from './ctx';
 import { Cls, Flag, Txt, div, el, lamps, raw, span, type Kid } from './dom';
 import { keyOr, type KeySet } from './coach';
 import { mapSvg } from './maps';
-import { Poster, optionList, player } from './menus';
+import { Venue, optionList, player } from './menus';
 import type { Page } from './nav';
 import { H_ADJ, H_BACK, H_MOVE, H_OK, button, choice, goButton, page, teamVar, type Hint, type Row } from './parts';
 import { PRESET, gearRow, presetAssists, presetOf } from './settings';
@@ -80,10 +80,10 @@ export function schoolPage(c: Ctx, focus = at): Page {
   const free = div('lrow lrow--free f', span('lrow__k', '자유 연습'), span('lrow__v', 'R을 누르면 코너 앞으로')); free.tabIndex = 0; free.setAttribute('role', 'button');
   free.addEventListener('focus', () => { at = 'free'; side.replaceChildren(raw(mapSvg(c.profile.practice.circuit, { pad: 60 }), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', '자유 연습'), el('p', 'lsn__goal', '서킷을 골라 혼자 달린다. 코너를 망치면 R로 되감는다.'), el('p', 'lsn__why', '같은 코너를 될 때까지 다시 탄다. 타이어는 닳지 않고 차도 부서지지 않는다.')); });
   free.addEventListener('mouseenter', () => free.focus({ preventScroll: true })); free.addEventListener('click', () => { host.uiSound('select'); c.open(practicePage(c)); });
-  host.showCar(null, 0);
-  const e = page('setup lsn', '드라이빙 스쿨', [H_MOVE, [['Enter'], 'A', '시작'], H_BACK], div('lsn__l', ...rows, free), div('poster poster--city lsn__r', side, txt));
+  host.showCar(c.profile.players[0].teamId, c.profile.players[0].seat); host.stage('school');
+  const e = page('setup lsn', '드라이빙 스쿨', [H_MOVE, [['Enter'], 'A', '시작'], H_BACK], div('lsn__l', ...rows, free), div('lsn__r', side, txt));
   const i = focus === 'free' ? -1 : Math.max(0, LESSONS.findIndex((l) => l.id === (focus || next?.id)));
-  return { id: 'school', el: e, first: () => (i < 0 ? free : rows[i]), back: () => { at = ''; c.main(); } };
+  return { id: 'school', el: e, pane: [104, 0, 0.8], depth: 2, first: () => (i < 0 ? free : rows[i]), back: () => { at = ''; c.main(); } };
 }
 const lessonRequest = (c: Ctx, l: Lesson) => ({ mode: 'school' as const, lesson: l.id, circuitId: SCHOOL, laps: 99, difficulty: c.host.settings.difficulty, weather: l.weather, grid: 1, cars: 1, players: [player(c, 0)] });
 function ladder(l: Lesson, r: { medal: LessonMedal; score: number } | null): HTMLElement {
@@ -93,18 +93,18 @@ function ladder(l: Lesson, r: { medal: LessonMedal; score: number } | null): HTM
 
 // ───────────────────────── free practice
 export function practicePage(c: Ctx): Page {
-  const { host, profile: p } = c, poster = new Poster(p.practice.circuit), notes = new Map<HTMLElement, () => string>(), N = (r: Row, f: () => string) => { notes.set(r.el, f); return r; }, again = () => { c.save(); list.sync(); };
+  const { host, profile: p } = c, venue = new Venue(host, 'timetrial', p.practice.circuit), notes = new Map<HTMLElement, () => string>(), N = (r: Row, f: () => string) => { notes.set(r.el, f); return r; }, again = () => { c.save(); list.sync(); };
   const skies: WeatherMode[] = ['dry', 'rain'];
   const start = goButton('연습 시작', () => { host.uiSound('start'); host.startRace({ mode: 'practice', circuitId: p.practice.circuit, laps: 99, difficulty: host.settings.difficulty, weather: p.practice.weather, grid: 1, cars: 1, players: [{ ...player(c, 0), compound: p.practice.weather === 'rain' ? 'I' : 'M' }] }); });
   const list = optionList([
-    N(choice(host, { label: '서킷', values: CIRCUITS.map((q) => q.id), wrap: true, get: () => p.practice.circuit, set: (v) => { p.practice.circuit = v; poster.show(v); again(); }, show: (v) => circuitById(v).nameKo }), () => '달리다가 R을 누르면 방금 지난 코너 앞으로 돌아간다. 바로 또 누르면 하나 더 앞으로.'),
+    N(choice(host, { label: '서킷', values: CIRCUITS.map((q) => q.id), wrap: true, get: () => p.practice.circuit, set: (v, way) => { p.practice.circuit = v; venue.show(v, way); again(); }, show: (v) => circuitById(v).nameKo }), () => '달리다가 R을 누르면 방금 지난 코너 앞으로 돌아간다. 바로 또 누르면 하나 더 앞으로.'),
     N(choice(host, { label: '날씨', values: skies, get: () => p.practice.weather, set: (v) => { p.practice.weather = v; again(); }, show: (v) => WEATHER[v].name }), () => (p.practice.weather === 'rain' ? '젖은 노면을 인터 타이어로 달린다.' : '마른 노면을 미디엄 타이어로 달린다.')),
     N(choice(host, { label: '조작 보조', values: presetOf(host.settings.assists) < 0 ? [0, 1, 2, 3, -1] : [0, 1, 2, 3], get: () => presetOf(host.settings.assists), set: (v) => { if (v >= 0) host.updateSettings({ assists: presetAssists(v, host.settings.assists) }); again(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name) }), () => PRESET[presetOf(host.settings.assists)]?.note ?? '설정에서 하나씩 맞춘 상태.'),
     N(gearRow(c, again), () => gearNote(c)),
   ], notes);
-  host.showCar(null, 0);
-  const e = page('setup', '자유 연습', [H_MOVE, H_ADJ, H_OK, H_BACK], div('setup__l', list.el, start, list.note), poster.el);
-  return { id: 'practice', el: e, first: () => start, back: () => c.open(schoolPage(c, 'free')), start: () => start.click() };
+  host.showCar(p.players[0].teamId, p.players[0].seat);
+  const e = page('setup', '자유 연습', [H_MOVE, H_ADJ, H_OK, H_BACK], div('setup__l', list.el, start, list.note), venue.el);
+  return { id: 'practice', el: e, pane: [33.5, 0], depth: 3, first: () => start, back: () => c.open(schoolPage(c, 'free')), start: () => start.click() };
 }
 export const gearNote = (c: Ctx) => (c.host.settings.assists.autoGear ? '차가 알아서 변속한다. 손으로 딱 맞춰 올리면 이보다 빠르다.' : 'E로 올리고 Q로 내린다. 램프 다섯 개가 다 켜졌을 때 올리면 자동보다 빠르다.');
 

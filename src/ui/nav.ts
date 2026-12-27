@@ -1,5 +1,7 @@
 /** One cursor for keyboard, mouse and gamepad: DOM focus. Focusable things carry class "f". */
 import type { UiSound } from './contract';
+import { reducedMotion } from './dom';
+import { SNAP } from './motion';
 export type NavDir = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'start';
 export interface Focusable extends HTMLElement {
   /** handles left/right itself (steppers, sliders); return false to let the cursor move on */
@@ -16,6 +18,10 @@ export interface Page {
   start?: () => void;
   key?: (e: KeyboardEvent) => boolean;
   leave?: () => void;
+  /** how far the dark panes reach in from the left and the right edge (rem), and how solid they are */
+  pane?: [left: number, right: number, solid?: number];
+  /** how deep in the menus: decides which way screens slide */
+  depth?: number;
 }
 
 export class Nav {
@@ -28,11 +34,23 @@ export class Nav {
   constructor(private sound: (k: UiSound) => void) {
     window.addEventListener('keydown', (e) => this.key(e));
     window.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) { this.moved = true; if (e.pointerType === 'mouse') this.setDevice('mouse'); this.hover(e); } });
+    window.addEventListener('focusin', (e) => { const f = (e.target as Element).closest?.<HTMLElement>('.f'); if (f) this.cursor(f); });
+    window.addEventListener('click', (e) => { const f = (e.target as Element).closest?.<HTMLElement>('.f'); if (f && this.page?.el.contains(f)) press(f); }, true);
     window.addEventListener('pointerdown', (e) => {
       if (!this.page) return;
       // a click on empty space must not drop the cursor
       if (!(e.target as Element).closest?.('.f, input')) e.preventDefault();
     });
+  }
+  /** the white slab travels: it leaves the old row on the side it is heading for and comes into the new one from the other */
+  private at: HTMLElement | null = null;
+  private cursor(f: HTMLElement) {
+    const to = f.closest<HTMLElement>('.fld') ?? f, from = this.at; if (to === from) return; this.at = to;
+    let x = 1, y = 0; const near = !!from?.isConnected && !!this.page?.el.contains(from);
+    if (near) { const a = from.getBoundingClientRect(), b = to.getBoundingClientRect(), dx = b.left + b.width / 2 - a.left - a.width / 2, dy = b.top + b.height / 2 - a.top - a.height / 2; if (Math.abs(dy) > Math.abs(dx) * 0.6) { x = 0; y = Math.sign(dy); } else x = Math.sign(dx) || 1; }
+    for (const e of [from, to]) if (e) { e.style.setProperty('--dx', String(x)); e.style.setProperty('--dy', String(y)); }
+    to.classList.remove('lost');
+    if (near) { from.classList.add('lost'); setTimeout(() => { if (this.at !== from) from.classList.remove('lost'); }, 200); }
   }
   private setDevice(d: 'key' | 'pad' | 'mouse') { if (d !== this.device) { this.device = d; this.onDevice(d); } }
   private hover(e: PointerEvent) {
@@ -120,4 +138,11 @@ export class Nav {
     }
     return best ?? wrap;
   }
+}
+
+/** the answer to a press, on the thing that was pressed, before anything else happens */
+export function press(f: HTMLElement) {
+  if (reducedMotion()) return;
+  f.classList.remove('hit'); void f.offsetWidth; f.classList.add('hit'); setTimeout(() => f.classList.remove('hit'), 320);
+  f.animate([{ scale: '.965' }, { scale: '1' }], { duration: 300, easing: SNAP });
 }

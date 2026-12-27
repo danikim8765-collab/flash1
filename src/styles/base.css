@@ -45,11 +45,32 @@ html { font-size: clamp(9.5px, min(1.25vw, 2.2222vh), 40px); }
 
 .toast { position: absolute; left: 50%; bottom: 5rem; transform: translateX(-50%); padding: .7rem 1.3rem; background: var(--flash); color: var(--ink); font-weight: 700; animation: rise .22s var(--out); }
 
-.wipe { position: absolute; inset: 0; z-index: 9; display: grid; place-items: center; background: var(--flash); transform-origin: right; animation: wipe .52s var(--io) .06s both; }
-.wipe__e { width: 9rem; animation: wipee .3s linear .06s both; }
-.wipe__e svg path:last-child { fill: var(--ink); }
-@keyframes wipe { to { transform: scaleX(0); } }
-@keyframes wipee { to { opacity: 0; transform: translateX(14rem); } }
+/* two dark panes with one slant: they stretch and shrink from screen to screen instead of being redrawn */
+.panes { position: absolute; inset: 0; overflow: hidden; }
+.pane { position: absolute; top: -1rem; bottom: -1rem; width: 116rem; background: var(--ink); opacity: .9; transition: transform .46s var(--glide), opacity .3s linear; will-change: transform; }
+.pane--l { right: 100%; border-right: .22rem solid rgba(247, 246, 242, .16); transform: translateX(-7rem) skewX(-7deg); }
+.pane--r { left: 100%; border-left: .22rem solid rgba(247, 246, 242, .16); transform: translateX(7rem) skewX(-7deg); }
+
+/* the last picture of the old world, held until the new one is there */
+.veil, .veil__clip { position: absolute; inset: 0; overflow: hidden; }
+.veil__clip { left: -12vw; right: -12vw; }
+.veil__still { position: absolute; left: 12vw; top: 0; width: 100vw; height: 100%; }
+.veil__edge { position: absolute; top: 0; bottom: 0; left: 111.4vw; width: 5vw; background: linear-gradient(90deg, var(--flash) 0 22%, var(--signal) 22% 34%, rgba(247, 246, 242, .34) 34% 100%); }
+.veil__edge--r { left: -15.4vw; background: linear-gradient(270deg, var(--flash) 0 22%, var(--signal) 22% 34%, rgba(247, 246, 242, .34) 34% 100%); }
+.leaving { pointer-events: none !important; }
+.leaving * { pointer-events: none !important; }
+
+/* the cursor: a white slab that travels. It comes into a row on the side it was sent from and leaves on the other */
+:is(.opt, .btn, .trow, .seat, .ask1, .tab, .lrow, .fld) { position: relative; overflow: clip; isolation: isolate; transition: color .07s linear; }
+:is(.opt, .btn, .trow, .seat, .ask1, .tab, .lrow, .fld)::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--flash); opacity: 0; }
+:is(.opt, .btn, .trow, .seat, .ask1, .tab, .lrow):focus::before, .fld:focus-within::before { opacity: 1; animation: slabIn .2s var(--out); }
+.lost::before { opacity: 1 !important; animation: slabOut .17s var(--out) both !important; }
+@keyframes slabIn { from { transform: translate(calc(var(--dx, 1) * -101%), calc(var(--dy, 0) * -101%)); } }
+@keyframes slabOut { to { transform: translate(calc(var(--dx, 1) * 101%), calc(var(--dy, 0) * 101%)); } }
+/* pressed: a flash of signal red runs through it */
+.hit::after { content: ''; position: absolute; inset: 0 -20%; z-index: -1; background: var(--signal); animation: hit .32s var(--out) both; pointer-events: none; }
+@keyframes hit { from { transform: translateX(-100%) skewX(-12deg); } 45% { opacity: 1; } to { transform: translateX(30%) skewX(-12deg); opacity: 0; } }
+
 @keyframes rise { from { opacity: 0; transform: translate(-50%, .8rem); } }
 @keyframes inl { from { opacity: 0; transform: translateX(-1.6rem); } }
 @keyframes inr { from { opacity: 0; transform: translateX(1.6rem); } }

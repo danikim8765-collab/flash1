@@ -120,17 +120,35 @@ function uiSound(name: string, s: UiSpec): Sample {
   if (s.air) { const nz = new White(640), bp = new Biquad('bp', 4200, 0.7); for (let i = 0; i < x.length; i++) { const t = i / SR; x[i] += bp.run(nz.next()) * s.air * Math.min(1, t / 0.12) * Math.exp(-t * 5); } }
   return { name, rate: SR, data: [edges(x, 0.0004, 0.03)] };
 }
+/** air torn past the ear: a band of noise that climbs or falls, optionally with a thump under its peak and glass on top. Moves with a camera or a graphic */
+function sweep(name: string, len: number, f0: number, f1: number, rise: number, peak: number, thump = 0, notes: number[] = []): Sample {
+  const ch = [0, 1].map((c) => {
+    const x = buf(len), nz = new White(660 + c), a = new Biquad('bp', f0, 0.8);
+    for (let i = 0; i < x.length; i++) {
+      const t = i / SR, k = t / len; if (i % 32 === 0) a.set('bp', f0 * (f1 / f0) ** Math.min(1, k * 1.5), 0.8);
+      const env = t < rise ? (t / rise) ** 2 : Math.exp(-(t - rise) * (4.2 / (len - rise))), h = t - rise * 0.7; let y = a.run(nz.next()) * env * 0.9;
+      if (thump && h > 0) y += thump * Math.min(1, h / 0.0015) * sinT(62 * h + 26 * (1 - Math.exp(-h * 38)) / 38 * 6) * Math.exp(-h * 13) * 0.95;
+      notes.forEach((n, j) => { const q = h - j * 0.05; if (q > 0) y += 0.2 * Math.min(1, q / 0.002) * (sinT(N(n) * 2 * q) * Math.exp(-q * 16) + 0.4 * sinT(N(n) * 4.01 * q) * Math.exp(-q * 30)); });
+      x[i] = softClip(y);
+    }
+    return edges(x, 0.0006, 0.05);
+  });
+  return { name, rate: SR, data: peakTo(ch, peak) };
+}
 /** peaks set one by one so the whole family sits at one perceived loudness, 'move' clearly the smallest */
 export function uiSounds(): Sample[] {
   const set: [string, number, UiSpec][] = [
     ['ui:move', 0.42, { len: 0.09, hits: [{ at: 0, body: 0.3, click: 0.55, note: 12, glass: 0.1 }] }],
     ['ui:select', 0.6, { len: 0.34, hits: [{ at: 0, body: 0.8, click: 0.5, note: 12, glass: 0.16 }, { at: 0.055, body: 0, click: 0.12, note: 19, glass: 0.26, soft: 0.002 }] }],
     ['ui:back', 0.5, { len: 0.26, hits: [{ at: 0, body: 0.7, click: 0.4, note: 7, glass: 0.16 }, { at: 0.05, body: 0.12, click: 0.05, note: 0, glass: 0.2, soft: 0.002 }] }],
+    ['ui:count', 0.2, { len: 0.05, hits: [{ at: 0, body: 0.1, click: 0.6, note: 19, glass: 0.08 }] }],
     ['ui:toggle', 0.42, { len: 0.16, hits: [{ at: 0, body: 0.35, click: 0.6, note: 15, glass: 0.06 }, { at: 0.038, body: 0.3, click: 0.4, note: 19, glass: 0.14 }] }],
     ['ui:error', 0.55, { len: 0.34, hits: [{ at: 0, body: 0.9, click: 0.15, note: -9, glass: 0.24, soft: 0.002 }, { at: 0.1, body: 0.9, click: 0.15, note: -10, glass: 0.26, soft: 0.002 }] }],
     ['ui:start', 0.8, { len: 1.3, air: 0.22, hits: [{ at: 0, body: 1.3, click: 0.5, note: 0, glass: 0.24 }, { at: 0.07, body: 0.4, click: 0.1, note: 7, glass: 0.24, soft: 0.003 }, { at: 0.14, body: 0.2, click: 0.1, note: 12, glass: 0.26, soft: 0.003 }, { at: 0.21, body: 0, click: 0.05, note: 19, glass: 0.24, soft: 0.004 }] }],
   ];
-  return set.map(([name, pk, spec]) => { const s = uiSound(name, spec); peakTo(s.data, pk); return s; });
+  const out = set.map(([name, pk, spec]) => { const s = uiSound(name, spec); peakTo(s.data, pk); return s; });
+  out.push(sweep('ui:sweep', 0.34, 900, 3400, 0.16, 0.5), sweep('ui:slam', 0.42, 2600, 500, 0.02, 0.8, 1), sweep('ui:gain', 0.5, 700, 4200, 0.09, 0.62, 0.75, [7, 14]), sweep('ui:loss', 0.42, 1500, 420, 0.02, 0.5, 0.6, [3]));
+  return out;
 }
 
 /** Stereo impulse response of an open-air circuit: hard early slaps from walls and stands, short diffuse tail */

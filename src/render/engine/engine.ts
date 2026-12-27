@@ -36,6 +36,8 @@ export interface ViewSpec {
    * smeared over the road. 0 / absent for cameras outside the car.
    */
   ownCar?: number;
+  /** a fast pan or cut: how far the picture is dragged this frame (screen widths); hold 1 = the subject at screen x `cx` stays sharp */
+  whip?: { x: number; y: number; hold: number; cx: number };
   /**
    * Render another scene (showroom) instead of the world. Optional `scene.userData`:
    * exposure (1), bloom (0.05), saturation (1), contrast (1.04), vignette (0.25).
@@ -245,6 +247,14 @@ export class Engine {
     if (this.post && this.targets[0]) r.setRenderTarget(this.targets[0].hdr);
   }
 
+  /** copy what was just drawn into a flat picture. Only valid right after render(), before the browser takes the frame away */
+  still(to: HTMLCanvasElement, max = 1600): boolean {
+    const c = this.renderer.domElement, k = Math.min(1, max / Math.max(1, c.width)), g = to.getContext('2d', { alpha: false });
+    if (!g || this.contextLost || !c.width) return false;
+    const w = Math.round(c.width * k), h = Math.round(c.height * k); if (to.width !== w || to.height !== h) { to.width = w; to.height = h; }
+    g.drawImage(c, 0, 0, w, h); return true;
+  }
+
   private airOn = false;
   /** contact shade and lit mist, both from the resolved depth buffer. Returns whether there is any mist. */
   private depthPasses(v: ViewSpec, t: ViewTarget, pw: number, ph: number): boolean {
@@ -285,6 +295,8 @@ export class Engine {
     if (look) { a.set(...look.shadowTint); b.set(...look.lightTint); } else { a.set(1, 1, 1); b.set(1, 1, 1); }
     const fx = this.settings.postfx, sp = Math.min(1, Math.max(0, (v.speed - 28) / 62));
     u.uBlur.value = fx && !v.scene ? this.settings.motionBlur * sp * sp * 0.066 : 0;
+    const wh = v.whip, wk = fx && wh ? Math.min(1, this.settings.motionBlur * 2.2) : 0, wq = u.uWhip.value as THREE.Vector4;
+    if (wh && wk > 0) wq.set(THREE.MathUtils.clamp(wh.x * wk, -0.3, 0.3), THREE.MathUtils.clamp(wh.y * wk, -0.3, 0.3), wh.hold, wh.cx); else wq.set(0, 0, 0, 0.5);
     u.uOwn.value = v.scene ? 0 : (v.ownCar ?? 0) / 16;
     u.uWetLens.value = fx ? Math.min(1, Math.max(0, v.wetLens)) : 0;
     u.uVignette.value = (look ? look.vignette : num(ud.vignette, 0.25)) + 0.12 * sp;
