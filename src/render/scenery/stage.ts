@@ -135,8 +135,8 @@ export class Stage {
     return g;
   }
   /** grass on the verge: tiny, drawn only close to the camera */
-  tuft(x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number]) {
-    const c = this.tufts, co = Math.cos(yaw) * scale, si = Math.sin(yaw) * scale; c.m.push(co, 0, -si, 0, 0, scale, 0, 0, si, 0, co, 0, x, y, z, 1); c.c.push(tint[0], tint[1], tint[2]);
+  tuft(x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number], s: number, d: number) {
+    const c = this.tufts, co = Math.cos(yaw) * scale, si = Math.sin(yaw) * scale; c.m.push(co, 0, -si, 0, 0, scale, 0, 0, si, 0, co, 0, x, y, z, 1); c.c.push(Math.round(mod(s, this.track.length)) * 2 + tint[0], Math.round((d + 32) * 4) * 2 + tint[1], tint[2]); // the place in track space rides along with the colour
   }
   private props = new Map<string, PropKind>();
   /** a shape that will be repeated all over the circuit: one instanced draw per kind, only the copies near the camera (Field) */

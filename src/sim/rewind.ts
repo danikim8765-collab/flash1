@@ -4,7 +4,7 @@ import type { RaceSession, Tutor } from './session';
 import { pedalToward, steerToward } from './follow';
 import type { Vehicle } from './vehicle';
 
-const HZ = 8, KEEP = HZ * 90, W = 12;
+const HZ = 8, KEEP = HZ * 90, W = 16;
 /** the car drives itself for this long after a rewind, so that nobody is handed 300 km/h blind */
 const HOLD = 1.3;
 
@@ -25,7 +25,7 @@ export class Rewind implements Tutor {
     if (this.hold > 0) { this.hold -= dt; return; }
     this.again += dt; this.acc += dt; if (this.acc < 1 / HZ) return; this.acc = 0;
     const c = this.v.st, o = (this.n % KEEP) * W, q = this.q;
-    q[o] = c.dist; q[o + 1] = c.s; q[o + 2] = c.u; q[o + 3] = c.battery; q[o + 4] = c.lap; q[o + 5] = c.wear[0]; q[o + 6] = c.wear[1]; q[o + 7] = c.wear[2]; q[o + 8] = c.wear[3]; q[o + 9] = c.offTrack || Math.abs(c.relYaw) > 0.35 ? 1 : 0; q[o + 10] = c.wingDamage; q[o + 11] = this.s.time;
+    q[o] = c.dist; q[o + 1] = c.s; q[o + 2] = c.u; q[o + 3] = c.battery; q[o + 4] = c.lap; q[o + 5] = c.wear[0]; q[o + 6] = c.wear[1]; q[o + 7] = c.wear[2]; q[o + 8] = c.wear[3]; q[o + 9] = c.offTrack || Math.abs(c.relYaw) > 0.35 ? 1 : 0; q[o + 10] = c.wingDamage; q[o + 11] = this.s.time; for (let i = 0; i < 4; i++) q[o + 12 + i] = c.flat[i];
     this.n++;
   }
   /** back to a point about four seconds before the corner just driven; pressed again at once, one corner further */
@@ -48,8 +48,8 @@ export class Rewind implements Tutor {
     }
     if (pick < 0) pick = spare;
     if (pick < 0) return false;
-    const q = this.q, o = ((this.n - pick) % KEEP) * W, u = Math.max(18, q[o + 2]), lap = q[o + 4], wear = [q[o + 5], q[o + 6], q[o + 7], q[o + 8]], bat = q[o + 3], wing = q[o + 10], at = q[o + 1], dist = q[o];
-    s.setCar(c.id, at, clamp(t.line[t.idx(at)], -6, 6), u, dist); s.damage.rewind(q[o + 11], s.time); c.lap = lap; c.battery = Math.max(bat, 0.3); c.wingDamage = wing; for (let i = 0; i < 4; i++) c.wear[i] = wear[i];
+    const q = this.q, o = ((this.n - pick) % KEEP) * W, u = Math.max(18, q[o + 2]), lap = q[o + 4], wear = [q[o + 5], q[o + 6], q[o + 7], q[o + 8]], flat = [q[o + 12], q[o + 13], q[o + 14], q[o + 15]], bat = q[o + 3], wing = q[o + 10], at = q[o + 1], dist = q[o];
+    s.setCar(c.id, at, clamp(t.line[t.idx(at)], -6, 6), u, dist); s.damage.rewind(q[o + 11], s.time); c.lap = lap; c.battery = Math.max(bat, 0.3); c.wingDamage = wing; for (let i = 0; i < 4; i++) { c.wear[i] = wear[i]; c.flat[i] = flat[i]; c.dirt[i] = c.pick[i] = 0; }
     this.n -= pick; if (this.n < 0) this.n = 0; this.mark = dist; this.u = u; this.hold = HOLD; this.again = 0; this.acc = 0; this.count++;
     s.laps[c.id].valid = false;
     return true;

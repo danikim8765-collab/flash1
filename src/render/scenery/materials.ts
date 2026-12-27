@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WeatherState } from '../../core/types';
+import type { CarState, WeatherState } from '../../core/types';
 import { fenceTexture, grungeTexture, type Atlas } from './atlas';
 import { surfaceTexture } from './surface';
 import type { TierSpec, WorldLike } from './types';
@@ -34,6 +34,9 @@ export class Mats {
     uNear: { value: 110 }, uFlag: { value: 0 }, uLights: { value: 0 }, uWind: { value: 0.3 }, uGrunge: { value: null }, uExcite: { value: 0.35 },
     uSurf: { value: null }, uAirMap: { value: null }, uAirRect: { value: new THREE.Vector4(0, 0, 1, 1) },
   };
+  /** cars near the camera, x z and velocity: the grass bows to them */
+  private readonly uCars = { value: [0, 1, 2, 3].map(() => new THREE.Vector4(1e6, 1e6, 0, 0)) };
+  private readonly road?: WorldLike['road'];
   readonly solid: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
   readonly fence: THREE.MeshBasicMaterial;
   readonly led: THREE.MeshBasicMaterial;
@@ -43,7 +46,7 @@ export class Mats {
   private ambSky?: THREE.Color; private sunCol?: THREE.Color; private wetU?: U<number>; private fogU?: U<number>; private nightU?: U<number>;
 
   constructor(readonly spec: TierSpec, atlas: Atlas, world: WorldLike, night: number, fenceHex: string) {
-    const u = this.u;
+    const u = this.u; this.road = world.road;
     u.uNight.value = night; u.uNear.value = spec.treeNear;
     const W = (world.uniforms ?? {}) as Record<string, U<unknown> | undefined>;
     if (W.uAmbSky?.value instanceof THREE.Color) this.ambSky = W.uAmbSky.value;
@@ -62,13 +65,13 @@ export class Mats {
     // ── everything opaque and static ──
     const solid = spec.pbr ? new THREE.MeshStandardMaterial({ map: atlas.texture }) : new THREE.MeshLambertMaterial({ map: atlas.texture });
     hook(solid, 'solid' + (spec.pbr ? 'P' : 'L'), (s) => {
-      Object.assign(s.uniforms, { uTime: u.uTime, uWet: u.uWet, uLit: u.uLit, uGrunge: u.uGrunge, uSurf: u.uSurf, uAirMap: u.uAirMap, uAirRect: u.uAirRect });
+      Object.assign(s.uniforms, { uTime: u.uTime, uWind: u.uWind, uWet: u.uWet, uLit: u.uLit, uGrunge: u.uGrunge, uSurf: u.uSurf, uAirMap: u.uAirMap, uAirRect: u.uAirRect });
       s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `#include <common>
-        attribute vec4 aCol, aAux; attribute vec4 aLit; uniform float uTime;
+        attribute vec4 aCol, aAux; attribute vec4 aLit; uniform float uTime, uWind;
         #ifdef USE_INSTANCING
         uniform sampler2D uAirMap; uniform vec4 uAirRect;
         #endif
-        varying vec4 vTint, vAux; varying vec3 vLitC; varying vec2 vGr; ${sRGB}`)
+        varying vec4 vTint, vAux; varying vec3 vLitC, vGr; ${sRGB}`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         vTint = vec4(sDec(aCol.rgb), aCol.a); vAux = vec4(aAux.x * aAux.x * 16.0, aAux.yzw); vLitC = aLit.rgb * aLit.rgb * 6.0;
         #ifdef USE_INSTANCING
@@ -77,23 +80,34 @@ export class Mats {
           vLitC += textureLod(uAirMap, (wq.xz - uAirRect.xy) * uAirRect.zw, 2.6).rgb * 9.0 * exp(-max(wq.y - 14.0, 0.0) * 0.1) * (0.75 - 0.35 * nI.y);
         }
         #endif
-        vGr = abs(normal.y) > 0.72 ? position.xz : vec2(dot(position.xz, vec2(-normal.z, normal.x)), position.y);
-        if (aAux.w > 0.01) { // floating things bob and rock with the swell
+        vGr = abs(normal.y) > 0.72 ? vec3(position.xz, 0.0) : vec3(dot(position.xz, vec2(-normal.z, normal.x)), position.y, 1.0);
+        if (aAux.w > 0.595) { // cloth: hangs in still air, runs in waves from the pole outwards in the wind
+          float fl = (aAux.w - 0.6) * 2.5, blow = clamp(uWind * 0.9, 0.0, 1.0), ph = uTime * (4.5 + 3.0 * uWind) - fl * 6.5 + position.y * 0.8 + dot(floor(position.xz * 0.2), vec2(1.7, 2.3));
+          vec3 nf = normal * sign(normal.x + normal.z * 1.7 + 1e-4); float wave = sin(ph) + 0.35 * sin(ph * 2.3 + 1.0);
+          transformed += nf * wave * 0.17 * fl * (0.35 + 0.65 * blow); transformed.y -= (1.0 - blow) * 0.6 * fl * fl; vTint.rgb *= 1.0 + 0.30 * cos(ph) * min(fl * 3.0, 1.0);
+        } else if (aAux.w > 0.01) { // floating things bob and rock with the swell
           float ph = uTime * 0.9 + position.x * 0.012 + position.z * 0.017;
           transformed.y += sin(ph) * 0.16 * aAux.w; float h = max(position.y, 0.0) * aAux.w;
           transformed.x += sin(ph * 0.83 + 1.0) * h * 0.022; transformed.z += cos(ph * 0.71) * h * 0.016;
         }`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */ `#include <common>
-        varying vec4 vTint, vAux; varying vec3 vLitC; varying vec2 vGr; uniform float uWet, uLit; uniform sampler2D uGrunge; ${spec.pbr ? 'uniform highp sampler2DArray uSurf;' : ''}`)
+        varying vec4 vTint, vAux; varying vec3 vLitC, vGr; uniform float uWet, uLit; uniform sampler2D uGrunge; ${spec.pbr ? 'uniform highp sampler2DArray uSurf;' : ''}`)
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
         diffuseColor.rgb *= vTint.rgb;
-        vec2 gr = texture2D(uGrunge, vGr * 0.21).rg;
+        vec2 gr = texture2D(uGrunge, vGr.xy * 0.21).rg;
         float grK = (gr.x * 0.55 + gr.y * 0.75 - 0.62) * vTint.a;
         diffuseColor.rgb *= 1.0 + grK * 0.7;
+        ${spec.pbr ? `// years outdoors: rain has drawn streaks down everything upright, paint has come off in chips, and tyres and trolleys have left scuffs
+        float upright = vGr.z * vTint.a; if (upright > 0.05) {
+          float run = texture2D(uGrunge, vec2(vGr.x * 0.61, vGr.y * 0.045)).g * 0.7 + gr.y * 0.3, scuff = texture2D(uGrunge, vec2(vGr.x * 0.10, vGr.y * 1.3) + 0.37).r, chip = texture2D(uGrunge, vGr.xy * 1.7).g;
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.60, 0.55, 0.47), smoothstep(0.50, 0.78, run) * upright * (0.75 + 0.45 * uWet));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + 0.02, smoothstep(0.66, 0.74, scuff) * upright * 0.55);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.19, 0.18), smoothstep(0.74, 0.80, chip * 0.8 + run * 0.2) * upright * 0.6);
+        }` : ''}
         diffuseColor.rgb *= 1.0 - 0.32 * uWet * vTint.a;`)
         .replace('#include <roughnessmap_fragment>', /* glsl */ `
         // the same patch of concrete or sheet metal gives colour, roughness and relief
-        float worn = min(vTint.a * 1.4, 1.0) * (1.0 - smoothstep(0.02, 0.2, vAux.x)); vec4 srf = texture(uSurf, vec3(vGr * 0.5, vAux.z > 0.25 ? 2.0 : 1.0));
+        float worn = min(vTint.a * 1.4, 1.0) * (1.0 - smoothstep(0.02, 0.2, vAux.x)); vec4 srf = texture(uSurf, vec3(vGr.xy * 0.5, vAux.z > 0.25 ? 2.0 : 1.0));
         diffuseColor.rgb *= mix(1.0, srf.b * 2.0, worn * 0.85);
         float roughnessFactor = clamp((vAux.y + grK * 0.35) * mix(1.0, srf.a * 2.0, worn), 0.03, 1.0) * (1.0 - 0.55 * uWet * vTint.a);`)
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vAux.z;')
@@ -110,6 +124,12 @@ export class Mats {
     // ── debris fence: blended so mip-mapping turns it into an even haze instead of moiré ──
     this.fenceBase = new THREE.Color(fenceHex);
     this.fence = new THREE.MeshBasicMaterial({ color: this.fenceBase, alphaMap: ftex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+
+    hook(this.fence, 'fence', (s) => { // galvanised once: rust sits in patches and runs down from the top wire
+      s.uniforms.uGrunge = u.uGrunge;
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n uniform sampler2D uGrunge;').replace('#include <alphamap_fragment>', /* glsl */ `#include <alphamap_fragment>
+        float rust = smoothstep(0.50, 0.72, texture2D(uGrunge, vAlphaMapUv * vec2(0.071, 0.023)).g * 0.6 + texture2D(uGrunge, vAlphaMapUv * 0.013).r * 0.45); diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.50, 0.33), rust * 0.75);`);
+    });
 
     // ── LED walls, flag panels, start lights ──
     const led = new THREE.MeshBasicMaterial({ map: atlas.texture });
@@ -196,16 +216,33 @@ export class Mats {
   /** full-geometry plants: visible up to uNear, dithered hand-over to the far cards */
   foliage(tex: THREE.Texture, far?: number): THREE.MeshLambertMaterial {
     const u = this.u, uNear = far === undefined ? u.uNear : { value: far }, m = this.own(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide }));
-    hook(m, 'foliage', (s) => {
+    const turf = far !== undefined && this.road !== undefined, CARS = this.spec.tier === 'low' ? 2 : 4;
+    hook(m, turf ? 'tuft' + CARS : 'foliage', (s) => {
+      if (turf) Object.assign(s.uniforms, { uRoad: this.road!.uRoad, uRoadK: this.road!.uRoadK, uCars: this.uCars });
       Object.assign(s.uniforms, { uTime: u.uTime, uNear, uWind: u.uWind, uWet: u.uWet, uLit: u.uLit });
       s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `#include <common>
-        attribute vec4 aCol; attribute vec4 aAux; varying vec4 vTint; varying float vFd; varying float vGlow; uniform float uTime, uNear, uWind; ${sRGB}`)
+        attribute vec4 aCol; attribute vec4 aAux; varying vec4 vTint; varying float vFd; varying float vGlow; uniform float uTime, uNear, uWind; ${turf ? `uniform sampler2D uRoad; uniform vec2 uRoadK; uniform vec4 uCars[4];` : ''} ${sRGB}`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         vec3 ip = instanceMatrix[3].xyz; float id = distance(ip.xz, cameraPosition.xz);
-        vTint = vec4(sDec(aCol.rgb) * instanceColor.rgb, 1.0); vGlow = aAux.x * aAux.x * 16.0;
+        ${turf ? 'vec2 place = floor(instanceColor.rg * 0.5); vTint = vec4(sDec(aCol.rgb) * (instanceColor.rgb - vec3(place * 2.0, 0.0)), 1.0);' : 'vTint = vec4(sDec(aCol.rgb) * instanceColor.rgb, 1.0);'} vGlow = aAux.x * aAux.x * 16.0;
         vFd = smoothstep(uNear * 0.965, uNear, id);
         if (vFd > 0.98) transformed = vec3(0.0);
-        else { float sw = max(position.y - 1.0, 0.0) * 0.012 * uWind; transformed.x += sin(uTime * 1.3 + ip.x * 0.35 + position.y * 0.4) * sw; transformed.z += sin(uTime * 1.05 + ip.z * 0.3 + position.x) * sw; }`);
+        ${turf ? `else { // grass: stirred by the wind, thrown over by the air of a passing car, held down where a wheel has been, gone where it was torn out
+          vec4 rd = textureLod(uRoad, vec2((place.y * 0.25 - 32.0) * uRoadK.x + 0.5, place.x * uRoadK.y), 0.0);
+          float h = clamp(position.y / 0.42, 0.0, 1.0), ph = ip.x * 0.7 + ip.z * 0.9; vec2 bend = vec2(sin(uTime * 2.1 + ph), cos(uTime * 1.7 + ph * 1.3)) * 0.045 * uWind;
+          for (int i = 0; i < ${CARS}; i++) {
+            vec2 r = ip.xz - uCars[i].xy, v = uCars[i].zw; float sp = length(v); if (sp < 4.0 || dot(r, r) > 900.0) continue;
+            vec2 f = v / sp; float a = dot(r, f), l = dot(r, vec2(-f.y, f.x)), k = min(sp / 62.0, 1.3); k *= k * exp(-l * l / 11.0) * (a > 0.0 ? exp(-a * 0.7) : exp(a / (5.0 + sp * 0.12)));
+            bend += (f * 0.55 + vec2(-f.y, f.x) * sign(l) * 0.30) * k * (0.78 + 0.22 * sin(uTime * 31.0 + ph * 5.0 + a));
+          }
+          float down = clamp(rd.g * 1.15, 0.0, 1.0), torn = smoothstep(0.35, 0.72, rd.a + 0.18 * sin(ph * 7.0)); float bl = length(bend); bend *= min(1.0, 0.62 / max(bl, 1e-4));
+          bend += vec2(sin(ph * 3.0), cos(ph * 3.0)) * 0.34 * down;
+          transformed.y *= (1.0 - 0.45 * min(bl, 1.0)) * (1.0 - 0.72 * down) * (1.0 - 0.9 * torn); transformed.xz *= 1.0 - 0.55 * torn;
+          mat3 im = mat3(instanceMatrix); transformed += (vec3(bend.x, 0.0, bend.y) * h * h * im) / max(dot(im[1], im[1]), 1e-4) * length(im[1]);
+          vTint.rgb *= mix(vec3(1.0), vec3(0.62, 0.44, 0.30), torn) * (1.0 + 0.25 * down);
+        }
+        if (false) {} ` : ''}
+        else { float sw = max(position.y - 1.0, 0.0) * 0.012 * uWind; transformed.y += sin(uTime * 5.3 + position.x * 2.1 + position.z * 1.7 + ip.x) * min(sw, 0.06) * 0.35; transformed.x += sin(uTime * 1.3 + ip.x * 0.35 + position.y * 0.4) * sw; transformed.z += sin(uTime * 1.05 + ip.z * 0.3 + position.x) * sw; }`);
       s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n varying vec4 vTint; varying float vFd; varying float vGlow; uniform float uWet, uLit;')
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
@@ -224,9 +261,9 @@ export class Mats {
   cards(tex: THREE.Texture, mode: 'tree' | 'crowd', frame: THREE.Vector4): THREE.MeshLambertMaterial {
     const u = this.u, crowd = mode === 'crowd', m = this.own(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide }));
     hook(m, 'cards' + mode, (s) => {
-      Object.assign(s.uniforms, { uTime: u.uTime, uNear: u.uNear, uWet: u.uWet, uFrame: { value: frame }, uExcite: u.uExcite });
+      Object.assign(s.uniforms, { uTime: u.uTime, uWind: u.uWind, uNear: u.uNear, uWet: u.uWet, uFrame: { value: frame }, uExcite: u.uExcite });
       s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `#include <common>
-        attribute vec4 aPos, aSpr, aTin; varying vec4 vTint; varying float vFd; uniform float uTime, uNear, uExcite; uniform vec4 uFrame;`)
+        attribute vec4 aPos, aSpr, aTin; varying vec4 vTint; varying float vFd; uniform float uTime, uNear, uExcite, uWind; uniform vec4 uFrame;`)
         .replace('#include <uv_vertex>', /* glsl */ `
         vec2 cuv = vec2(position.x + 0.5, position.y); float jump = 0.0, arms = 0.0;
         ${crowd ? `{ float ph = aSpr.w * 6.2831, w = sin(uTime * 0.55 + aPos.x * 0.045 + aPos.z * 0.045); float act = smoothstep(0.72 - uExcite, 1.05 - uExcite * 0.5, w * 0.6 + fract(aSpr.w * 7.3) * 0.6);
@@ -237,6 +274,7 @@ export class Mats {
         vec3 objectNormal = normalize(${crowd ? 'fw * 0.8 + vec3(0.0, 0.6, 0.0)' : 'fw * 0.45 + vec3(0.0, 0.25 + position.y * 0.75, 0.0) + rt * position.x * 1.5'});`)
         .replace('#include <begin_vertex>', /* glsl */ `
         vec3 transformed = aPos.xyz + rt * position.x * aPos.w * aSpr.z + vec3(0.0, position.y * aPos.w + jump, 0.0);
+        ${crowd ? '' : 'transformed += rt * sin(uTime * 1.15 + aPos.x * 0.06 + aPos.z * 0.05) * position.y * position.y * aPos.w * 0.014 * uWind;'}
         vTint = aTin; vFd = ${crowd ? '0.0' : '1.0 - smoothstep(uNear * 0.92, uNear * 0.955, cd)'};
         if (vFd > 0.999) transformed = aPos.xyz;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n varying vec4 vTint; varying float vFd; uniform float uWet;')
@@ -247,6 +285,17 @@ export class Mats {
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * vTint.a;');
     });
     return m;
+  }
+
+  /** the four cars nearest to the camera */
+  passing(cars: readonly CarState[], cam: THREE.Vector3) {
+    const U = this.uCars.value; let used = 0;
+    for (let k = 0; k < 4; k++) {
+      let best = -1, bd = 160 * 160;
+      for (let i = 0; i < cars.length && i < 31; i++) { if (used & (1 << i)) continue; const dx = cars[i].x - cam.x, dz = cars[i].z - cam.z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = i; } }
+      if (best < 0) { U[k].set(1e6, 1e6, 0, 0); continue; }
+      used |= 1 << best; const c = cars[best], sy = Math.sin(c.yaw), cy = Math.cos(c.yaw); U[k].set(c.x, c.z, c.u * sy + c.v * cy, c.u * cy - c.v * sy);
+    }
   }
 
   update(time: number, w: WeatherState) {

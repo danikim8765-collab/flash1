@@ -7,6 +7,7 @@ import { createAiDriver, type AiDriver } from './ai/driver';
 import { solveCarContacts } from './collision';
 import { DamageModel, carTouch, noseFirst, spotOf, wallTouch } from './damage';
 import { pedalToward, steerToward } from './follow';
+import { Ground } from './ground';
 import { idealCompound } from './tyres';
 import { AI_ASSISTS, Vehicle, makeCarState, type StepEnv } from './vehicle';
 import { Weather } from './weather';
@@ -46,6 +47,8 @@ export class RaceSession implements SessionLike {
   sectorBest: [number, number, number] = [0, 0, 0];
   readonly rng: Rng;
   readonly env: StepEnv;
+  /** rubber, crumbs, water, soil: what this race has done to the circuit */
+  readonly ground: Ground;
   tutor: Tutor | null = null;
   /** alone against the clock: time trial and free practice */
   readonly solo: boolean;
@@ -83,7 +86,12 @@ export class RaceSession implements SessionLike {
     const est = !this.racing ? 600 : Math.max(60, config.laps * track.refLap * 1.07);
     this.weather = new Weather(config.weather, track.def.rainChance, est, config.seed);
     this.weather.onEvent = (e) => this.events.emit('weather', e);
+    const gr = (this.ground = new Ground(track));
+    // a lesson finds the same road every time; beginners feel half of it. A short race must show as much in the end as a long one
+    gr.bite = config.mode === 'school' ? 0 : this.solo ? 0.85 : [0.5, 0.8, 1, 1][config.difficulty]; gr.evolve = config.mode !== 'timetrial' && config.mode !== 'school';
+    gr.rate = this.racing ? clamp(2.2 / Math.max(1, config.cars * config.laps), 0.02, 0.06) : 0.05;
     this.env = {
+      ground: gr,
       track, wet: this.weather.wet, wetLine: this.weather.wetLine, tyreWear: config.tyreWear, damage: config.damage,
       onWall: (v, force) => { const c = v.st; this.events.emit('wall', { car: c.id, force, x: c.x, y: c.y + 0.4, z: c.z }); },
       onLockup: (v) => this.events.emit('lockup', { car: v.st.id }),
@@ -265,7 +273,7 @@ export class RaceSession implements SessionLike {
     }
     this.time += dt;
     if (this.config.mode !== 'school') this.weather.update(dt, this.time); // every try at a lesson finds the same road
-    this.env.wet = this.weather.wet; this.env.wetLine = this.weather.wetLine;
+    this.env.wet = this.ground.wet = this.weather.wet; this.env.wetLine = this.ground.wetLine = this.weather.wetLine; this.ground.rain = this.weather.rain; this.ground.relax(dt);
     this.airflow();
     for (let i = 0; i < this.vehicles.length; i++) this.stepCar(i, dt);
     solveCarContacts(this.vehicles, this.track.length, (k) => {
@@ -361,7 +369,7 @@ export class RaceSession implements SessionLike {
     const c = v.st, a = v.assists, t = this.track, q = v.ctl; if (a.guide > 0) this.keepOn(v, a.guide); if (!a.autoGas && !a.autoBrake) return;
     const gas = this.gasIn[c.id], brake = this.brakeIn[c.id]; q.throttle = gas; q.brake = brake;
     if (v.hold) return; // still on the grid
-    const i = t.idx(c.s + c.u * HELP.look), away = clamp01(Math.abs(c.d - t.line[c.ti]) / 3), k = Math.sqrt(v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0));
+    const i = t.idx(c.s + c.u * HELP.look), away = clamp01(Math.abs(c.d - t.line[c.ti]) / 3), k = Math.sqrt((v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0)) * this.ground.ahead(t.idx(c.s + c.u * 0.5), c.d));
     const safe = Math.cos(c.relYaw) < 0 ? 12 : lerp(t.vRef[i], t.vMid[i] * HELP.mid, away) * k, over = c.u - safe * (a.autoBrake ? HELP.full : HELP.net);
     // braking all the way, or only catching what was missed
     if (over > 0) q.brake = Math.max(brake, clamp01(over * 0.3));

@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { clamp, clamp01, damp, lerp, smoothstep } from '../../core/math';
 import { PART, type CarState, type Crash, type Piece, type QualityTier, type WeatherState } from '../../core/types';
+import type { Ground } from '../../sim/ground';
 import { CAR } from '../../sim/spec';
 import { Surface, blankSample, type Track } from '../../track/track';
 import { CELL, buildAtlas } from './atlas';
 import { EnvReader, makeEnv, type FxView, type FxWorld } from './env';
 import { KIND, Particles } from './particles';
 import { Rain } from './rain';
-import { Skids } from './skids';
+import { MARK, Skids, WAY } from './skids';
 import { Sparks } from './streaks';
 export type { FxView, FxWorld } from './env';
 
@@ -44,7 +45,7 @@ class CarFx {
   // skid strips: last laid point, its normal, strength; kind -1 = not laying
   readonly sx = new Float64Array(4); readonly sy = new Float64Array(4); readonly sz = new Float64Array(4);
   readonly nx = new Float32Array(4); readonly nz = new Float32Array(4); readonly sa = new Float32Array(4);
-  readonly kind = new Int8Array(4).fill(-1); readonly run = new Float32Array(4);
+  readonly kind = new Int16Array(4).fill(-1); readonly run = new Float32Array(4);
   // fractional births carried to the next frame
   readonly smoke = new Float32Array(4); readonly dust = new Float32Array(4); readonly chips = new Float32Array(4); readonly jet = new Float32Array(4);
   mist = 0; spark = 0; brake = 0; heat = 0; rub = 0; drag = 0;
@@ -60,7 +61,7 @@ export class RaceFx {
   private readonly env = makeEnv();
   private readonly reader: EnvReader;
   private readonly group = new THREE.Group();
-  private parts!: Particles; private skids!: Skids; private spk!: Sparks; private rain!: Rain;
+  private parts!: Particles; private skids!: Skids; private prints!: Skids; private spk!: Sparks; private rain!: Rain;
   private atlas!: THREE.DataTexture; private atlasCell = 0;
   private readonly cf: CarFx[] = [];
   private readonly pal: Palette;
@@ -82,7 +83,7 @@ export class RaceFx {
   private wind = { x: 0, z: 0 };
   private night = 0;
 
-  constructor(private readonly scene: THREE.Scene, private readonly track: Track, private readonly cars: CarState[], tier: QualityTier, world: FxWorld) {
+  constructor(private readonly scene: THREE.Scene, private readonly track: Track, private readonly cars: CarState[], tier: QualityTier, world: FxWorld, private readonly ground: Ground | null = null) {
     this.spec = TIERS[tier];
     this.reader = new EnvReader(this.env, world, track.def.night);
     this.pal = PALETTE[track.def.theme] ?? PALETTE.coast;
@@ -99,25 +100,25 @@ export class RaceFx {
     if (this.atlasCell !== s.cell) { this.atlas?.dispose(); this.atlas = buildAtlas(s.cell); this.atlasCell = s.cell; }
     this.parts = new Particles(s.parts, this.env, this.atlas);
     this.parts.mat.uniforms.uMaxSize.value = s.maxSize; this.parts.mat.uniforms.uCover.value = s.cover;
-    this.skids = new Skids(s.skids, this.env);
+    this.skids = new Skids(s.skids, this.env, this.pal.soil, this.pal.blade, this.pal.gravel); this.prints = new Skids(s.skids >> 1, this.env, this.pal.soil, this.pal.blade, this.pal.gravel);
     this.spk = new Sparks(s.sparks, this.env);
     this.rain = new Rain(s.drops, this.env);
-    this.group.add(this.skids.mesh, this.parts.mesh, this.spk.mesh, this.rain.mesh);
-    this.skids.mesh.userData.noMirror = this.rain.mesh.userData.noMirror = this.parts.mesh.userData.noMirror = true;
+    this.group.add(this.prints.mesh, this.skids.mesh, this.parts.mesh, this.spk.mesh, this.rain.mesh);
+    this.skids.mesh.userData.noMirror = this.prints.mesh.userData.noMirror = this.rain.mesh.userData.noMirror = this.parts.mesh.userData.noMirror = true;
     // the pixel height of the current viewport is only known when the draw happens
     const size = (r: THREE.WebGLRenderer) => { r.getCurrentViewport(this.v4); this.env.uViewport.value.set(this.v4.z, this.v4.w); };
     this.spk.mesh.onBeforeRender = size; this.rain.mesh.onBeforeRender = size;
   }
   private drop() {
     this.group.clear();
-    this.parts.dispose(); this.skids.dispose(); this.spk.dispose(); this.rain.dispose();
+    this.parts.dispose(); this.skids.dispose(); this.prints.dispose(); this.spk.dispose(); this.rain.dispose();
   }
 
   setTier(t: QualityTier): void {
     if (this.spec === TIERS[t]) return;
     this.spec = TIERS[t]; this.drop(); this.build(); this.reset();
   }
-  clear(): void { this.parts.pool.clear(); this.skids.pool.clear(); this.spk.pool.clear(); this.reset(); }
+  clear(): void { this.parts.pool.clear(); this.skids.pool.clear(); this.prints.pool.clear(); this.spk.pool.clear(); this.reset(); }
   private reset() { for (const f of this.cf) { f.ok = false; f.kind.fill(-1); f.tipOn = false; } this.vT.fill(-1); this.demandRate = 0; this.scale = 1; }
   dispose(): void { this.drop(); this.atlas.dispose(); this.scene.remove(this.group); }
 
@@ -144,7 +145,7 @@ export class RaceFx {
     // steady state of the ring: births per second × mean life must fit in the pool
     this.demandRate = damp(this.demandRate, this.demand / dt, 5, dt);
     this.scale = Math.min(1, (this.spec.parts * 0.6) / Math.max(1, this.demandRate));
-    this.parts.pool.flush(); this.skids.pool.flush(); this.spk.pool.flush();
+    this.parts.pool.flush(); this.skids.pool.flush(); this.prints.pool.flush(); this.prints.mesh.visible = this.prints.pool.used > 0; this.spk.pool.flush();
     this.skids.mesh.visible = this.skids.pool.used > 0;
     this.parts.mesh.visible = this.parts.pool.used > 0;
     this.spk.mesh.visible = this.spk.pool.used > 0;
@@ -225,9 +226,9 @@ export class RaceFx {
     const big = 1 + (1 - wt) * 0.55, thick = 1 + (1 - wt) * 0.45;
     const dry = 1 - smoothstep(0.08, 0.4, water);
 
-    this.marks(c, f, dry, sy, cy);
+    this.marks(c, f, water, dry, wt, sy, cy);
     if (V > 0.6 || c.spin > 0.05) this.tyreSmoke(c, f, dt, q, dry, big, thick, vx, vz, sy, cy, w.wet);
-    if (V > 5) this.loose(c, f, dt, q, big, vx, vz, sy, cy, w.wet);
+    if (V > 1.5 || c.spin > 0.1) this.loose(c, f, dt, q, big, vx, vz, sy, cy, w.wet);
     if (water > 0.03 && V > 9) this.spray(c, f, dt, q, water, big, thick, vx, vz, sy, cy);
     if (V > 30) this.floor(c, f, dt, wt, water, vx, vz, sy, cy, tp, tr);
     if (wt > 0.05) this.grind(c, f, dt, wt, water, vx, vz, sy, cy);
@@ -266,31 +267,72 @@ export class RaceFx {
     }
   }
 
+  /**
+   * What flies off loose ground, and what a tyre throws that has been there. Rolling slowly lifts next to nothing, speed blows up
+   * dust and blades, a sliding wheel ploughs clods out sideways, a spinning one shoots them backwards; wet earth comes as mud.
+   */
   private loose(c: CarState, f: CarFx, dt: number, q: number, big: number, vx: number, vz: number, sy: number, cy: number, wet: number) {
-    const P = this.parts, V = c.speed, pal = this.pal, sp = smoothstep(4, 45, V);
+    const P = this.parts, V = c.speed, pal = this.pal, sp = smoothstep(4, 45, V), mud = smoothstep(0.12, 0.5, wet), v1 = Math.max(V, 0.5), hx = vx / v1, hz = vz / v1;
     for (let j = 0; j < 4; j++) {
-      const sf = c.surf[j], grav = sf === Surface.Gravel, grass = sf === Surface.Grass;
+      const sf = c.surf[j], grav = sf === Surface.Gravel, grass = sf === Surface.Grass, out = Math.sign(WY[j]);
+      if (!grav && !grass) { this.shed(c, f, j, dt, q, vx, vz, sy, cy, mud); }
       const film = sf === Surface.Runoff && this.track.def.theme === 'desert';
       if (!grav && !grass && !film) continue;
-      const slide = clamp01(c.slip[j] + c.spin * (j >> 1)), dust = (grav ? 1 : grass ? 0.34 : 0.35) * (1 - 0.85 * smoothstep(0.05, 0.45, wet));
-      const col = grav ? pal.gravel : grass ? pal.dust : pal.gravel;
-      let n = this.count(f.dust, j, 34 * dust * (0.25 + sp + slide * 0.5) * q, dt);
+      const spin = j > 1 ? c.spin : 0, lock = c.lock[j > 1 ? 1 : 0], slide = clamp01(Math.max(c.slip[j], lock) * smoothstep(1.5, 9, V)), work = Math.max(slide, spin);
+      const dust = (grav ? 1 : grass ? 0.3 + 0.55 * work : 0.35) * (1 - mud), col = grav ? pal.gravel : grass && work > 0.35 ? pal.soil : grass ? pal.dust : pal.gravel, lift = grass && work > 0.35 ? 1.7 : 1;
+      let n = this.count(f.dust, j, 34 * dust * (sp * 1.2 + work * 0.75) * q, dt);
       for (let k = 0; k < n; k++) {
-        const e = rnd(), t = rr(0.86, 1.1), a = rr(0.1, 0.42);
+        const e = rnd(), t = rr(0.86, 1.1) * lift, a = rr(0.1, 0.42), back = spin * rr(1, 6);
         P.add(this.t, e * dt, lerp(f.wx[j], f.px[j], e) + sr(0.2), f.wy[j] + 0.12, lerp(f.wz[j], f.pz[j], e) + sr(0.2),
-          vx * a + sr(1.7), rr(0.6, 2.6) * (0.5 + sp), vz * a + sr(1.7), rr(1.1, 2.3) * (0.7 + sp * 0.5), rr(0.3, 0.55) * big, rr(1.9, 3.8) * (0.5 + 0.6 * sp) * big,
-          rnd() * 6.283, sr(0.6), 1.5, -0.25, f.wy[j], rnd() * 3 | 0, col[0] * t, col[1] * t, col[2] * t, (grav ? 0.62 : 0.4) * rr(0.6, 1), 0, c.id, 0, 0.8);
+          vx * a + sr(1.7) - sy * back, rr(0.6, 2.6) * (0.5 + sp), vz * a + sr(1.7) - cy * back, rr(1.1, 2.3) * (0.7 + sp * 0.5 + work * 0.3), rr(0.3, 0.55) * big, rr(1.9, 3.8) * (0.5 + 0.6 * sp) * big,
+          rnd() * 6.283, sr(0.6), 1.5, -0.25, f.wy[j], rnd() * 3 | 0, col[0] * t, col[1] * t, col[2] * t, (grav ? 0.62 : 0.3 + 0.2 * work) * rr(0.6, 1), 0, c.id, 0, 0.8);
       }
       if (film) continue;
-      // solid bits: stones or turf, thrown up and back
-      n = this.count(f.chips, j, (grav ? 30 : 38) * (0.2 + sp + slide * 0.6) * q, dt);
-      const bit = grav ? pal.gravel : rnd() < 0.55 ? pal.blade : pal.soil;
+      // solid bits
+      n = this.count(f.chips, j, (grav ? 34 : 40) * (0.02 + 0.55 * sp + 1.15 * work) * q, dt);
       for (let k = 0; k < n; k++) {
-        const e = rnd(), t = rr(0.45, 0.95), a = rr(0.18, 0.5);
+        const e = rnd(), a = rr(0.18, 0.5), blade = grass && rnd() > 0.15 + 0.75 * work + 0.2 * mud, bit = grav ? pal.gravel : blade ? pal.blade : pal.soil, t = rr(0.45, 0.95) * lerp(1, 0.62, mud), hard = blade ? 0.6 : 1;
+        // sideways: a bow wave ahead of the wheel. Spinning: a fan behind it
+        const push = slide * rr(0.5, 4.5) * (blade ? 0.4 : 1), back = spin * rr(3, 13), up = rr(1.2, 4.4) * (0.35 + 0.7 * sp + 0.55 * work) * hard;
         P.add(this.t, e * dt, lerp(f.wx[j], f.px[j], e), f.wy[j] + 0.1, lerp(f.wz[j], f.pz[j], e),
-          vx * a + sr(1.5) + cy * Math.sign(WY[j]) * 0.8, rr(1.5, 5.2) * (0.4 + 0.8 * sp), vz * a + sr(1.5) - sy * Math.sign(WY[j]) * 0.8, rr(0.6, 1.15), rr(0.22, 0.36), rr(0.8, 1.7),
-          rnd() * 6.283, sr(5), 0.5, -9.8, f.wy[j] - 0.15, grav ? CELL.clods : bit === pal.blade ? CELL.grass : CELL.clods, bit[0] * t, bit[1] * t, bit[2] * t, 1, grav ? 0.35 : 0, -1, 0, 0.2);
+          vx * a + hx * push + sr(1.5) + cy * out * 0.8 - sy * back, up, vz * a + hz * push + sr(1.5) - sy * out * 0.8 - cy * back, rr(0.6, 1.15), blade ? rr(0.16, 0.3) : rr(0.2, 0.3 + 0.2 * work), blade ? rr(0.6, 1.4) : rr(0.6, 1.2 + 0.7 * work),
+          rnd() * 6.283, sr(5), blade ? 1.4 : 0.5, blade ? -5 : -9.8, f.wy[j] - 0.15, blade ? CELL.grass : CELL.clods, bit[0] * t, bit[1] * t, bit[2] * t, 1, grav ? 0.35 : 0, -1, 0, blade ? 0.6 : 0.2);
       }
+      // mud: heavy brown jets that fall straight back
+      if (mud > 0.05) {
+        n = this.count(f.jet, j, 46 * mud * (0.05 + 0.6 * sp + 0.9 * work) * q, dt); const m = grav ? pal.gravel : pal.soil, tone = grav ? 0.5 : 0.62;
+        for (let k = 0; k < n; k++) {
+          const e = rnd(), a = rr(0.25, 0.6), back = spin * rr(2, 11), t = rr(0.7, 1.15) * tone;
+          P.add(this.t, e * dt, lerp(f.wx[j], f.px[j], e) - sy * 0.2, f.wy[j] + 0.12, lerp(f.wz[j], f.pz[j], e) - cy * 0.2,
+            vx * a + cy * out * rr(0, 2.4) + sr(0.8) - sy * back, rr(1.4, 5) * (0.35 + 0.6 * sp + 0.4 * work), vz * a - sy * out * rr(0, 2.4) + sr(0.8) - cy * back, rr(0.4, 0.8), rr(0.2, 0.32), rr(0.8, 1.5),
+            rnd() * 6.283, sr(1.5), 0.9, -9.8, f.wy[j] - 0.1, rnd() < 0.6 ? CELL.spray : CELL.clods, m[0] * t, m[1] * t, m[2] * t, 0.95, rr(0.8, 1.7), -1, 0, 0.1);
+        }
+      }
+    }
+  }
+  /** back on the road: soil falls off the tread, crumbs of rubber flick up, a puddle is thrown aside in a sheet */
+  private shed(c: CarState, f: CarFx, j: number, dt: number, q: number, vx: number, vz: number, sy: number, cy: number, mud: number) {
+    const P = this.parts, V = c.speed, pal = this.pal, out = Math.sign(WY[j]), dirt = c.dirt[j];
+    if (dirt > 0.08) {
+      const n = this.count(f.chips, j, 30 * dirt * smoothstep(3, 30, V) * q, dt);
+      for (let k = 0; k < n; k++) {
+        const e = rnd(), a = rr(0.25, 0.65), t = rr(0.6, 1.1) * lerp(1, 0.6, mud), puff = rnd() < 0.35 * (1 - mud);
+        if (puff) P.add(this.t, e * dt, lerp(f.wx[j], f.px[j], e), f.wy[j] + 0.15, lerp(f.wz[j], f.pz[j], e), vx * a * 0.6 + sr(1), rr(0.3, 1.4), vz * a * 0.6 + sr(1), rr(0.6, 1.2), 0.25, rr(1, 2), rnd() * 6.283, sr(0.6), 1.6, 0, f.wy[j], rnd() * 3 | 0, pal.dust[0], pal.dust[1], pal.dust[2], 0.3 * dirt, 0, c.id, 0, 0.8);
+        else P.add(this.t, e * dt, lerp(f.wx[j], f.px[j], e) - sy * 0.25, f.wy[j] + rr(0.05, 0.4), lerp(f.wz[j], f.pz[j], e) - cy * 0.25, vx * a + sr(1), rr(0.5, 3.4), vz * a + sr(1), rr(0.4, 0.85), rr(0.1, 0.22), rr(0.3, 0.8), rnd() * 6.283, sr(6), 0.5, -9.8, f.wy[j] - 0.08, CELL.clods, pal.soil[0] * t, pal.soil[1] * t, pal.soil[2] * t, 1, 0, -1, 0, 0.1);
+      }
+    } else if (c.crumbs[j] > 0.2 && V > 12 && q > 0.1) {
+      const n = this.count(f.chips, j, 26 * c.crumbs[j] * smoothstep(12, 45, V) * q, dt);
+      for (let k = 0; k < n; k++) {
+        const e = rnd(), a = rr(0.35, 0.8);
+        P.add(this.t, e * dt, lerp(f.wx[j], f.px[j], e) - sy * 0.25, f.wy[j] + 0.06, lerp(f.wz[j], f.pz[j], e) - cy * 0.25, vx * a + cy * out * rr(0, 2.6), rr(0.6, 3), vz * a - sy * out * rr(0, 2.6), rr(0.35, 0.7), rr(0.07, 0.12), rr(0.18, 0.4), rnd() * 6.283, sr(9), 0.4, -9.8, f.wy[j] - 0.05, CELL.clods, 0.02, 0.02, 0.02, 1, 0, -1, 0, 0.1);
+      }
+    }
+    const pool = c.pool[j]; if (pool < 0.15 || V < 5) return;
+    const n = this.count(f.dust, j, 60 * pool * smoothstep(5, 30, V) * q, dt), brown = 0.75 * clamp01(dirt * 1.5);
+    for (let k = 0; k < n; k++) {
+      const e = rnd(), w = rr(1.5, 4 + V * 0.12), a = rr(0.35, 0.7);
+      P.add(this.t, e * dt, lerp(f.wx[j], f.px[j], e) + cy * out * 0.15, f.wy[j] + 0.06, lerp(f.wz[j], f.pz[j], e) - sy * out * 0.15, vx * a + cy * out * w, rr(1, 2.2 + V * 0.055), vz * a - sy * out * w, rr(0.4, 0.8), rr(0.22, 0.4), rr(1.1, 2.4),
+        0, 0, 1.1, -9.8, f.wy[j] - 0.12, CELL.spray, lerp(0.88, pal.soil[0], brown), lerp(0.92, pal.soil[1], brown), lerp(0.96, pal.soil[2], brown), 0.4 + 0.35 * pool, rr(1.4, 2.8), c.id, 0, 0.2);
     }
   }
 
@@ -306,7 +348,7 @@ export class RaceFx {
         const e = rnd(), a = rr(0.3, 0.42), up = rr(1.4, 5.2) * (0.35 + 0.65 * v2) * (rear ? 1 : 0.5);
         P.add(this.t, e * dt, lerp(f.wx[j], f.px[j], e) - sy * 0.3, f.wy[j] + rr(0.08, 0.3), lerp(f.wz[j], f.pz[j], e) - cy * 0.3,
           vx * a + cy * side * rr(-0.3, 1.9), up, vz * a - sy * side * rr(-0.3, 1.9), rr(0.28, 0.55), rr(0.2, 0.34), rr(0.7, 1.35),
-          0, 0, 1.8, -7, f.wy[j] - 0.1, CELL.spray, 0.9, 0.93, 0.97, clamp01(0.3 + 0.42 * amt), rr(1.2, 2.4), c.id, 0, 0.3);
+          0, 0, 1.8, -7, f.wy[j] - 0.1, CELL.spray, lerp(0.9, this.pal.soil[0], c.dirt[j]), lerp(0.93, this.pal.soil[1], c.dirt[j]), lerp(0.97, this.pal.soil[2], c.dirt[j]), clamp01(0.3 + 0.42 * amt), rr(1.2, 2.4), c.id, 0, 0.3);
       }
     }
     // the cloud: lifted by the diffuser, dragged along by the wake, left hanging over the road
@@ -376,24 +418,38 @@ export class RaceFx {
   }
 
   /** rubber and ruts */
-  private marks(c: CarState, f: CarFx, dry: number, sy: number, cy: number) {
+  /** which mark each wheel is leaving right now, and in which way: slow, fast, locked, sideways and spinning all look different */
+  private marks(c: CarState, f: CarFx, water: number, dry: number, wt: number, sy: number, cy: number) {
+    const V = c.speed, tread = c.compound === 'W' ? 2 : c.compound === 'I' ? 1 : 0;
     for (let j = 0; j < 4; j++) {
-      const sf = c.surf[j], loose = sf === Surface.Grass || sf === Surface.Gravel;
-      const kind = sf === Surface.Grass ? 1 : sf === Surface.Gravel ? 2 : 0;
-      let a = loose ? 0.62 : clamp01((c.slip[j] - 0.1) * 1.15) * 0.85 * dry;
-      if (!loose && j < 2) a = Math.max(a, clamp01(c.lock[0] * 1.5) * 0.9 * dry);
-      if (c.speed < (loose ? 1.5 : 0.4)) a = 0;
-      const on = a > 0.03, was = f.kind[j];
+      const sf = c.surf[j], slip = c.slip[j], lock = c.lock[j > 1 ? 1 : 0], spin = j > 1 ? c.spin : 0, bad = Math.max(slip, lock, spin);
+      const way = lock > 0.3 && V > 2 ? WAY.lock : spin > 0.3 ? WAY.spin : slip > 0.25 ? WAY.side : WAY.roll;
+      let kind: number = MARK.rubber, a = 0;
+      if (sf === Surface.Grass) {
+        const tear = clamp01((bad - 0.2) * 1.5 + 0.45 * smoothstep(0.2, 0.6, water) * smoothstep(4, 16, V));
+        const open = this.ground ? this.ground.soil[this.ground.cellAt(c.s + WX[j], c.d + WY[j])] : 0;
+        if (tear > 0.14 || open > 0.3) { kind = MARK.torn; a = Math.max(0.3, 0.45 + 0.55 * tear - 0.3 * open); } else { kind = MARK.pressed; a = lerp(0.85, 0.34, smoothstep(5, 24, V)); }
+        if (V < 0.8 && spin < 0.2) a = 0;
+      } else if (sf === Surface.Gravel) { kind = MARK.gravel; a = V < 0.8 && spin < 0.2 ? 0 : 0.7 + 0.3 * bad; }
+      else {
+        a = clamp01((slip - 0.1) * 1.15) * 0.82; if (way === WAY.lock) a = Math.max(a, clamp01(lock * 1.5) * 0.92); if (way === WAY.spin) a = Math.max(a, clamp01(spin * 1.4) * 0.92);
+        if (V < 0.4) a = 0;
+        if (water > 0.05 && dry < 0.6) { // wet: no rubber comes off, the tyre pushes the water aside
+          kind = MARK.water; a = wt > 0.22 && V > 1 ? Math.max(a * 0.95, 0.5 * smoothstep(0.05, 0.16, water) * (1 - 0.65 * smoothstep(0.55, 0.95, water))) * (1 - 0.7 * c.pool[j]) : 0;
+        } else a *= dry;
+        const soil = c.dirt[j]; if (soil > 0.06 && soil > a * 0.8 && V > 0.8) { kind = MARK.soil; a = Math.min(0.95, 0.12 + soil * 1.3); }
+      }
+      const on = a > 0.03, was = f.kind[j], code = kind * 64 + tread * 16 + way;
       if (!on && was < 0) continue;
       const x = f.wx[j], y = f.wy[j] + 0.012, z = f.wz[j];
-      if (was !== kind || was < 0) { // begin a strip
+      if (was < 0 || was >> 6 !== kind) { // begin a strip
         if (was >= 0) this.lay(f, j, x, y, z, 0, sy, cy);
-        f.kind[j] = on ? kind : -1; f.sx[j] = x; f.sy[j] = y; f.sz[j] = z; f.sa[j] = 0; f.nx[j] = 0; f.nz[j] = 0; f.run[j] = rnd() * 50;
+        f.kind[j] = on ? code : -1; f.sx[j] = x; f.sy[j] = y; f.sz[j] = z; f.sa[j] = kind === MARK.rubber || kind === MARK.water ? 0 : a * 0.6; f.nx[j] = 0; f.nz[j] = 0; f.run[j] = rnd() * 50;
         continue;
       }
-      const dx = x - f.sx[j], dz = z - f.sz[j], d = dx * dx + dz * dz;
       if (!on) { this.lay(f, j, x, y, z, 0, sy, cy); f.kind[j] = -1; continue; }
-      if (d > 0.72) this.lay(f, j, x, y, z, a, sy, cy);
+      const dx = x - f.sx[j], dz = z - f.sz[j], d = dx * dx + dz * dz;
+      if (d > (kind === MARK.water && way === WAY.roll ? 9 : kind === MARK.soil || kind === MARK.pressed ? 1.8 : 0.72)) { f.kind[j] = code; this.lay(f, j, x, y, z, a, sy, cy); }
     }
   }
   private lay(f: CarFx, j: number, x: number, y: number, z: number, a: number, sy: number, cy: number) {
@@ -401,9 +457,11 @@ export class RaceFx {
     if (l < 0.02 || l > 14) return;
     dx /= l; dz /= l;
     // contact patch seen across the direction of travel: wide when the tyre goes sideways
-    const cr = Math.abs(dx * sy + dz * cy), half = WHALF[j] * cr + 0.16 * Math.sqrt(1 - Math.min(1, cr * cr)) + 0.01;
+    const code = Math.max(0, f.kind[j]), kind = code >> 6, cr = Math.abs(dx * sy + dz * cy), side = Math.sqrt(1 - Math.min(1, cr * cr));
+    const half = (WHALF[j] * cr + 0.16 * side + 0.01) * (kind === MARK.torn ? 1.35 + 0.5 * side : kind === MARK.gravel ? 1.7 + 0.8 * side : 1);
     const nx = dz, nz = -dx, n0x = f.nx[j] || nx, n0z = f.nx[j] || f.nz[j] ? f.nz[j] : nz;
-    this.skids.add(this.t, f.sx[j], f.sy[j], f.sz[j], f.sa[j], x, y, z, a, n0x, n0z, nx, nz, half, Math.max(0, f.kind[j]), f.run[j]);
+    // what fades by itself soon goes into its own ring, so that a lap in the rain does not wipe out the marks that stay
+    (kind === MARK.pressed || kind === MARK.water ? this.prints : this.skids).add(this.t, f.sx[j], f.sy[j], f.sz[j], f.sa[j], x, y, z, a, n0x, n0z, nx, nz, half, code, f.run[j]);
     f.sx[j] = x; f.sy[j] = y; f.sz[j] = z; f.sa[j] = a; f.nx[j] = nx; f.nz[j] = nz; f.run[j] += l;
   }
 

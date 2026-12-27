@@ -33,6 +33,8 @@ export class Geo {
   private r = 255; private g = 255; private b = 255; private gr = 200;
   /** 0..1: how much everything painted from now on bobs with the swell */
   buoy = 0;
+  /** 0..1 how far this is from the pole of a flag; set per vertex by whoever builds one */
+  flag = 0;
   private ax = 0; private ay = 200; private az = 0; private aw = 0;
   /** brightness of bottom / top vertices of quads and boxes: cheap ambient occlusion */
   lo = 1; hi = 1;
@@ -113,8 +115,10 @@ export class Geo {
     const l = 127 / (Math.hypot(wx, wy, wz) || 1);
     this.nrm[q] = wx * l; this.nrm[q + 1] = wy * l; this.nrm[q + 2] = wz * l;
     this.uv[i * 2] = u * 65535; this.uv[i * 2 + 1] = v * 65535;
-    this.col[q] = Math.min(255, this.r * k); this.col[q + 1] = Math.min(255, this.g * k); this.col[q + 2] = Math.min(255, this.b * k); this.col[q + 3] = this.gr;
-    this.aux[q] = this.ax; this.aux[q + 1] = this.ay; this.aux[q + 2] = this.az; this.aux[q + 3] = this.aw;
+    // the foot of things is not only darker, it is dirtier
+    const e = k < 1 && this.gr > 60 ? (1 - k) * (this.gr / 255) : 0;
+    this.col[q] = Math.min(255, this.r * k); this.col[q + 1] = Math.min(255, this.g * k * (1 - 0.16 * e)); this.col[q + 2] = Math.min(255, this.b * k * (1 - 0.42 * e)); this.col[q + 3] = this.gr;
+    this.aux[q] = this.ax; this.aux[q + 1] = this.ay; this.aux[q + 2] = this.az; this.aux[q + 3] = this.flag > 0 ? 153 + 102 * this.flag : this.aw;
     return i;
   }
   tri(a: number, b: number, c: number) {

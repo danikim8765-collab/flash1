@@ -2,6 +2,7 @@ import { approach, clamp, clamp01, damp, lerp, loopDelta, smoothstep, wrapAngle 
 import { emptyControls, type Assists, type CarState, type Compound, type Controls, type DriverDef, type TeamDef } from '../core/types';
 import { Surface, blankSample, type Track } from '../track/track';
 import { makeDamage } from './damage';
+import { tyreState, type Ground } from './ground';
 import { CAR, G } from './spec';
 import { TYRES, compoundGrip, tempGrip, wearCondition, wearGrip } from './tyres';
 
@@ -54,6 +55,8 @@ export interface StepEnv {
   /** tyre wear multiplier */
   tyreWear: number;
   damage: boolean;
+  /** what lies on the road and what the verge has been through; without it every surface is as new */
+  ground?: Ground;
   onWall?: (car: Vehicle, force: number) => void;
   /** every moment a car presses against a barrier: its normal (towards the road), closing and sliding speed. Returns whether the front wing pays */
   onTouch?: (car: Vehicle, nx: number, nz: number, force: number, slide: number) => boolean;
@@ -68,7 +71,7 @@ export function makeCarState(id: number, driver: DriverDef, team: TeamDef, playe
     steerAngle: 0, wheelAngle: [0, 0, 0, 0], slip: [0, 0, 0, 0], lock: [0, 0], spin: 0, surf: [0, 0, 0, 0],
     gear: 1, rpm: CAR.idle, shiftT: 9, shiftDir: 1, shiftGrade: '', denyT: 9, throttle: 0, brake: 0, boosting: false, battery: 1,
     drsOpen: false, drsAllowed: false, tow: 0, dirty: 0,
-    compound, wear: [0, 0, 0, 0], temp: [88, 88, 88, 88], tyreLaps: 0, grip: 1, wingDamage: 0, dmg: makeDamage(),
+    compound, wear: [0, 0, 0, 0], temp: [88, 88, 88, 88], tyreLaps: 0, dirt: [0, 0, 0, 0], pick: [0, 0, 0, 0], flat: [0, 0, 0, 0], crumbs: [0, 0, 0, 0], pool: [0, 0, 0, 0], grip: 1, wingDamage: 0, dmg: makeDamage(),
     ti: -1, s: 0, d: 0, lap: -1, dist: 0, offTrack: false, relYaw: 0,
     pit: { phase: 'none', next: 'M', t: 0, total: 0, stops: 0, history: [] },
     retired: false, finished: false, hit: 0, hitT: 99,
@@ -97,6 +100,9 @@ export class Vehicle {
   private lastLock = 0;
   /** share of each axle's grip left for cornering in the previous step */
   private keepF = 1; private keepR = 1;
+  /** where each wheel stands in track space, the grip of what is under it, and the water film the four of them see */
+  private readonly ws = new Float64Array(4); private readonly wd = new Float64Array(4);
+  private readonly mu = new Float64Array(4).fill(1); private film = -1; private bite = 1;
   private smp = blankSample();
   private cor: [number, number] = [0, 0];
 
@@ -123,9 +129,12 @@ export class Vehicle {
     // outside tyre does the work
     const w = Math.max(c.wear[a], c.wear[a + 1]) * 0.65 + Math.min(c.wear[a], c.wear[a + 1]) * 0.35;
     const t = (tempGrip(c.temp[a]) + tempGrip(c.temp[a + 1])) / 2;
-    return CAR.mu * this.perf.grip * compoundGrip(c.compound, wetHere) * wearGrip(w) * t;
+    // the dirtier of the two decides less than the one that carries the load, and nobody knows which that will be: the middle
+    const q = this.bite * (1 - (tyreState(c.dirt[a], c.pick[a], c.flat[a]) + tyreState(c.dirt[a + 1], c.pick[a + 1], c.flat[a + 1])) / 2);
+    return CAR.mu * this.perf.grip * compoundGrip(c.compound, wetHere) * wearGrip(w) * t * (1 - q);
   }
   wetHere(env: StepEnv): number {
+    if (env.ground && this.film >= 0) return this.film;
     const c = this.st, off = Math.abs(c.d - env.track.line[c.ti < 0 ? 0 : c.ti]);
     return lerp(env.wetLine, env.wet, smoothstep(1.3, 3.6, off));
   }
@@ -145,6 +154,7 @@ export class Vehicle {
   step(dt: number, env: StepEnv) {
     const n = 2, h = dt / n;
     this.controls(dt);
+    this.feel(dt, env);
     for (let i = 0; i < n; i++) this.integrate(h, env);
     this.locate(env.track);
     this.walls(env);
@@ -156,6 +166,26 @@ export class Vehicle {
     c.wheelAngle[0] += w * (1 - c.lock[0]); c.wheelAngle[1] += w * (1 - c.lock[0]);
     const wr = w * (1 - c.lock[1]) + c.spin * 40 * dt;
     c.wheelAngle[2] += wr; c.wheelAngle[3] += wr;
+  }
+
+  /**
+   * The ground under each wheel, and what the wheel does to it. Grip arrives over a tenth of a second and half a car's width, so a
+   * patch of crumbs is something one drives onto, never a trapdoor.
+   */
+  feel(dt: number, env: StepEnv) {
+    const g = env.ground, c = this.st; if (!g) { this.film = -1; this.mu.fill(1); return; }
+    this.bite = g.bite; const L = env.track.line; let film = 0;
+    for (let j = 0; j < 4; j++) {
+      const o = g.cellAt(this.ws[j], this.wd[j]), x = this.wd[j] - L[env.track.idx(this.ws[j])], sf = c.surf[j], f = g.filmAt(o, x), p = g.poolAt(o); film += f / 4;
+      const loose = sf === Surface.Grass || sf === Surface.Gravel;
+      // wet paint: kerbs and run-off
+      const paint = sf === Surface.Kerb || sf === Surface.Runoff ? 1 - 0.13 * g.bite * smoothstep(0.05, 0.3, f) : 1;
+      const m = loose ? g.looseAt(o, sf, c.compound, SURF_MU[sf] * (1 - 0.3 * env.wet)) : SURF_MU[sf] * paint * (sf === Surface.Pit ? 1 : g.hardAt(o, x, f));
+      this.mu[j] = damp(this.mu[j], m, m < this.mu[j] ? 11 : 16, dt);
+      c.pool[j] = p; c.crumbs[j] = loose ? 0 : g.soft[o] ? 0 : g.crumb[o];
+      if (!this.hold && this.ghost <= 0 && sf !== Surface.Pit) g.roll(c, j, this.ws[j], this.wd[j], this.tyreFx[j > 1 ? 1 : 0], dt);
+    }
+    this.film = film;
   }
 
   private controls(dt: number) {
@@ -225,11 +255,16 @@ export class Vehicle {
     const s0 = SURF_MU[c.surf[0]], s1 = SURF_MU[c.surf[1]], s2 = SURF_MU[c.surf[2]], s3 = SURF_MU[c.surf[3]];
     const wetLoose = 1 - 0.3 * env.wet;
     const loose = (k: number) => (k < 0.8 ? k * wetLoose : k);
-    const sf = (loose(s0) + loose(s1)) / 2, sr = (loose(s2) + loose(s3)) / 2;
-    const aqua = 1 - 0.18 * smoothstep(0.55, 1, wet) * smoothstep(55, 85, u) * (c.compound === 'W' ? 0.25 : c.compound === 'I' ? 0.7 : 1);
-    const capF = this.axleMu(true, wet) * Fzf * sf * aqua;
+    // on loose ground the tread and the soil settle it between them: what the compound does with water does not come on top
+    const mu = this.mu, own = env.ground ? Math.max(0.3, compoundGrip(c.compound, wet)) / TYRES[c.compound].base : 1, soft = (k: number, j: number) => (c.surf[j] === Surface.Grass || c.surf[j] === Surface.Gravel ? lerp(k, k / own, env.ground!.bite) : k);
+    const sf = env.ground ? (soft(mu[0], 0) + soft(mu[1], 1)) / 2 : (loose(s0) + loose(s1)) / 2, sr = env.ground ? (soft(mu[2], 2) + soft(mu[3], 3)) / 2 : (loose(s2) + loose(s3)) / 2;
+    const swim = c.compound === 'W' ? 0.25 : c.compound === 'I' ? 0.7 : 1, bite = env.ground?.bite ?? 0;
+    const aqua = 1 - 0.18 * smoothstep(0.55, 1, wet) * smoothstep(55, 85, u) * swim;
+    // standing water lifts a tyre off the road, the faster the higher
+    const swimF = 1 - bite * swim * (0.06 + 0.3 * smoothstep(18, 62, u)) * (c.pool[0] + c.pool[1]) / 2, swimR = 1 - bite * swim * (0.06 + 0.3 * smoothstep(18, 62, u)) * (c.pool[2] + c.pool[3]) / 2;
+    const capF = this.axleMu(true, wet) * Fzf * sf * aqua * swimF;
     // rear carries a touch more friction than the front so the limit is a gentle push, not a snap
-    const capR = this.axleMu(false, wet) * 1.07 * Fzr * sr * aqua;
+    const capR = this.axleMu(false, wet) * 1.07 * Fzr * sr * aqua * swimR;
 
     // ── steering
     const betaF = Math.atan2(c.v + CAR.a * c.r, uu);
@@ -374,7 +409,7 @@ export class Vehicle {
     for (let i = 0; i < 4; i++) {
       const fx = i < 2 ? CAR.a : -CAR.b, ly = (i % 2 === 0 ? 1 : -1) * 0.78;
       const ds = fx * cr - ly * sr, dd = fx * sr + ly * cr;
-      const srf = track.surfaceAt(p.s + ds, p.d + dd);
+      const srf = track.surfaceAt((this.ws[i] = p.s + ds), (this.wd[i] = p.d + dd));
       c.surf[i] = srf;
       if (srf !== Surface.Asphalt && srf !== Surface.Pit) off++;
     }
@@ -435,6 +470,8 @@ export class Vehicle {
       c.temp[i] = damp(c.temp[i], eq, rate, dt);
       const hot = 1 + 1.6 * smoothstep(112, 145, c.temp[i]);
       c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * sp.wear * cond * hot * work * 0.0021);
+      // a locked wheel grinds one spot flat, on a dry road within a second
+      const stuck = c.lock[ax] - 0.35; if (stuck > 0 && c.surf[i] < Surface.Grass) c.flat[i] = Math.min(1, c.flat[i] + dt * stuck * Math.min(1.2, v) * 0.85 * (1 - 0.85 * smoothstep(0.05, 0.35, wet)));
     }
   }
 
@@ -442,9 +479,12 @@ export class Vehicle {
     const c = this.st;
     const bump = c.surf[0] !== 0 || c.surf[1] !== 0 || c.surf[2] !== 0 || c.surf[3] !== 0 ? 1 : 0;
     const k = 190, d = 17;
+    // out of round: the nose nods once per turn of the wheel. Above ~20 turns a second only a buzz is left of it
+    const flat = Math.max(c.flat[0], c.flat[1]), tail = Math.max(c.flat[2], c.flat[3]), turn = Math.min(1, c.speed / 14) * (1 - 0.45 * smoothstep(40, 80, c.speed));
+    const thump = flat + tail > 0.02 ? turn * (flat * Math.max(0, Math.cos(c.wheelAngle[0])) ** 6 - tail * Math.max(0, Math.cos(c.wheelAngle[2])) ** 6) : 0;
     const tp = clamp(-c.ax * 0.00042, -0.02, 0.026), tr = clamp(-c.ay * 0.00055, -0.03, 0.03);
     const jit = bump * Math.min(1, c.speed / 40) * 0.9 * Math.sin(c.dist * 3.1 + c.id);
-    this.pitchV += ((tp - c.pitch) * k - this.pitchV * d) * dt + jit * dt * 0.6;
+    this.pitchV += ((tp - c.pitch) * k - this.pitchV * d) * dt + (jit * 0.6 + thump * 2.6) * dt;
     this.rollV += ((tr - c.roll) * k - this.rollV * d) * dt + jit * dt * 0.8;
     c.pitch += this.pitchV * dt; c.roll += this.rollV * dt;
     c.heave = damp(c.heave, -0.022 * Math.min(1, sqr(c.speed / 80)), 8, dt);
@@ -453,7 +493,7 @@ export class Vehicle {
   /** fresh rubber (and a new nose when damaged) */
   fitTyres(cmp: Compound, repair = true) {
     const c = this.st;
-    c.compound = cmp; c.wear.fill(0); c.temp.fill(82); c.tyreLaps = 0;
+    c.compound = cmp; c.wear.fill(0); c.temp.fill(82); c.tyreLaps = 0; c.dirt.fill(0); c.pick.fill(0); c.flat.fill(0);
     if (repair) c.wingDamage = 0;
   }
 }

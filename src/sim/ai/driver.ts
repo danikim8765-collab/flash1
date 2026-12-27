@@ -159,6 +159,14 @@ export class RaceDriver implements AiDriver {
     this.offGrip = compoundGrip(c.compound, wx.wet) / compoundGrip(c.compound, wl);
   }
 
+  /** grip d metres from the middle against what `grip` was worked out for (the racing line): its water, its rubber, what lies on it */
+  private roadAt(i: number, d: number, off: number): number {
+    const k = this.session.ground.ahead(i, d) * (off > 1.3 ? lerp(1, this.offGrip, smoothstep(1.3, 3.6, off)) : 1);
+    return k;
+  }
+  /** the same x metres ahead on the way this car means to take */
+  private roadOn(x: number): number { const t = this.session.track, c = this.veh.st, i = t.idx(c.s + x), w = this.aimD - t.line[t.idx(c.s + 4.5 + 0.24 * c.u)]; return this.roadAt(i, clamp(t.line[i] + w, -t.hw[i], t.hw[i]), Math.abs(w)); }
+  private road = 1;
   /** 0..1 how much this car waits for the best-placed player: the further ahead of them, and the further back they are, the more */
   private runaway() {
     const s = this.session; if (!s.racing || s.time < 12) return 0;
@@ -292,7 +300,7 @@ export class RaceDriver implements AiDriver {
       }
       tw = tow > tw ? tow : Math.max(tow, tw * 0.73);
       const off = Math.abs(d - track.line[i]);
-      const vP = L.speed(dive && zd ? track.idx(c.s + x + u * STEP_T - dive * clamp01((u - zd.vOut) / (0.5 * (zd.vIn - zd.vOut) + 1))) : i, wT, this.grip * (off > 1.3 ? lerp(1, this.offGrip, smoothstep(1.3, 3.6, off)) : 1));
+      const vP = L.speed(dive && zd ? track.idx(c.s + x + u * STEP_T - dive * clamp01((u - zd.vOut) / (0.5 * (zd.vIn - zd.vOut) + 1))) : i, wT, this.grip * this.roadAt(i, d, off));
       const acc = Math.min((power + (u < 90 ? boost : 0)) / (m * Math.max(u, 12)), 13) - (CAR.kDrag * wing * (1 - 0.3 * tw) * u * u) / m - G * track.slope[i];
       let un = u + acc * STEP_T;
       if (un > vP) un = Math.max(vP, u - 46 * STEP_T);
@@ -510,7 +518,8 @@ export class RaceDriver implements AiDriver {
     g = Math.min(g * (1 + this.fire), this.level.max * this.grip / Math.max(0.01, this.level.grip * st.pace));
     if (early) g *= lerp(0.895, 0.96, clamp01(c.driver.traits.attack * 1.3 - 0.4));
     const off = Math.abs(c.d - track.line[i0]);
-    if (off > 1.3 && wx.wet > 0.01) g *= lerp(1, this.offGrip, smoothstep(1.3, 3.6, off));
+    // the road where the car will be in a moment, not where it is: crumbs and puddles are seen before they are felt
+    const see = Math.min(this.roadAt(i0, c.d, off), this.roadOn(u * 0.35), this.roadOn(u * 0.8), this.roadOn(u * 1.4)); this.road = damp(this.road, see, see < this.road ? 12 : 4, dt); g *= this.road;
     const diving = this.near45 && this.w * L.zones[zone].dir >= 0.95 && (this.mood === 'attack' || this.mood === 'beside') ? st.lateBrake * (early ? 0.2 : 1)
       // having shut the door, a hard defender also brakes a little later than is comfortable
       : this.covered === zone && this.w * L.zones[zone].dir > 0.4 ? 2 * st.cover : 0;

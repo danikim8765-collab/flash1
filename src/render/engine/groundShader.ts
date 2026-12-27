@@ -70,6 +70,8 @@ uniform vec3 uGrassA, uGrassB, uSoil, uRock, uGravelC, uBandA, uBandB, uKerbA, u
 	uniform highp sampler2DArray uNeon;
 	uniform vec4 uCarLight[ 8 ];
 	uniform int uCarLights;
+	uniform sampler2D uRoad; // the race's own traces (sim/ground.ts): rubber, crumbs | pressed grass, water, soil | torn ground
+	uniform vec2 uRoadK;
 #endif
 #if defined( MIRROR ) && ! defined( TERRAIN )
 	#define REAL_MIRROR
@@ -200,6 +202,10 @@ void main() {
 	vec4 mi = texture2D( uNoise, vec2( d * 0.163 + s * 0.021, s * 0.121 - d * 0.03 ) );
 	vec4 st = texture2D( uNoise, vec2( d * 0.205 + 0.3, s * 0.0083 ) );   // tyre-wide streaks drawn out along the lap
 
+	vec4 rd = texture2D( uRoad, vec2( d * uRoadK.x + 0.5, s * uRoadK.y ) );
+	float stand = max( rd.b - 0.504, 0.0 ) * 2.02, swept = max( 0.5 - rd.b, 0.0 ) * 2.0;
+	float px1 = max( fd, fs );     // how much road one pixel covers
+
 	// ---- which surface
 	float beyond = ad - hw;
 	float isPit = vSurf.a;
@@ -223,7 +229,7 @@ void main() {
 	float lw = 2.0 * hw / 3.0, lane = floor( ( d + hw ) / lw + 0.0001 ), run = floor( s / 187.0 + hash11( lane + 7.0 ) );
 	tone *= 0.93 + 0.14 * hash11( lane * 17.0 + run * 3.1 );
 	float wob = ( st.b - 0.5 ) * 0.10;
-	float seam = line( mod( d + hw + wob, lw ), lw * 0.5, 0.02, fd ) * 0.0 + line( mod( d + hw + wob + 0.5 * lw, lw ) - 0.5 * lw, 0.0, 0.014, fd ) * step( ad, hw - 0.4 ) * smoothstep( 0.30, 0.62, lo.b );
+	float seam = line( mod( d + hw + wob + 0.5 * lw, lw ) - 0.5 * lw, 0.0, 0.014, fd ) * step( ad, hw - 0.4 ) * smoothstep( 0.30, 0.62, lo.b );
 	float cell = floor( s / 31.0 ), js0 = ( 0.15 + 0.7 * hash11( cell + 0.5 ) ) * 31.0;
 	float joint = line( s - cell * 31.0 + ( mi.b - 0.5 ) * 0.08, js0, 0.020, fs ) * step( 0.35, hash11( cell + 91.0 ) );
 	// repair patches: rectangles of newer, darker asphalt with sealed borders
@@ -238,6 +244,11 @@ void main() {
 	float cr = abs( mi.g - 0.5 + ( st.r - 0.5 ) * 0.2 );
 	alb *= 1.0 - CRACKS * ( 1.0 - smoothstep( 0.0, 0.022 + fd * 0.12, cr ) ) * smoothstep( 0.55, 0.75, lo.b ) * ( 1.0 - smoothstep( 0.05, 0.25, fd ) );
 	rough = 0.86 - inP * 0.05;
+	#ifndef CHEAP
+		// the stones in the tar, each with its own grey: only where they are bigger than a pixel
+		vec4 grit = texture( uDetail, vec3( vec2( d, s ) * 1.63 + 0.37, 0.0 ) );
+		alb *= 1.0 + ( grit.b - 0.5 ) * 0.85 * ( 1.0 - smoothstep( 0.006, 0.05, px1 ) );
+	#endif
 
 	// rubber: broad groove on the racing line, two denser wheel tracks, skid marks where cars brake
 	float x = d - vSD.z, br = vMisc.x, dr = vMisc.y;
@@ -248,11 +259,11 @@ void main() {
 	float skid = smoothstep( 0.58, 0.80, st.b + ( st.r - 0.5 ) * 0.5 ) * exp( - x * x / 12.0 ) * ( br * 0.62 + dr * 0.28 );
 	skid += smoothstep( 0.72, 0.9, st.g ) * exp( - x * x / 30.0 ) * 0.16;
 	rub = clamp( rub + skid * 0.6, 0.0, 0.92 ) * step( ad, hw + 2.5 );
-	// dust and marbles gather off line
+	// what this race has added: the line grows darker and wider lap by lap
+	rub = clamp( rub + rd.r * ( 0.30 + 0.34 * st.b + 0.14 * st.r ), 0.0, 0.95 );
+	// dust gathers off line
 	float off = smoothstep( 2.2, 4.8, abs( x ) ) * smoothstep( -0.2, 0.8, 1.0 - max( beyond, 0.0 ) );
 	alb = mix( alb, uSoil * 0.62, off * DUST * ( 0.35 + 0.9 * mi.g ) );
-	float marb = smoothstep( 0.78, 0.92, mi.a + ( mi.b - 0.5 ) * 0.5 ) * off * exp( - sq( ( abs( x ) - 3.6 ) / 1.3 ) );
-	alb *= 1.0 - 0.45 * marb;
 
 	// ---- painted run-off, pit apron
 	float paintKeep = 0.80 + 0.36 * ( mi.g - 0.5 ) + 0.2 * ( st.r - 0.5 );
@@ -306,6 +317,34 @@ void main() {
 	alb = mix( alb, vec3( 0.021, 0.021, 0.023 ), rub * ( 1.0 - 0.45 * max( ws, paint ) ) );
 	rough = mix( rough, 0.62, rub );
 
+	// ---- crumbs of rubber: single black bits close by, a dull speckled drift further off. Where they lie it is slippery
+	float crumbs = rd.g * ( 1.0 - offroad );
+	if ( crumbs > 0.015 ) {
+		float drift = crumbs * smoothstep( 0.18, 0.72, mi.r * 0.55 + mi.a * 0.45 + crumbs * 0.32 );
+		#ifdef CHEAP
+			alb = mix( alb, vec3( 0.020, 0.019, 0.018 ), min( drift * 1.2, 0.7 ) );
+		#else
+			vec2 cq = vec2( d, s ) * vec2( 23.0, 17.0 ), ci = floor( cq ), cf = cq - ci - 0.5;
+			float h = hash11( dot( ci, vec2( 0.731, 0.417 ) ) + 3.1 ), hr = 0.16 + 0.30 * fract( h * 37.0 );
+			vec2 co = cf - ( vec2( fract( h * 71.0 ), fract( h * 193.0 ) ) - 0.5 ) * 0.5; co = vec2( co.x + co.y * ( h - 0.5 ), co.y * ( 0.55 + 0.5 * fract( h * 11.0 ) ) );
+			float r2 = length( co ), bit = ( 1.0 - smoothstep( hr * 0.75, hr, r2 ) ) * step( fract( h * 5.7 ), drift * 1.9 );
+			float seen = 1.0 - smoothstep( 0.012, 0.045, px1 );
+			nAdd += ( T * co.x + B * co.y ) * bit * seen * 2.4;
+			alb = mix( alb, vec3( 0.016, 0.015, 0.015 ), mix( min( drift * 1.35, 0.72 ), max( bit * 0.94, min( drift * 0.7, 0.42 ) ), seen ) );
+		#endif
+		rough = mix( rough, 0.95, min( drift * 1.5, 1.0 ) );
+	}
+	// soil and stones dragged onto the road
+	float spill = rd.a * ( 1.0 - offroad );
+	// the edge of the road is never clean: earth creeps over the paint where the verge begins
+	#if ! defined( THEME_CITY )
+		spill = max( spill, ( 1.0 - smoothstep( 0.05, 0.85, - beyond ) ) * step( k, 0.12 ) * smoothstep( 0.3, 0.7, vSurf.r + vSurf.g ) * 0.42 );
+	#endif
+	if ( spill > 0.01 ) {
+		float sc = smoothstep( 0.30, 0.62, spill * 0.95 + ( mi.a - 0.5 ) * 0.75 + ( st.g - 0.5 ) * 0.35 );
+		alb = mix( alb, mix( uSoil, uGravelC, smoothstep( 0.3, 0.7, vSurf.g ) ) * ( 0.55 + 0.6 * mi.g ), sc * 0.82 ); rough = mix( rough, 0.96, sc ); rub *= 1.0 - 0.7 * sc;
+	}
+
 	// ---- kerbs
 	if ( onKerb > 0.5 ) {
 		float u = beyond / k;
@@ -316,11 +355,16 @@ void main() {
 		nAdd += B * ( ridge < 0.5 ? 0.24 : -0.24 ) * near * smoothstep( 0.1, 0.3, u );
 		float dirt = 0.30 + 0.45 * ( 1.0 - u );
 		kc = mix( kc, vec3( 0.03 ), clamp( dirt * ( 0.35 + 1.1 * st.b ) * ( 0.5 + work * 0.6 ), 0.0, 0.72 ) );
-		alb = kc * ( 0.86 + 0.28 * mi.g ); rough = 0.5; paint = 1.0;
+		// paint knocked off the teeth, black where tyres ride it, brown where they come back from the verge
+		float chip = smoothstep( 0.60, 0.70, mi.a * 0.55 + st.g * 0.30 + 0.16 * ( 1.0 - u ) + 0.10 * ( ridge < 0.12 ? 1.0 : 0.0 ) );
+		kc = mix( kc, uTar * 2.1, chip * 0.75 );
+		kc = mix( kc, vec3( 0.024 ), clamp( rd.r * ( 0.55 + 0.7 * st.b ), 0.0, 0.85 ) );
+		kc = mix( kc, uSoil * 0.7, smoothstep( 0.25, 0.7, rd.a + ( mi.a - 0.5 ) * 0.7 ) * 0.8 );
+		alb = kc * ( 0.86 + 0.28 * mi.g ); rough = 0.5 + 0.3 * chip; paint = 1.0 - chip;
 	}
 
 	// ---- landscape inside the fence
-	float cLayer = 1.0, cBump = 0.5;
+	float cLayer = 1.0, cBump = 0.5, mud = 0.0;
 	vec2 duv = vec2( d, s ) * 0.5;
 	if ( offroad > 0.001 ) {
 		vec4 lw4 = textureLod( uNoise, vWP.xz * 0.0063, 0.0 ), mw4 = mi;
@@ -330,7 +374,16 @@ void main() {
 			gc *= 1.0 + mown * ( stripes( ( s + ad * 0.6 ) / 11.0, 0.5, ( fs + fd * 0.6 ) / 11.0 ) - 0.5 ) * 0.26;
 			gc = mix( gc, uSoil * 0.8, mown * ( 1.0 - smoothstep( 0.0, 1.1, edge + jag ) ) * 0.7 );      // worn strip next to the asphalt
 		#endif
-		vec3 rc = uGravelC * ( 0.82 + 0.36 * mi.r ) * ( 0.88 + 0.24 * stripes( ( edge + ( st.r - 0.5 ) * 0.5 ) / 0.62, 0.5, fd / 0.62 ) );
+		// where wheels have been: grass lies down and shows its pale side, or it is gone and the earth is open, rougher and darker
+		float torn = smoothstep( 0.30, 0.52, rd.a * 1.02 + ( mi.a - 0.5 ) * 0.62 + ( mi.g - 0.5 ) * 0.30 ) * step( 0.004, rd.a );
+		float lay = rd.g * ( 1.0 - torn );
+		gc *= 1.0 + lay * ( 0.30 + 0.35 * ( st.b - 0.5 ) ); gc = mix( gc, uGrassB * 1.12, lay * 0.38 );
+		gc = mix( gc, uSoil * ( 0.42 + 0.62 * mi.g ) * mix( 1.0, 0.72, uWet ), torn );
+		cBump = mix( mix( cBump, 0.35, lay ), 0.9, torn ); if ( torn > 0.5 ) cLayer = 2.0;
+		mud = torn * smoothstep( 0.08, 0.5, uWet );
+		vec3 rc = uGravelC * ( 0.82 + 0.36 * mi.r ) * ( 0.88 + 0.24 * stripes( ( edge + ( st.r - 0.5 ) * 0.5 ) / 0.62, 0.5, fd / 0.62 ) * ( 1.0 - rd.a ) );
+		// ploughed stones: the damp ones from below are darker
+		rc *= 1.0 - 0.34 * smoothstep( 0.2, 0.7, rd.a + ( st.b - 0.5 ) * 0.8 ) * step( 0.004, rd.a );
 		vec3 oc = mix( gc, rc, gravel * ( 1.0 - smoothstep( 0.3, 0.7, vMisc.z ) ) );
 		if ( gravel > 0.5 && vMisc.z < 0.5 ) { cLayer = 2.0; cBump = 1.1; }
 		alb = mix( alb, oc, offroad ); rough = mix( rough, 0.95, offroad );
@@ -348,15 +401,16 @@ void main() {
 	// ---- water. The racing line dries first and floods last
 	float lineK = clamp( exp( - x * x / 2.6 ) + 0.35 * exp( - sq( ( abs( x ) - 0.85 ) / 0.5 ) ), 0.0, 1.0 ) * step( ad, hw + 1.0 );
 	lineK = smoothstep( 0.18, 0.72, lineK + ( mi.r - 0.5 ) * 0.35 );
-	float wetHere = mix( uWet, uWetLine, lineK );
+	float wetHere = max( mix( uWet, uWetLine, lineK ) * ( 1.0 - 0.5 * swept ) - 0.05 * swept, 0.0 );      // tyres carry it off: the paths most driven are dry first
 	film = smoothstep( 0.0, 0.32, wetHere + ( lo.r - 0.5 ) * 0.10 * step( 0.01, wetHere ) );
 	#ifdef THEME_CITY
 		film = max( film, DAMP * max( 1.0 - 1.15 * lineK, 0.0 ) * ( 0.55 + 0.9 * lo.r ) * ( 1.0 - 0.8 * smoothstep( 0.0, 4.0, max( ad - vRef.y, 0.0 ) ) ) );      // night air on cool tarmac: neon shows even in the dry
 	#endif
-	float hollow = lo.g * 0.5 + mi.g * 0.28 + st.g * 0.22 + 0.10 * smoothstep( hw - 2.5, hw, ad ) - rub * 0.05;
-	float th = 0.98 - 0.60 * wetHere;
-	water = smoothstep( th - ( PUDDLE - 0.12 ) * 0.5, th + 0.06 + PUDDLE * 0.5, hollow ) * smoothstep( 0.12, 0.4, wetHere ) * ( 1.0 - onKerb * 0.7 );
-	film *= 1.0 - offroad * 0.55; water *= 1.0 - offroad * 0.75;
+	// water stands where the road lies low (the same cells that lift a tyre), its rim drawn by the small hollows
+	float hollow = ( lo.g - 0.5 ) * 0.35 + ( mi.g - 0.5 ) * 0.55 + ( st.g - 0.5 ) * 0.25;
+	water = smoothstep( 0.36 - ( PUDDLE - 0.12 ) * 0.5, 0.46 + PUDDLE * 0.5, stand * 1.15 + hollow * step( 0.01, stand ) ) * ( 1.0 - onKerb * 0.7 );
+	film = max( film, water );
+	film *= 1.0 - offroad * mix( 0.55, 0.1, mud ); water *= 1.0 - offroad * mix( 0.75, 0.35, mud );
 	specOcc = mix( SHEEN, TURF, offroad );
 	float outside = max( ad - vRef.y, 0.0 );
 	float key = mix( 1.0, 0.06 + 0.94 * exp( - outside / 55.0 ), uNight );
@@ -370,6 +424,10 @@ void main() {
 	// ---- wet look: water fills the pores, the ground turns dark and saturated
 	alb = mix( alb, pow( max( alb, 0.0 ), vec3( 1.12 ) ) * mix( 0.46, 0.25, uNight ), film );
 	alb *= 1.0 - water * 0.28;
+	#ifndef TERRAIN
+		float oily = rub * film * ( 1.0 - offroad ) * ( 1.0 - water );       // rubber takes no water in: the dark line turns black and glassy, and that is the warning
+		alb *= 1.0 - 0.45 * oily;
+	#endif
 
 	// ---- light
 	float shadow = 1.0;
@@ -404,6 +462,9 @@ void main() {
 	// ---- water layer
 	if ( film > ( uWet < 0.01 ? 0.03 : 0.004 ) ) {
 		float wr = mix( mix( 0.44, 0.27, film ), 0.05, water );
+		#ifndef TERRAIN
+			wr *= 1.0 - 0.62 * oily;
+		#endif
 		vec2 rn = ( mi.rb - 0.5 ) * 0.035;
 		#ifdef RICH
 			float rf = uRain * ( 1.0 - smoothstep( 12.0, 42.0, dist ) );
@@ -416,6 +477,9 @@ void main() {
 			float F = ( 0.025 + 0.975 * pow( 1.0 - nvw, mix( 5.0, 3.7, uMirrorOn ) ) ) * mix( mix( 0.62, 0.84, uMirrorOn ), 1.0, water ) * film;
 		#else
 			float F = ( 0.02 + 0.98 * pow( 1.0 - nvw, 5.0 ) ) * mix( 0.62, 1.0, water ) * film;
+		#endif
+		#ifndef TERRAIN
+			F = min( F * ( 1.0 + 0.75 * oily ), 1.0 );
 		#endif
 		F = max( F - 0.01, 0.0 );       // looking straight down there is nothing to see: skip the mirror
 		vec3 refl = vec3( 0.0 );

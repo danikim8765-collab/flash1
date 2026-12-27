@@ -53,7 +53,7 @@ function verge(st: Stage, look: Look) {
       const ss = mod(s + rng.range(-1.2, 1.2), L), i = t.idx(ss); if (!grass(i, side) || site.pitSide(ss, side, 24)) { rng.next(); continue; }
       const e = side0(t, i, side), a = t.hw[i] + kerbNear(t, i, side, 4) + 1.5, span = e.wall - 0.8 - a; if (span < 0.6) continue;
       const d = a + (row ? 3 + rng.next() * Math.max(0, span - 3) : Math.min(span, rng.next() * 3.2)); if (d > e.wall - 0.6) continue;
-      t.at(ss, side * d, p); st.tuft(p.x, p.y, p.z, (low ? 0.38 + 0.62 * rng.next() ** 1.7 : 0.26 + 0.6 * rng.next() ** 2.6) * (d > a + 4 ? 1.35 : 1), rng.range(0, 6.28), rng.pick(look.tuft));
+      t.at(ss, side * d, p); st.tuft(p.x, p.y, p.z, (low ? 0.38 + 0.62 * rng.next() ** 1.7 : 0.26 + 0.6 * rng.next() ** 2.6) * (d > a + 4 ? 1.35 : 1), rng.range(0, 6.28), rng.pick(look.tuft), ss, side * d);
     }
     for (let s = 0; s < L; s += low ? 24 : 9) {
       const ss = mod(s + rng.range(-4, 4), L), i = t.idx(ss); if (!grass(i, side) || site.pitSide(ss, side, 24)) continue;

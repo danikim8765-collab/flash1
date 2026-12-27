@@ -280,7 +280,7 @@ export class Game implements UIHost {
       await preloadCars(session.cars, this.engine.tier, (p) => this.ui.setLoading(0.82 + p * 0.05, '차량 배치'));
       if (stale()) return;
       this.fleet = new CarFleet(this.engine.scene, session.cars, this.engine.tier); this.fleet.attachTrack(track, this.world?.street);
-      this.fx = new RaceFx(this.engine.scene, track, session.cars, this.engine.tier, world);
+      world.bindGround(session.ground); this.fx = new RaceFx(this.engine.scene, track, session.cars, this.engine.tier, world, session.ground);
       this.rigs = req.players.map(() => new CameraRig(track, () => this.settings));
       const savedCam = load<CameraMode>('camera'); if (savedCam) this.rigs.forEach((r) => (r.mode = savedCam));
       this.guides = req.players.map(() => new GuideLine(track, this.engine.scene));
@@ -549,7 +549,7 @@ export class Game implements UIHost {
     for (const v of this.activeViews) { const c = s.cars[Math.max(0, v.focusCar)]; const f = (this.focusPool[this.focus.length] ??= new THREE.Vector3()); f.set(c.x + Math.sin(c.yaw) * 14, c.y, c.z + Math.cos(c.yaw) * 14); this.focus.push(f); }
     if (!this.focus.length) this.focus.push((this.focusPool[0] ??= new THREE.Vector3()).set(s.cars[0].x, s.cars[0].y, s.cars[0].z));
     w.update(dt, this.clock, s.weather, this.focus);
-    this.scenery!.update(dt, this.clock, s.weather, this.activeViews[0]?.camera.position ?? this.focus[0]);
+    this.scenery!.update(dt, this.clock, s.weather, this.activeViews[0]?.camera.position ?? this.focus[0], s.cars);
     this.fx!.update(dt, this.clock, s.weather);
     this.rearLights();
   }

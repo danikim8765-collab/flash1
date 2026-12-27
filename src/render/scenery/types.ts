@@ -1,11 +1,13 @@
 import type * as THREE from 'three';
-import type { QualityTier, WeatherState } from '../../core/types';
+import type { CarState, QualityTier, WeatherState } from '../../core/types';
 
 /** The few things scenery reads from the world engine. Everything is optional so dev pages can pass a stand-in. */
 export interface WorldLike {
   /** WorldUniforms of the engine; read defensively (uWet, uNight, uTime) */
   readonly uniforms?: object;
   readonly sun?: THREE.DirectionalLight;
+  /** what the race has done to the ground (engine/roadState.ts) */
+  readonly road?: { readonly uRoad: { value: THREE.Texture }; readonly uRoadK: { value: THREE.Vector2 } };
 }
 
 /** A notable light emitter. Colour is linear 0..1, intensity ≈ relative candela (1 = shop sign, 10 = floodlight mast). */
@@ -22,7 +24,8 @@ export interface Scenery {
   /** emitters for wet-road reflections and light pools, sorted by track distance */
   readonly lights: SceneryLight[];
   readonly stats: { buildMs: number; triangles: number; meshes: number };
-  update(dt: number, time: number, weather: WeatherState, cam: THREE.Vector3): void;
+  /** cars: whoever drives by moves the grass */
+  update(dt: number, time: number, weather: WeatherState, cam: THREE.Vector3, cars?: readonly CarState[]): void;
   /** start gantry: 0..5 double red lights */
   setLights(lit: number): void;
   /** marshal panels */

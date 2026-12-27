@@ -93,6 +93,10 @@ export interface CarState {
   /** surface temperature °C per wheel; ideal ≈ 100 */
   temp: [number, number, number, number];
   tyreLaps: number;
+  /** 0..1 per wheel: soil from the verge and crumbs of rubber stuck to the tread (they come off again within a few corners), flat worn by a locked wheel (stays) */
+  dirt: [number, number, number, number]; pick: [number, number, number, number]; flat: [number, number, number, number];
+  /** 0..1 per wheel, what it is rolling over right now: loose crumbs, standing water (sim/ground.ts) */
+  crumbs: [number, number, number, number]; pool: [number, number, number, number];
   /** 0..1 current overall grip factor for UI/audio */
   grip: number;
 

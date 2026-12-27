@@ -21,7 +21,7 @@ const MIX: Record<CameraMode, Mix> = {
   tv: { low: 3, mid: 1.5, midF: 1000, cut: 13000, gain: 1.15, turbo: 0.55, gear: 0.25, mgu: 0.4, wind: 0, tyre: 1, body: 1, inside: false },
 };
 /** Loudness of the layers around the engine at full tilt (before the per-camera factors). The engine loops are ≈ 1. */
-export const LAYERS = { turbo: 0.1, gear: 0.085, mguBoost: 0.27, mguHarvest: 0.12, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.42, spray: 0.4, kerb: 0.76, gravel: 0.95, grass: 0.8, rattle: 1.7, drag: 0.55, grind: 0.95 };
+export const LAYERS = { turbo: 0.1, gear: 0.085, mguBoost: 0.27, mguHarvest: 0.12, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.42, spray: 0.4, kerb: 0.76, gravel: 0.95, grass: 0.8, swish: 0.42, tear: 0.85, mud: 0.8, crumbs: 0.5, flat: 0.75, rattle: 1.7, drag: 0.55, grind: 0.95 };
 
 /** Everything one followed car makes: the engine from crank-locked loops plus whines, tyres, surfaces and air. */
 export class CarVoice {
@@ -32,7 +32,7 @@ export class CarVoice {
   private low: Param; private mid: Param; private midF: Param; private top: Param; private out: Param; private panE: Param; private panS: Param;
   private engineOut: StereoPannerNode; private sfxOut: StereoPannerNode;
   private turbo: LoopLayer; private gearL: LoopLayer; private mgu: LoopLayer;
-  private wind: LoopLayer; private buffet: LoopLayer; private squeal: LoopLayer; private lock: LoopLayer; private scrub: LoopLayer; private spray: LoopLayer; private kerb: LoopLayer; private gravel: LoopLayer; private grass: LoopLayer; private rattle: LoopLayer; private drag: LoopLayer; private grind: LoopLayer;
+  private wind: LoopLayer; private buffet: LoopLayer; private squeal: LoopLayer; private lock: LoopLayer; private scrub: LoopLayer; private spray: LoopLayer; private kerb: LoopLayer; private gravel: LoopLayer; private grass: LoopLayer; private swish: LoopLayer; private tear: LoopLayer; private mud: LoopLayer; private crumbs: LoopLayer; private flat: LoopLayer; private rattle: LoopLayer; private drag: LoopLayer; private grind: LoopLayer;
   private limRev: LoopLayer; private limPit: LoopLayer;
   private nodes: AudioNode[] = [];
 
@@ -63,7 +63,7 @@ export class CarVoice {
     });
     const eng = (n: string) => new LoopLayer(ctx, bank, n, out), sfx = (n: string) => new LoopLayer(ctx, bank, n, this.sfxOut);
     this.turbo = eng('turbo'); this.gearL = eng('gear'); this.mgu = eng('mgu');
-    this.wind = sfx('wind'); this.buffet = sfx('buffet'); this.squeal = sfx('squeal'); this.lock = sfx('lock'); this.scrub = sfx('scrub'); this.spray = sfx('spray'); this.kerb = sfx('kerb'); this.gravel = sfx('gravel'); this.grass = sfx('grass'); this.rattle = sfx('rattle'); this.drag = sfx('drag'); this.grind = sfx('grind');
+    this.wind = sfx('wind'); this.buffet = sfx('buffet'); this.squeal = sfx('squeal'); this.lock = sfx('lock'); this.scrub = sfx('scrub'); this.spray = sfx('spray'); this.kerb = sfx('kerb'); this.gravel = sfx('gravel'); this.grass = sfx('grass'); this.swish = sfx('swish'); this.tear = sfx('tear'); this.mud = sfx('mud'); this.crumbs = sfx('crumbs'); this.flat = sfx('flat'); this.rattle = sfx('rattle'); this.drag = sfx('drag'); this.grind = sfx('grind');
     this.limRev = new LoopLayer(ctx, bank, 'cutRev', this.cut.gain); this.limPit = new LoopLayer(ctx, bank, 'cutPit', this.cut.gain);
   }
 
@@ -180,18 +180,29 @@ export class CarVoice {
     // sliding: front and rear differ in pitch; locking has its own harsher voice
     const front = Math.max(c.slip[0], c.slip[1]), rear = Math.max(c.slip[2], c.slip[3]), lockA = Math.max(c.lock[0], c.lock[1]);
     const slide = clamp01(Math.max(front, rear) - lockA * 0.8), sq = Math.pow(smoothstep(0.03, 0.75, slide), 0.8) * dry * grip * move;
-    this.squeal.set(tyre.squeal * sq * gT, (0.86 + 0.16 * slide + 0.1 * Math.min(1, v / 60) - (rear > front ? 0.12 : 0)) * dop, t, 0.04);
+    this.squeal.set(tyre.squeal * sq * gT, (0.86 + 0.16 * slide + 0.1 * Math.min(1, v / 60) - (rear > front ? 0.12 : 0) - 0.16 * c.spin) * dop, t, 0.04);
     const lk = smoothstep(0.1, 0.6, lockA) * dry * grip * move;
     this.lock.set(tyre.lock * lk * gT, (0.8 + 0.28 * Math.min(1, v / 70)) * dop, t, 0.025);
     // at the limit but not over it: the tyre talks before it slides
     const maxA = CAR.mu * Math.max(0.3, c.grip) * (G + (CAR.kDown * v * v) / CAR.mass), use = clamp01(Math.hypot(c.ay, Math.min(0, c.ax) * 0.8) / maxA);
     const sc = held ? 0 : smoothstep(0.68, 1, use) * grip * move * (0.35 + 0.65 * Math.min(1, v / 70));
     this.scrub.set(tyre.scrub * sc * gT * (1 - 0.3 * wet), (0.8 + 0.45 * use * Math.min(1, v / 70)) * dop, t, 0.06);
-    this.spray.set(tyre.spray * smoothstep(0.06, 0.6, wet) * Math.pow(q, 1.25) * gT, (0.72 + 0.4 * q) * dop, t, 0.09);
+    const pool = (c.pool[0] + c.pool[1] + c.pool[2] + c.pool[3]) / 4;
+    this.spray.set(tyre.spray * smoothstep(0.06, 0.6, wet) * (1 + 0.9 * pool) * Math.pow(q, 1.25) * gT, (0.72 + 0.4 * q) * dop, t, 0.09);
     // surfaces
     this.kerb.set(kerb ? tyre.kerb * (0.55 + 0.2 * kerb) * smoothstep(3, 25, v) * M.body * near : 0, clamp(v / REF.kerb, 0.15, 1.7) * dop, t, 0.016);
-    this.gravel.set(gravel ? (tyre.gravel * (0.5 + 0.125 * gravel)) * smoothstep(1, 18, v) * M.body * near : 0, (0.72 + 0.4 * Math.min(1, v / 50)) * dop, t, 0.03);
-    this.grass.set(grass ? (tyre.grass * (0.5 + 0.125 * grass)) * smoothstep(1, 22, v) * M.body * near : 0, (0.7 + 0.55 * Math.min(1, v / 60)) * dop, t, 0.03);
+    // loose ground: how it is driven over matters more than what it is. Rolling is a rumble, speed is blades and flying stones, a sliding or spinning wheel tears, and wet earth smacks
+    const work = clamp01(Math.max(slide, lockA * smoothstep(1, 6, v), c.spin)), fast = Math.min(1, v / 55), go = Math.max(smoothstep(1, 18, v), 0.8 * c.spin), body = M.body * near, soft = grass + gravel, soak = smoothstep(0.12, 0.5, w.wet);
+    this.gravel.set(gravel ? tyre.gravel * (0.5 + 0.125 * gravel) * go * (0.62 + 0.38 * Math.max(fast, work)) * body : 0, (0.62 + 0.42 * fast + 0.2 * work) * dop, t, 0.03);
+    this.grass.set(grass ? tyre.grass * (0.5 + 0.125 * grass) * smoothstep(1, 22, v) * (0.7 + 0.3 * fast) * body : 0, (0.62 + 0.6 * fast) * dop, t, 0.03);
+    this.swish.set(grass ? tyre.swish * (0.4 + 0.15 * grass) * smoothstep(14, 52, v) * (1 - 0.6 * soak) * body : 0, (0.75 + 0.4 * fast) * dop, t, 0.04);
+    this.tear.set(soft && work > 0.05 ? tyre.tear * (0.4 + 0.15 * soft) * work * Math.max(smoothstep(1, 10, v), c.spin) * body : 0, (0.78 + 0.3 * fast + (gravel > grass ? 0.25 : 0)) * dop, t, 0.03);
+    this.mud.set(soft && soak > 0 ? tyre.mud * (0.4 + 0.15 * soft) * soak * (0.35 + 0.65 * Math.max(work, fast)) * go * body : 0, (0.75 + 0.45 * fast) * dop, t, 0.04);
+    // back on the road: bits on the tread and crumbs under it patter on the floor, a flat knocks once a turn
+    const bits = Math.max((c.crumbs[0] + c.crumbs[1] + c.crumbs[2] + c.crumbs[3]) * 0.4 * dry, Math.max(c.dirt[0], c.dirt[1], c.dirt[2], c.dirt[3]) * (soft ? 0 : 0.9));
+    this.crumbs.set(bits > 0.05 ? tyre.crumbs * Math.min(1, bits) * smoothstep(5, 32, v) * body : 0, (0.72 + 0.5 * fast) * dop, t, 0.05);
+    const flat = Math.max(c.flat[0], c.flat[1], c.flat[2], c.flat[3]);
+    this.flat.set(flat > 0.04 && lockA < 0.4 ? tyre.flat * Math.min(1, flat * 1.3) * smoothstep(2, 14, v) * (1 - 0.35 * smoothstep(45, 85, v)) * body : 0, clamp(v / (0.36 * 6.283) / REF.flat, 0.12, 4) * dop, t, 0.03);
     // what the crashes left behind: loose parts beat in the wind and over bumps, a hanging wing rasps along the road, a barrier grinds
     const m = c.dmg, slack = Math.pow(looseness(m), 0.6), shake = 0.2 + 0.7 * Math.pow(Math.min(1, v / 80), 1.3) + (kerb || gravel || grass ? 0.5 * smoothstep(3, 25, v) : 0) + 0.02 * Math.min(12, Math.abs(c.ay) * 0.3), bang = m.jolt > 2 ? Math.exp(-(m.joltT < 0 ? 9 : Math.max(0, this.joltAge(dt, m.joltT))) * 3.2) : 0;
     this.rattle.set(slack > 0 && !held ? tyre.rattle * slack * Math.min(1.15, (shake + 0.7 * bang) * Math.min(1, 0.25 + v / 12)) * M.body * near : 0, (0.72 + 0.5 * Math.min(1, v / 80) + 0.12 * (1 - slack)) * dop, t, 0.05);
@@ -232,7 +243,7 @@ export class CarVoice {
   /** nodes the audio thread is really computing for this car */
   get activeNodes() { let n = 0; for (const l of this.layers()) if (l.running) n += 2; return n + 10 + this.srcs.length * 2; }
   mute(t: number) { this.out.to(0, t, 0.06); for (const l of this.layers()) l.set(0, 1, t, 0.05); }
-  private layers() { return [this.turbo, this.gearL, this.mgu, this.wind, this.buffet, this.squeal, this.lock, this.scrub, this.spray, this.kerb, this.gravel, this.grass, this.rattle, this.drag, this.grind, this.limRev, this.limPit]; }
+  private layers() { return [this.turbo, this.gearL, this.mgu, this.wind, this.buffet, this.squeal, this.lock, this.scrub, this.spray, this.kerb, this.gravel, this.grass, this.swish, this.tear, this.mud, this.crumbs, this.flat, this.rattle, this.drag, this.grind, this.limRev, this.limPit]; }
   dispose() {
     for (const s of this.srcs) { s.stop(); s.disconnect(); stats.sources--; }
     for (const l of this.layers()) l.dispose();

@@ -6,7 +6,7 @@ import { Occ } from './site';
 import type { Stage } from './stage';
 import { type Edge, Wall } from './barriers';
 import { AD_COUNT, HERO_COUNT } from './atlas';
-import { Face } from './geo';
+import { Face, type Geo } from './geo';
 
 const COLS = 32;
 export const CROWD_FRAME = new THREE.Vector4(1 / COLS, 0.5, 0, 0.5);
@@ -158,7 +158,7 @@ export function grandstand(st: Stage, x: number, y: number, z: number, yaw: numb
       for (let b = 0; b < bays; b++) { const X = -w / 2 + bwid * (b + 0.5); g.box(X, rf - 0.55, zf - 2.2, bwid * 0.6, 0.08, 0.2, Face.D | Face.F | Face.B); }
     }
     // flags along the front edge
-    if (!low) for (let b = 0; b <= bays; b++) { const X = -w / 2 + b * bwid, t = TEAMS[(b + id * 3) % 10]; g.paint('#d8dadd', 0.5, 0.4).ao(1, 1); g.box(X, rf, zf - 0.2, 0.06, 3.1, 0.06, 15); g.paint(t.id === 'noctis' ? t.secondary : t.primary, 0.8, 0, 0, 0).ao(0.85, 1); g.quad(X, rf + 1.8, zf - 0.2, X + 0.9, rf + 1.62, zf - 0.02, X + 0.9, rf + 2.72, zf - 0.02, X, rf + 2.9, zf - 0.2).quad(X + 0.9, rf + 1.62, zf - 0.02, X, rf + 1.8, zf - 0.2, X, rf + 2.9, zf - 0.2, X + 0.9, rf + 2.72, zf - 0.02); g.paint(t.accent, 0.8, 0, 0, 0); g.quad(X + 0.9, rf + 1.62, zf - 0.02, X + 1.7, rf + 1.75, zf - 0.3, X + 1.7, rf + 2.85, zf - 0.3, X + 0.9, rf + 2.72, zf - 0.02).quad(X + 1.7, rf + 1.75, zf - 0.3, X + 0.9, rf + 1.62, zf - 0.02, X + 0.9, rf + 2.72, zf - 0.02, X + 1.7, rf + 2.85, zf - 0.3); }
+    if (!low) for (let b = 0; b <= bays; b++) { const X = -w / 2 + b * bwid, t = TEAMS[(b + id * 3) % 10]; g.paint('#d8dadd', 0.5, 0.4).ao(1, 1); g.box(X, rf, zf - 0.2, 0.06, 3.1, 0.06, 15); g.paint(t.id === 'noctis' ? t.secondary : t.primary, 0.8, 0, 0, 0).ao(0.85, 1); cloth(g, X, rf + 1.75, zf - 0.2, 1.7, 1.12, t.id === 'noctis' ? t.secondary : t.primary, t.accent); }
   }
   // people
   const c = Math.cos(yaw), s = Math.sin(yaw), seat = 0.56 / Math.min(1, spec.crowd), self = st.track.def.night ? 0.16 : theme === 'desert' ? 0.1 : 0;
@@ -172,6 +172,17 @@ export function grandstand(st: Stage, x: number, y: number, z: number, yaw: numb
       st.person(sIdx, x + c * px + s * zz, y + yy - 0.28, z - s * px + c * zz, h, (k % 32) / 32, 0, 0.5, rng.next(), br, br, br, self);
     }
   }
+}
+
+/** a flag on its pole at (x,y,z): five strips the wind can run through, seen from both sides */
+function cloth(g: Geo, x: number, y: number, z: number, w: number, h: number, a: string, b: string) {
+  for (const dir of [1, -1]) for (let k = 0; k < 5; k++) {
+    const x0 = x + (w * k) / 5, x1 = x + (w * (k + 1)) / 5, put = (px: number, py: number, f: number) => { g.flag = Math.max(0.004, f); return g.vert(px, py, z, 0, 0, dir, g.white.u0, g.white.v0); };
+    g.paint(k < 3 ? a : b, 0.8, 0, 0, 0);
+    const p = put(x0, y, k / 5), q = put(x1, y, (k + 1) / 5), r = put(x1, y + h, (k + 1) / 5), s = put(x0, y + h, k / 5);
+    if (dir > 0) { g.tri(p, q, r); g.tri(p, r, s); } else { g.tri(p, r, q); g.tri(p, s, r); }
+  }
+  g.flag = 0;
 }
 
 /** Standing spectators behind the barrier: cheap life on otherwise empty stretches. */

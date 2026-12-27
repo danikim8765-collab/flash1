@@ -96,6 +96,7 @@ describe('crash damage', { timeout: 60000 }, () => {
     expect(live).toEqual(n); // jumping is silent
     // running through it at another frame rate
     s.damage.seek(0); let j = 0; for (let t = 0; j < shots.length; t += 1 / 37) { while (j < shots.length && shots[j].t < t) { s.damage.play(shots[j].t); expect(all()).toBe(shots[j].all); j++; } s.damage.play(t); }
+    s.damage.play(s.time); // a part may come off after the last picture
     expect(live.partOff).toBe(n.partOff * 2);
     rep.begin(); rep.apply(4, 1 / 60); rep.apply(4 + 1 / 60, 1 / 60); expect(all()).not.toBe(end); rep.end(); expect(all()).toBe(end);
   });

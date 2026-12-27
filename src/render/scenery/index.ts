@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { QualityTier, WeatherState } from '../../core/types';
+import type { CarState, QualityTier, WeatherState } from '../../core/types';
 import type { Track } from '../../track/track';
 import { addCommonTiles, addThemeTiles, Atlas, KO, LATIN, SHOPS, VSHOPS } from './atlas';
 import { buildBarriers, buildBoards, Edge, planPads } from './barriers';
@@ -85,7 +85,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   return {
     group: st.group, lights: st.lights,
     stats: { buildMs: Math.round(performance.now() - t0 - idle), triangles, meshes: st.meshes.length },
-    update(_dt: number, time: number, weather: WeatherState) { mats.update(time, weather); flyer?.update(time); for (let i = 0; i < st.ticks.length; i++) st.ticks[i](time); },
+    update(_dt: number, time: number, weather: WeatherState, cam: THREE.Vector3, cars?: readonly CarState[]) { mats.update(time, weather); if (cars) mats.passing(cars, cam); flyer?.update(time); for (let i = 0; i < st.ticks.length; i++) st.ticks[i](time); },
     setLights(n: number) { lit.cur = n; mats.u.uLights.value = n; },
     setFlag(s) { mats.u.uFlag.value = s === 'none' ? 0 : s === 'yellow' ? 1 : 2; mats.u.uExcite.value = s === 'chequered' ? 0.75 : 0.35; },
     setDuel(on: boolean) { st.setDuel(on); },

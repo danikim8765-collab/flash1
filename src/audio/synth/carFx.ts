@@ -5,7 +5,7 @@ import { Biquad, SR, White, buf, decay, edges, level, mixIn, noise, peakTo, pink
 const mono = (name: string, x: Float32Array, rate = SR): Sample => ({ name, rate, data: [x] });
 
 /** Reference frequencies/speeds the loops are recorded at; the mixer turns them into playback rates. */
-export const REF = { turbo: 5200, mgu: 900, gear: 1000, kerb: 60, squeal: 1, wind: 1 } as const;
+export const REF = { turbo: 5200, mgu: 900, gear: 1000, kerb: 60, flat: 5, squeal: 1, wind: 1 } as const;
 
 // ───────────── tonal machinery
 /** compressor whistle: narrow noisy tone with blade-pass sidebands and breath around it */
@@ -110,6 +110,55 @@ export function grass(): Sample {
   lp.applyLoop(x); hp.applyLoop(x); bb.applyLoop(b);
   for (let i = 0; i < n; i++) x[i] = x[i] * (1 + 0.8 * am[i]) * 2 + b[i] * 0.42 * (1 + 0.6 * am2[i]);
   return mono('grass', level(x, 0.18));
+}
+/** blades of grass whipping the floor and the wheels at speed: quick bright strokes, no weight */
+export function swish(): Sample {
+  const n = secs(1.6), x = seamless(noise(n + 6000, 500), 6000), rng = new Rng(501), am = wander(n, 38, rng), am2 = wander(n, 11, rng), hp = new Biquad('hp', 1700, 0.7), pk = new Biquad('peak', 3900, 0.9, 6), lp = new Biquad('lp', 8200, 0.7);
+  hp.applyLoop(x); pk.applyLoop(x); lp.applyLoop(x);
+  for (let i = 0; i < n; i++) x[i] *= Math.max(0.05, 0.42 + 0.8 * am[i]) * (0.8 + 0.4 * am2[i]);
+  return mono('swish', level(x, 0.15));
+}
+/** a sliding or spinning wheel ripping the ground open: roots tearing, clods hitting the floor */
+export function tear(): Sample {
+  const n = secs(1.9), x = new Float32Array(n), rng = new Rng(510), nz = new White(511);
+  for (let k = 0; k < 210; k++) {
+    const clod = k % 6 === 0, at = rng.int(0, n - 1), f = clod ? rng.range(95, 180) : rng.range(420, 1700), a = Math.pow(rng.next(), 1.6) * 0.85 + 0.12, len = secs(clod ? rng.range(0.05, 0.09) : rng.range(0.012, 0.05)), tau = len / 4, bp = new Biquad('bp', f, clod ? 1 : 1.6);
+    for (let i = 0; i < len; i++) x[(at + i) % n] += clod ? sinT((f * i) / SR) * a * 1.5 * Math.exp(-i / tau) : bp.run(nz.next()) * a * Math.min(1, i / 60) * Math.exp(-i / tau) * 3;
+  }
+  const bed = seamless(pink(n + 6000, 512), 6000), lp = new Biquad('lp', 520, 0.8), am = wander(n, 22, rng);
+  lp.applyLoop(bed); for (let i = 0; i < n; i++) bed[i] *= Math.max(0.1, 0.8 + 0.8 * am[i]);
+  mixIn(x, bed, 0.8);
+  return mono('tear', level(x, 0.18));
+}
+/** wet earth: fat smacks and a sucking hiss between them */
+export function mud(): Sample {
+  const n = secs(1.8), x = new Float32Array(n), rng = new Rng(520), nz = new White(521);
+  for (let k = 0; k < 64; k++) {
+    const at = rng.int(0, n - 1), a = rng.range(0.3, 1), len = secs(rng.range(0.05, 0.11)), tau = len / 4.5, f0 = rng.range(230, 420), bp = new Biquad('bp', rng.range(500, 1100), 1.4);
+    for (let i = 0; i < len; i++) { const t = i / SR; x[(at + i) % n] += a * (0.7 * sinT(f0 * t * (1 - 2.6 * t)) + bp.run(nz.next()) * 2.2) * Math.min(1, i / 90) * Math.exp(-i / tau); }
+  }
+  const bed = seamless(noise(n + 6000, 522), 6000), bp = new Biquad('bp', 1500, 0.8), am = wander(n, 13, rng);
+  bp.applyLoop(bed); for (let i = 0; i < n; i++) bed[i] *= Math.max(0, 0.5 + 0.9 * am[i]);
+  mixIn(x, bed, 0.45);
+  return mono('mud', level(x, 0.17));
+}
+/** crumbs of rubber and bits of earth pattering against the floor */
+export function crumbs(): Sample {
+  const n = secs(1.5), x = new Float32Array(n), rng = new Rng(530), nz = new White(531);
+  for (let k = 0; k < 170; k++) {
+    const at = rng.int(0, n - 1), f = rng.range(700, 2300), a = Math.pow(rng.next(), 1.8) * 0.9 + 0.08, len = secs(rng.range(0.006, 0.02)), tau = len / 4, bp = new Biquad('bp', f, 2.4);
+    for (let i = 0; i < len; i++) x[(at + i) % n] += (bp.run(nz.next()) * 1.8 + 0.4 * sinT((f * 0.4 * i) / SR)) * a * Math.exp(-i / tau);
+  }
+  return mono('crumbs', level(x, 0.14));
+}
+/** a flat ground into a tyre: one soft knock per turn of the wheel, never two quite alike. Pitched by road speed */
+export function flatSpot(): Sample {
+  const turns = 8, n = secs(turns / REF.flat), x = new Float32Array(n), rng = new Rng(540), nz = new White(541);
+  for (let k = 0; k < turns; k++) {
+    const at = Math.round((k / turns) * n), a = rng.range(0.8, 1), len = secs(0.09), lp = new Biquad('lp', 620, 0.8), f = rng.range(66, 74);
+    for (let i = 0; i < len; i++) { const t = i / SR; x[(at + i) % n] += a * (sinT(f * t * (1 + 0.6 * Math.exp(-t * 70))) * Math.exp(-t * 38) + lp.run(nz.next()) * 1.1 * Math.exp(-t * 85)) * Math.min(1, i / 40); }
+  }
+  return mono('flat', level(x, 0.2));
 }
 /** Kerb teeth struck by front and rear tyres: short hard slaps, uneven enough not to turn into a note. Pitched by road speed. */
 export function kerb(): Sample {

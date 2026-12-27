@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DEG, clamp01, lerp, smoothstep } from '../../core/math';
 import type { QualityTier, WeatherState } from '../../core/types';
 import type { ThemeId } from '../../track/circuits';
+import type { Ground } from '../../sim/ground';
 import { blankSample, type Track } from '../../track/track';
 import { buildDecals, DecalAtlas } from './decals';
 import { GROUND_FRAG, GROUND_VERT } from './groundShader';
@@ -11,6 +12,7 @@ import { cloneLook, LOOKS, mixLook, type Look, type ThemeLook } from './looks';
 import { mirrorUniforms, type MirrorUniforms } from './mirror';
 import type { TierParams } from './quality';
 import { buildRibbon, prepareRibbon } from './ribbon';
+import { RoadState } from './roadState';
 import { createWorldUniforms, FOG, fogUniforms, type WorldUniforms } from './shared';
 import { Sky, type SkyState } from './sky';
 import { sharedTextures } from './textures';
@@ -57,6 +59,9 @@ export class World {
   readonly street: StreetLight;
   readonly stats: WorldStats = { road: 0, decals: 0, terrain: 0, triangles: 0 };
 
+  /** what the race has done to the ground, for every shader that shows it */
+  readonly road: RoadState;
+  private readonly rows = new Int32Array(2).fill(-1);
   private readonly theme: ThemeLook;
   private readonly rainLook: Look;
   private readonly sky: Sky;
@@ -80,7 +85,7 @@ export class World {
     const tex = sharedTextures(params.detailTex, params.anisotropy);
     this.noise = tex.noise;
     this.sky = new Sky(tex.noise, params.rich, u);
-    this.lights = new TrackLights(track);
+    this.lights = new TrackLights(track); this.road = new RoadState(renderer, track.length);
     this.street = { uNeon: { value: this.lights.neon }, uPool: { value: this.lights.pool }, uStreet: { value: new THREE.Vector4(track.length, PALETTES[def.theme].canyon, 0, 0) } };
     u.uAirMap.value = this.lights.air; u.uAirRect.value.copy(this.lights.airRect);
     u.uEnv.value = this.sky.env.texture; u.uEnvMaxLod.value = this.sky.envMaxLod;
@@ -129,7 +134,7 @@ export class World {
       uHalf: { value: track.def.halfWidth }, uLen: { value: track.length }, uCanyon: { value: pal.canyon }, uGlow: w.uGlow,
       uPit: { value: new THREE.Vector4(p.s0, p.s1, p.s2, p.s3) }, uPitD: { value: new THREE.Vector4(p.side, p.wallD, p.laneD, p.garageD) },
       uPool: { value: w.lights.pool }, uNeon: { value: w.lights.neon }, uCarLight: { value: w.carLights }, uCarLights: w.carLightCount,
-      uAtlas: { value: atlas.texture }, ...w.mirror,
+      uAtlas: { value: atlas.texture }, uRoad: w.road.uRoad, uRoadK: w.road.uRoadK, ...w.mirror,
     };
     const material = (name: string, defines: Record<string, string>, extra: THREE.ShaderMaterialParameters = {}) => {
       const m = new THREE.ShaderMaterial({
@@ -191,6 +196,9 @@ export class World {
     return w;
   }
 
+  /** shows the ground of a new race; null = a circuit nobody has driven on */
+  bindGround(g: Ground | null): void { this.road.bind(g); }
+
   /** Real light positions (scenery.lights): wet-road reflections and light pools on the asphalt. Call once after buildScenery. */
   setReflectedLights(list: readonly ReflectedLight[]): void { if (list.length) this.lights.set(list); }
 
@@ -213,8 +221,8 @@ export class World {
     u.uWind.value.set(weather.windX, weather.windZ);
     this.applyLook(weather.cloud, weather.rain);
     this.focusN = Math.min(2, focus.length);
-    for (let i = 0; i < this.focusN; i++) this.focus[i].copy(focus[i]);
-    void dt;
+    for (let i = 0; i < this.focusN; i++) { this.focus[i].copy(focus[i]); this.rows[i] = this.track.project(focus[i].x, focus[i].z, this.rows[i], this.smp).i; }
+    if (dt > 0) this.road.update(this.rows, this.focusN);
   }
 
   /** gloomy 0..1: how far we are between the theme's clear look and its rain look */
@@ -303,7 +311,7 @@ export class World {
     this.trash.length = 0;
     this.group.clear();
     this.sun.shadow.map?.dispose(); this.sun.dispose();
-    this.sky.dispose(); this.lights.dispose();
+    this.sky.dispose(); this.lights.dispose(); this.road.dispose();
   }
 }
 const def01 = (b: boolean) => (b ? 1 : 0);
