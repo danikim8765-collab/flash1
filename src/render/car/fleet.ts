@@ -12,6 +12,7 @@ import { Ghost, type GhostPose } from './ghost';
 import type { StreetLight } from '../engine/world';
 import { bodyDepth, bodyMaterial, streetUniforms, toGeometry, wheelMaterial, type CarUniforms, type WheelUniforms } from './material';
 import { WHEEL_HW } from './wheel';
+import { followLook, handsFor, wheelYaw } from './steer';
 import { Wreck, looseParts } from './wreck';
 
 const RF = CAR.wheelRadiusF;
@@ -74,7 +75,7 @@ export class CarFleet {
   private A: Float32Array; private B: Float32Array; private C: Float32Array; private D: Float32Array; private wA: Float32Array; private wB: Float32Array; private wC: Float32Array;
   private bodies: Batch[] = []; private wheels: Batch[] = []; private shBody: Batch[] = []; private shWheel: Batch[] = []; private blob: THREE.InstancedMesh;
   private lod: Int8Array; private order: Int16Array; private distSq: Float32Array;
-  private glow: Float32Array; private flap: Float32Array; private dirt: Float32Array; private steer: Float32Array; private blurW: Float32Array;
+  private glow: Float32Array; private flap: Float32Array; private dirt: Float32Array; private look: Float32Array; private blurW: Float32Array;
   private u: CarUniforms; private wu: WheelUniforms; private array: THREE.DataArrayTexture; private geos: THREE.BufferGeometry[] = []; private mats: THREE.Material[] = [];
   private wreck: Wreck; private depth: THREE.MeshDepthMaterial; private bits: Batch; private shBits: Batch | null = null; private pieces: readonly Piece[] = []; private pM = new Float32Array(HURT.pieces * 16); private pA = new Float32Array(HURT.pieces * 4); private pB = new Float32Array(HURT.pieces * 4); private pC = new Float32Array(HURT.pieces * 4); private pD = new Float32Array(HURT.pieces * 4);
   private crew: PitCrew; private ghost: Ghost | null = null; private time = 0; private drops = 0; private night = false;
@@ -109,7 +110,7 @@ export class CarFleet {
 
     const f = (k: number) => new Float32Array(n * k);
     this.bodyM = f(16); this.wheelM = f(64); this.blobM = f(16); this.A = f(4); this.B = f(4); this.C = f(4); this.D = f(4); this.wA = f(16); this.wB = f(16); this.wC = f(16);
-    this.glow = f(2); this.flap = f(1); this.dirt = f(1); this.steer = f(1); this.blurW = f(4); this.distSq = f(1); this.order = new Int16Array(n); this.lod = new Int8Array((n + 1) * n).fill(2);
+    this.glow = f(2); this.flap = f(1); this.dirt = f(1); this.look = f(1); this.blurW = f(4); this.distSq = f(1); this.order = new Int16Array(n); this.lod = new Int8Array((n + 1) * n).fill(2);
     const rgb = (h: string): [number, number, number] => { col.set(h); return [col.r, col.g, col.b]; };
     this.compoundRGB = { S: rgb(COMPOUNDS.S.color), M: rgb(COMPOUNDS.M.color), H: rgb(COMPOUNDS.H.color), I: rgb(COMPOUNDS.I.color), W: rgb(COMPOUNDS.W.color) };
     cars.forEach((c, i) => {
@@ -129,10 +130,10 @@ export class CarFleet {
     for (let i = 0; i < this.n; i++) {
       const c = this.cars[i], o4 = i * 4, A = this.A, B = this.B, C = this.C;
       if (this.track) { const t = this.track, k = t.idx(c.s); this.D[o4] = c.s; this.D[o4 + 1] = c.d; this.D[o4 + 2] = t.tx[k]; this.D[o4 + 3] = t.tz[k]; }
-      this.pose(c, i);
+      this.look[i] = followLook(this.look[i], c, dt); this.pose(c, i);
       // ── body channels
       this.flap[i] = damp(this.flap[i], c.drsOpen ? 1 : 0, 16, dt); A[o4 + 2] = this.flap[i];
-      const st = Math.max(-2.1, Math.min(2.1, c.steerAngle * 7)); this.steer[i] = damp(this.steer[i], st, 22, dt); A[o4 + 3] = -this.steer[i];
+      A[o4 + 3] = -handsFor(this.look[i], c.speed);
       B[o4] = this.wreck.row(i); B[o4 + 1] = 0; B[o4 + 2] = Math.max(this.drops * .9, weather.wet * .7);
       // dust and rubber build up over the race; rain washes some of it back off
       const speedK = Math.min(1, c.speed / 60), grass = c.offTrack ? 1 : 0;
@@ -167,7 +168,7 @@ export class CarFleet {
     for (let w = 0; w < 4; w++) {
       const sgn = w % 2 ? -1 : 1, loose = this.crew.wheelOffset(c, w, off);
       // a bent wheel points somewhere else, leans in and wobbles as it turns
-      const bent = c.dmg.wheel[w]; tmpE.set(bent ? bent * .35 * Math.sin(c.wheelAngle[w]) : 0, (w < 2 ? c.steerAngle : 0) + (w % 2 ? Math.PI : 0) + sgn * bent * (.8 + .25 * Math.cos(c.wheelAngle[w])), (w % 2 ? -1 : 1) * CAMBER[w] + sgn * bent * .9); tmpQ.setFromEuler(tmpE);
+      const bent = c.dmg.wheel[w]; tmpE.set(bent ? bent * .35 * Math.sin(c.wheelAngle[w]) : 0, wheelYaw(w < 2 ? this.look[i] : 0, sgn, bent, c.wheelAngle[w]) + (w % 2 ? Math.PI : 0), (w % 2 ? -1 : 1) * CAMBER[w] + sgn * bent * .9); tmpQ.setFromEuler(tmpE);
       if (loose) tmpP.set(WX[w] + sgn * off.x, RF - .004 + lift * (1 - Math.min(1, off.x * 1.6)) + off.y, WZ[w] + off.z); else tmpP.set(WX[w], RF - .004 + lift, WZ[w]); tmpS.set(WW[w] / (WHEEL_HW * 2), 1, 1); tmpM2.compose(tmpP, tmpQ, tmpS).premultiply(tmpM); tmpM2.toArray(this.wheelM, (i * 4 + w) * 16);
     }
     tmpE.set(c.pitch, 0, -c.roll); tmpQ.setFromEuler(tmpE); tmpP.set(0, c.heave + lift, 0); tmpS.set(1, 1, 1); tmpM2.compose(tmpP, tmpQ, tmpS).premultiply(tmpM); tmpM2.toArray(this.bodyM, i * 16);

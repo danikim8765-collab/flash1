@@ -135,6 +135,12 @@ The car is on the screen from the first menu to the results; only the world roun
 - **Repair**: `fix(car)` in the pit box (halfway through the stop, new parts slide on) and whenever a car is put back outside a race; `reset()` for a new try, `rewind()` for going back in practice.
 - **Look at it**: `node tools/crash.cjs shots/crash "front15,side8,rear20,scrape3" --clean 1 --views wingL,podL,tail`. Listen: scenes `impacts` and `loose` of `tools/audio-check.ts`.
 
+## Front wheels that are seen to turn (`src/render/car/steer.ts`)
+- `CarState.steerAngle` is what the physics uses: under 7° at speed, and back near 0 in the middle of a long corner although the driver still holds the wheel over. Drawn as it is, the wheels look welded on. `wantedLook()` adds a multiple of the front slip angle (= what the driver asks for): nothing at walking pace, all of it from 24 m/s. Only `CarFleet` reads it, never `src/sim`.
+- The steering wheel in the cockpit follows the same angle (`handsFor`), so hands and wheels always agree. In the pit box the wheels stand straight for the crew. A wheel bent by a crash steers from where the blow left it (`wheelYaw`).
+- `LOCK` (18°) is as far as a tyre can turn without running into the track rod, bent wheels included. Change the wheel, the suspension or the front wing and `tests/steer.test.ts` tells whether it still fits. The wishbones end inside the brake drum, which turns with the wheel.
+- The replay records the sideways speed `v` because the front slip angle needs it. The time trial ghost has no steering on record and keeps its wheels straight.
+
 ## Words on the screen (`src/ui`)
 Written like a console game, not like a manual. A thing has a **name, a picture and at most one live figure**; there is no line underneath that explains it. If a name needs explaining, find a better name.
 - Big choices are tiles (`tile()` in `parts.ts`): picture, name, optional figure. What an assist level leaves to the player is shown by `hands()`: wheel, brake, gas, gate. Keys are shown as caps (`keycaps`), never spelled out.

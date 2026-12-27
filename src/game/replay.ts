@@ -3,7 +3,7 @@ import type { CarState } from '../core/types';
 import type { RaceSession } from '../sim/session';
 import type { Track } from '../track/track';
 
-const F = 12, MAX_SECONDS = 3300;
+const F = 13, MAX_SECONDS = 3300;
 export interface Highlight { t0: number; t1: number; car: number; label: string; cam: 'tv' | 'heli' | 'chase' | 'tcam'; score: number }
 
 /** Records the whole race at 20 Hz (10 Hz for long races, to stay under 40 MB) and plays pieces of it back into the same CarState objects. */
@@ -50,7 +50,7 @@ export class Replay {
         const c = s.cars[i], k = o + i * F;
         b[k] = c.x; b[k + 1] = c.z; b[k + 2] = c.yaw; b[k + 3] = c.steerAngle; b[k + 4] = c.u; b[k + 5] = c.rpm;
         b[k + 6] = c.throttle - c.brake; b[k + 7] = Math.max(c.slip[0], c.slip[1]); b[k + 8] = Math.max(c.slip[2], c.slip[3]);
-        b[k + 9] = c.pitch; b[k + 10] = c.roll; b[k + 11] = c.gear + (c.lock[0] > 0.3 ? 16 : 0) + (c.drsOpen ? 32 : 0) + (c.pit.phase === 'box' ? 64 : 0);
+        b[k + 9] = c.pitch; b[k + 10] = c.roll; b[k + 11] = c.gear + (c.lock[0] > 0.3 ? 16 : 0) + (c.drsOpen ? 32 : 0) + (c.pit.phase === 'box' ? 64 : 0); b[k + 12] = c.v;
       }
       this.frames++;
     }
@@ -87,7 +87,7 @@ export class Replay {
         const h = 1 / this.hz, u0 = b[a + 4], bulge = (wrapAngle(b[d + 2] - b[a + 2]) * u0 * h * w * (1 - w)) / 2;
         c.x -= Math.cos(c.yaw) * bulge; c.z += Math.sin(c.yaw) * bulge;
       }
-      c.steerAngle = lerp(b[a + 3], b[d + 3], w); c.u = lerp(b[a + 4], b[d + 4], w); c.speed = Math.abs(c.u); c.v = 0;
+      c.steerAngle = lerp(b[a + 3], b[d + 3], w); c.u = lerp(b[a + 4], b[d + 4], w); c.speed = Math.abs(c.u); c.v = lerp(b[a + 12], b[d + 12], w);
       c.r = (wrapAngle(b[d + 2] - b[a + 2]) * this.hz) || 0; c.ay = c.u * c.r; c.ax = (b[d + 4] - b[a + 4]) * this.hz;
       c.rpm = lerp(b[a + 5], b[d + 5], w);
       const pedal = b[a + 6]; c.throttle = Math.max(0, pedal); c.brake = Math.max(0, -pedal);
