@@ -1,6 +1,6 @@
 /**
  * Somebody who has never played: on/off keys, eyes a quarter of a second behind, brakes at the wrong place, aims at the middle of the road.
- * How badly does the game treat them?   npx tsx tools/novice.ts [--c marea,hanbit,eisental,sarab] [--laps 3] [--seeds 3] [--race 0|1] [--p 0,1] [--set guide=0,autoGas=false]
+ * How badly does the game treat them?   npx tsx tools/novice.ts [--c marea,hanbit,eisental,sarab] [--laps 3] [--seeds 3] [--race 0|1] [--p 0,1] [--set guide=0,autoGas=false] [--mouse 1]
  * off/lap: times the car left the road, off%: share of the time spent out there, spin, stop: standing still, wall: hard hits (> 4 m/s)
  */
 import { Rng, clamp, loopDelta } from '../src/core/math';
@@ -9,6 +9,7 @@ import { HELP, RaceSession } from '../src/sim/session';
 import { makeRaceConfig } from '../src/sim/setup';
 import { steerToward } from '../src/sim/follow';
 import { KeySteer } from '../src/sim/vehicle';
+import { MouseWheel } from '../src/input/mouse';
 import { PRESET } from '../src/ui/settings';
 import { trackOf } from './ai-recorder';
 
@@ -24,7 +25,9 @@ export const SKILL: Record<string, Skill> = {
 export class Novice {
   private ks = new KeySteer(); private ctl = emptyControls(); private rng: Rng; private hist: number[] = []; private acc = 0; private aim = 0; private aimTo = 0; private aimT = 0;
   private l = false; private r = false; private t = true; private b = false; private corner = -1; private err = 0; private spd = 1; private lost = 0;
-  constructor(private slot: number, private q: Skill, seed: number) { this.rng = new Rng(seed * 77 + 5); }
+  /** with the mouse: where the hand is, where it wants to be (px from the middle), on a 1280 px window */
+  private wheel = new MouseWheel(); private hand = 0; private reach = 0;
+  constructor(private slot: number, private q: Skill, seed: number, private quick = 0) { this.wheel.move(640, 1280); this.rng = new Rng(seed * 77 + 5); }
   step(s: RaceSession, dt: number) {
     const v = s.playerCar(this.slot)!, c = v.st, tr = s.track, o = this.ctl, g = this.rng, L = tr.length;
     if (s.phase !== 'race') { o.throttle = 0; o.brake = 0; o.steer = 0; s.setControls(this.slot, o); return; }
@@ -49,16 +52,19 @@ export class Novice {
     while (this.hist.length > n) {
       const [st, over, off] = this.hist.splice(0, 3);
       const e = st - this.ks.value; this.l = st > 0.14 && e > -0.05; this.r = st < -0.14 && e < 0.05;
+      this.reach = -Math.sign(st) * Math.pow(Math.min(1, Math.abs(st)), 1 / 1.4) * 333 / (this.quick || 1) * (1 + (this.rng.next() - 0.5) * this.q.misjudge * 2);
       this.b = over > (this.b ? -1 : 2.5); this.t = !this.b && over < 0.5 && !(off && c.u > 45);
     }
-    o.steer = this.ks.update(this.l, this.r, c.u, dt); o.throttle = this.t ? 1 : 0; o.brake = this.b && !this.q.nobrake ? 1 : 0; if (v.assists.autoGas) o.throttle = 0; if (v.assists.autoBrake) { o.brake = 0; o.throttle = v.assists.autoGas ? 0 : 1; }
+    if (this.quick) { // a hand gets there within a fifth of a second or so, never exactly
+      this.hand += Math.max(-1600 * dt, Math.min(1600 * dt, (this.reach - this.hand) * dt * 14)); this.wheel.move(640 + this.hand, 1280); o.steer = this.wheel.update(dt, c.u, this.quick);
+    } else o.steer = this.ks.update(this.l, this.r, c.u, dt); o.throttle = this.t ? 1 : 0; o.brake = this.b && !this.q.nobrake ? 1 : 0; if (v.assists.autoGas) o.throttle = 0; if (v.assists.autoBrake) { o.brake = 0; o.throttle = v.assists.autoGas ? 0 : 1; }
     s.setControls(this.slot, o);
   }
 }
-export function drive(circuitId: string, skill: string, assists: Assists, laps: number, seed: number, race: number) {
+export function drive(circuitId: string, skill: string, assists: Assists, laps: number, seed: number, race: number, mouse = 0) {
   const track = trackOf(circuitId), solo = race < 0;
   const cfg = makeRaceConfig({ circuitId, laps: solo ? 999 : laps, difficulty: Math.max(0, race) as Difficulty, weather: 'dry', seed, cars: solo ? 1 : 20, grid: solo ? 1 : 12, mode: solo ? 'timetrial' : 'gp', ...(solo ? { tyreWear: 0 } : {}), players: [{ name: 'N', code: 'NOV', teamId: 'mirae', seat: 0, compound: 'M', assists: { ...assists } }] } as any);
-  const s = new RaceSession(track, cfg), me = s.playerCar(0)!, c = me.st, bot = new Novice(0, SKILL[skill], seed), dt = 1 / 120;
+  const s = new RaceSession(track, cfg), me = s.playerCar(0)!, c = me.st, bot = new Novice(0, SKILL[skill], seed, mouse), dt = 1 / 120;
   let k0 = 0, best = 99, offs = 0, offT = 0, out = 0, spins = 0, walls = 0, stop = 0, run = 0, hits = 0, lastWall = -9; const times: number[] = [];
   s.events.on('spinout', (e) => { if (e.car === c.id) spins++; }); s.events.on('wall', (e) => { if (e.car === c.id && e.force > 4 && s.time - lastWall > 1) { walls++; lastWall = s.time; } });
   s.events.on('lap', (e) => { if (e.car === c.id) times.push(e.time); }); s.events.on('collision', (e) => { if ((e.a === c.id || e.b === c.id) && e.force > 4) hits++; });
@@ -77,7 +83,7 @@ if (process.argv[1]?.endsWith('novice.ts')) {
   for (const q of opt('help', '').split(',').filter(Boolean)) { const [k, v] = q.split('='); (HELP as any)[k] = +v; }
   const seeds = +opt('seeds', '3'), laps = +opt('laps', '3'), race = +opt('race', '-1'), only = opt('p', '0,1').split(',').map(Number), set = Object.fromEntries(opt('set', '').split(',').filter(Boolean).map((q) => { const [k, v] = q.split('='); return [k, v === 'true' ? true : v === 'false' ? false : +v]; }));
   for (const cid of opt('c', 'marea,hanbit,eisental,sarab').split(',')) for (const sk of opt('skill', 'first,some').split(',')) for (const p of only) {
-    const R = Array.from({ length: seeds }, (_, i) => drive(cid, sk, { ...PRESET[p].a, ...set }, laps, i + 1, race)), m = (k: keyof (typeof R)[0]) => R.reduce((x, r) => x + (r[k] || 0), 0) / R.length;
+    const R = Array.from({ length: seeds }, (_, i) => drive(cid, sk, { ...PRESET[p].a, ...set }, laps, i + 1, race, +opt('mouse', '0'))), m = (k: keyof (typeof R)[0]) => R.reduce((x, r) => x + (r[k] || 0), 0) / R.length;
     console.log(`${cid.padEnd(9)} ${sk.padEnd(5)} ${PRESET[p].name.padEnd(6)} | off ${m('offs').toFixed(1).padStart(4)}/lap ${m('offP').toFixed(0).padStart(3)}% | spin ${m('spins').toFixed(1)} wall ${m('walls').toFixed(1)} stop ${m('stop').toFixed(1).padStart(4)} s | lap ${m('lap').toFixed(1)} (ideal ${m('ref').toFixed(1)})${race >= 0 ? ` | place ${m('pos').toFixed(1)} (best ${m('best').toFixed(0)}) behind leader ${m('gap').toFixed(0)} s hits ${m('hits').toFixed(1)} dnf ${m('dnf').toFixed(1)}` : ''}`);
   }
 }

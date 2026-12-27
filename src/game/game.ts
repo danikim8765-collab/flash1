@@ -78,7 +78,7 @@ export class Game implements UIHost {
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.settings = loadSettings();
-    this.hudLevel = this.settings.hud; this.input.quick = this.settings.keySteer;
+    this.hudLevel = this.settings.hud; this.steering();
     this.engine = new Engine(canvas, this.settings);
     this.audio = new AudioEngine(this.settings);
     this.ui = new UI(uiRoot, this);
@@ -124,7 +124,7 @@ export class Game implements UIHost {
     if (patch.quality) this.engine.resetAuto();
     Object.assign(this.settings, patch);
     if (patch.assists) this.settings.assists = { ...this.settings.assists, ...patch.assists };
-    save('settings', this.settings); this.input.quick = this.settings.keySteer;
+    save('settings', this.settings); this.steering();
     this.engine.applySettings(this.settings); this.audio.applySettings(this.settings);
     this.fx?.setTier(this.engine.tier);
     if (patch.splitDir) this.ui.setSplit(patch.splitDir);
@@ -142,6 +142,8 @@ export class Game implements UIHost {
   punch(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost') { this.rigs[slot]?.punch({ gain: 78, loss: -46, record: 92, boost: 62 }[kind]); if (kind === 'gain' || kind === 'loss') this.audio.ui(kind); }
   showCar(teamId: string, seat: 0 | 1) { this.showroom?.show(teamId, seat); }
   stage(...a: Parameters<UIHost['stage']>) { if (this.state === 'menu') this.showroom?.stage(...a); }
+  private steering() { const i = this.input, s = this.settings; i.quick = s.keySteer; i.mouse = s.steerBy === 'mouse'; i.mouseQuick = s.mouseSteer; }
+  wheel() { return this.input.hands; }
   requestPit(slot: number, on: boolean, compound?: Compound) { const v = this.session?.playerCar(slot); if (v) this.session!.requestPit(v.st.id, on, compound); }
   season() { return this.seasonState; }
   newSeason(p: StartRequest['players'][0], difficulty: Settings['difficulty'], laps: number) { this.seasonState = createSeason(p, difficulty, laps); save('season', this.seasonState); }

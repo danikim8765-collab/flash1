@@ -8,6 +8,7 @@ import { defaultPlayer, makeRaceConfig } from '../src/sim/setup';
 import { PRESET, presetOf } from '../src/ui/settings';
 import { DEFAULT_SETTINGS } from '../src/game/store';
 import { drive } from '../tools/novice';
+import { MouseWheel } from '../src/input/mouse';
 import { trackOf } from '../tools/ai-recorder';
 
 const dt = 1 / 120, me = (a: Partial<Assists> = {}): PlayerConfig => ({ ...defaultPlayer(0), assists: { ...PRESET[1].a, ...a } });
@@ -58,4 +59,25 @@ describe('somebody who has never played', () => {
     expect([1, 2, 3].map((d) => LEVELS[d as 1].wait)).toEqual([0, 0, 0]);
     expect(drive('marea', 'first', PRESET[0].a, 2, 1, 0).gap).toBeLessThan(20);
   }, 40000);
+});
+
+describe('steering with the mouse', () => {
+  const W = 1280, turn = (w: MouseWheel, x: number, u = 30, t = 0.6, quick = 1) => { w.move(x, W); for (let i = 0; i < t * 60; i++) w.update(1 / 60, u, quick); return w.value; };
+  const ready = () => { const w = new MouseWheel(); w.move(W / 2, W); return w; };
+  it('turns the way the hand goes, straight in the middle, full lock well inside the window', () => {
+    const w = ready(); expect(turn(w, W / 2)).toBeCloseTo(0, 5); expect(turn(w, W / 2 + 120)).toBeLessThan(-0.1); expect(turn(w, W / 2 - 120)).toBeGreaterThan(0.1);
+    expect(turn(w, W / 2 + 340)).toBe(-1); expect(turn(w, W / 2)).toBeCloseTo(0, 5); expect(turn(w, W / 2 + 6)).toBeCloseTo(0, 5);
+  });
+  it('is fine near the middle and quick at the end, and never jumps', () => {
+    const w = ready(), a = Math.abs(turn(w, W / 2 + 80)), b = Math.abs(turn(w, W / 2 + 160)); expect(b).toBeGreaterThan(a * 2.2);
+    const q = ready(); q.move(W, W); let was = 0; for (let i = 0; i < 60; i++) { q.update(1 / 60, 80); expect(Math.abs(q.value - was)).toBeLessThan(0.13); was = q.value; } expect(q.value).toBe(-1);
+  });
+  it('starts straight wherever the cursor was left, and finds the middle of the window again', () => {
+    const w = new MouseWheel(); w.move(200, W); w.center(); expect(turn(w, 200)).toBeCloseTo(0, 5);
+    expect(turn(w, 100)).toBeGreaterThan(0.15); // the hand goes left, so does the car, although the cursor was far left already
+    for (const x of [500, 780, 400, 900, 500, 800]) turn(w, x); expect(turn(w, W / 2)).toBeCloseTo(0, 5);
+  });
+  it('is at least as easy for a beginner as the arrow keys', () => {
+    const m = drive('marea', 'first', PRESET[1].a, 1, 1, -1, 1), k = drive('marea', 'first', PRESET[1].a, 1, 1, -1); expect(m.offP).toBeLessThan(k.offP + 3); expect(m.spins).toBe(0); expect(m.lap).toBeLessThan(k.lap + 5);
+  });
 });

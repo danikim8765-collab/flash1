@@ -22,3 +22,14 @@ export type IconName = keyof typeof ICON;
 export function skyIcon(rain: number, cloud: number, night: boolean): IconName {
   return rain > 0.72 ? 'storm' : rain > 0.3 ? 'rain' : rain > 0.05 ? 'drizzle' : cloud > 0.62 ? 'cloud' : night ? 'moon' : 'sun';
 }
+
+/** a mouse with one part lit: a button, the whole of it moving, or the scroll wheel turning */
+export const mouseArt = (part: 'left' | 'right' | 'move' | 'up' | 'down') => {
+  const x = part === 'move' ? 11 : 1, w = part === 'move' ? 36 : part === 'up' || part === 'down' ? 27 : 16;
+  const lit = part === 'left' ? `<path d="M${x} 9a7 7 0 0 1 7-7v8h-7z" fill="currentColor"/>` : part === 'right' ? `<path d="M${x + 14} 9a7 7 0 0 0-7-7v8h7z" fill="currentColor"/>`
+    : part === 'move' ? '<path d="M6.5 7 1.5 12l5 5M29.5 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2"/>'
+      : `<path d="${part === 'up' ? 'M18.5 13l3.5-4 3.5 4' : 'M18.5 11l3.5 4 3.5-4'}" fill="none" stroke="currentColor" stroke-width="2.2"/>`;
+  return `<svg viewBox="0 0 ${w} 24" class="mse" aria-hidden="true"><rect x="${x}" y="2" width="14" height="20" rx="7" fill="none" stroke="currentColor" stroke-width="1.8"/>${lit}<path d="M${x + 7} ${part === 'up' || part === 'down' ? '5.5v5' : '2v8'}" stroke="currentColor" stroke-width="${part === 'up' || part === 'down' ? 3 : 1.6}"/></svg>`;
+};
+/** a racing steering wheel, flat at the bottom, with a mark that shows where straight ahead is */
+export const WHEEL = '<svg viewBox="0 0 128 84" aria-hidden="true"><path d="M30 8h68c4 0 8 2 11 5l9 11c4 5 6 11 5 17l-4 23c-1 7-6 12-12 12-7 0-11-5-12-11l-2-9H35l-2 9c-1 6-5 11-12 11-6 0-11-5-12-12L5 41c-1-6 1-12 5-17l9-11c3-3 7-5 11-5z" fill="#0b0d11" stroke="#0b0d11" stroke-width="7" stroke-linejoin="round"/><path d="M19 13l-9 11c-4 5-6 11-5 17l4 23c1 7 6 12 12 12 7 0 11-5 12-11l4-26-6-26c-5 0-9-3-12 0zM109 13l9 11c4 5 6 11 5 17l-4 23c-1 7-6 12-12 12-7 0-11-5-12-11l-4-26 6-26c5 0 9-3 12 0z" fill="#f4f2ec"/><path d="M33 10h62l-2 46H35z" fill="#2a313c"/><rect x="45" y="17" width="38" height="17" rx="2" fill="#0b0d11"/><path d="M49 22h30" stroke="#38d27a" stroke-width="3" stroke-dasharray="3 2.4"/><circle cx="45" cy="45" r="4" fill="#ff3d14"/><circle cx="58" cy="45" r="3" fill="#8a94a3"/><circle cx="70" cy="45" r="3" fill="#8a94a3"/><circle cx="83" cy="45" r="4" fill="#38b6ff"/><path d="M58 1h12v11H58z" fill="#ff3d14"/></svg>';

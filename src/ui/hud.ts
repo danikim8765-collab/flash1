@@ -14,7 +14,7 @@ import { revsOf } from '../sim/vehicle';
 import type { UIHost } from './contract';
 import { Burst } from './burst';
 import { Bar, Cls, Flag, Sty, Txt, div, el, lamps, raw, reducedMotion, replay, setLamps, span } from './dom';
-import { ICON, skyIcon, type IconName } from './icons';
+import { ICON, WHEEL, skyIcon, type IconName } from './icons';
 import { MiniMap } from './minimap';
 import { SNAP, pop, slide } from './motion';
 import { cap, teamLogo, teamVar } from './parts';
@@ -272,7 +272,7 @@ const who = (c: CarState, sub: string, pos?: number, tag = '') => teamVar(div('l
 export class HudView {
   readonly el: HTMLElement;
   private car: CarState; private tower: Tower | null = null; private map: MiniMap; private clu: Cluster; private tim: Timing; private sky: Sky; private tyr: Tyres; private rad: Radio; private l3 = new LowerThird(); private l3off = new Flag(this.l3.el, 'off'); private ntc = new Notices();
-  private lights: HTMLElement; private lightL: HTMLElement; private launch = div('launch'); private big = div('fin'); private brst = new Burst(); private pb = 0; private told = 0; private posT = 0; private shownPos = 0; private tv = false; private wrong: Flag; private hint: Flag; private ttp: TimeTrialPanel | PracticePanel | LessonPanel | null = null; private les: LessonCenter | null = null; private run: LessonRun | null = null; private rew: Rewind | null = null; private back: { on: Flag; t: Txt } | null = null; private light: GearLight; private handOn: Flag; private bigD: { t: Txt; c: Cls } | null = null; private flag: HTMLElement; private flagT: Txt; private flagOn: Flag; private stop: HTMLElement; private stopT: Txt; private stopOn: Flag; private stopS: Txt; private stopL: HTMLElement;
+  private lights: HTMLElement; private lightL: HTMLElement; private launch = div('launch'); private big = div('fin'); private brst = new Burst(); private pb = 0; private told = 0; private posT = 0; private shownPos = 0; private tv = false; private wrong: Flag; private hint: Flag; private ttp: TimeTrialPanel | PracticePanel | LessonPanel | null = null; private les: LessonCenter | null = null; private run: LessonRun | null = null; private rew: Rewind | null = null; private back: { on: Flag; t: Txt } | null = null; private light: GearLight; private handOn: Flag; private bigD: { t: Txt; c: Cls } | null = null; private hands = raw(WHEEL, 'whl'); private handsOn = new Flag(this.hands, 'on'); private handsAt = 0; private flag: HTMLElement; private flagT: Txt; private flagOn: Flag; private stop: HTMLElement; private stopT: Txt; private stopOn: Flag; private stopS: Txt; private stopL: HTMLElement;
   private now = 0; private clock = 0; private tick = 0; private off: (() => void)[] = []; private mode: Cls; private said = 0; private sayT = 0; private lastCall = -9; private passed: CarState | null = null; private battleT = 0; private battleAt = new Map<number, number>(); private wrongT = 0; private stuckT = 0; private st: Standing; private drsHinted = false; private coach: Coach | null = null; private padOn: Flag;
   constructor(private host: UIHost, private s: HudSession, readonly slot: number, private split: Split, profile: Profile, help = false, private pad = false) {
     const car = (this.car = s.cars.find((c) => c.player === slot) ?? s.cars[0]), tt = !isRace(s.config.mode), small = split !== null;
@@ -294,7 +294,7 @@ export class HudView {
     if (this.rew) { const t = new Txt(span('sch__t')), b = div('sch__b', t.el); this.back = { on: new Flag(b, 'on'), t }; }
     this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (run ? ' hud--school' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
       div('hud__l', this.tower?.el ?? this.ttp!.el, this.flag, this.map.el), div('hud__rt', this.tim.el, this.sky.el, this.rad.el), div('hud__rb', this.tyr.el, this.clu.el),
-      div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.brst.el, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.strip ?? null, this.stop, this.l3.el), this.light.el, this.big, this.brst.rim), car.team.id);
+      div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.brst.el, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.strip ?? null, this.stop, this.l3.el, slot === 0 ? this.hands : null), this.light.el, this.big, this.brst.rim), car.team.id);
     this.mode = new Cls(this.el); this.handOn = new Flag(this.el, 'hand'); this.padOn = new Flag(this.el, 'pad'); this.device();
     if (!duel) { const f = () => { this.pad = false; this.padOn.set(false); }; window.addEventListener('keydown', f); this.off.push(() => window.removeEventListener('keydown', f)); }
     this.pb = s.laps[car.id].best; this.listen(); this.said = this.shownPos = this.st.pos; this.tim.place(this.st.pos, false); this.clock = s.time;
@@ -387,6 +387,8 @@ export class HudView {
     this.mode.set(h === 'full' ? '' : 'hud-' + h);
     if (h === 'off') { if (k % 6 === 0) this.ntc.update(now); return; }
     this.clu.update(dt); this.light.update(dt); this.handOn.set(this.light.shown); this.les?.update(dt); if (k % 2 === 0) this.coach?.update();
+    const turn = this.slot === 0 && c.pit.phase !== 'lane' && c.pit.phase !== 'box' ? this.host.wheel?.() ?? null : null; this.handsOn.set(turn !== null);
+    if (turn !== null) { const a = Math.round(turn * -100); if (a !== this.handsAt) { this.handsAt = a; this.hands.style.transform = `rotate(${a}deg)`; } }
     if (this.back) { const w = this.rew!.wait; this.back.on.set(w > 0); if (w > 0) this.back.t.set(w > 0.45 ? '되감는 중' : '지금부터 내 차례'); }
     // everything else takes turns, so no frame carries more than one heavy part
     const f = k % 6;

@@ -2,11 +2,14 @@
 import { compoundGrip } from '../sim/tyres';
 import { isRace, type CarState, type GameMode, type SessionLike } from '../core/types';
 import { clamp01 } from '../core/math';
-import { Flag, div, span } from './dom';
+import { Flag, div, raw, span } from './dom';
 import { cap } from './parts';
+import { mouseArt } from './icons';
 
-/** the same thing on the keyboard and on a gamepad; `.hud.pad` picks which one shows */
-export const keyOr = (keys: string[], pad: string) => span('ko', span('ko__k', ...keys.map((k) => cap(k, k.length > 1))), span('ko__p', span('padk' + (pad.length > 2 ? ' padk--start' : ''), pad)));
+/** what the mouse does when it is the steering wheel, by the pad button with the same job */
+const MOUSE: Record<string, Parameters<typeof mouseArt>[0]> = { LT: 'left', RT: 'right', '왼쪽 스틱': 'move', RB: 'up', LB: 'down' };
+/** the same thing on the keyboard, on a gamepad and with the mouse; `.hud.pad` and `.wheeling` pick which one shows */
+export const keyOr = (keys: string[], pad: string) => span('ko' + (MOUSE[pad] ? ' ko--m' : ''), span('ko__k', ...keys.map((k) => cap(k, k.length > 1))), span('ko__p', span('padk' + (pad.length > 2 ? ' padk--start' : ''), pad)), MOUSE[pad] ? raw(mouseArt(MOUSE[pad]), 'ko__m') : null);
 
 export interface KeySet { thr: string[]; brk: string[]; steer: string[]; boost: string[]; pit: string[]; reset: string[] }
 /** the reset key does something else when driving alone */

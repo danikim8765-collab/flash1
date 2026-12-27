@@ -40,5 +40,7 @@ export interface UIHost {
   medalTimes(circuitId: string): [number, number, number];
   lessons(): SchoolRecords;
   /** live performance numbers for the settings page */
+  /** how far the mouse has turned the wheel, -1..1 with left positive; null while something else steers */
+  wheel?(): number | null;
   perf?(): { fps: number; tier: string; scale: number };
 }

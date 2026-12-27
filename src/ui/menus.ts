@@ -13,7 +13,7 @@ import type { Focusable, Page } from './nav';
 import { H_ADJ, H_ALL, H_BACK, H_MOVE, H_OK, brand, button, cap, choice, emblem, field, fit, goButton, hints, meter, page, teamLogo, teamVar, toggle, tyreDot, type Row } from './parts';
 import { LAPS } from './profile';
 import { gearNote, medalCount, schoolPage } from './lessons';
-import { PRESET, gearRow, presetAssists, presetOf } from './settings';
+import { PRESET, gearRow, steerRow, STEER, presetAssists, presetOf } from './settings';
 import { LESSONS } from '../sim/school';
 import { COMPOUND_LIST, COMPOUND_NOTE, DIFFICULTY, MEDAL_NAME, WEATHER, WEATHER_MODES, difficultyName, gapText, rainOdds } from './text';
 
@@ -67,7 +67,7 @@ function firstPage(c: Ctx): Page {
     });
     return r;
   });
-  const ask = el('h1', 'first__q', '어떻게 달릴까?'), later = el('p', 'first__n', '언제든 설정에서 바꿀 수 있다.'); ask.dataset.in = later.dataset.in = 's';
+  const ask = el('h1', 'first__q', '어떻게 달릴까?'), later = el('p', 'first__n', '언제든 설정에서 바꿀 수 있다. 마우스로 핸들을 돌릴 수도 있다.'); ask.dataset.in = later.dataset.in = 's';
   const e = page('first', null, [H_MOVE, H_OK], brand('main__brand'), div('first__l', ask, ...rows, later));
   host.showCar(me.teamId, me.seat); host.stage('first');
   return { id: 'first', el: e, first: () => rows[1], pane: [34, 0], depth: 0.5 };
@@ -162,6 +162,7 @@ export function gpPage(c: Ctx, focusTeam = false): Page {
     N(choice(host, { label: '난이도', values: DIFFS, get: () => host.settings.difficulty, set: (v) => { host.updateSettings({ difficulty: v }); again(); }, show: (v) => difficultyName(v) }), () => DIFFICULTY[host.settings.difficulty].note),
     N(choice(host, { label: '조작 보조', values: presetOf(host.settings.assists) < 0 ? [0, 1, 2, 3, -1] : [0, 1, 2, 3], get: () => presetOf(host.settings.assists), set: (v) => { if (v >= 0) host.updateSettings({ assists: presetAssists(v, host.settings.assists) }); again(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name) }), () => PRESET[presetOf(host.settings.assists)]?.note ?? '설정에서 하나씩 맞춘 상태.'),
     N(gearRow(c, again), () => gearNote(c)),
+    N(steerRow(c, again), () => STEER[host.settings.steerBy][1]),
     N(choice(host, { label: '날씨', values: WEATHER_MODES, get: () => p.weather, set: (v: WeatherMode) => { p.weather = v; again(); }, show: (v) => WEATHER[v].name }), () => WEATHER[p.weather].note),
     N(choice(host, { label: '출발 순위', values: [0, 1, 5, 10, 15, 20], get: () => p.grid, set: (v) => { p.grid = v; again(); }, show: (v) => (v === 0 ? '중위권 무작위' : v === 1 ? '폴 포지션' : v === 20 ? '맨 뒤' : `${v}번째`) }), () => (p.grid === 1 ? '앞에 아무도 없다. 1번 코너까지 지키는 게 일이다.' : p.grid === 20 ? '스무 번째에서 시작한다. 추월할 차가 열아홉 대.' : '앞뒤로 차가 꽉 찬 자리에서 출발한다.')),
     N(tyreRow(c, me, again), () => `${COMPOUND_NOTE[me.compound]}. 레이스 중에는 숫자 키로 다음 타이어를 고른다.`),
@@ -255,6 +256,7 @@ export function timeTrialPage(c: Ctx, focusTeam = false): Page {
     N(choice(host, { label: '서킷', values: CIRCUITS.map((q) => q.id), wrap: true, get: () => p.ttCircuit, set: (v, way) => { p.ttCircuit = v; venue.show(v, way); again(); }, show: (v) => circuitById(v).nameKo }), () => '달리던 속도 그대로 출발선을 지나는 순간 기록이 시작된다.'),
     N(toggle(host, { label: '노면', get: () => p.ttWet, set: (v) => { p.ttWet = v; again(); }, on: '젖음', off: '마름' }), () => (p.ttWet ? '비 오는 트랙을 인터로 달린다. 기록과 고스트는 따로 남고, 메달은 마른 노면 기준.' : '마른 노면, 새 소프트 타이어.')),
     N(gearRow(c, again), () => gearNote(c)),
+    N(steerRow(c, again), () => STEER[host.settings.steerBy][1]),
     N(team, () => '타임 어택에서는 모든 팀 차의 성능이 같다. 색만 고르면 된다.'),
   ], notes);
   fill(); host.showCar(me.teamId, me.seat);

@@ -12,7 +12,7 @@ import { mapSvg } from './maps';
 import { Venue, optionList, player } from './menus';
 import type { Page } from './nav';
 import { bigMedal, H_ADJ, H_BACK, H_MOVE, H_OK, button, choice, goButton, page, teamVar, type Hint, type Row } from './parts';
-import { PRESET, gearRow, presetAssists, presetOf } from './settings';
+import { PRESET, gearRow, steerRow, STEER, presetAssists, presetOf } from './settings';
 import { MEDAL_NAME, WEATHER } from './text';
 
 const MEDALS = ['gold', 'silver', 'bronze'] as const;
@@ -101,6 +101,7 @@ export function practicePage(c: Ctx): Page {
     N(choice(host, { label: '날씨', values: skies, get: () => p.practice.weather, set: (v) => { p.practice.weather = v; again(); }, show: (v) => WEATHER[v].name }), () => (p.practice.weather === 'rain' ? '젖은 노면을 인터 타이어로 달린다.' : '마른 노면을 미디엄 타이어로 달린다.')),
     N(choice(host, { label: '조작 보조', values: presetOf(host.settings.assists) < 0 ? [0, 1, 2, 3, -1] : [0, 1, 2, 3], get: () => presetOf(host.settings.assists), set: (v) => { if (v >= 0) host.updateSettings({ assists: presetAssists(v, host.settings.assists) }); again(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name) }), () => PRESET[presetOf(host.settings.assists)]?.note ?? '설정에서 하나씩 맞춘 상태.'),
     N(gearRow(c, again), () => gearNote(c)),
+    N(steerRow(c, again), () => STEER[host.settings.steerBy][1]),
   ], notes);
   host.showCar(p.players[0].teamId, p.players[0].seat);
   const e = page('setup', '자유 연습', [H_MOVE, H_ADJ, H_OK, H_BACK], div('setup__l', list.el, start, list.note), venue.el);

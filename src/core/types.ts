@@ -271,6 +271,10 @@ export interface Settings {
   assists: Assists;
   /** how eagerly the wheel follows on/off keys, 1 = as designed */
   keySteer: number;
+  /** what turns the wheel when driving alone; the steering keys work either way */
+  steerBy: 'keys' | 'mouse';
+  /** the same taste for the mouse, 1 = as designed */
+  mouseSteer: number;
   difficulty: Difficulty;
 }
 

@@ -120,6 +120,10 @@
 .fin__chq { align-self: stretch; width: 3.9rem; background: conic-gradient(var(--ink) 25%, var(--flash) 0 50%, var(--ink) 0 75%, var(--flash) 0) 0 0 / 1.3rem 1.3rem; } .fin__n { padding: 0 1.2rem 0 1.3rem; font: 900 3.6rem/1 var(--kor); letter-spacing: -.065em; } .fin__x { display: grid; gap: .35rem; padding-left: 1.1rem; border-left: .35rem solid var(--team); } .fin__t { font-weight: 800; font-size: 1.45rem; line-height: 1; letter-spacing: -.045em; } .fin__s { font: 800 .95rem/1 var(--lat); font-stretch: 118%; color: #4a525e; } .fin__logo { width: 2.8rem; margin-left: 1.6rem; }
 .hud--tv .hud__rt, .hud--tv .hud__rb, .hud--tv .mini, .hud--tv .hud__b, .hud--tv .launch, .hud--tv .brst, .hud--tv .wrong, .hud--tv .hintr, .hud--tv .hud__rb > * { display: none; }
 
+/* the mouse is the steering wheel: no cursor over the road, and the small wheel shows where the hands are */
+.wheeling, .wheeling * { cursor: none !important; } .wheeling .hud { pointer-events: none; } .wheeling .hud * { pointer-events: none !important; }
+.whl { display: none; width: 6rem; margin-top: .5rem; will-change: transform; } .whl.on { display: block; } .whl svg { display: block; width: 100%; overflow: visible; }
+.ko__m { display: none; } .mse { display: block; height: 1.55rem; width: auto; } .wheeling .hud:not(.pad) .ko--m .ko__k { display: none; } .wheeling .hud:not(.pad) .ko__m { display: inline-flex; }
 /* first race: keys, go, brake */
 .ko, .ko__k, .ko__p { display: inline-flex; align-items: center; gap: .2rem; } .ko__p { display: none; } .hud.pad .ko__k { display: none; } .hud.pad .ko__p { display: inline-flex; } .hud .padk { background: #2a313c; color: var(--flash); box-shadow: none; }
 .keys { display: none; align-items: center; gap: 1.15rem; padding: .6rem 1rem; background: var(--pan); font-weight: 700; font-size: 1.05rem; line-height: 1; white-space: nowrap; } .keys.on { display: flex; animation: ntcIn .24s var(--out); } .keys__i { display: inline-flex; align-items: center; gap: .42rem; } .keys .cap, .keys .padk { font-size: .95rem; }

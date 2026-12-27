@@ -361,5 +361,5 @@
 .lres .res__acts .btn { padding: 0 1.4rem; }
 .spdbox { display: grid; gap: .4rem; } .spd__top { display: flex; align-items: center; gap: 1.2rem; font-weight: 600; font-size: .95rem; } .spd__k { display: inline-flex; align-items: center; gap: .5rem; } .spd__k::before { content: ''; width: 1.6rem; height: 0; border-top: .2rem solid var(--flash); } .spd__k--ref::before { border-top: .2rem dashed var(--rain); } .spd__read { margin-left: auto; color: var(--mute); }
 .spd { width: 100%; cursor: crosshair; } .spd__g { stroke: var(--ink3); stroke-width: 1; } .spd__c { stroke: var(--ink3); stroke-width: 1; stroke-dasharray: 3 4; } .spd__y, .spd__x { font: 600 13px/1 var(--lat); fill: var(--mute); } .spd__y { text-anchor: end; } .spd__x { font-family: var(--kor); text-anchor: middle; } .spd__me, .spd__ref { fill: none; stroke-width: 2.5; stroke-linejoin: round; } .spd__me { stroke: var(--flash); } .spd__ref { stroke: var(--rain); stroke-dasharray: 7 5; } .spd__h { stroke: var(--flash); stroke-width: 1; opacity: .7; }
-.setup--gp .setup__l { gap: .8rem; top: 7.2rem; } .setup--gp .opt { height: 2.64rem; } .setup--gp .btn--go { height: 3.6rem; }
+:is(.setup--gp, .setup--tt) .setup__l { gap: .7rem; top: 7rem; } :is(.setup--gp, .setup--tt) .opt { height: 2.4rem; } :is(.setup--gp, .setup--tt) .btn--go { height: 3.4rem; }
 

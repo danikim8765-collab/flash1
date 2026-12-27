@@ -37,6 +37,15 @@ export function gearRow(c: Ctx, again: () => void): Row {
   return toggle(host, { label: '변속', get: () => host.settings.assists.autoGear, set: (v) => { host.updateSettings({ assists: { ...host.settings.assists, autoGear: v } }); again(); }, on: '자동', off: '수동' });
 }
 
+export const STEER: Record<Settings['steerBy'], [string, string]> = {
+  keys: ['방향키', '왼쪽, 오른쪽 방향키로 꺾는다. 누르고 있는 만큼 돌아간다.'],
+  mouse: ['마우스', '마우스를 움직인 만큼 핸들이 돌아간다. 왼쪽 버튼은 브레이크, 오른쪽은 가속, 휠은 수동 변속.'],
+};
+export function steerRow(c: Ctx, again: () => void): Row {
+  const { host } = c;
+  return choice(host, { label: '조향', values: ['keys', 'mouse'] as const, get: () => host.settings.steerBy, set: (v) => { host.updateSettings({ steerBy: v }); again(); }, show: (v) => STEER[v][0], wrap: true });
+}
+
 export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
   const { host } = c, S = host.settings, put = (p: Partial<Settings>) => host.updateSettings(p);
   const asst = (p: Partial<Assists>) => put({ assists: { ...host.settings.assists, ...p } });
@@ -54,8 +63,9 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
       R(slider(host, { label: '카메라 흔들림', min: 0, max: 1, step: 0.05, get: () => host.settings.cameraShake, set: (v) => put({ cameraShake: v }), show: pct }), '노면과 충격이 카메라로 전해지는 정도.'),
       R(slider(host, { label: '시야각', min: 60, max: 100, step: 2, get: () => host.settings.fov, set: (v) => put({ fov: v }), show: (v) => `${v}°` }), '넓을수록 빨라 보이고, 좁을수록 앞이 크게 보인다.'),
     ] },
-    { name: '조작 보조', keys: ['racingLine', 'difficulty'], help: ['autoGas', 'autoBrake', 'autoGear', 'autoDrs', 'guide'], rows: [
+    { name: '조작 보조', keys: ['steerBy', 'racingLine', 'difficulty'], help: ['autoGas', 'autoBrake', 'autoGear', 'autoDrs', 'guide'], rows: [
       R(choice(host, { label: '한 번에 고르기', values: [0, 1, 2, 3, -1], get: () => presetOf(host.settings.assists), set: (v) => { asst(presetAssists(v < 0 ? 1 : v, host.settings.assists)); syncAll(); }, show: (v) => (v < 0 ? '직접 설정' : PRESET[v].name), marks: false, wrap: true }), () => PRESET[presetOf(host.settings.assists)]?.note ?? '아래 항목을 하나씩 맞춘 상태.'),
+      R(steerRow(c, () => syncAll()), () => STEER[host.settings.steerBy][1]),
       R(toggle(host, { label: '자동 가속', get: () => host.settings.assists.autoGas, set: (v) => { asst({ autoGas: v }); syncAll(); } }), '가속을 대신 밟아 준다. 익숙해지면 끄는 쪽이 빠르다.'),
       R(toggle(host, { label: '자동 브레이크', get: () => host.settings.assists.autoBrake, set: (v) => { asst({ autoBrake: v }); syncAll(); } }), '코너 앞에서 브레이크를 대신 밟아 준다. 익숙해지면 끄는 쪽이 빠르다.'),
       R(toggle(host, { label: '자동 변속', get: () => host.settings.assists.autoGear, set: (v) => { asst({ autoGear: v }); syncAll(); } }), '끄면 E로 올리고 Q로 내린다. 램프 다섯 개가 다 켜졌을 때 올리면 자동보다 빠르다.'),
@@ -64,8 +74,9 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
       R(choice(host, { label: '주행선 표시', values: ['off', 'corners', 'full'] as const, get: () => host.settings.racingLine, set: (v) => put({ racingLine: v }), show: (v) => ({ off: '끔', corners: '코너만', full: '전체' })[v] }), '트랙 위에 이상적인 길을 그린다. 붉어지면 브레이크를 밟을 때.'),
       R(choice(host, { label: 'AI 난이도', values: [0, 1, 2, 3] as const, get: () => host.settings.difficulty, set: (v) => put({ difficulty: v }), show: (v) => difficultyName(v) }), () => DIFFICULTY[host.settings.difficulty].note),
     ] },
-    { name: '차 반응', keys: ['keySteer'], help: ['steer', 'stability', 'tc', 'abs'], rows: [
+    { name: '차 반응', keys: ['keySteer', 'mouseSteer'], help: ['steer', 'stability', 'tc', 'abs'], rows: [
       R(slider(host, { label: '방향키 반응', min: 0.6, max: 1.6, step: 0.1, get: () => host.settings.keySteer, set: (v) => put({ keySteer: v }), show: pct }), '낮으면 묵직하고 차분하게, 높으면 바로바로 꺾인다. 키보드에만 쓰인다.'),
+      R(slider(host, { label: '마우스 반응', min: 0.5, max: 2, step: 0.1, get: () => host.settings.mouseSteer, set: (v) => put({ mouseSteer: v }), show: pct }), '높으면 마우스를 조금만 움직여도 핸들이 끝까지 돌아간다. 조향이 마우스일 때만 쓰인다.'),
       R(slider(host, { label: '조향 보정', min: 0, max: 1, step: 0.1, get: () => host.settings.assists.steer, set: (v) => { asst({ steer: v }); syncAll(); }, show: pct }), '키보드로 꺾어도 타이어가 버티는 만큼만 바퀴를 돌린다.'),
       R(slider(host, { label: '차체 안정', min: 0, max: 1, step: 0.05, get: () => host.settings.assists.stability, set: (v) => { asst({ stability: v }); syncAll(); }, show: pct }), '높으면 스핀이 잘 안 나고, 낮으면 더 날카롭게 꺾인다.'),
       R(choice(host, { label: '헛바퀴 방지', values: [0, 1, 2] as const, get: () => host.settings.assists.tc, set: (v) => { asst({ tc: v }); syncAll(); }, show: (v) => ['끔', '약하게', '충분히'][v] }), '코너를 나오며 가속할 때 뒤가 도는 것을 막는다.'),
@@ -139,15 +150,16 @@ const SOLO_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크',
 const P1_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ShiftLeft: '배터리', KeyF: '배터리', KeyQ: '피트', KeyZ: '타이어', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '복귀' };
 const P2_USE: Record<string, string> = { ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftRight: '배터리', Slash: '배터리', Enter: '피트', Period: '타이어', KeyM: '카메라', Comma: '뒤 보기', Backspace: '복귀' };
 
-const HOWTO: Record<'solo' | 'duel' | 'pad', [string, string][]> = {
+const HOWTO: Record<'solo' | 'duel' | 'mouse' | 'pad', [string, string][]> = {
   solo: [['출발', '신호등이 모두 꺼진 뒤에 가속을 누른다. 자동 가속이면 알아서 나가고, 맞춰 누르면 더 빠르다. 직접 밟을 때 미리 밟고 있으면 헛바퀴로 손해를 본다.'], ['추월', '앞차 뒤에 붙어 바람을 피하고, 직선에서 배터리(Shift 또는 F)와 DRS를 함께 쓴다.'], ['피트', 'P로 요청하고 숫자 키로 타이어를 고른다. 피트 레인은 차가 알아서 달린다.']],
   duel: [['자리', 'P1은 키보드 왼쪽, P2는 오른쪽을 쓴다. 기어와 DRS는 자동.'], ['패드', '게임패드를 하나 꽂으면 P2가 쓰고, 두 개를 꽂으면 순서대로 나눈다.'], ['멈춤', 'Esc를 누르면 두 사람 모두 멈춘다.']],
+  mouse: [['켜기', '설정이나 레이스 준비 화면에서 조향을 마우스로 바꾼다. 혼자 달릴 때만 쓴다.'], ['핸들', '화면 가운데가 직진. 마우스를 옮긴 만큼 돌아가고, 아래 작은 핸들이 지금 각도를 보여 준다.'], ['왼손', '키보드도 그대로 쓴다. Shift 배터리, P 피트, C 카메라, Esc 일시정지.']],
   pad: [['조향', '왼쪽 스틱. 살짝 기울인 만큼만 꺾인다.'], ['페달', '오른쪽 트리거가 가속, 왼쪽 트리거가 브레이크. 반만 당겨도 된다.'], ['연결', '게임패드의 아무 버튼이나 한 번 누르면 인식한다.']],
 };
 
-export function controlsPage(c: Ctx, back: () => void, start: 'solo' | 'duel' | 'pad' = 'solo'): Page {
+export function controlsPage(c: Ctx, back: () => void, start: 'solo' | 'duel' | 'mouse' | 'pad' = c.host.settings.steerBy === 'mouse' ? 'mouse' : 'solo'): Page {
   const { host } = c, view = div('ctl__view'), how = div('ctl__how');
-  let mode: 'solo' | 'duel' | 'pad' = start; const keyEls = new Map<string, HTMLElement>();
+  let mode: 'solo' | 'duel' | 'mouse' | 'pad' = start; const keyEls = new Map<string, HTMLElement>();
   const key = ([code, label, w = 1]: K) => {
     const use = mode === 'solo' ? SOLO_USE[code] : P1_USE[code] ?? P2_USE[code];
     const k = div('key' + (use ? ' use' : '') + (mode === 'duel' && P1_USE[code] ? ' p1' : mode === 'duel' && P2_USE[code] ? ' p2' : ''), span('key__l', label), use ? span('key__u', use) : null);
@@ -155,12 +167,12 @@ export function controlsPage(c: Ctx, back: () => void, start: 'solo' | 'duel' | 
   };
   const draw = () => {
     keyEls.clear();
-    if (mode === 'pad') view.replaceChildren(padDrawing());
+    if (mode === 'pad') view.replaceChildren(padDrawing()); else if (mode === 'mouse') view.replaceChildren(mouseDrawing());
     else view.replaceChildren(div('kb', ...BOARD.map((r) => div('kb__r', ...r.map(key)))), div('kb kb--arrows', div('kb__r', key(['ArrowUp', '↑'])), div('kb__r', key(['ArrowLeft', '←']), key(['ArrowDown', '↓']), key(['ArrowRight', '→']))));
     how.replaceChildren(...HOWTO[mode].map(([k, t]) => div('ctl__tip', el('h2', '', k), el('p', '', t))));
     tabs.forEach((t) => { const on = t.dataset.m === mode; t.classList.toggle('sel', on); t.setAttribute('aria-selected', String(on)); });
   };
-  const tabs = ([['solo', '혼자서'], ['duel', '둘이서'], ['pad', '게임패드']] as const).map(([m, t]) => {
+  const tabs = ([['solo', '혼자서'], ['duel', '둘이서'], ['mouse', '마우스'], ['pad', '게임패드']] as const).map(([m, t]) => {
     const b: Focusable = div('tab f', span('tab__lamp'), t); b.dataset.m = m; b.tabIndex = 0; b.setAttribute('role', 'tab');
     b.addEventListener('focus', () => { if (mode !== m) { mode = m; draw(); } }); b.addEventListener('click', () => { mode = m; draw(); host.uiSound('select'); });
     return b;
@@ -174,6 +186,13 @@ export function controlsPage(c: Ctx, back: () => void, start: 'solo' | 'duel' | 
   const swallow = (k: KeyboardEvent) => /^(Key|Digit|Space|Shift|Backspace|Enter|Comma|Period|Slash)/.test(k.code);
   host.stage('controls');
   return { id: 'controls', el: e, pane: [104, 0, 0.82], depth: 2, first: () => tabs.find((t) => t.dataset.m === mode), back, key: swallow, leave: () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); } };
+}
+function mouseDrawing(): HTMLElement {
+  let s = `<svg viewBox="0 0 800 340" class="pad" aria-label="마우스 배치"><rect class="pad__b" x="322" y="70" width="156" height="236" rx="78"/><path class="pad__p" d="M330 158v-10a70 70 0 0 1 56-68v78zM470 158v-10a70 70 0 0 0-56-68v78z"/><rect class="pad__p" x="390" y="100" width="20" height="40" rx="10"/><path class="pad__p" d="M224 232l22-20v12h44v16h-44v12zM576 232l-22-20v12h-44v16h44v12z"/>`;
+  const L: [string, string, number, number, number][] = [['왼쪽 버튼', '브레이크', 356, 118, 84], ['좌우로 움직이기', '핸들', 236, 232, 232]], R: typeof L = [['휠', '수동 기어 올리고 내리기', 400, 112, 36], ['오른쪽 버튼', '가속', 444, 122, 122]];
+  const lab = (a: typeof L, right: boolean) => { for (const [k, t, x, y, ly] of a) { const lx = right ? 648 : 152; s += `<path class="pad__l" d="M${right ? lx - 6 : lx + 6} ${ly}H${right ? 628 : 172}L${x} ${y}"/><circle class="pad__d" cx="${x}" cy="${y}" r="4"/><text class="pad__k" x="${lx}" y="${ly + 1}" text-anchor="${right ? 'start' : 'end'}">${k}</text><text class="pad__t" x="${lx}" y="${ly + 17}" text-anchor="${right ? 'start' : 'end'}">${t}</text>`; } };
+  lab(L, false); lab(R, true);
+  return raw(s + '</svg>', 'padwrap');
 }
 function padDrawing(): HTMLElement {
   // labels sit left and right of the drawing, one line each, joined by leader lines

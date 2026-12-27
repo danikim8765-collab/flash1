@@ -1,6 +1,7 @@
 import { approach, clamp, clamp01, lerp, smoothstep } from '../core/math';
 import { emptyControls, type Compound, type Controls } from '../core/types';
 import { KeySteer } from '../sim/vehicle';
+import { MouseWheel } from './mouse';
 
 export type Action = 'pit' | 'camera' | 'reset' | 'pause' | 'hud' | 'nextTyre' | 'prevTyre' | 'drs' | 'skip';
 export interface ActionEvent { slot: number; action: Action; compound?: Compound }
@@ -24,8 +25,22 @@ class PadState { prev: boolean[] = []; steer = 0; }
 
 export class Input {
   /** set by the game: true only while cars are being driven */
-  driving = false;
-  duel = false;
+  get driving() { return this.on; } set driving(v: boolean) { if (v && !this.on) this.wheel.center(); this.on = v; this.grab(); }
+  private on = false;
+  get duel() { return this.two; } set duel(v: boolean) { this.two = v; this.grab(); }
+  private two = false;
+  /** steering with the mouse (Settings.steerBy, mouseSteer); one mouse cannot serve two, so a duel stays on the keys */
+  get mouse() { return this.byMouse; } set mouse(v: boolean) { this.byMouse = v; this.grab(); }
+  private byMouse = false; mouseQuick = 1;
+  private wheel = new MouseWheel(); private buttons = 0; private scrollT = 0; private scrolled = 0; private holding = false;
+  /** the mouse is a steering wheel right now: no cursor, no clicks */
+  private grab() {
+    const h = this.on && this.byMouse && !this.two; if (h === this.holding) return;
+    this.holding = h; this.buttons = 0; if (h) this.wheel.center(); document.documentElement.classList.toggle('wheeling', h);
+  }
+  /** wheel position -1..1 for the picture of it, or null while something else steers */
+  get hands(): number | null { return this.holding && !this.usingPad[0] ? this.shown : null; }
+  private shown = 0;
   /** how eagerly the wheel follows the keys (Settings.keySteer) */
   quick = 1;
   onAction: (e: ActionEvent) => void = () => {};
@@ -57,9 +72,24 @@ export class Input {
       // browsers drop the second Shift keyup when both are held
       if (e.code.startsWith('Shift') && !e.shiftKey) { this.down.delete('ShiftLeft'); this.down.delete('ShiftRight'); }
     });
-    window.addEventListener('blur', () => this.down.clear());
+    window.addEventListener('blur', () => { this.down.clear(); this.buttons = 0; });
+    const mouse = (e: MouseEvent) => {
+      this.wheel.move(e.clientX, window.innerWidth); if (!this.holding) return;
+      this.buttons = e.buttons; if (e.movementX || e.buttons) this.usingPad[0] = false;
+    };
+    window.addEventListener('mousemove', mouse); window.addEventListener('mouseup', mouse);
+    window.addEventListener('mousedown', (e) => { mouse(e); if (this.holding) e.preventDefault(); });
+    window.addEventListener('contextmenu', (e) => { if (this.holding) e.preventDefault(); });
+    // one notch, one gear: a touchpad sends dozens of small ones for a single stroke
+    window.addEventListener('wheel', (e) => {
+      if (!this.holding) return;
+      if (e.timeStamp - this.scrollT > 60) this.scrolled = 0; this.scrollT = e.timeStamp;
+      if (this.scrolled === Infinity) return;
+      this.scrolled += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40;
+      if (Math.abs(this.scrolled) >= 30) { this.shiftQ[0] = this.scrolled < 0 ? 1 : -1; this.scrolled = Infinity; }
+    }, { passive: true });
   }
-  clear() { this.keySteer[0].reset(); this.keySteer[1].reset(); }
+  clear() { this.wheel.center(); this.keySteer[0].reset(); this.keySteer[1].reset(); }
 
   private any(codes: string[]) { for (const c of codes) if (this.down.has(c)) return true; return false; }
 
@@ -73,6 +103,12 @@ export class Input {
       const L = this.any(b.left), R = this.any(b.right);
       o.steer = this.keySteer[s].update(L, R, speeds[s], dt, this.quick);
       o.throttle = this.any(b.up) ? 1 : 0; o.brake = this.any(b.down) ? 1 : 0;
+      if (s === 0 && this.holding) {
+        const w = this.wheel.update(dt, speeds[0], this.mouseQuick);
+        // a steering key wins for as long as it is held; a pad in use leaves the mouse out of it
+        if (this.usingPad[0]) o.steer = L || R ? o.steer : 0; else { if (!L && !R) o.steer = w; if (this.buttons & 1) o.brake = 1; if (this.buttons & 2) o.throttle = 1; }
+        this.shown = o.steer;
+      }
       o.boost = this.any(b.boost); o.drs = this.any(b.drs); this.look[s] = this.any(b.look);
       o.shift = this.shiftQ[s]; this.shiftQ[s] = 0;
       if (L || R || o.throttle || o.brake) this.usingPad[s] = false;
