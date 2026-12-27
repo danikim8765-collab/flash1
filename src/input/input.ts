@@ -25,7 +25,7 @@ class PadState { prev: boolean[] = []; steer = 0; }
 
 export class Input {
   /** set by the game: true only while cars are being driven */
-  get driving() { return this.on; } set driving(v: boolean) { if (v && !this.on) this.wheel.center(); this.on = v; this.grab(); }
+  get driving() { return this.on; } set driving(v: boolean) { if (v && !this.on) this.wheel.center(); this.on = v; if (v) this.soon = false; this.grab(); }
   private on = false;
   get duel() { return this.two; } set duel(v: boolean) { this.two = v; this.grab(); }
   private two = false;
@@ -35,8 +35,33 @@ export class Input {
   private wheel = new MouseWheel(); private buttons = 0; private scrollT = 0; private scrolled = 0; private holding = false;
   /** the mouse is a steering wheel right now: no cursor, no clicks */
   private grab() {
-    const h = this.on && this.byMouse && !this.two; if (h === this.holding) return;
-    this.holding = h; this.buttons = 0; if (h) this.wheel.center(); document.documentElement.classList.toggle('wheeling', h);
+    const h = this.on && this.byMouse && !this.two;
+    if (h !== this.holding) { this.holding = h; this.buttons = 0; if (h) this.wheel.center(); document.documentElement.classList.toggle('wheeling', h); }
+    if (this.wanted) { this.tries = 8; this.seize(); } else if (document.pointerLockElement) document.exitPointerLock();
+  }
+  /** a race is being built. Browsers hand over the mouse only right after a key or a click, and that was the start button */
+  expect(v: boolean) { this.soon = v; this.grab(); }
+  private soon = false;
+  /**
+   * The browser holds the cursor (pointer lock) while the mouse is the wheel, so it can never run into the edge of the screen.
+   * Escape makes the browser let go and keeps the key to itself: losing the mouse means pause. Without the lock, moves are read off the cursor.
+   */
+  private get wanted() { return this.byMouse && !this.two && (this.on || this.soon); }
+  private locked = false; private tries = 0; private triedT = -1e4; private lostT = -1e4;
+  private seize() {
+    const now = performance.now(); if (this.locked || !this.wanted || now - this.triedT < 350) return;
+    this.triedT = now; this.tries--;
+    // refused without a fresh key press, and for a second after Escape: asked again a few times, then with the next key or click
+    try { (document.body.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* not in this browser */ }
+  }
+  /** cursor px per unit of movementX: some browsers count screen pixels there, others CSS pixels. Measured while the cursor is free */
+  private get unit() { return this.mm > 200 ? clamp(this.mc / this.mm, 0.3, 3) : 1; }
+  private lastX = NaN; private mc = 0; private mm = 0;
+  private hand(e: MouseEvent): number {
+    if (this.locked) return Math.abs(e.movementX) > window.innerWidth / 2 ? 0 : e.movementX * this.unit;
+    const d = e.clientX - this.lastX; this.lastX = e.clientX; if (!(Math.abs(d) < 200)) return Number.isNaN(d) ? 0 : d;
+    if (e.movementX * d > 0) { this.mc += Math.abs(d); this.mm += Math.abs(e.movementX); }
+    return d;
   }
   /** wheel position -1..1 for the picture of it, or null while something else steers */
   get hands(): number | null { return this.holding && !this.usingPad[0] ? this.shown : null; }
@@ -56,7 +81,15 @@ export class Input {
   private navT = 0;
 
   constructor() {
+    document.addEventListener('pointerlockchange', () => {
+      const was = this.locked; this.locked = !!document.pointerLockElement; this.lastX = NaN;
+      if (this.locked && !this.wanted) document.exitPointerLock();
+      if (was && !this.locked && this.holding) { this.lostT = performance.now(); this.onAction({ slot: 0, action: 'pause' }); }
+    });
+    // should a browser pass that Escape on after all, it must not close the pause menu it has just opened
+    window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && performance.now() - this.lostT < 300) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
     window.addEventListener('keydown', (e) => {
+      if (e.code !== 'Escape') this.seize();
       if (this.driving && GAME_KEYS.has(e.code)) e.preventDefault();
       // held keys are always known, so a throttle held through the fly-by or a menu still counts afterwards
       if (!e.metaKey) this.down.add(e.code);
@@ -74,11 +107,12 @@ export class Input {
     });
     window.addEventListener('blur', () => { this.down.clear(); this.buttons = 0; });
     const mouse = (e: MouseEvent) => {
-      this.wheel.move(e.clientX, window.innerWidth); if (!this.holding) return;
+      const d = this.hand(e); if (!this.holding) return;
+      this.wheel.move(d, window.innerWidth);
       this.buttons = e.buttons; if (e.movementX || e.buttons) this.usingPad[0] = false;
     };
     window.addEventListener('mousemove', mouse); window.addEventListener('mouseup', mouse);
-    window.addEventListener('mousedown', (e) => { mouse(e); if (this.holding) e.preventDefault(); });
+    window.addEventListener('mousedown', (e) => { mouse(e); this.seize(); if (this.holding) e.preventDefault(); });
     window.addEventListener('contextmenu', (e) => { if (this.holding) e.preventDefault(); });
     // one notch, one gear: a touchpad sends dozens of small ones for a single stroke
     window.addEventListener('wheel', (e) => {
@@ -104,6 +138,7 @@ export class Input {
       o.steer = this.keySteer[s].update(L, R, speeds[s], dt, this.quick);
       o.throttle = this.any(b.up) ? 1 : 0; o.brake = this.any(b.down) ? 1 : 0;
       if (s === 0 && this.holding) {
+        if (!this.locked && this.tries > 0) this.seize();
         const w = this.wheel.update(dt, speeds[0], this.mouseQuick);
         // a steering key wins for as long as it is held; a pad in use leaves the mouse out of it
         if (this.usingPad[0]) o.steer = L || R ? o.steer : 0; else { if (!L && !R) o.steer = w; if (this.buttons & 1) o.brake = 1; if (this.buttons & 2) o.throttle = 1; }

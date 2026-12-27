@@ -62,21 +62,28 @@ describe('somebody who has never played', () => {
 });
 
 describe('steering with the mouse', () => {
-  const W = 1280, turn = (w: MouseWheel, x: number, u = 30, t = 0.6, quick = 1) => { w.move(x, W); for (let i = 0; i < t * 60; i++) w.update(1 / 60, u, quick); return w.value; };
-  const ready = () => { const w = new MouseWheel(); w.move(W / 2, W); return w; };
-  it('turns the way the hand goes, straight in the middle, full lock well inside the window', () => {
-    const w = ready(); expect(turn(w, W / 2)).toBeCloseTo(0, 5); expect(turn(w, W / 2 + 120)).toBeLessThan(-0.1); expect(turn(w, W / 2 - 120)).toBeGreaterThan(0.1);
-    expect(turn(w, W / 2 + 340)).toBe(-1); expect(turn(w, W / 2)).toBeCloseTo(0, 5); expect(turn(w, W / 2 + 6)).toBeCloseTo(0, 5);
+  const W = 1280, STOP = W * 0.26, hold = (w: MouseWheel, t = 0.6, u = 30, quick = 1) => { for (let i = 0; i < t * 60; i++) w.update(1 / 60, u, quick); return w.value; };
+  const turn = (dx: number, quick = 1) => { const w = new MouseWheel(); w.move(dx, W); return hold(w, 0.6, 30, quick); };
+  it('turns the way the hand goes, and every pixel is the same bit of wheel', () => {
+    expect(turn(0)).toBeCloseTo(0, 9); expect(turn(STOP)).toBeCloseTo(-1, 6); expect(turn(-STOP)).toBeCloseTo(1, 6);
+    for (const part of [0.06, 0.1, 0.25, 0.5, 0.75, 0.9]) { expect(turn(-STOP * part)).toBeCloseTo(part, 5); expect(turn(STOP * part)).toBeCloseTo(-part, 5); }
+    expect(turn(-STOP * 0.25, 2)).toBeCloseTo(0.5, 5);
   });
-  it('is fine near the middle and quick at the end, and never jumps', () => {
-    const w = ready(), a = Math.abs(turn(w, W / 2 + 80)), b = Math.abs(turn(w, W / 2 + 160)); expect(b).toBeGreaterThan(a * 2.2);
-    const q = ready(); q.move(W, W); let was = 0; for (let i = 0; i < 60; i++) { q.update(1 / 60, 80); expect(Math.abs(q.value - was)).toBeLessThan(0.13); was = q.value; } expect(q.value).toBe(-1);
+  it('has an end stop: however far the hand pushed on, it comes back with the first movement', () => {
+    const w = new MouseWheel(); for (let i = 0; i < 40; i++) { w.move(90, W); w.update(1 / 60, 30); } expect(hold(w)).toBe(-1);
+    w.move(-STOP / 2, W); expect(hold(w)).toBeCloseTo(-0.5, 5); w.move(-STOP / 2, W); expect(hold(w)).toBeCloseTo(0, 5);
   });
-  it('starts straight wherever the cursor was left, and finds the middle of the window again', () => {
-    const w = new MouseWheel(); w.move(200, W); w.center(); expect(turn(w, 200)).toBeCloseTo(0, 5);
-    expect(turn(w, 100)).toBeGreaterThan(0.15); // the hand goes left, so does the car, although the cursor was far left already
-    for (const x of [500, 780, 400, 900, 500, 800]) turn(w, x); expect(turn(w, W / 2)).toBeCloseTo(0, 5);
+  it('is straight again after half an hour of pushing past both stops', () => {
+    const w = new MouseWheel(); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 400; k++) { w.move((rnd() - 0.45) * 2400, W); hold(w, 0.3); expect(Math.abs(w.value)).toBeLessThanOrEqual(1); }
+    // from wherever it is, one stop's worth of hand is always enough to be straight
+    const at = w.value; w.move(at * STOP, W); expect(hold(w)).toBeCloseTo(0, 5);
   });
+  it('settles when it is let go almost straight, and stays put in a corner', () => {
+    const a = new MouseWheel(); a.move(8, W); expect(hold(a, 1.2)).toBeCloseTo(0, 6);
+    const b = new MouseWheel(); b.move(60, W); const v = hold(b, 0.6); expect(hold(b, 6)).toBeCloseTo(v, 6); expect(v).toBeLessThan(-0.15);
+  });
+  it('never jumps', () => { const w = new MouseWheel(); w.move(W, W); let was = 0; for (let i = 0; i < 60; i++) { w.update(1 / 60, 80); expect(Math.abs(w.value - was)).toBeLessThan(0.13); was = w.value; } expect(w.value).toBe(-1); });
   it('is at least as easy for a beginner as the arrow keys', () => {
     const m = drive('marea', 'first', PRESET[1].a, 1, 1, -1, 1), k = drive('marea', 'first', PRESET[1].a, 1, 1, -1); expect(m.offP).toBeLessThan(k.offP + 3); expect(m.spins).toBe(0); expect(m.lap).toBeLessThan(k.lap + 5);
   });
