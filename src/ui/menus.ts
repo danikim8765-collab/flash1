@@ -240,7 +240,7 @@ export function timeTrialPage(c: Ctx): Page {
 // ───────────────────────── duel
 export const DUEL_KEYS: [string, [string, string][]][] = [
   ['P1', [['W', '가속'], ['S', '브레이크'], ['A D', '조향'], ['Shift', '배터리'], ['Q', '피트'], ['Z', '타이어']]],
-  ['P2', [['↑', '가속'], ['↓', '브레이크'], ['← →', '조향'], ['Shift', '배터리'], ['Enter', '피트'], ['.', '타이어']]],
+  ['P2', [['↑', '가속'], ['↓', '브레이크'], ['← →', '조향'], ['/', '배터리'], ['Enter', '피트'], ['.', '타이어']]],
 ];
 export function duelPage(c: Ctx, focus = -1): Page {
   const { host, profile: p } = c, d = p.duel;

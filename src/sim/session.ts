@@ -414,13 +414,13 @@ export class RaceSession implements SessionLike {
       }
       // the hole in the air closes slowly: a car that swings out keeps its run for about a second (the slingshot)
       c.tow = damp(c.tow, tow, tow > c.tow ? 5 : 0.9, 1 / 120); c.dirty = damp(c.dirty, dirty, 5, 1 / 120);
-      let allowed = false;
+      let left = 0;
       if (drsOn) for (const z of this.track.drs) {
         const into = mod(c.s - z.detect, L), zoneIn = mod(z.s0 - z.detect, L), zoneOut = mod(z.s1 - z.detect, L);
         if (into < 25) this.drsArm[i] = this.solo || (this.gapAheadOf(i) < 1.0);
-        if (into >= zoneIn && into <= zoneOut && this.drsArm[i]) allowed = true;
+        if (into >= zoneIn && into <= zoneOut && this.drsArm[i]) left = Math.max(left, zoneOut - into, 0.1);
       }
-      c.drsAllowed = allowed && c.pit.phase !== 'lane';
+      c.drsLeft = c.pit.phase === 'lane' ? 0 : left; c.drsAllowed = c.drsLeft > 0;
     }
   }
   /** as if the car had just crossed the detection line close behind another one */

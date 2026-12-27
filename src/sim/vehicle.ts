@@ -30,6 +30,8 @@ export const SHIFT = {
 };
 const GEAR_TOP = [0, 98, 138, 176, 212, 247, 281, 314, 352].map((v) => v / 3.6);
 
+/** automatic DRS: seconds off the brake before it opens again, and how many seconds of zone must be left to make it worth it */
+const DRS_REST = 2.5, DRS_WORTH = 1.2;
 export const PLAYER_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: true };
 export const AI_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.9, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: false };
 
@@ -70,7 +72,7 @@ export function makeCarState(id: number, driver: DriverDef, team: TeamDef, playe
     u: 0, v: 0, r: 0, speed: 0, ax: 0, ay: 0,
     steerAngle: 0, wheelAngle: [0, 0, 0, 0], slip: [0, 0, 0, 0], lock: [0, 0], spin: 0, surf: [0, 0, 0, 0],
     gear: 1, rpm: CAR.idle, shiftT: 9, shiftDir: 1, shiftGrade: '', denyT: 9, throttle: 0, brake: 0, boosting: false, battery: 1,
-    drsOpen: false, drsAllowed: false, tow: 0, dirty: 0,
+    drsOpen: false, drsAllowed: false, drsLeft: 0, tow: 0, dirty: 0,
     compound, wear: [0, 0, 0, 0], temp: [88, 88, 88, 88], tyreLaps: 0, dirt: [0, 0, 0, 0], pick: [0, 0, 0, 0], flat: [0, 0, 0, 0], crumbs: [0, 0, 0, 0], pool: [0, 0, 0, 0], grip: 1, wingDamage: 0, dmg: makeDamage(),
     ti: -1, s: 0, d: 0, lap: -1, dist: 0, offTrack: false, relYaw: 0,
     pit: { phase: 'none', next: 'M', t: 0, total: 0, stops: 0, history: [] },
@@ -92,6 +94,7 @@ export class Vehicle {
   limiter = Infinity;
   /** true while the car is held (grid, pit box) */
   hold = false;
+  private wingRest = 0;
   /** collision impulse share, lets the session protect cars briefly after a respawn */
   ghost = 0;
 
@@ -205,7 +208,9 @@ export class Vehicle {
     if (this.hold) { c.throttle = clamp01(q.throttle); c.brake = 1; }
     const want = q.boost && c.battery > 0.002 && c.throttle > 0.5 && c.u > 15 && !this.hold;
     c.boosting = want;
-    c.drsOpen = c.drsAllowed && c.brake < 0.05 && (q.drs || (c.drsOpen && !as.autoDrs) || as.autoDrs);
+    // one zone, one opening. The automatic brake dabs to hold a speed, and the wing used to flap along with it: a dab does not count, and after real braking the wing rests
+    const braking = c.brake >= (as.autoBrake ? 0.3 : 0.05); this.wingRest = !c.drsAllowed ? 0 : braking ? DRS_REST : Math.max(0, this.wingRest - dt);
+    c.drsOpen = c.drsAllowed && !braking && (q.drs || c.drsOpen || (as.autoDrs && this.wingRest <= 0 && c.drsLeft > c.u * DRS_WORTH));
     // gearbox
     if (as.autoGear) {
       const ratio = c.u / GEAR_TOP[c.gear];

@@ -39,8 +39,10 @@ export interface UIHost {
   records(circuitId: string, weather?: WeatherMode): { best: number; medal: 'gold' | 'silver' | 'bronze' | null; team?: string } | null;
   medalTimes(circuitId: string): [number, number, number];
   lessons(): SchoolRecords;
-  /** live performance numbers for the settings page */
+  /** is this player holding the battery key? */
+  boostKey?(slot: number): boolean;
   /** how far the mouse has turned the wheel, -1..1 with left positive; null while something else steers */
   wheel?(): number | null;
+  /** live performance numbers for the settings page */
   perf?(): { fps: number; tier: string; scale: number };
 }

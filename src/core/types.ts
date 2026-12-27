@@ -81,6 +81,8 @@ export interface CarState {
   boosting: boolean;
   battery: number; // 0..1
   drsOpen: boolean; drsAllowed: boolean;
+  /** metres to the end of the zone, where the wing shuts by itself; 0 when it may not open */
+  drsLeft: number;
   /** 0..1 strength of the tow from the car ahead */
   tow: number;
   /** 0..1 loss of downforce in dirty air */

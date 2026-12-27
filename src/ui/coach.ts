@@ -17,7 +17,7 @@ export const RESET_TEXT: Partial<Record<GameMode, string>> = { practice: '되감
 export const keysOf = (duel: boolean, slot: number): KeySet =>
   !duel ? { thr: ['↑', 'W'], brk: ['↓', 'S'], steer: ['←', '→'], boost: ['Shift'], pit: ['P'], reset: ['R'] }
     : slot === 0 ? { thr: ['W'], brk: ['S'], steer: ['A', 'D'], boost: ['Shift'], pit: ['Q'], reset: ['R'] }
-      : { thr: ['↑'], brk: ['↓'], steer: ['←', '→'], boost: ['Shift'], pit: ['Enter'], reset: ['Backspace'] };
+      : { thr: ['↑'], brk: ['↓'], steer: ['←', '→'], boost: ['/'], pit: ['Enter'], reset: ['Backspace'] };
 
 /** the gamepad that drives this slot, by the rule in input.ts */
 export function padOf(duel: boolean, slot: number): Gamepad | null {

@@ -44,4 +44,4 @@ export interface ResultsExtra { points: number[]; season: SeasonState | null; ne
 ```
 Controls to document in the UI:
 - 1P: `W/S` or `↑/↓` throttle/brake, `A/D` or `←/→` steer, `Shift` battery boost, `Space` DRS (auto by default), `P` pit request, `1–5` tyre for the stop (S M H I W), `C` camera, `V` look back, `R` back to track, `Q/E` shift down/up (manual), `Esc` pause, `H` HUD.
-- 2P split: P1 = `W A S D`, `Left Shift` boost, `Q` pit request, `Z` cycle tyre, `Tab`-free. P2 = arrow keys, `Right Shift` or `/` boost, `Enter` pit request, `.` cycle tyre. Gamepads: RT/LT pedals, left stick, A boost, X pit, Y camera, B look back, D-pad left/right tyre.
+- 2P split: P1 = `W A S D`, `Left Shift` boost, `Q` pit request, `Z` cycle tyre, `Tab`-free. P2 = arrow keys, `/` boost (`;` and `L` do the same; no Shift, see `input.ts`), `Enter` pit request, `.` cycle tyre. Gamepads: RT/LT pedals, left stick, A boost, X pit, Y camera, B look back, D-pad left/right tyre.

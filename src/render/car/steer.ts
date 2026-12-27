@@ -30,7 +30,10 @@ export function wantedLook(c: CarState): number {
 }
 export const followLook = (now: number, c: CarState, dt: number) => damp(now, wantedLook(c), FOLLOW, dt);
 
-/** the steering wheel in the driver's hands for wheels seen at this angle: three quarters of a turn in a hairpin, a hand's breadth at speed */
+/**
+ * the steering wheel in the driver's hands for wheels seen at this angle: three quarters of a turn in a hairpin, a hand's breadth at speed.
+ * + = left like everything lateral. The column axis (body.ts STEER_AXIS) points at the driver, so a positive angle about it is anticlockwise to their eyes: no sign to add anywhere.
+ */
 export const handsFor = (look: number, speed: number) => clamp(look * lerp(6.8, 2.8, smoothstep(SLOW, FAST, speed)), -2.1, 2.1);
 
 /** yaw of front wheel `sgn` (1 left, -1 right) that a crash has bent by `bent` rad and that has rolled to `spin`: it still steers, but from where the blow left it */

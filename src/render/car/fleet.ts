@@ -133,7 +133,7 @@ export class CarFleet {
       this.look[i] = followLook(this.look[i], c, dt); this.pose(c, i);
       // ── body channels
       this.flap[i] = damp(this.flap[i], c.drsOpen ? 1 : 0, 16, dt); A[o4 + 2] = this.flap[i];
-      A[o4 + 3] = -handsFor(this.look[i], c.speed);
+      A[o4 + 3] = handsFor(this.look[i], c.speed);
       B[o4] = this.wreck.row(i); B[o4 + 1] = 0; B[o4 + 2] = Math.max(this.drops * .9, weather.wet * .7);
       // dust and rubber build up over the race; rain washes some of it back off
       const speedK = Math.min(1, c.speed / 60), grass = c.offTrack ? 1 : 0;

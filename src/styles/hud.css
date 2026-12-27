@@ -85,6 +85,19 @@
 .clu__drs { display: grid; place-items: center; background: var(--ink2); color: #7d8693; font: 800 .88rem/1 var(--lat); font-stretch: 112%; } .clu__drs.ready { color: var(--green); box-shadow: inset 0 0 0 .13rem var(--green); } .clu__drs.open { background: var(--green); color: var(--ink); }
 .clu__un { display: flex; align-items: center; margin-top: .32rem; height: .8rem; } .clu__tow { display: none; font-size: .78rem; font-weight: 800; line-height: 1; letter-spacing: -.05em; color: var(--rain); white-space: nowrap; } .tow .clu__tow { display: block; } .tow .clu__unit { display: none; }
 
+/* the wing: a plate under the car while it is open, green rails along the borders of the view */
+.wng { position: absolute; left: 50%; bottom: 6.6rem; display: none; grid-template-columns: auto auto auto; align-items: center; gap: 0 .55rem; margin-left: -6.6rem; width: 13.2rem; padding: .4rem .9rem .85rem .85rem; clip-path: polygon(.6rem 0, 100% 0, calc(100% - .6rem) 100%, 0 100%); background: var(--pan); color: var(--flash); white-space: nowrap; }
+.wng.ready, .wng.open, .wng.shut { display: grid; } .wng__i { width: 2.9rem; line-height: 0; } .wng__i svg { width: 100%; } .wng__flap { transform-box: fill-box; transform-origin: 0 100%; transition: transform .16s var(--snap); }
+.wng__n { font: 900 1.55rem/1 var(--lat); font-stretch: 112%; letter-spacing: -.03em; } .wng__w { justify-self: end; font-weight: 900; font-size: 1.3rem; line-height: 1; letter-spacing: -.045em; } .wng__key { display: none; justify-self: end; font-size: .95rem; }
+.wng__bar { position: absolute; left: .55rem; right: .85rem; bottom: .3rem; height: .3rem; background: rgba(11, 13, 17, .28); transform: skewX(-12deg); } .wng__bar b { position: absolute; inset: 0; background: var(--ink); transform-origin: 0 50%; }
+.wng.open { background: var(--green); color: var(--ink); } .wng.open .wng__flap { transform: translate(1px, 1px) rotate(58deg); }
+.wng.ready { color: var(--green); box-shadow: inset 0 0 0 .14rem var(--green); } .wng.ready .wng__key { display: inline-flex; color: var(--flash); } .wng.ready .wng__w, .wng.ready .wng__bar, .wng.shut .wng__bar { display: none; } .wng.ready, .wng.shut { padding-bottom: .45rem; }
+.wng.shut { background: var(--flash); color: var(--ink); }
+.wrl { position: absolute; inset: 0; pointer-events: none; opacity: 0; } .wrl.open { opacity: 1; } .wrl:not(.open) { transition: opacity 0s .24s; }
+.wrl i { position: absolute; top: 0; bottom: 0; left: 0; width: 7rem; background: linear-gradient(90deg, var(--green) .42rem, rgba(43, 216, 115, .17) .42rem, transparent); transform-origin: 0 50%; } .wrl i:last-child { left: auto; right: 0; background: linear-gradient(-90deg, var(--green) .42rem, rgba(43, 216, 115, .17) .42rem, transparent); transform-origin: 100% 50%; }
+.hud--horizontal .wng, .hud--vertical .wng { bottom: 4.4rem; scale: .9; } .hud--tv .wng, .hud--tv .wrl { display: none; }
+.clu__bat.want:not(.on) { box-shadow: inset 0 0 0 .13rem var(--flash); }
+
 /* centre stage */
 .lts { display: none; margin-top: 1.2rem; } .lts.on { display: block; animation: ltsIn .3s var(--out); } .lts__l { display: flex; gap: .3rem; padding: .5rem; background: var(--ink); } .lts__pod { padding: .5rem; background: var(--ink2); } .lts__pod i { display: block; width: 3.6rem; height: 3.6rem; border-radius: 50%; background: #262b34; } .lts__pod.on i { background: var(--signal); animation: lampHit .26s var(--snap); } @keyframes lampHit { from { transform: scale(1.32); } } .lts.go { animation: ltsOut .35s var(--io) .55s both; }
 @keyframes ltsIn { from { transform: translateY(-7rem); } } @keyframes ltsOut { to { transform: translateY(-9rem); } }

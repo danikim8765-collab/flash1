@@ -37,7 +37,7 @@ export class CarVoice {
   private nodes: AudioNode[] = [];
 
   // running state
-  private load = 0; private spool = 0; private lastGear = 1; private liftT = 9; private blip = 0; private slope = 0; private scrapeT = 0; private clock = Math.random() * 100; private boxT = -1; private boxStep = 0; private wasThrottle = 0; private rpm: number = CAR.idle; private popT = 0;
+  private load = 0; private spool = 0; private lastGear = 1; private liftT = 9; private blip = 0; private slope = 0; private scrapeT = 0; private clock = Math.random() * 100; private boxT = -1; private wing = false; private boxStep = 0; private wasThrottle = 0; private rpm: number = CAR.idle; private popT = 0;
 
   constructor(private ctx: BaseAudioContext, private bank: SampleBank, private mix: Mixer, private shots: Shots) {
     const gain = (v: number) => { const g = ctx.createGain(); g.gain.value = v; this.nodes.push(g); return g; };
@@ -209,6 +209,12 @@ export class CarVoice {
     const l = m.part[PART.WingL], r = m.part[PART.WingR], hang = Math.max(l < 1 ? l : 0, r < 1 ? r : 0), low = smoothstep(0.35, 0.8, hang) * smoothstep(4, 40, v);
     this.drag.set(low > 0 ? tyre.drag * low * M.body * near * (1 - 0.4 * wet) : 0, (0.62 + 0.6 * Math.min(1, v / 75)) * dop, t, 0.05);
     this.grind.set(m.rub > 0 && v > 3 ? tyre.grind * (0.3 + 0.7 * m.rub) * smoothstep(3, 14, v) * M.body * near : 0, (0.6 + 0.62 * Math.min(1, v / 65)) * dop, t, m.rub > 0 ? 0.02 : 0.07);
+    // the wing: a rush of air as it lies down, a dull latch as it shuts by itself
+    if (c.drsOpen !== this.wing) {
+      this.wing = c.drsOpen;
+      if (this.wing) { this.shots.play('ui:sweep', this.sfxOut, { gain: 0.9 * near, rate: 1.3, at: t, keep: true }); this.shots.play('clunk', this.sfxOut, { gain: 0.3 * near, rate: 1.5, at: t }); }
+      else if (!held && v > 8) { this.shots.play('ui:sweep', this.sfxOut, { gain: 0.6 * near, rate: 0.72, at: t, keep: true }); this.shots.play('clunk', this.sfxOut, { gain: 0.5 * near, rate: 0.8, at: t + 0.06 }); }
+    }
     // air
     this.wind.set(tyre.wind * M.wind * q * q * (c.drsOpen ? 1.08 : 1) * (1 - 0.35 * c.tow), 0.62 + 0.62 * q, t, 0.08);
     this.buffet.set(M.wind > 0 ? tyre.buffet * M.wind * Math.max(c.tow * 0.8, c.dirty) * q * q : 0, 0.8 + 0.4 * q, t, 0.1);

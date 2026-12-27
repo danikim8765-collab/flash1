@@ -9,7 +9,12 @@ export interface ActionEvent { slot: number; action: Action; compound?: Compound
 interface Bind { up: string[]; down: string[]; left: string[]; right: string[]; boost: string[]; drs: string[]; look: string[]; gearUp: string[]; gearDown: string[] }
 const SOLO: Bind = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], boost: ['ShiftLeft', 'ShiftRight', 'KeyF'], drs: ['Space'], look: ['KeyV'], gearUp: ['KeyE', 'Period'], gearDown: ['KeyQ', 'Comma'] };
 const P1: Bind = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], boost: ['ShiftLeft', 'KeyF'], drs: ['Space'], look: ['KeyV'], gearUp: [], gearDown: [] };
-const P2: Bind = { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], boost: ['ShiftRight', 'Slash'], drs: ['Quote'], look: ['Comma'], gearUp: [], gearDown: [] };
+/**
+ * No Shift for player two. Both Shifts are one modifier to the system: letting go of one can drop the other, holding the right one for eight seconds
+ * opens Windows' filter-keys question, and small keyboards do not pass it on together with two arrows. Three plain keys on two rows do the same job,
+ * so a keyboard that swallows one of them next to the arrows still has another.
+ */
+const P2: Bind = { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], boost: ['Slash', 'Semicolon', 'KeyL'], drs: ['Quote'], look: ['Comma'], gearUp: [], gearDown: [] };
 
 const SOLO_ACT: Record<string, Partial<ActionEvent>> = {
   KeyP: { action: 'pit' }, KeyC: { action: 'camera' }, KeyR: { action: 'reset' }, KeyH: { action: 'hud' },
@@ -19,7 +24,15 @@ const DUEL_ACT: Record<string, ActionEvent> = {
   KeyQ: { slot: 0, action: 'pit' }, KeyZ: { slot: 0, action: 'nextTyre' }, KeyC: { slot: 0, action: 'camera' }, KeyR: { slot: 0, action: 'reset' },
   Enter: { slot: 1, action: 'pit' }, Period: { slot: 1, action: 'nextTyre' }, KeyM: { slot: 1, action: 'camera' }, Backspace: { slot: 1, action: 'reset' }, KeyH: { slot: 0, action: 'hud' },
 };
-const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Slash', 'Quote', 'Backspace']);
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Slash', 'Semicolon', 'Quote', 'Backspace']);
+
+/** where the key sits. Some input methods and remote desktops send no code: then the character has to do */
+const NAMED: Record<string, string> = { ' ': 'Space', '/': 'Slash', '?': 'Slash', ';': 'Semicolon', ':': 'Semicolon', "'": 'Quote', '"': 'Quote', ',': 'Comma', '.': 'Period' };
+export function codeOf(e: { code: string; key: string; location?: number }): string {
+  if (e.code && e.code !== 'Unidentified') return e.code;
+  const k = e.key ?? ''; if (/^[a-z]$/i.test(k)) return 'Key' + k.toUpperCase(); if (/^\d$/.test(k)) return 'Digit' + k;
+  return k === 'Shift' ? (e.location === 2 ? 'ShiftRight' : 'ShiftLeft') : NAMED[k] ?? k;
+}
 
 class PadState { prev: boolean[] = []; steer = 0; }
 
@@ -72,6 +85,8 @@ export class Input {
   /** gamepad menu navigation */
   onNav: (dir: 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'start') => void = () => {};
   readonly look = [false, false];
+  /** battery key or button down, whether or not the car can use it right now */
+  readonly boost = [false, false];
   readonly usingPad = [false, false];
   private down = new Set<string>();
   private keySteer = [new KeySteer(), new KeySteer()];
@@ -89,21 +104,22 @@ export class Input {
     // should a browser pass that Escape on after all, it must not close the pause menu it has just opened
     window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && performance.now() - this.lostT < 300) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
     window.addEventListener('keydown', (e) => {
-      if (e.code !== 'Escape') this.seize();
-      if (this.driving && GAME_KEYS.has(e.code)) e.preventDefault();
+      const code = codeOf(e);
+      if (code !== 'Escape') this.seize();
+      if (this.driving && GAME_KEYS.has(code)) e.preventDefault();
       // held keys are always known, so a throttle held through the fly-by or a menu still counts afterwards
-      if (!e.metaKey) this.down.add(e.code);
+      if (!e.metaKey) this.down.add(code);
       if (!this.driving || e.repeat) return;
-      if (e.code === 'Escape') { this.onAction({ slot: 0, action: 'pause' }); return; }
-      if (this.duel) { const a = DUEL_ACT[e.code]; if (a) this.onAction(a); return; }
-      const a = SOLO_ACT[e.code]; if (a) this.onAction({ slot: 0, action: a.action!, compound: a.compound });
-      if (SOLO.gearUp.includes(e.code)) this.shiftQ[0] = 1;
-      if (SOLO.gearDown.includes(e.code)) this.shiftQ[0] = -1;
+      if (code === 'Escape') { this.onAction({ slot: 0, action: 'pause' }); return; }
+      if (this.duel) { const a = DUEL_ACT[code]; if (a) this.onAction(a); return; }
+      const a = SOLO_ACT[code]; if (a) this.onAction({ slot: 0, action: a.action!, compound: a.compound });
+      if (SOLO.gearUp.includes(code)) this.shiftQ[0] = 1;
+      if (SOLO.gearDown.includes(code)) this.shiftQ[0] = -1;
     });
     window.addEventListener('keyup', (e) => {
-      this.down.delete(e.code);
+      const code = codeOf(e); this.down.delete(code);
       // browsers drop the second Shift keyup when both are held
-      if (e.code.startsWith('Shift') && !e.shiftKey) { this.down.delete('ShiftLeft'); this.down.delete('ShiftRight'); }
+      if (code.startsWith('Shift') && !e.shiftKey) { this.down.delete('ShiftLeft'); this.down.delete('ShiftRight'); }
     });
     window.addEventListener('blur', () => { this.down.clear(); this.buttons = 0; });
     const mouse = (e: MouseEvent) => {
@@ -148,7 +164,7 @@ export class Input {
       o.shift = this.shiftQ[s]; this.shiftQ[s] = 0;
       if (L || R || o.throttle || o.brake) this.usingPad[s] = false;
     }
-    this.pollPads(dt, speeds);
+    this.pollPads(dt, speeds); this.boost[0] = this.out[0].boost; this.boost[1] = this.duel && this.out[1].boost;
     return this.out as [Controls, Controls];
   }
 

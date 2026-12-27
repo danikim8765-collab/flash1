@@ -145,6 +145,7 @@ export class Game implements UIHost {
   stage(...a: Parameters<UIHost['stage']>) { if (this.state === 'menu') this.showroom?.stage(...a); }
   private steering() { const i = this.input, s = this.settings; i.quick = s.keySteer; i.mouse = s.steerBy === 'mouse'; i.mouseQuick = s.mouseSteer; }
   wheel() { return this.input.hands; }
+  boostKey(slot: number) { return this.input.boost[slot]; }
   requestPit(slot: number, on: boolean, compound?: Compound) { const v = this.session?.playerCar(slot); if (v) this.session!.requestPit(v.st.id, on, compound); }
   season() { return this.seasonState; }
   newSeason(p: StartRequest['players'][0], difficulty: Settings['difficulty'], laps: number) { this.seasonState = createSeason(p, difficulty, laps); save('season', this.seasonState); }

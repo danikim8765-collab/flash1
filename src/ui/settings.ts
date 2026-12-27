@@ -124,7 +124,7 @@ const BOARD: K[][] = [
 ];
 const SOLO_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftLeft: '배터리', ShiftRight: '배터리', KeyF: '배터리', Space: 'DRS', KeyP: '피트', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '복귀', KeyQ: '기어 −', KeyE: '기어 +', Comma: '기어 −', Period: '기어 +', KeyH: 'HUD', Escape: '일시정지', Digit1: '소프트', Digit2: '미디엄', Digit3: '하드', Digit4: '인터', Digit5: '웨트' };
 const P1_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ShiftLeft: '배터리', KeyF: '배터리', KeyQ: '피트', KeyZ: '타이어', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '복귀' };
-const P2_USE: Record<string, string> = { ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftRight: '배터리', Slash: '배터리', Enter: '피트', Period: '타이어', KeyM: '카메라', Comma: '뒤 보기', Backspace: '복귀' };
+const P2_USE: Record<string, string> = { ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', Slash: '배터리', Semicolon: '배터리', KeyL: '배터리', Enter: '피트', Period: '타이어', KeyM: '카메라', Comma: '뒤 보기', Backspace: '복귀' };
 
 type View = 'solo' | 'duel' | 'mouse' | 'pad';
 export function controlsPage(c: Ctx, back: () => void, start: View = c.host.settings.steerBy === 'mouse' ? 'mouse' : 'solo'): Page {

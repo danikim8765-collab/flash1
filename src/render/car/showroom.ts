@@ -36,7 +36,7 @@ export class ShowroomCar {
   private placeWheels() {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), s = new THREE.Vector3();
     for (let w = 0; w < 4; w++) { const f = w < 2, sg = w % 2 ? -1 : 1; e.set(0, (f ? this.steer : 0) + (sg < 0 ? Math.PI : 0), sg * (f ? .045 : .018)); this.wheels.setMatrixAt(w, m.compose(p.set((sg * (f ? CAR.trackF : CAR.trackR)) / 2, .356, f ? CAR.a : -CAR.b), q.setFromEuler(e), s.set((f ? .30 : .38) / (WHEEL_HW * 2), 1, 1))); }
-    this.wheels.instanceMatrix.needsUpdate = true; this.a.setW(0, -this.steer * 5); this.a.needsUpdate = true;
+    this.wheels.instanceMatrix.needsUpdate = true; this.a.setW(0, this.steer * 5); this.a.needsUpdate = true;
   }
   setTeam(teamId: string, seat: 0 | 1): void {
     const t = teamById(teamId);

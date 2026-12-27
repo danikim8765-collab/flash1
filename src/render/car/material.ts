@@ -43,7 +43,7 @@ attribute vec4 iC; // rain light, rpm 0..1, gear + 16 * km/h + 8192 * lap, batte
 attribute vec4 iD; // lap distance, offset from the centre line, direction of the road (x, z)
 varying vec4 vD; varying float vH;
 uniform vec4 uFinish[10];
-varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON;
+varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON; varying vec3 vWing;
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.0-c); }
 `;
 /** moves DRS flap, steering wheel + arms; hides the head */
@@ -68,7 +68,7 @@ const BODY_FRAG_HEAD = /* glsl */ `
 precision highp sampler2DArray;
 uniform sampler2DArray uNeon; uniform sampler2D uPool; uniform vec4 uStreet; varying vec4 vD; varying float vH;
 uniform sampler2DArray uLivery; uniform sampler2D uDash; uniform float uTime; uniform float uDrops;
-varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON;
+varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON; varying vec3 vWing;
 float cAO; vec3 cGlow; float cCoat;
 float hash21(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float dashIdx(float d){ return d < 0.5 ? 10.0 : d; }
@@ -141,6 +141,8 @@ if (kind == 5.0) { // steering wheel display: iC.z packs gear + 16 * km/h + 8192
   // steering wheel and gloves: a little bounce light in the tub, and the display lights them at night
   if (vS.z > 0.5) { cAO = max(cAO, 0.6); vec3 dv = vO - STEERP; cGlow += (diffuseColor.rgb + 0.012) * vec3(0.55, 0.8, 1.0) * 0.5 * exp(-dot(dv, dv) * 55.0); }
   WRECK
+  // a strip of light along the trailing edge of the flap, for as long as the wing is open
+  if (vWing.z > 0.02) cGlow += vec3(0.10, 1.0, 0.36) * vWing.z * 6.0 * smoothstep(0.045, 0.02, distance(vWing.xy, vec2(0.952, -2.303)));
   // road film: collects low and towards the rear
   float low = (1.0 - smoothstep(0.05, 0.62, vO.y)) * (1.0 - 0.35 * smoothstep(-2.0, 1.5, vO.z));
   if (dirt > 0.01 && kind != 4.0) { float n = 0.55 + 0.45 * hash21(floor(carPlane() * 90.0)); float k = dirt * low * n * 0.55; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.040, 0.034), k); cRough = mix(cRough, 0.75, k); cCoat *= 1.0 - k; }
@@ -167,7 +169,7 @@ export function bodyMaterial(tier: QualityTier, u: CarUniforms, opts: { coat?: b
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + BODY_VERT_HEAD + WRECK_VERT)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal;' + bodyNor + '\nvON = objectNormal; vec3 transformed = position;' + bodyPos + '\nvO = transformed; float dentK = 0.0; if (iB.x > 0.5) crash(transformed, objectNormal, dentK);')
-      .replace('#include <begin_vertex>', `vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : -dentK, iB.x); vC = iC; vD = iD; vH = transformed.y; { vec2 fw = normalize(vec2(instanceMatrix[2].x, instanceMatrix[2].z + 1e-4)); vec2 o = fw * transformed.z + vec2(fw.y, -fw.x) * transformed.x; vD.x += dot(o, iD.zw); vD.y += dot(o, vec2(iD.w, -iD.z)); }`);
+      .replace('#include <begin_vertex>', `vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : -dentK, iB.x); vC = iC; vWing = vec3(position.yz, floor(aPart.x * 255.0 + 0.5) == 1.0 ? iA.z : 0.0); vD = iD; vH = transformed.y; { vec2 fw = normalize(vec2(instanceMatrix[2].x, instanceMatrix[2].z + 1e-4)); vec2 o = fw * transformed.z + vec2(fw.y, -fw.x) * transformed.x; vD.x += dot(o, iD.zw); vD.y += dot(o, vec2(iD.w, -iD.z)); }`);
     s.fragmentShader = patchFrag(s.fragmentShader, BODY_FRAG_HEAD + WRECK_FRAG_HEAD, BODY_MAP, WRECK_NORMAL + DROPS)
       .replace('totalEmissiveRadiance = cGlow;', 'totalEmissiveRadiance = cGlow;\nif (uStreet.z + uStreet.w > 0.01) totalEmissiveRadiance += street(inverseTransformDirection(normal, viewMatrix), inverseTransformDirection(normalize(vViewPosition), viewMatrix), clamp(cRough, 0.05, 1.0), cMetal, cCoat, diffuseColor.rgb) * mix(0.25, 1.0, cAO);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = cCoat;\n#endif');
