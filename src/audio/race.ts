@@ -85,7 +85,7 @@ export class RaceAudio {
     // a pile-up is many blows at once: only a harder one may talk over the last
     if (t - this.lastHit < 0.09 && f < this.lastForce * 1.2) return;
     this.lastHit = t; this.lastForce = f;
-    if (f < 3.2) S.play(`tap${Math.random() < 0.5 ? 0 : 1}`, dest, { gain: near * (0.34 + 0.1 * f), rate: r(1.15 - 0.07 * f), pan });
+    if (f < 3.2) S.play(`tap${Math.random() < 0.5 ? 0 : 1}`, dest, { gain: near * (0.48 + 0.1 * f), rate: r(1.15 - 0.07 * f), pan });
     else S.play(`thud${f > 11 ? 2 : f > 5.5 ? 1 : 0}`, dest, { gain: near * (0.24 + 0.62 * Math.pow(strong, 0.7)), rate: r(1.1 - 0.22 * strong), pan, keep: f > 6 });
     if (f > 4.5) S.play(`crunch${Math.random() < 0.5 ? 0 : 1}`, dest, { gain: near * (0.1 + 0.62 * strong), rate: r(1.18 - 0.3 * strong), pan, at: t + 0.012, keep: f > 8 });
     if (f > 13) S.play('wreck', dest, { gain: near * (0.35 + 0.5 * clamp01((f - 13) / 14)), rate: r(1.06 - 0.16 * clamp01((f - 13) / 16)), pan, keep: true });

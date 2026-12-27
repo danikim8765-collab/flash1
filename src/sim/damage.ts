@@ -155,7 +155,7 @@ export class DamageModel {
     if (e.k === 'hit') {
       const off = [this.bruise(e.e.a, e.e, e.t, seed * 2), e.e.b ? this.bruise(e.e.b, e.e, e.t, seed * 2 + 1) : 0];
       if (!this.quiet) this.events.emit('crash', e.e);
-      off.forEach((mask, i) => { if (mask) this.tearOff(mask, i ? e.e.b! : e.e.a, e.e.force, e.t, seed * 2 + i); });
+      off.forEach((mask, i) => { if (mask) this.tearOff(mask, i ? e.e.b! : e.e.a, i ? e.e.a : e.e.b, e.e.force, e.t, seed * 2 + i); });
       return;
     }
     const i = this.pieces.findIndex((p) => p.id === e.id), p = this.pieces[i]; if (!p) return;
@@ -244,7 +244,7 @@ export class DamageModel {
   }
 
   // ───────────────────────── parts on their own
-  private tearOff(mask: number, t: Touch, force: number, now: number, seed: number) {
+  private tearOff(mask: number, t: Touch, by: Touch | null, force: number, now: number, seed: number) {
     const m = this.cars[t.car].dmg, r = dice(seed * 13 + 5), sy = Math.sin(t.yaw), cy = Math.cos(t.yaw);
     for (const group of [[PART.WingL, PART.EndL], [PART.WingR, PART.EndR], [PART.Rear], [PART.MirrorL], [PART.MirrorR]]) {
       const main = group.find((i) => mask & (1 << i)); if (main === undefined) continue;
@@ -258,9 +258,11 @@ export class DamageModel {
       const mid = [0, 0, 0] as [number, number, number], half = [0, 0, 0] as [number, number, number];
       for (let k = 0; k < 3; k++) { let lo = 9, hi = -9; for (let i = k; i < feet.length; i += 3) { lo = Math.min(lo, feet[i]); hi = Math.max(hi, feet[i]); } mid[k] = (lo + hi) / 2; half[k] = Math.max(0.03, (hi - lo) / 2); }
       for (let i = 0; i < feet.length; i++) feet[i] -= mid[i % 3];
+      // a rear wing knocked off by the car behind is not left hanging in the air for that car to drive through: it is thrown along, up and out
+      const thrown = by && main === PART.Rear, from = thrown && Math.hypot(by.vx, by.vz) > Math.hypot(t.vx, t.vz) ? by : t, stay = thrown ? 1 : keep, sx = px + (thrown ? side * 3.2 : 0);
       const p: Piece = {
         id: this.ids++, car: t.car, mask: bits, h: half, c: mid, feet: new Float32Array(feet), x: t.x + sy * mid[2] + cy * mid[0], y: t.y + mid[1], z: t.z + cy * mid[2] - sy * mid[0],
-        vx: t.vx * keep + cy * px + sy * pz, vy: up, vz: t.vz * keep - sy * px + cy * pz, q: [0, Math.sin(t.yaw / 2), 0, Math.cos(t.yaw / 2)], wx: (r() - 0.5) * 2 * w, wy: (r() - 0.5) * 2 * w, wz: (r() - 0.5) * 2 * w,
+        vx: from.vx * stay + cy * sx + sy * pz, vy: up + (thrown ? 2.6 : 0), vz: from.vz * stay - sy * sx + cy * pz, q: [0, Math.sin(t.yaw / 2), 0, Math.cos(t.yaw / 2)], wx: (r() - 0.5) * 2 * w, wy: (r() - 0.5) * 2 * w, wz: (r() - 0.5) * 2 * w,
         t0: now, steps: 0, rest: false, was: new Float64Array(7).fill(1e9), ti: -1, s: 0, d: 0, kicks: 0, kickT: -9, soundT: -9, marks: { dents: m.dents.slice(0, m.nDents * 8), scuffs: m.scuffs.slice(0, m.nScuffs * 8), runs: m.runs.slice(0, m.nScuffs) },
       };
       if (this.pieces.length >= HURT.pieces) this.pieces.shift();

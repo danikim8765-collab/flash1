@@ -64,8 +64,8 @@ export interface Scenery { group: THREE.Group; update(dt: number, time: number, 
 // src/render/car/index.ts
 export class CarFleet {
   constructor(scene: THREE.Scene, cars: CarState[], tier: QualityTier);
-  /** poses from CarState. Call once per frame. */
-  update(dt: number, weather: WeatherState, night: boolean): void;
+  /** poses from CarState. Call once per frame. `damage` = session.damage: the parts lying on the road */
+  update(dt: number, weather: WeatherState, night: boolean, damage?: { pieces: readonly Piece[] }): void;
   /** per view: LOD by distance, hide helmet/halo parts for cockpit, etc. Hooked into engine.beforeView */
   prepareView(camera: THREE.PerspectiveCamera, focusCar: number, mode: CameraMode): void;
   /** world position/orientation helpers for cameras: 'eye' (driver), 'tcam' (above airbox), 'nose' */
@@ -81,7 +81,7 @@ export class RaceFx {
   constructor(scene: THREE.Scene, track: Track, cars: CarState[], tier: QualityTier, world: World);
   update(dt: number, time: number, weather: WeatherState): void;
   prepareView(camera: THREE.PerspectiveCamera, view: ViewSpec, index: number): void; // camera-bound rain etc.
-  sparks(x: number, y: number, z: number, force: number, dirX?: number, dirZ?: number): void;
+  crash(e: Crash): void; torn(p: Piece, force: number): void; clatter(p: Piece, speed: number, broken: boolean): void; // one per event of the same name
   confetti(x: number, y: number, z: number): void;
   setTier(t: QualityTier): void; clear(): void; dispose(): void;
 }
@@ -125,6 +125,15 @@ The car is on the screen from the first menu to the results; only the world roun
 - **Interface**: screens slide in item by item (`enter`, `data-in`, `data-at`) and leave together in 0.13 s; input goes to the new page at once. `roll` runs numbers up, `pop` and `nudge` answer a press or a change. Two dark panes with a slanted edge (`Page.pane`) stretch from page to page. Slant everywhere: 12 degrees on graphics, 7 on panes.
 - **HUD**: `Burst` (`burst.ts`) for a place won or lost and for records: over the road's sky, 1.0 to 2.3 s, with light at the picture's edges. The position turns over once a change has held for 0.22 s.
 - `prefers-reduced-motion`: every helper above returns at once or sets the end state.
+
+## Crash damage (`src/sim/damage.ts`, `src/render/car/wreck.ts`)
+- **One list, one clock.** `DamageModel` keeps a log of blows, repairs and kicks with their race time. The race adds to it and calls `advance(time)`; a replay calls `play(t)`, jumps are `seek(t)` (silent). Everything follows from the log: `CarState.dmg` (dents, scuffs, how loose each part is) and `pieces` (parts on the road, 120 Hz rigid bodies that stand on their real outline). So a replay needs nothing recorded, and `tests/damage.test.ts` checks that it is the same to the last digit.
+- **How hard is hard** is all in `HURT` (closing speed in m/s): below 3.5 only paint, then dents; `CarDamage.part` runs from 0 (firm) over loose (`LOOSE`) to 1 (gone). Front wing parts are paid in the same coin as `CarState.wingDamage`, which stays the only damage a driver feels. It never changes how the cars collide.
+- **Who**: `Contact` in `collision.ts` and `StepEnv.onTouch` report where on each car it happened. A flank against a wall touches at the front wing, the sidepod and the rear wing; a car's nose touches in one place.
+- **Looks**: cars share one mesh. `Wreck` writes one row per car and per loose piece into a float texture; `iB.x` is the row + 1, 0 = whole (the shader then skips all of it). The vertex shader bends the body and hangs the parts, the fragment shader draws scratches, chips and cracks. The shadow uses the same code. `bent()` in `damage.ts` is the same sum for the feet of the pieces: change both.
+- **Effects and sound** listen to `crash`, `partOff` and `clatter`, which a replay sends again. Rattling, dragging and grinding read `CarState.dmg` every frame (`carVoice.ts`, `RaceFx.grind`). `collision` and `wall` remain for camera, radio and rules.
+- **Repair**: `fix(car)` in the pit box (halfway through the stop, new parts slide on) and whenever a car is put back outside a race; `reset()` for a new try, `rewind()` for going back in practice.
+- **Look at it**: `node tools/crash.cjs shots/crash "front15,side8,rear20,scrape3" --clean 1 --views wingL,podL,tail`. Listen: scenes `impacts` and `loose` of `tools/audio-check.ts`.
 
 ## Steering on keys (`KeySteer` in `src/sim/vehicle.ts`)
 A key is on or off, so **how long it is held is the amount**. The wheel starts slowly and gathers pace, more so at speed: 0.1 s at 300 km/h moves the car about 1 m, 0.2 s about 4 m, holding on reaches full grip in 0.6 to 0.8 s. The chase camera follows on a spring, so the car turns first and the world swings after it. Measure with `npx tsx tools/twitch.ts` before and after touching either; `tests/handling.test.ts` holds the limits. `Settings.keySteer` is the player's own taste (1 = as designed).

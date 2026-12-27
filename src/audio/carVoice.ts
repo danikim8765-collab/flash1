@@ -21,7 +21,7 @@ const MIX: Record<CameraMode, Mix> = {
   tv: { low: 3, mid: 1.5, midF: 1000, cut: 13000, gain: 1.15, turbo: 0.55, gear: 0.25, mgu: 0.4, wind: 0, tyre: 1, body: 1, inside: false },
 };
 /** Loudness of the layers around the engine at full tilt (before the per-camera factors). The engine loops are ≈ 1. */
-export const LAYERS = { turbo: 0.1, gear: 0.085, mguBoost: 0.27, mguHarvest: 0.12, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.42, spray: 0.4, kerb: 0.76, gravel: 0.95, grass: 0.8, rattle: 1.3, drag: 0.55, grind: 0.95 };
+export const LAYERS = { turbo: 0.1, gear: 0.085, mguBoost: 0.27, mguHarvest: 0.12, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.42, spray: 0.4, kerb: 0.76, gravel: 0.95, grass: 0.8, rattle: 1.7, drag: 0.55, grind: 0.95 };
 
 /** Everything one followed car makes: the engine from crank-locked loops plus whines, tyres, surfaces and air. */
 export class CarVoice {
@@ -193,7 +193,7 @@ export class CarVoice {
     this.gravel.set(gravel ? (tyre.gravel * (0.5 + 0.125 * gravel)) * smoothstep(1, 18, v) * M.body * near : 0, (0.72 + 0.4 * Math.min(1, v / 50)) * dop, t, 0.03);
     this.grass.set(grass ? (tyre.grass * (0.5 + 0.125 * grass)) * smoothstep(1, 22, v) * M.body * near : 0, (0.7 + 0.55 * Math.min(1, v / 60)) * dop, t, 0.03);
     // what the crashes left behind: loose parts beat in the wind and over bumps, a hanging wing rasps along the road, a barrier grinds
-    const m = c.dmg, slack = looseness(m), shake = 0.07 + 0.75 * Math.pow(Math.min(1, v / 80), 1.3) + (kerb || gravel || grass ? 0.5 * smoothstep(3, 25, v) : 0) + 0.02 * Math.min(12, Math.abs(c.ay) * 0.3), bang = m.jolt > 2 ? Math.exp(-(m.joltT < 0 ? 9 : Math.max(0, this.joltAge(dt, m.joltT))) * 3.2) : 0;
+    const m = c.dmg, slack = Math.pow(looseness(m), 0.6), shake = 0.2 + 0.7 * Math.pow(Math.min(1, v / 80), 1.3) + (kerb || gravel || grass ? 0.5 * smoothstep(3, 25, v) : 0) + 0.02 * Math.min(12, Math.abs(c.ay) * 0.3), bang = m.jolt > 2 ? Math.exp(-(m.joltT < 0 ? 9 : Math.max(0, this.joltAge(dt, m.joltT))) * 3.2) : 0;
     this.rattle.set(slack > 0 && !held ? tyre.rattle * slack * Math.min(1.15, (shake + 0.7 * bang) * Math.min(1, 0.25 + v / 12)) * M.body * near : 0, (0.72 + 0.5 * Math.min(1, v / 80) + 0.12 * (1 - slack)) * dop, t, 0.05);
     const l = m.part[PART.WingL], r = m.part[PART.WingR], hang = Math.max(l < 1 ? l : 0, r < 1 ? r : 0), low = smoothstep(0.35, 0.8, hang) * smoothstep(4, 40, v);
     this.drag.set(low > 0 ? tyre.drag * low * M.body * near * (1 - 0.4 * wet) : 0, (0.62 + 0.6 * Math.min(1, v / 75)) * dop, t, 0.05);
