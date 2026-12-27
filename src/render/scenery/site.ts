@@ -16,6 +16,12 @@ export class Site {
     this.x0 = b.minX - pad; this.z0 = b.minZ - pad;
     this.w = Math.ceil((b.maxX - b.minX + pad * 2) / CELL); this.h = Math.ceil((b.maxZ - b.minZ + pad * 2) / CELL);
     this.occ = new Uint8Array(this.w * this.h);
+    // canals and the paving along them
+    const half = (track.def.water?.half ?? 0) + 13;
+    for (const l of track.canals) for (let i = 0; i + 1 < l.length; i++) for (let q = 0; q < 1; q += 0.25) {
+      const cx = l[i][0] + (l[i + 1][0] - l[i][0]) * q, cz = l[i][1] + (l[i + 1][1] - l[i][1]) * q;
+      for (let a = -half; a <= half; a += 2) for (let b = -half; b <= half; b += 2) if (a * a + b * b < half * half) { const k = this.cell(cx + a, cz + b); if (k >= 0) this.occ[k] |= Occ.Built; }
+    }
     // corridor + 2.6 m behind the barrier
     for (let i = 0; i < track.n; i++) {
       const a = -track.wallR[i], c = track.wallL[i];

@@ -109,6 +109,8 @@ export class Track {
   readonly brakeZones: { s: number; corner: number; vIn: number; vOut: number }[] = [];
   /** reference lap time of the ideal line on dry medium tyres */
   readonly refLap: number;
+  /** centre lines of the canals, smooth, in pieces of about 10 m */
+  readonly canals: [x: number, z: number][][] = [];
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 
   // spatial hash for projection
@@ -199,6 +201,14 @@ export class Track {
     for (let t = 0; t < 10; t++) pit.boxS.push(mod(lerp(boxStart, boxEnd, t / 9), L));
     this.pit = pit;
 
+    for (const v of def.water?.lines ?? []) {
+      const at = (i: number) => v[clamp(i, 0, v.length - 1)], l: [number, number][] = [];
+      for (let i = 0; i + 1 < v.length; i++) {
+        const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2), m = Math.max(1, Math.round(Math.hypot(c[0] - b[0], c[1] - b[1]) / 10));
+        for (let q = 0; q < m; q++) { const t = q / m, f = (k: 0 | 1) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t); l.push([f(0), f(1)]); }
+      }
+      l.push(at(v.length - 1)); this.canals.push(l);
+    }
     this.solveCorners();
     this.layoutSides();
     solveRacingLine(this);
@@ -445,7 +455,7 @@ export class Track {
     const { n, ds, def, length: L } = this;
     const street = def.street;
     // base verge
-    const baseWall = street ? def.halfWidth + 2.4 : def.halfWidth + 13;
+    const baseWall = def.halfWidth + (street ? 2.4 : def.easy ? 8 : 13);
     this.wallL.fill(baseWall); this.wallR.fill(baseWall);
     const verge = street ? Surface.Runoff : Surface.Grass;
     this.runL.fill(verge); this.runR.fill(verge);
@@ -467,8 +477,10 @@ export class Track {
         for (let q = 0; q <= cnt; q++) {
           const i = this.idx(from + q * ds), e = Math.min(1, q / 26, (cnt - q) / 22);
           outside.w[i] = Math.max(outside.w[i], lerp(baseWall, def.halfWidth + big, smoothstep(0, 1, e)));
-          if (e > 0.25) outside.r[i] = c.radius < 95 && def.theme !== 'desert' ? Surface.Gravel : Surface.Runoff;
+          if (e > 0.25) outside.r[i] = def.easy ? Surface.Runoff : c.radius < 95 && def.theme !== 'desert' ? Surface.Gravel : Surface.Runoff;
         }
+        // on a beginner's circuit cutting a corner costs nothing but time either
+        if (def.easy) for (let q = 0; q <= cnt; q++) if (Math.min(q / 26, (cnt - q) / 22) > 0.25) (c.dir > 0 ? this.runL : this.runR)[this.idx(from + q * ds)] = Surface.Runoff;
       } else if (c.radius < 45) {
         const from = c.s0 - 30, to = c.s0 + len * 0.55, cnt = Math.round((to - from) / ds);
         for (let q = 0; q <= cnt; q++) {
@@ -540,12 +552,22 @@ export class Track {
     this.drs.sort((p, q) => p.s0 - q.s0);
   }
 
+  /** metres to the centre line of the nearest canal */
+  waterAt(x: number, z: number): number {
+    let best = 1e18;
+    for (const l of this.canals) for (let i = 0; i + 1 < l.length; i++) {
+      const [ax, az] = l[i], ux = l[i + 1][0] - ax, uz = l[i + 1][1] - az, t = clamp(((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz), 0, 1);
+      best = Math.min(best, sq(ax + ux * t - x) + sq(az + uz * t - z));
+    }
+    return Math.sqrt(best);
+  }
+
   private buildTerrain() {
     const cell = 12, pad = 460, b = this.bounds, def = this.def;
     const x0 = b.minX - pad, z0 = b.minZ - pad;
     const w = Math.ceil((b.maxX - b.minX + 2 * pad) / cell) + 1, h = Math.ceil((b.maxZ - b.minZ + 2 * pad) / cell) + 1;
     const height = new Float32Array(w * h), step = 5;
-    const sea = def.terrain.seaAngle !== undefined;
+    const sea = def.terrain.seaAngle !== undefined, water = def.water;
     for (let iz = 0; iz < h; iz++) for (let ix = 0; ix < w; ix++) {
       const x = x0 + ix * cell, z = z0 + iz * cell;
       let sw = 0, sy = 0, best = 1e18, bi = 0;
@@ -568,6 +590,13 @@ export class Track {
         const k = smoothstep(-20, 70, over);
         y = lerp(y, -6, k);
       }
+      let bed = 0;
+      if (water) {
+        // level ground along the canals, then straight down behind the quay wall; the road crosses on bridges, so nothing is kept for it
+        const c = this.waterAt(x, z) - water.half; bed = 1 - smoothstep(0, 10, c);
+        y = lerp(y, water.bank, (1 - smoothstep(12, 70, c)) * smoothstep(0, 24, out));
+      }
+      if (bed > 0) { height[iz * w + ix] = lerp(y - 0.35, -5, bed); continue; }
       // keep the terrain skin just below the drivable corridor so it never pokes through
       height[iz * w + ix] = y - (out <= 0 ? 0.35 + (cell * 1.2) * Math.abs(this.slope[bi]) * 0.5 : lerp(0.35, 0, smoothstep(0, 20, out)));
     }

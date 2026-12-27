@@ -1,6 +1,6 @@
 /**
  * Somebody who has never played: on/off keys, eyes a quarter of a second behind, brakes at the wrong place, aims at the middle of the road.
- * How badly does the game treat them?   npx tsx tools/novice.ts [--c marea,hanbit,eisental,sarab] [--laps 3] [--seeds 3] [--race 0|1] [--p 0,1] [--set guide=0,autoGas=false] [--mouse 1]
+ * How badly does the game treat them?   npx tsx tools/novice.ts [--c beodeul,marea,hanbit,eisental,sarab] [--laps 3] [--seeds 3] [--race 0|1] [--p 0,1] [--set guide=0,autoGas=false] [--mouse 1]
  * off/lap: times the car left the road, off%: share of the time spent out there, spin, stop: standing still, wall: hard hits (> 4 m/s)
  */
 import { Rng, clamp, loopDelta } from '../src/core/math';
@@ -82,7 +82,7 @@ if (process.argv[1]?.endsWith('novice.ts')) {
   const a = process.argv.slice(2), opt = (k: string, d: string) => { const i = a.indexOf('--' + k); return i >= 0 ? a[i + 1] : d; };
   for (const q of opt('help', '').split(',').filter(Boolean)) { const [k, v] = q.split('='); (HELP as any)[k] = +v; }
   const seeds = +opt('seeds', '3'), laps = +opt('laps', '3'), race = +opt('race', '-1'), only = opt('p', '0,1').split(',').map(Number), set = Object.fromEntries(opt('set', '').split(',').filter(Boolean).map((q) => { const [k, v] = q.split('='); return [k, v === 'true' ? true : v === 'false' ? false : +v]; }));
-  for (const cid of opt('c', 'marea,hanbit,eisental,sarab').split(',')) for (const sk of opt('skill', 'first,some').split(',')) for (const p of only) {
+  for (const cid of opt('c', 'beodeul,marea,hanbit,eisental,sarab').split(',')) for (const sk of opt('skill', 'first,some').split(',')) for (const p of only) {
     const R = Array.from({ length: seeds }, (_, i) => drive(cid, sk, { ...PRESET[p].a, ...set }, laps, i + 1, race, +opt('mouse', '0'))), m = (k: keyof (typeof R)[0]) => R.reduce((x, r) => x + (r[k] || 0), 0) / R.length;
     console.log(`${cid.padEnd(9)} ${sk.padEnd(5)} ${PRESET[p].name.padEnd(6)} | off ${m('offs').toFixed(1).padStart(4)}/lap ${m('offP').toFixed(0).padStart(3)}% | spin ${m('spins').toFixed(1)} wall ${m('walls').toFixed(1)} stop ${m('stop').toFixed(1).padStart(4)} s | lap ${m('lap').toFixed(1)} (ideal ${m('ref').toFixed(1)})${race >= 0 ? ` | place ${m('pos').toFixed(1)} (best ${m('best').toFixed(0)}) behind leader ${m('gap').toFixed(0)} s hits ${m('hits').toFixed(1)} dnf ${m('dnf').toFixed(1)}` : ''}`);
   }

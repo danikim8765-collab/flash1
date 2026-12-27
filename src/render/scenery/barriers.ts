@@ -50,6 +50,7 @@ const back = (g: Geo, e: Edge, i: number, j: number, o: number, y0: number, y1: 
 
 export interface BarrierStyle { concrete: string; stripe: string; belt: string; belt2: string; armco: string }
 export const STYLE: Record<ThemeId, BarrierStyle> = {
+  river: { concrete: '#ddd8cb', stripe: '#1f7a63', belt: '#e8694a', belt2: '#f7f4ea', armco: '#c0c8c4' },
   coast: { concrete: '#e9e4d8', stripe: '#1f7f95', belt: '#e2572b', belt2: '#f7f3ea', armco: '#c3c8cb' },
   city: { concrete: '#b9bcc4', stripe: '#c93a30', belt: '#1d54ff', belt2: '#f4f6ff', armco: '#b7bcc4' },
   forest: { concrete: '#c9cac4', stripe: '#d8351f', belt: '#d8351f', belt2: '#f3f3ee', armco: '#aeb4b2' },

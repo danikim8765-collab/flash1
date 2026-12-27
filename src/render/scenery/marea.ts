@@ -103,10 +103,10 @@ async function countryside(st: Stage, P: PlantSet, low: boolean, dn: number, bre
   band(st, [K.cypress], { step: low ? 12 : 8, rows: 1, from: 9, gap: 1, r: 3, scale: [0.7, 1.25], tint: warm, keep: (s, side) => noise2(s / 130, side, 9) > 0.68, stretch: [0.9, 1.25] });
 }
 /** metres to the nearest piece of track, coarse */
-function roadside(t: Track, x: number, z: number) { let m = 1e9; for (let i = 0; i < t.n; i += 8) { const dx = t.x[i] - x, dz = t.z[i] - z, d = dx * dx + dz * dz; if (d < m) m = d; } return Math.sqrt(m); }
+export function roadside(t: Track, x: number, z: number) { let m = 1e9; for (let i = 0; i < t.n; i += 8) { const dx = t.x[i] - x, dz = t.z[i] - z, d = dx * dx + dz * dz; if (d < m) m = d; } return Math.sqrt(m); }
 /** rows of vines that follow the contour, dry-stone walls where the slope needs a terrace */
-function vineyard(st: Stage, X: number, Z: number, yaw: number, w: number, d: number, low: boolean, slope: number) {
-  const { site } = st, rng = site.rng, g = st.cellAt(X, Z), co = Math.cos(yaw), si = Math.sin(yaw), gap = low ? 4 : 2.9, seg = low ? 15 : 10, green = rng.pick(['#4f6430', '#5a6c35', '#4a5f33', '#626b34', '#6d6233']), H = 1.15, every = slope > 0.12 ? 4 : 99, n = Math.max(2, Math.round(w / seg));
+export function vineyard(st: Stage, X: number, Z: number, yaw: number, w: number, d: number, low: boolean, slope: number, greens = ['#4f6430', '#5a6c35', '#4a5f33', '#626b34', '#6d6233']) {
+  const { site } = st, rng = site.rng, g = st.cellAt(X, Z), co = Math.cos(yaw), si = Math.sin(yaw), gap = low ? 4 : 2.9, seg = low ? 15 : 10, green = rng.pick(greens), H = 1.15, every = slope > 0.12 ? 4 : 99, n = Math.max(2, Math.round(w / seg));
   g.frame(0, 0, 0); const at = (u: number, v: number, h: number): [number, number, number] => { const x = X + co * u + si * v, z = Z - si * u + co * v; return [x, site.ground(x, z) + h, z]; };
   let r = 0; for (let v = -d / 2 + 1; v < d / 2 - 0.5; v += gap, r++) {
     if (r % every === every - 1) { g.paint('#c4b190', 0.95, 0, 0, 1); for (let k = 0; k < n; k++) { const u0 = -w / 2 + (w * k) / n, u1 = u0 + w / n; g.ao(0.7, 1); g.quad(...at(u0, v + 0.3, -0.7), ...at(u1, v + 0.3, -0.7), ...at(u1, v, 0.45), ...at(u0, v, 0.45)); g.ao(1, 1); g.quad(...at(u0, v, 0.45), ...at(u1, v, 0.45), ...at(u1, v - 0.8, 0.3), ...at(u0, v - 0.8, 0.3)); } continue; }

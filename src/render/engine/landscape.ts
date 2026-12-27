@@ -98,6 +98,9 @@ void main() {
 	vec2 c = texture2D( uNoise, p * 0.171 + vec2( 0.026, -0.019 ) * t ).rb - 0.5;
 	float far = smoothstep( 100.0, 1600.0, dist );
 	vec2 n = a * 0.22 + b * 0.26 + c * 0.24 * ( 1.0 - far );
+	#ifdef CALM
+		n *= 0.34;                                                // a canal between walls: ripples, no swell and no surf
+	#endif
 	n *= 0.75 + 0.6 * uRain;
 	vec3 N = normalize( vec3( n.x, 1.0, n.y ) );
 	float nv = max( dot( N, V ), 0.03 );
@@ -121,6 +124,9 @@ void main() {
 	float wash = 0.5 + 0.5 * sin( t * 0.55 + a.x * 14.0 + depth * 2.2 );
 	float foam = ( 1.0 - smoothstep( 0.0, 1.1 + 0.7 * wash, depth ) ) * smoothstep( 0.40, 0.72, texture2D( uNoise, p * 0.09 + t * 0.004 ).g + 0.25 * wash );
 	foam += smoothstep( 0.92 - 0.1 * uRain, 1.05, texture2D( uNoise, p * vec2( 0.017, 0.031 ) - t * 0.0016 ).g + b.x * 0.5 + c.y * 0.5 ) * 0.3 * ( 1.0 - far );
+	#ifdef CALM
+		foam = 0.0;
+	#endif
 	col = mix( col, vec3( 0.85 ) * light, clamp( foam, 0.0, 0.85 ) );
 	gl_FragColor = vec4( col, 1.0 );
 	#include <tonemapping_fragment>
@@ -165,6 +171,12 @@ export function buildHorizon(track: Track, theme: ThemeId, rich: boolean): THREE
     ring({ r0: 1900, r1: 2700, base: 0, rows: 5, low: [0.035, 0.062, 0.035], high: [0.05, 0.08, 0.045], h: (a) => 120 + 130 * fold(a, 3.2, 2) + 45 * fold(a, 9, 12) });
     ring({ r0: 2900, r1: 4300, base: 40, rows: 7, low: [0.055, 0.085, 0.055], high: [0.20, 0.20, 0.20], snow: 700, h: (a) => 300 + 330 * fold(a, 3.4, 5) ** 2 + 170 * fold(a, 9, 15) ** 2 + 70 * fold(a, 26, 16) });
     ring({ r0: 4800, r1: 7400, base: 100, rows: 8, low: [0.13, 0.14, 0.15], high: [0.26, 0.26, 0.28], snow: 900, h: (a) => 780 + 640 * fold(a, 2.6, 9) ** 2 + 420 * fold(a, 7.5, 21) ** 2 + 190 * fold(a, 21, 22) ** 1.5 + 60 * fold(a, 55, 23) });
+  } else if (theme === 'river') {
+    // soft ridges one behind the other, each a shade bluer
+    apron(2, [0.10, 0.145, 0.055], 2300);
+    ring({ r0: 1500, r1: 2300, base: 0, rows: 5, low: [0.075, 0.12, 0.05], high: [0.09, 0.135, 0.06], h: (a) => 60 + 120 * fold(a, 2.6, 3) + 34 * fold(a, 8, 12) });
+    ring({ r0: 2700, r1: 3900, base: 10, rows: 6, low: [0.085, 0.13, 0.075], high: [0.11, 0.15, 0.10], h: (a) => 170 + 250 * fold(a, 3.1, 6) ** 1.6 + 60 * fold(a, 9, 14) });
+    ring({ r0: 4600, r1: 6600, base: 60, rows: 6, low: [0.12, 0.16, 0.13], high: [0.16, 0.19, 0.17], h: (a) => 380 + 420 * fold(a, 2.8, 9) ** 1.8 + 110 * fold(a, 8, 22) });
   } else if (theme === 'coast') {
     // open water toward +z, headlands closing the bay on both sides, hills behind
     const land = (a: number) => ( 1.0 - smoothstep( -0.22, 0.10, Math.cos(a) - 0.36 + 0.07 * noise2(Math.sin(a) * 4, 3, 1) ) );

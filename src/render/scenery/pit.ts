@@ -9,6 +9,7 @@ import type { Stage } from './stage';
 
 interface PitLook { wall: string; trim: string; dark: string; roof: string; glassGlow: number; upperH: number }
 const LOOK: Record<ThemeId, PitLook> = {
+  river: { wall: '#f6f2e7', trim: '#7a4f33', dark: '#5b4636', roof: '#49525a', glassGlow: 0, upperH: 3.6 },
   coast: { wall: '#f3eee3', trim: '#c9693f', dark: '#8d8474', roof: '#c0603a', glassGlow: 0, upperH: 3.6 },
   city: { wall: '#2b2e38', trim: '#e8ecf6', dark: '#15171d', roof: '#1d2028', glassGlow: 0.9, upperH: 4.2 },
   forest: { wall: '#8a6a4a', trim: '#e9e3d4', dark: '#4b3827', roof: '#39423c', glassGlow: 0.12, upperH: 3.6 },
@@ -162,7 +163,7 @@ export function buildPit(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId)
 
 function roofs(g: Geo, theme: ThemeId, look: PitLook, cx: number, w: number, y: number, uz: number, DEP: number, tcol: string, i: number, low: boolean) {
   const zc = (uz - DEP) / 2, zd = DEP + uz;
-  if (theme === 'coast') { // shallow terracotta roof with a deep shaded eave
+  if (theme === 'coast' || theme === 'river') { // shallow tiled roof with a deep shaded eave
     g.paint(look.roof, 0.9, 0, 0, 1).ao(0.92, 1); g.quad(cx - w / 2, y + 0.1, 1.2, cx + w / 2, y + 0.1, 1.2, cx + w / 2, y + 2.3, zc, cx - w / 2, y + 2.3, zc); g.quad(cx + w / 2, y + 0.1, -DEP - 0.6, cx - w / 2, y + 0.1, -DEP - 0.6, cx - w / 2, y + 2.3, zc, cx + w / 2, y + 2.3, zc);
     g.paint('#efe6d4', 0.9).ao(0.55, 0.7); g.quad(cx + w / 2, y + 0.06, 1.2, cx - w / 2, y + 0.06, 1.2, cx - w / 2, y + 0.2, uz, cx + w / 2, y + 0.2, uz);
     g.paint(look.trim, 0.8).ao(1, 1); g.box(cx, y - 0.05, 1.2, w, 0.2, 0.14, Face.All);
@@ -188,14 +189,14 @@ function roofs(g: Geo, theme: ThemeId, look: PitLook, cx: number, w: number, y: 
 
 /** Finish structure over s = 0 and the light beam a few metres behind it, one portal frame. */
 export function buildGantry(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId) {
-  const { track, atlas, spec } = st, p = track.pit, low = spec.tier === 'low', main = -p.side as 1 | -1, night = track.def.night || theme === 'desert', accent = { coast: '#1f7f95', city: '#ff2f7d', forest: '#d8351f', desert: '#177a7d' }[theme];
+  const { track, atlas, spec } = st, p = track.pit, low = spec.tier === 'low', main = -p.side as 1 | -1, night = track.def.night || theme === 'desert', accent = { river: '#1f7a63', coast: '#1f7f95', city: '#ff2f7d', forest: '#d8351f', desert: '#177a7d' }[theme];
   const DEPTH = 9, q0 = track.at(0, 0), yaw = Math.atan2(-q0.tx, -q0.tz); // faces the oncoming cars
   const wMain = Math.min(st.site.wall(0, main), st.site.wall(DEPTH, main)) + 0.9 + (edges[main].fence[0] ? 0.6 : 0);
   // local X = left of the facing direction = right-hand side of the track
   const X = (d: number) => -d, xa = X(main * wMain), xb = X(p.side * p.wallD), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), cx = (x0 + x1) / 2, w = x1 - x0;
   const g = st.geo(4000), y = q0.y;
   g.frame(q0.x, y, q0.z, yaw);
-  const steel = theme === 'city' ? '#23262f' : theme === 'coast' ? '#f4f0e6' : theme === 'forest' ? '#2f3a35' : '#e6d3ae';
+  const steel = theme === 'city' ? '#23262f' : theme === 'coast' || theme === 'river' ? '#f4f0e6' : theme === 'forest' ? '#2f3a35' : '#e6d3ae';
   const truss = (z: number, y0: number, h: number, d: number, hex: string) => {
     g.paint(hex, 0.45, 0.35, 0, 0.3).ao(0.9, 1);
     for (const [yy, zz] of [[y0, z - d / 2], [y0, z + d / 2], [y0 + h, z - d / 2], [y0 + h, z + d / 2]]) g.box(cx, yy - 0.08, zz, w, 0.16, 0.16, Face.All);

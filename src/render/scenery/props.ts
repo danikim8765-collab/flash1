@@ -66,6 +66,7 @@ export function planBridges(st: Stage, want: number): number[] {
   const score = (s: number) => {
     let bend = 0; for (let k = -36; k <= 36; k += 6) bend = Math.max(bend, Math.abs(track.kappa[track.idx(s + k)]));
     const w = Math.max(site.wall(s, 1), site.wall(s, -1));
+    const q = track.at(s, 0); if (track.def.water && track.waterAt(q.x, q.z) < track.def.water.half + 60) return -1; // not on top of a canal bridge
     return bend > 0.0035 || w > track.def.halfWidth + 16 || Math.abs(track.rel(s)) < 420 ? -1 : 1 - bend * 100 - w * 0.01 + st.site.rng.next() * 0.12;
   };
   for (let q = 0; q < want; q++) {
@@ -84,7 +85,7 @@ export function buildBridge(st: Stage, s: number, theme: ThemeId, n: number) {
   const wl = site.wall(s, 1) + 3.2, wr = site.wall(s, -1) + 3.2, x0 = -wl, x1 = wr, cx = (x0 + x1) / 2, w = x1 - x0, H = 6.9, W = 4.4; // local +X = right of the road
   const g = st.cellAt(q.x, q.z); g.frame(q.x, q.y, q.z, yaw);
   for (const x of [x0, x1]) { const c = Math.cos(yaw), n2 = Math.sin(yaw); site.claimBox(q.x + c * x, q.z - n2 * x, yaw, 5, 7); }
-  const C = { coast: ['#f3eee3', '#e2572b', '#d9cfbb'], city: ['#2a2e3a', '#38c8ff', '#1b1e27'], forest: ['#7a5634', '#d8351f', '#4b3420'], desert: ['#d4b283', '#177a7d', '#a98456'] }[theme];
+  const C = { river: ['#f1ece0', '#e8694a', '#b9b2a2'], coast: ['#f3eee3', '#e2572b', '#d9cfbb'], city: ['#2a2e3a', '#38c8ff', '#1b1e27'], forest: ['#7a5634', '#d8351f', '#4b3420'], desert: ['#d4b283', '#177a7d', '#a98456'] }[theme];
   // deck
   g.paint(C[0], 0.75, 0, 0, 0.7).ao(0.85, 1); g.box(cx, H, 0, w + 2, 0.55, W, Face.All);
   g.paint(C[2], 0.8).ao(0.9, 1);
@@ -97,10 +98,10 @@ export function buildBridge(st: Stage, s: number, theme: ThemeId, n: number) {
   // supports
   for (const x of [x0, x1]) {
     const sgn = Math.sign(x);
-    if (theme === 'coast' || theme === 'desert') { // arched masonry pier
+    if (theme === 'coast' || theme === 'desert' || theme === 'river') { // arched masonry pier
       g.paint(C[0], 0.85, 0, 0, 1).ao(0.6, 1); g.box(x + sgn * 1.1, -3, 0, 3.0, H + 3, W + 0.8, Face.Sides);
       g.paint(C[2], 0.85, 0, 0, 1).ao(1, 1); g.box(x + sgn * 1.1, H - 0.35, 0, 3.5, 0.4, W + 1.3, Face.All); g.box(x + sgn * 1.1, 0, 0, 3.3, 0.9, W + 1.1);
-      g.paint(theme === 'coast' ? '#c0603a' : '#c79f6e', 0.9, 0, 0, 1); g.hip(x + sgn * 1.1, H + 4.6, 0, 3.4, W + 1, 1.5, 0.4); g.paint(C[0], 0.85); for (const a of [-1, 1]) for (const b of [-1, 1]) g.box(x + sgn * 1.1 + a * 1.35, H + 0.5, b * 2.2, 0.35, 4.1, 0.35, 15);
+      g.paint(theme === 'river' ? '#49525a' : theme === 'coast' ? '#c0603a' : '#c79f6e', 0.9, 0, 0, 1); g.hip(x + sgn * 1.1, H + 4.6, 0, 3.4, W + 1, 1.5, 0.4); g.paint(C[0], 0.85); for (const a of [-1, 1]) for (const b of [-1, 1]) g.box(x + sgn * 1.1 + a * 1.35, H + 0.5, b * 2.2, 0.35, 4.1, 0.35, 15);
     } else {
       g.paint(C[0], 0.7, theme === 'city' ? 0.4 : 0).ao(0.7, 1); for (const b of [-1, 1]) { g.box(x, -3, b * (W / 2 - 0.3), 0.6, H + 3, 0.5, Face.Sides); g.beam(x, H - 2.8, b * (W / 2 - 0.3), x - sgn * 2.6, H, b * (W / 2 - 0.3), 0.3); }
       g.box(x + sgn * 1.6, -3, 0, 2.4, H + 5.6, W, Face.NoBottom); // stair tower

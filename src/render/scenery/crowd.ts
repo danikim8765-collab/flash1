@@ -89,6 +89,7 @@ export function crowdTexture(theme: ThemeId): THREE.DataTexture {
 
 export interface StandPalette { frame: string; roof: string; roofUnder: string; seatA: string; seatB: string; back: string; fascia: string; canvas: boolean }
 export const STANDS: Record<ThemeId, StandPalette> = {
+  river: { frame: '#f4efe4', roof: '#4b545c', roofUnder: '#a9825c', seatA: '#1f8a70', seatB: '#f2a3b0', back: '#e9dfcb', fascia: '#e8694a', canvas: false },
   coast: { frame: '#f2ede2', roof: '#f7f3ea', roofUnder: '#d8cbb2', seatA: '#1f7f95', seatB: '#f0b24a', back: '#e6dcc8', fascia: '#e2572b', canvas: true },
   city: { frame: '#3a3e49', roof: '#22252e', roofUnder: '#4a4f5e', seatA: '#26345a', seatB: '#4d2f38', back: '#2a2d37', fascia: '#ffb056', canvas: false },
   forest: { frame: '#5a4634', roof: '#3f4a42', roofUnder: '#8a6a48', seatA: '#b8301e', seatB: '#e8e4d8', back: '#6b5238', fascia: '#d8351f', canvas: false },

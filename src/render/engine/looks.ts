@@ -35,6 +35,22 @@ export interface ThemeLook {
 }
 
 export const LOOKS: Record<ThemeId, ThemeLook> = {
+  // a clear spring morning over the water
+  river: {
+    minCover: 0.28, stars: 0, night: 0,
+    clear: {
+      zenith: [0.078, 0.172, 0.36], haze: [0.44, 0.53, 0.61], hazeSun: [1.35, 1.12, 0.82],
+      sun: [5.1, 4.25, 3.05], cloudLit: [1.6, 1.44, 1.26], cloudShade: [0.52, 0.56, 0.65],
+      ground: [0.15, 0.165, 0.1], fogDensity: 0.00032, fogFalloff: 0.012, fogBase: 0,
+      exposure: 0.98, shadowTint: [0.94, 1.0, 1.05], lightTint: [1.04, 1.0, 0.94], saturation: 1.0, contrast: 1.1, bloom: 0.048, bloomTint: [1.0, 0.96, 0.9], vignette: 0.24, grain: 0.012, shade: 0.75, mist: 0, shafts: 0.34, flood: 0,
+    },
+    rain: {
+      zenith: [0.205, 0.23, 0.255], haze: [0.365, 0.415, 0.445], hazeSun: [0.43, 0.465, 0.485],
+      sun: [0.52, 0.53, 0.52], cloudLit: [0.49, 0.525, 0.56], cloudShade: [0.2, 0.225, 0.25],
+      ground: [0.08, 0.09, 0.075], fogDensity: 0.0016, fogFalloff: 0.008, fogBase: 0,
+      exposure: 1.34, shadowTint: [0.94, 1.0, 1.05], lightTint: [0.98, 1.0, 1.02], saturation: 0.9, contrast: 1.16, bloom: 0.055, bloomTint: [1.0, 0.95, 0.9], vignette: 0.34, grain: 0.016, shade: 0.8, mist: 0, shafts: 0, flood: 0,
+    },
+  },
   // golden late afternoon over the sea
   coast: {
     minCover: 0.3, stars: 0, night: 0,

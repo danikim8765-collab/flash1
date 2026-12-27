@@ -36,6 +36,8 @@ export function prepareRibbon(track: Track): RibbonData {
         if (Math.abs(rx * track.tx[i] + rz * track.tz[i]) > 16) continue;
         e = Math.min(e, lat / 2 - wall[i] - 0.15);
       }
+      // the verge stops at the quay, and on a bridge right behind the barrier
+      if (track.def.water && track.waterAt(cx + nx * wall[i], cz + nz * wall[i]) < 60) for (let q = 0; q < e; q += 1.5) if (track.waterAt(cx + nx * (wall[i] + q), cz + nz * (wall[i] + q)) < track.def.water.half + 9) { e = q; break; }
       out[i] = Math.max(0.4, e); out[(i + 1) % n] = out[i];
     }
     // keep neighbours close so the edge does not zigzag (minimum wins)

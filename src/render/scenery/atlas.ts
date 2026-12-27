@@ -310,7 +310,18 @@ export function addThemeTiles(a: Atlas, theme: ThemeId) {
       c.fillStyle = col; c.beginPath(); c.arc(w / 2, 31, 18, Math.PI, 0); c.fill(); c.fillRect(14, 31, 36, 70);
       c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(31, 14, 2, 90); for (let y = 40; y < 92; y += 14) c.fillRect(18, y, 28, 1.5);
     });
-    if (theme === 'coast') {
+    if (theme === 'river') {
+      // paper windows in a timber lattice, plank doors, paving and quay stone
+      const lattice = (name: string, w: number, h: number, bars: number, lit: string) => a.add(name, w, h, (c) => {
+        bg(c, w, h, '#6b4830'); const x = 7, y = 7, W = w - 14, H = h - 14, g = c.createLinearGradient(0, y, 0, y + H); g.addColorStop(0, lit); g.addColorStop(1, '#c9bda2'); c.fillStyle = g; c.fillRect(x, y, W, H);
+        c.fillStyle = '#7d5638'; for (let k = 1; k < bars; k++) c.fillRect(x + (W * k) / bars - 1, y, 2, H); for (const f of [0.14, 0.2, 0.47, 0.53, 0.8, 0.86]) c.fillRect(x, y + H * f, W, 2); c.fillStyle = '#5a3b26'; c.fillRect(w / 2 - 2.5, 0, 5, h);
+      });
+      lattice('winA', 96, 96, 9, '#f7edd4'); lattice('winB', 96, 96, 6, '#efe2c4'); lattice('winC', 128, 64, 12, '#f3e7ca');
+      a.add('doorA', 64, 96, (c, w, h) => { bg(c, w, h, '#6a4428'); for (let x = 4; x < w; x += 9) { c.fillStyle = x % 2 ? '#7a5234' : '#5c3a22'; c.fillRect(x, 4, 8, h); } c.fillStyle = '#c9a24a'; c.beginPath(); c.arc(w / 2 - 6, 52, 3, 0, 7); c.arc(w / 2 + 6, 52, 3, 0, 7); c.fill(); c.fillStyle = '#2e1c10'; c.fillRect(w / 2 - 1, 4, 2, h); });
+      const stone = (name: string, base: string, cw: number, rh: number, lo: number, k: [number, number, number]) => a.add(name, 128, 128, (c, w, h) => { bg(c, w, h, base); let s = 71; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (let y = 0; y * rh < h; y++) for (let x = -1; x * cw < w; x++) { const v = lo + r() * 46; c.fillStyle = `rgb(${v * k[0]},${v * k[1]},${v * k[2]})`; c.fillRect(x * cw + (y % 2) * cw * 0.5 + 1.5, y * rh + 1.5, cw - 2.5, rh - 2.5); } });
+      a.add('tiles', 128, 64, (c, w, h) => { for (let x = 0; x < w; x += 8) { const g = c.createLinearGradient(x, 0, x + 8, 0); g.addColorStop(0, '#8e8e8e'); g.addColorStop(0.45, '#ffffff'); g.addColorStop(1, '#7c7c7c'); c.fillStyle = g; c.fillRect(x, -PAD, 8, h + 2 * PAD); } c.fillStyle = 'rgba(0,0,0,.16)'; for (let y = 0; y < h; y += 8) c.fillRect(-PAD, y, w + 2 * PAD, 1.6); });
+      stone('stone', '#8b867a', 26, 16, 165, [1, 0.97, 0.9]); stone('pave', '#a59e8f', 32, 32, 186, [1, 0.96, 0.88]);
+    } else if (theme === 'coast') {
       win('winA', '#ffffff', '#f7f3ea', '#2f7f93', '#7fa9bd'); win('winB', '#ffffff', '#efe4d2', '#5e7a4b', '#8fb0bb'); win('winC', '#ffffff', '#fbf7ef', null, '#86a8b8');
       door('doorA', '#ffffff', '#2f6f86'); door('doorB', '#ffffff', '#8a4b2a');
       a.add('awning', 128, 32, (c, w, h) => { bg(c, w, h, '#fbf6ea'); c.fillStyle = '#d4552f'; for (let x = 0; x < w; x += 32) c.fillRect(x, -PAD, 16, h + 10); });

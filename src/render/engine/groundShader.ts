@@ -370,7 +370,7 @@ void main() {
 		vec4 lw4 = textureLod( uNoise, vWP.xz * 0.0063, 0.0 ), mw4 = mi;
 		float mown = 1.0 - smoothstep( 0.2, 0.7, vMisc.z );
 		vec3 gc = country( vWP.xz, N0.y, vWP.y, lw4, mw4, mown, cLayer, cBump );
-		#if defined( THEME_COAST ) || defined( THEME_FOREST )
+		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER )
 			gc *= 1.0 + mown * ( stripes( ( s + ad * 0.6 ) / 11.0, 0.5, ( fs + fd * 0.6 ) / 11.0 ) - 0.5 ) * 0.26;
 			gc = mix( gc, uSoil * 0.8, mown * ( 1.0 - smoothstep( 0.0, 1.1, edge + jag ) ) * 0.7 );      // worn strip next to the asphalt
 		#endif
@@ -517,7 +517,7 @@ void main() {
 		#endif
 		vec3 R = reflect( - V, Nw ); R.y = abs( R.y ) + 0.004;
 		if ( uWet < 0.01 ) refl = envDry; else refl = textureLod( uEnv, normalize( R ), envLod( max( wr, 0.42 * uNight ) ) ).rgb;   // lamps come from uNeon, the env only adds their glow
-		#if defined( THEME_COAST ) || defined( THEME_FOREST )
+		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER )
 		{
 			// what stands around the circuit is mirrored too: a dark, uneven treeline under the sky
 			#ifdef THEME_FOREST

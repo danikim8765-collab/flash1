@@ -1,4 +1,4 @@
-export type ThemeId = 'coast' | 'city' | 'forest' | 'desert';
+export type ThemeId = 'river' | 'coast' | 'city' | 'forest' | 'desert';
 
 /**
  * Circuits are drawn as closed polygons whose vertices are rounded with a fillet radius,
@@ -28,6 +28,10 @@ export interface CircuitDef {
   street: boolean;
   cornerNames: string[];
   terrain: { amp: number; scale: number; seaAngle?: number; seaDist?: number };
+  /** canals at height 0: centre lines and half the width of the water; the lap crosses them on stone bridges */
+  water?: { half: number; bank: number; lines: [x: number, z: number][][] };
+  /** made for a first drive: no gravel, paved run-off on both sides of every corner */
+  easy?: boolean;
   /** probability that a 'dynamic' weather race sees rain */
   rainChance: number;
   sun: { azimuth: number; elevation: number };
@@ -41,6 +45,43 @@ export interface CircuitDef {
 }
 
 export const CIRCUITS: CircuitDef[] = [
+  {
+    // the first circuit everybody sees: a wide road through a willow village on the water, nothing tighter than a long bend
+    id: 'beodeul',
+    name: 'BEODEULLAE',
+    nameKo: '버들내',
+    theme: 'river',
+    verts: [
+      [-470, 350, 0],
+      [570, 350, 84],
+      [630, 40, 140],
+      [560, -200, 92],
+      [250, -120, 170],
+      [40, -390, 96],
+      [-330, -360, 120],
+      [-430, -110, 190],
+      [-740, -60, 78],
+      [-760, 350, 90],
+    ],
+    startEdge: 0, startFrac: 0.4,
+    halfWidth: 10,
+    elevation: [[0, 2.4], [0.13, 2.2], [0.212, 4.6], [0.29, 2.1], [0.37, 2.1], [0.434, 4.8], [0.5, 2.3], [0.6, 2.9], [0.71, 2.1], [0.784, 4.6], [0.86, 2.4]],
+    pitSide: -1, pitEntry: 300, pitExit: 300,
+    street: false, easy: true,
+    cornerNames: ['물레방아', '버들길', '돌다리', '나루터', '꽃그늘', '기와골', '징검다리', '노을목', '등불', '마중'],
+    terrain: { amp: 9, scale: 300 },
+    water: { half: 17, bank: 1.1, lines: [
+      // follows the road from one side to the other …
+      [[-1060, 150], [-940, 185], [-830, 186], [-751, 180], [-702, 146], [-694, 60], [-688, 0], [-650, -28], [-577, -34], [-490, -44], [-411, -80], [-354, -158], [-336, -218], [-310, -275], [-270, -312], [-200, -326], [-120, -330], [-50, -296], [20, -232], [95, -215], [146, -254], [190, -290], [240, -288], [300, -245], [390, -226], [490, -244], [570, -236], [628, -190], [655, -100], [685, -20], [694, 60], [690, 165]],
+      // … and through the village inside the lap
+      [[960, 215], [800, 185], [690, 168], [601, 190], [520, 208], [420, 228], [220, 238], [0, 228], [-200, 238], [-400, 218], [-560, 160], [-696, 108]],
+    ] },
+    rainChance: 0.25,
+    sun: { azimuth: 128, elevation: 36 },
+    night: false,
+    laps: 5,
+    medals: [0, 0, 0],
+  },
   {
     id: 'marea',
     name: 'PUNTA MAREA',

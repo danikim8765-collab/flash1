@@ -1,6 +1,6 @@
 /**
  * Can a spectator tell the drivers apart? Everything is normalised by opportunity, because bold drivers may start near the front.
- *   npx tsx tools/ai-persona.ts [--c marea,hanbit,eisental,sarab] [--n 3] [--from 1] [--d 1] [--jobs 2] [--save file] | --show file   (results pile up in the file so that every run can stay short)
+ *   npx tsx tools/ai-persona.ts [--c beodeul,marea,hanbit,eisental,sarab] [--n 3] [--from 1] [--d 1] [--jobs 2] [--save file] | --show file   (results pile up in the file so that every run can stay short)
  * passes  : order swaps held for 2 s with the car that was next on the road, nobody in trouble, lap 2 onwards
  * attack  : passes per 10 s spent within 0.7 s of the car ahead
  * concede : passes suffered per 10 s with a car within 0.7 s behind; 'when free' only counts time with nobody within 0.9 s ahead for the last second,
@@ -80,7 +80,7 @@ else {
   const jobs: any[] = [], sum: Record<string, Row> = {}, agg = { hard: 0, severe: 0, passes: 0, train: 0, contacts: 0 }; let races = 0;
   const show = opt('show', ''), save = opt('save', ''), add = (m: any) => { races++; for (const k in agg) (agg as any)[k] += m[k]; for (const id in m.out) { const r = (sum[id] ??= blank()); for (const k of KEYS) r[k] += m.out[id][k]; } };
   if (show) for (const l of readFileSync(show, 'utf8').trim().split('\n')) add(JSON.parse(l));
-  else for (let q = 0; q < +opt('n', '3'); q++) for (const c of opt('c', 'marea,hanbit,eisental,sarab').split(',')) jobs.push({ c, seed: +opt('from', '1') + q * 17, d: +opt('d', '1') });
+  else for (let q = 0; q < +opt('n', '3'); q++) for (const c of opt('c', 'beodeul,marea,hanbit,eisental,sarab').split(',')) jobs.push({ c, seed: +opt('from', '1') + q * 17, d: +opt('d', '1') });
   await Promise.all(Array.from({ length: Math.min(+opt('jobs', '2'), jobs.length) }, () => new Promise<void>((done) => {
     const p = fork(fileURLToPath(import.meta.url), ['--worker', '1'], { execArgv: process.execArgv }), next = () => { const j = jobs.shift(); if (j) p.send(j); else { p.kill(); done(); } };
     p.on('message', (m: any) => { add(m); if (save) appendFileSync(save, JSON.stringify(m) + '\n'); next(); }); next();

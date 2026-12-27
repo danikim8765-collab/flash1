@@ -1,6 +1,6 @@
 /**
  * Does the wing shut by itself, and when? Every opening and closing of a player's DRS over a few laps.
- *   npx tsx tools/drs.ts [--c marea,hanbit,eisental,sarab] [--laps 2] [--v 1]
+ *   npx tsx tools/drs.ts [--c beodeul,marea,hanbit,eisental,sarab] [--laps 2] [--v 1]
  * late: metres the wing stayed open past the end of the zone; flaps: times it opened again within the same zone; brake: closed by the brake
  */
 import { CIRCUITS } from '../src/track/circuits';

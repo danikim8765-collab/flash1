@@ -20,7 +20,7 @@ if (process.send && opt('worker', '') === '1') {
   const list = (k: string, d: string) => opt(k, d).split(',');
   const jobs: any[] = [];
   const n = +opt('n', '4'), from = +opt('from', '1');
-  for (const w of list('w', 'dry')) for (const d of list('d', '1')) for (const c of list('c', 'marea,hanbit,eisental,sarab')) for (let q = 0; q < n; q++) jobs.push({ c, w, d: +d, laps: +opt('laps', '5'), seed: from + q * 17, h: opt('humans', '') });
+  for (const w of list('w', 'dry')) for (const d of list('d', '1')) for (const c of list('c', 'beodeul,marea,hanbit,eisental,sarab')) for (let q = 0; q < n; q++) jobs.push({ c, w, d: +d, laps: +opt('laps', '5'), seed: from + q * 17, h: opt('humans', '') });
   const out: RaceStats[] = [], total = jobs.length;
   await Promise.all(Array.from({ length: Math.min(+opt('jobs', '3'), total) }, () => new Promise<void>((done) => {
     const p = fork(fileURLToPath(import.meta.url), ['--worker', '1'], { execArgv: process.execArgv });

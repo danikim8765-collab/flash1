@@ -76,5 +76,5 @@ export class Showroom {
     this.view = { scene: r.scene, camera: r.camera, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0, whip: this.whip };
   }
 }
-const GLOW = { coast: '#23c4dd', city: '#8a5bff', forest: '#4fd684', desert: '#ff7a3a' } as const;
+const GLOW = { river: '#36d6a4', coast: '#23c4dd', city: '#8a5bff', forest: '#4fd684', desert: '#ff7a3a' } as const;
 export { STAGES };
