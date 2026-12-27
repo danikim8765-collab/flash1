@@ -30,7 +30,7 @@ export class Tower {
       this.body.append(e);
       this.rows.push({ el: e, hit, y: new Sty(e, 'transform'), pos, gap, pen, state: new Cls(e), move: new Cls(e), ty, tyc: new Sty(ty.el, '--c'), fast: new Flag(e, 'fast'), near: new Flag(e, 'near'), vis: new Flag(e, 'hid'), nextGap: 0, lastPos: 0 });
     }
-    this.mode.set('선두와 차이');
+    this.mode.set('선두');
   }
   /** the order builds up from the top */
   arrive(delay: number) { this.s.standings.forEach((q, i) => slide(this.rows[q.car].el, -13, 0, delay + Math.min(12, i) * 26, 420)); }
@@ -43,7 +43,7 @@ export class Tower {
   /** ~6 Hz */
   update(now: number) {
     const s = this.s, st = s.standings, n = st.length;
-    if (now - this.modeT > 14) { this.modeT = now; this.interval = !this.interval; this.mode.set(this.interval ? '앞차와 간격' : '선두와 차이'); for (const r of this.rows) r.nextGap = 0; }
+    if (now - this.modeT > 14) { this.modeT = now; this.interval = !this.interval; this.mode.set(this.interval ? '앞차' : '선두'); for (const r of this.rows) r.nextGap = 0; }
     const lead = s.cars[st[0].car];
     this.lap.set(`${Math.min(s.config.laps, Math.max(1, lead.lap + 1))} / ${s.config.laps}`);
     // short tower: the top three and three either side of me; the whole field when a lot is changing at once

@@ -16,8 +16,8 @@ export type LessonId = 'brake' | 'line' | 'exit' | 'pass' | 'up' | 'down' | 'wet
 export type LessonMedal = 'gold' | 'silver' | 'bronze' | null;
 export interface Lesson {
   id: LessonId; name: string;
-  /** what to do, in one line, and why it matters */
-  goal: string; why: string;
+  /** what to do, in a few words */
+  goal: string;
   /** what the instructor says as the car rolls in */
   say: string;
   /** time: gap to the instructor. gates: the same, plus three gates on the line. shift: clean upshifts. pass: get by the car ahead */
@@ -37,32 +37,32 @@ export interface Lesson {
 export const SCHOOL = 'hanbit';
 export const LESSONS: Lesson[] = [
   {
-    id: 'brake', name: '브레이크 포인트', kind: 'time', corner: 1, from: 330, to: 70, weather: 'dry', compound: 'M', assists: { autoBrake: false }, medals: [0.35, 0.8, 2],
-    goal: '주황색 선에서 브레이크를 끝까지 밟는다.', why: '긴 직선 끝, 시속 300에서 100까지 줄인다. 일찍 밟으면 시간을 버리고 늦게 밟으면 밖으로 나간다.', say: '주황색 선이 보이면 준비해. 선을 밟는 순간 브레이크를 끝까지.',
+    id: 'brake', name: '브레이킹', kind: 'time', corner: 1, from: 330, to: 70, weather: 'dry', compound: 'M', assists: { autoBrake: false }, medals: [0.35, 0.8, 2],
+    goal: '주황 선에서 풀 브레이크', say: '주황색 선이 보이면 준비해. 선을 밟는 순간 브레이크를 끝까지.',
   },
   {
-    id: 'line', name: '코너 라인', kind: 'gates', corner: 6, from: 210, to: 75, weather: 'dry', compound: 'M', assists: { autoBrake: false }, medals: [0.45, 1, 2.2],
-    goal: '바깥, 안쪽, 바깥. 문 세 개를 지난다.', why: '도로를 넓게 쓸수록 코너가 완만해지고, 같은 타이어로 더 빨리 돈다.', say: '바깥에서 들어가서 안쪽 연석을 스치고, 다시 바깥으로 나와.',
+    id: 'line', name: '코너링', kind: 'gates', corner: 6, from: 210, to: 75, weather: 'dry', compound: 'M', assists: { autoBrake: false }, medals: [0.45, 1, 2.2],
+    goal: '바깥, 안쪽, 바깥', say: '바깥에서 들어가서 안쪽 연석을 스치고, 다시 바깥으로 나와.',
   },
   {
-    id: 'exit', name: '탈출 가속', kind: 'time', corner: 14, from: 170, to: 330, weather: 'dry', compound: 'M', assists: { autoBrake: false }, medals: [0.35, 0.8, 1.8],
-    goal: '초록색 선부터 가속을 끝까지 밟고 떼지 않는다.', why: '이 코너 뒤에는 가장 긴 직선이 있다. 여기서 늦게 밟은 만큼 직선 끝까지 손해를 본다.', say: '들어갈 때는 욕심내지 마. 안쪽 연석을 지나면 끝까지 밟고, 떼지 마.',
+    id: 'exit', name: '코너 탈출', kind: 'time', corner: 14, from: 170, to: 330, weather: 'dry', compound: 'M', assists: { autoBrake: false }, medals: [0.35, 0.8, 1.8],
+    goal: '초록 선부터 풀 가속', say: '들어갈 때는 욕심내지 마. 안쪽 연석을 지나면 끝까지 밟고, 떼지 마.',
   },
   {
     id: 'pass', name: '추월', kind: 'pass', corner: 1, from: 4115, to: 720, abs: true, kmh: 210, weather: 'dry', compound: 'M', assists: { autoBrake: false }, medals: [3, 2, 1],
-    goal: '1번 코너 전에 앞차를 제친다.', why: '바로 뒤에서는 앞차가 바람을 막아 준다. 거기서 힘을 모으고 배터리를 켜서 옆으로 나간다.', say: '앞차 바로 뒤에 붙어서 바람을 피해. 속도가 붙으면 배터리를 켜고 옆으로 빠져나가.',
+    goal: '1번 코너 전에 추월', say: '앞차 바로 뒤에 붙어서 바람을 피해. 속도가 붙으면 배터리를 켜고 옆으로 빠져나가.',
   },
   {
-    id: 'up', name: '기어 올리기', kind: 'shift', corner: 0, from: 3932, to: 300, abs: true, kmh: 48, weather: 'dry', compound: 'M', assists: { autoGear: false }, medals: [7, 5, 3],
-    goal: '램프 다섯 개가 다 켜지면 바로 기어를 올린다.', why: '딱 맞춰 올리면 힘이 끊기지 않아서 자동보다 빠르다. 일찍 올리면 힘이 빠지고, 늦으면 엔진이 막힌다.', say: '1단부터 8단까지 간다. 램프 다섯 개가 다 켜지면 바로 올려.',
+    id: 'up', name: '시프트 업', kind: 'shift', corner: 0, from: 3932, to: 300, abs: true, kmh: 48, weather: 'dry', compound: 'M', assists: { autoGear: false }, medals: [7, 5, 3],
+    goal: '램프 다섯 개에 기어 업', say: '1단부터 8단까지 간다. 램프 다섯 개가 다 켜지면 바로 올려.',
   },
   {
-    id: 'down', name: '기어 내리기', kind: 'time', corner: 1, from: 330, to: 120, weather: 'dry', compound: 'M', assists: { autoGear: false, autoBrake: false }, medals: [0.4, 0.9, 2.2],
-    goal: '브레이크를 밟은 채 8단에서 2단까지 내린다.', why: '코너를 나갈 때 맞는 기어에 있어야 바로 튀어 나간다. 엔진이 빨리 돌수록 배터리도 더 찬다.', say: '브레이크부터 밟고, 속도가 줄어드는 대로 하나씩 내려. 너무 빠르면 기어가 안 들어가.',
+    id: 'down', name: '시프트 다운', kind: 'time', corner: 1, from: 330, to: 120, weather: 'dry', compound: 'M', assists: { autoGear: false, autoBrake: false }, medals: [0.4, 0.9, 2.2],
+    goal: '8단에서 2단까지', say: '브레이크부터 밟고, 속도가 줄어드는 대로 하나씩 내려. 너무 빠르면 기어가 안 들어가.',
   },
   {
     id: 'wet', name: '빗길', kind: 'time', corner: 11, from: 235, to: 240, weather: 'rain', compound: 'I', assists: { autoBrake: false }, medals: [0.7, 1.5, 3.2],
-    goal: '더 일찍 브레이크를 밟고, 두 코너를 부드럽게 잇는다.', why: '젖은 길에서는 멈추는 거리가 길어진다. 마른 날의 감각을 버리는 게 먼저다.', say: '젖었으니까 평소보다 일찍 밟아. 급하게 꺾지 말고 천천히.',
+    goal: '브레이크는 더 일찍', say: '젖었으니까 평소보다 일찍 밟아. 급하게 꺾지 말고 천천히.',
   },
 ];
 export const lessonById = (id: string | undefined): Lesson => LESSONS.find((l) => l.id === id) ?? LESSONS[0];
@@ -265,7 +265,7 @@ export class LessonRun implements Tutor {
 
   private finish(there: boolean) {
     this.me.time = this.t; this.phase = 'done'; this.cue = '';
-    this.result = there ? grade(this) : { medal: null, score: NaN, time: this.t, title: '시간 초과', advice: [{ good: false, text: '멈췄거나 너무 천천히 달렸다. R을 누르면 바로 다시 시작한다.' }] };
+    this.result = there ? grade(this) : { medal: null, score: NaN, time: this.t, title: '타임 아웃', advice: [{ good: false, text: '너무 느림' }] };
     if (this.result.medal) this.help = false;
     this.s.events.emit('lesson', { phase: 'done', medal: this.result.medal });
   }
@@ -277,12 +277,12 @@ export const PREY = { gap: 28, power: 1.05 };
 const AGAIN = ['다시 가자. 방금 말한 것만 고쳐 봐.', '한 번 더. 서두르지 말고.', '좋아, 다시. 하나씩만 바꿔 보자.'];
 
 const kmh = (u: number) => Math.round(u * 3.6);
-/** "just after the 100 m board": the boards stand 200/150/100/50 m before the corner */
+/** the board to look for, "100 m": the boards stand 200/150/100/50 m before the corner */
 export function boardText(track: Track, corner: Corner, before: number): string {
   const prev = track.corners[(corner.index + track.corners.length - 1) % track.corners.length], room = mod(corner.s0 - prev.s1, track.length) - 12, boards = [200, 150, 100, 50].filter((b) => b <= room);
   const near = boards.find((b) => Math.abs(b - before) <= 9); if (near) return `${near}m 판`;
   const hi = [...boards].reverse().find((b) => b > before), lo = boards.find((b) => b < before);
-  return hi && lo ? `${hi}m 판과 ${lo}m 판 사이` : hi ? `${hi}m 판을 지난 뒤` : lo ? `${lo}m 판이 나오기 전` : '';
+  return hi && lo ? `${hi}~${lo}m 판` : hi ? `${hi}m 판 뒤` : lo ? `${lo}m 판 앞` : '';
 }
 
 /** Medal and advice: what cost the most comes first, and there is always something that went right if anything did. */
@@ -298,24 +298,24 @@ function grade(run: LessonRun): LessonResult {
 
   if (l.kind === 'shift') {
     const n = run.shifts.length, by = (g: ShiftGrade) => run.shifts.filter((q) => q.grade === g), clean = by('clean').length, early = [...by('early'), ...by('ok')], late = by('late'), list = (a: typeof early) => [...new Set(a.map((q) => `${q.gear}단`))].join(', ');
-    if (late.length) bad.push({ w: late.length + 0.5, text: `${list(late)}에서 늦었다. 램프가 깜빡이면 이미 엔진이 막힌 상태다.` });
-    if (early.length) bad.push({ w: early.length, text: `${list(early)}에서 빨랐다. 다섯 번째 램프가 켜질 때까지 참는다.` });
-    if (n < 7) bad.push({ w: 9, text: `일곱 번 올려야 하는데 ${n}번 올렸다. 8단까지 간다.` });
-    if (clean) good.push(`${n}번 중 ${clean}번이 딱 맞았다.`);
-    if (gap < 0.25) good.push('교관만큼 빨리 속도를 올렸다.');
-    return done(tier(clean, l.medals, true), clean, clean >= 7 ? '일곱 번 모두 깨끗하게' : `깨끗한 변속 ${clean}번`);
+    if (late.length) bad.push({ w: late.length + 0.5, text: `${list(late)} 늦음` });
+    if (early.length) bad.push({ w: early.length, text: `${list(early)} 빠름` });
+    if (n < 7) bad.push({ w: 9, text: `변속 ${n} / 7` });
+    if (clean) good.push(`퍼펙트 ${clean} / ${n}`);
+    if (gap < 0.25) good.push('가속 퍼펙트');
+    return done(tier(clean, l.medals, true), clean, clean >= 7 ? '퍼펙트 시프트' : `시프트 ${clean} / 7`);
   }
   if (l.kind === 'pass') {
     const ahead = run.passed >= 0, clear = ahead && run.passed < run.brakeP, { tow, boost } = run.tally, touched = run.touched || run.wall || run.out, score = !ahead ? 0 : touched ? 1 : clear ? 3 : 2;
     if (!ahead) {
-      if (boost < 1.5) bad.push({ w: 3, text: `배터리를 ${boost < 0.2 ? '쓰지 않았다' : `${boost.toFixed(1)}초만 썼다`}. 직선에서는 아끼지 말고 켠다.` });
-      if (tow < 1.5) bad.push({ w: 2, text: `앞차 바람을 ${tow.toFixed(1)}초밖에 못 받았다. 바로 뒤에 더 오래 붙는다.` });
-      if (!bad.length) bad.push({ w: 1, text: '옆으로 나오는 게 늦었다. 속도 차이가 느껴지면 바로 빠져나온다.' });
-    } else if (!clear) bad.push({ w: 1, text: '코너에 들어가서야 앞섰다. 조금 일찍 배터리를 켜면 직선에서 끝난다.' });
-    if (run.touched) bad.push({ w: 4, text: '앞차와 닿았다. 옆으로 완전히 나온 다음에 앞으로 간다.' });
-    if (run.out || run.wall) bad.push({ w: ahead ? 4 : 2.5, text: ahead ? '추월은 했어도 코너를 놓쳤다. 안쪽에 섰으면 브레이크는 더 일찍 밟는다.' : '코너에서 밖으로 밀렸다. 앞차를 못 제쳤어도 브레이크는 제때 밟는다.' });
-    if (tow >= 1.5) good.push(`앞차 바람을 ${tow.toFixed(1)}초 동안 받았다.`); if (clear) good.push('브레이크를 밟기 전에 이미 앞서 있었다.');
-    return done((['bronze', 'silver', 'gold'] as const)[score - 1] ?? null, score, !ahead ? '제치지 못했다' : clear ? '직선에서 제쳤다' : '코너에서 제쳤다');
+      if (boost < 1.5) bad.push({ w: 3, text: boost < 0.2 ? '배터리 안 씀' : `배터리 ${boost.toFixed(1)}초뿐` });
+      if (tow < 1.5) bad.push({ w: 2, text: `슬립스트림 ${tow.toFixed(1)}초뿐` });
+      if (!bad.length) bad.push({ w: 1, text: '더 일찍 옆으로' });
+    } else if (!clear) bad.push({ w: 1, text: '배터리 더 일찍' });
+    if (run.touched) bad.push({ w: 4, text: '접촉' });
+    if (run.out || run.wall) bad.push({ w: ahead ? 4 : 2.5, text: '코너 이탈, 브레이크 더 일찍' });
+    if (tow >= 1.5) good.push(`슬립스트림 ${tow.toFixed(1)}초`); if (clear) good.push('브레이크 전에 추월');
+    return done((['bronze', 'silver', 'gold'] as const)[score - 1] ?? null, score, !ahead ? '추월 실패' : clear ? '직선 추월' : '코너 추월');
   }
 
   // a corner, against the instructor's
@@ -326,36 +326,36 @@ function grade(run: LessonRun): LessonResult {
   const rolling = (q: Trace) => { let m = 0; for (let k = Math.max(0, q.k(bRef - 60)); k < q.k(w.out); k++) if (q.thr[k] < 0.05 && q.brk[k] < 0.05) m += GAP; return m; }, coast = rolling(me);
   const ran = run.out || run.wall > 0, lost = run.wall > 7 || (ran && gap > l.medals[2]), where = w.corner ? boardText(run.s.track, w.corner, w.in - bRef) : '';
   if (ran) {
-    const what = run.wall > 7 ? '벽에 부딪쳤다' : run.wall ? '벽을 스쳤다' : '도로 밖으로 나갔다';
-    bad.push({ w: 99, text: hot > 7 ? `${what}. 시속 ${hot}km 빠르게 들어갔다. 브레이크를 조금 일찍 밟는다.` : wide < -1.4 ? `${what}. 안쪽으로 너무 일찍 파고들어서 나갈 자리가 없었다.` : gLate < -14 ? `${what}. 가속이 ${Math.round(-gLate)}m 빨랐다. 차가 안쪽을 지난 다음에 밟는다.` : wide > 1.4 ? `${what}. 늦게 꺾어서 안쪽을 ${wide.toFixed(0)}m 놓쳤다. 조금 일찍 꺾는다.` : `${what}. 흰 선 안쪽이 전부 내 자리다.` });
+    const what = run.wall > 7 ? '벽 충돌' : run.wall ? '벽 접촉' : '코스 이탈';
+    bad.push({ w: 99, text: hot > 7 ? `${what}, 진입 ${hot} km/h 초과` : wide < -1.4 ? `${what}, 너무 일찍 꺾음` : gLate < -14 ? `${what}, 가속 ${Math.round(-gLate)}m 빠름` : wide > 1.4 ? `${what}, 너무 늦게 꺾음` : what });
   }
-  if (bMe < 0) bad.push({ w: 9, text: '브레이크를 거의 밟지 않았다.' });
-  else if (late < -7) bad.push({ w: 0.15 + dIn, text: `브레이크가 ${Math.round(-late)}m 빨랐다.${where ? ` ${where}까지 참는다.` : ' 조금 더 참는다.'}` });
-  else if (late > 7 && !ran && dIn + dMid < 0) good.push(`브레이크를 ${Math.round(late)}m 늦게 밟고도 코너를 지켰다.`);
-  else if (late > 7) bad.push({ w: 0.2 + dMid, text: `브레이크가 ${Math.round(late)}m 늦었다.${where ? ` 기준은 ${where}.` : ''}` });
-  else good.push(Math.abs(late) < 1.5 ? '브레이크 지점이 교관과 똑같았다.' : `브레이크 지점이 교관과 ${Math.abs(late).toFixed(0)}m 차이였다.`);
-  if (wide > 1.1 && dMid > 0 && !bad.some((b) => b.text.includes('안쪽을'))) bad.push({ w: 0.1 + dMid * 0.9, text: `안쪽 연석에서 ${wide.toFixed(1)}m 떨어져 돌았다. 더 붙인다.` }); else if (Math.abs(wide) < 0.7 && !ran) good.push('안쪽 연석에 제대로 붙였다.');
-  if (tight > 1.8 && dMid > 0.03) bad.push({ w: dMid * 0.7, text: `들어갈 때 바깥쪽을 ${tight.toFixed(1)}m 남겼다. 끝까지 바깥에서 기다린다.` });
-  if (slow > 7 && Math.abs(late) <= 7 && !ran) bad.push({ w: 0.05 + dMid, text: `코너 속도가 시속 ${slow}km 낮았다. 더 빨리 돌아도 버틴다.` });
+  if (bMe < 0) bad.push({ w: 9, text: '브레이크 안 밟음' });
+  else if (late < -7) bad.push({ w: 0.15 + dIn, text: `브레이크 ${Math.round(-late)}m 빠름${where && `, 기준 ${where}`}` });
+  else if (late > 7 && !ran && dIn + dMid < 0) good.push(`레이트 브레이킹 ${Math.round(late)}m`);
+  else if (late > 7) bad.push({ w: 0.2 + dMid, text: `브레이크 ${Math.round(late)}m 늦음${where && `, 기준 ${where}`}` });
+  else good.push(Math.abs(late) < 1.5 ? '브레이크 퍼펙트' : `브레이크 오차 ${Math.abs(late).toFixed(0)}m`);
+  if (wide > 1.1 && dMid > 0 && !bad.some((b) => b.text.includes('늦게 꺾음'))) bad.push({ w: 0.1 + dMid * 0.9, text: `안쪽 ${wide.toFixed(1)}m 빔` }); else if (Math.abs(wide) < 0.7 && !ran) good.push('안쪽 라인 퍼펙트');
+  if (tight > 1.8 && dMid > 0.03) bad.push({ w: dMid * 0.7, text: `바깥쪽 ${tight.toFixed(1)}m 빔` });
+  if (slow > 7 && Math.abs(late) <= 7 && !ran) bad.push({ w: 0.05 + dMid, text: `코너 속도 ${slow} km/h 부족` });
   // only what cost time is worth a red lamp
-  if (gMe < 0 && dOut > 0.05) bad.push({ w: 0.2 + dOut, text: '나갈 때 가속을 제대로 밟지 않았다. 안쪽 연석을 지나면 끝까지 밟는다.' });
-  else if (gLate > 9 && dOut > 0.03) bad.push({ w: 0.1 + dOut + (l.id === 'exit' ? 0.4 : 0), text: `가속을 ${Math.round(gLate)}m 늦게 밟았다. 안쪽 연석을 지나면 바로 밟는다.` });
-  else if (gMe >= 0 && gLate <= 9 && dOut < 0.15 && !ran) good.push('가속을 제때 밟았다.');
-  if (coast > 34 && coast > rolling(r) + 20) bad.push({ w: 0.12 + coast * 0.004, text: `아무 페달도 안 밟고 ${Math.round(coast)}m를 굴러갔다. 브레이크 아니면 가속이다.` });
+  if (gMe < 0 && dOut > 0.05) bad.push({ w: 0.2 + dOut, text: '탈출 가속 부족' });
+  else if (gLate > 9 && dOut > 0.03) bad.push({ w: 0.1 + dOut + (l.id === 'exit' ? 0.4 : 0), text: `가속 ${Math.round(gLate)}m 늦음` });
+  else if (gMe >= 0 && gLate <= 9 && dOut < 0.15 && !ran) good.push('가속 퍼펙트');
+  if (coast > 34 && coast > rolling(r) + 20) bad.push({ w: 0.12 + coast * 0.004, text: `페달 공백 ${Math.round(coast)}m` });
   let medal = tier(gap, l.medals);
   if (l.kind === 'gates') {
     const hit = run.gates.filter((g) => g.state === 'hit').length, miss = run.gates.findIndex((g) => g.state !== 'hit');
-    if (hit < 3) { bad.push({ w: 5, text: ['들어가는 문을 놓쳤다. 코너 전에 바깥쪽 끝까지 붙는다.', '안쪽 문을 놓쳤다. 연석을 보고 꺾는다.', '나가는 문을 놓쳤다. 핸들을 풀고 바깥으로 흘려보낸다.'][miss] }); medal = hit === 2 && medal ? 'bronze' : null; }
-    else good.unshift('문 세 개를 모두 지났다.');
+    if (hit < 3) { bad.push({ w: 5, text: ['진입', '안쪽', '탈출'][miss] + ' 게이트 놓침' }); medal = hit === 2 && medal ? 'bronze' : null; }
+    else good.unshift('게이트 3 / 3');
   }
   if (l.id === 'down') {
     const ga = me.gear[me.k(Math.max(w.apex, run.gasP))], gr = r.gear[r.k(Math.max(w.apex, run.gasP))];
-    if (ga > gr) bad.push({ w: 0.6 + (ga - gr) * 0.4, text: `가속할 때 ${ga}단이었다. ${gr}단까지 내려야 힘이 나온다.` }); else good.unshift(`${gr}단까지 제때 내렸다.`);
-    if (run.denied > 1) bad.push({ w: 0.3 + run.denied * 0.1, text: `기어를 너무 일찍 내려 ${run.denied}번 거절당했다. 속도가 줄어드는 만큼만 내린다.` });
+    if (ga > gr) bad.push({ w: 0.6 + (ga - gr) * 0.4, text: `${ga}단 탈출, 기준 ${gr}단` }); else good.unshift(`${gr}단 퍼펙트`);
+    if (run.denied > 1) bad.push({ w: 0.3 + run.denied * 0.1, text: `시프트 다운 빠름 ${run.denied}회` });
   }
   // a brush with the wall costs the shine, a real crash the medal
   if (lost) medal = null; else if (ran && medal) medal = 'bronze';
-  return done(medal, gap, lost ? '코너를 놓쳤다' : gap < 0 ? '교관보다 빨랐다' : gap === 0 ? '교관과 똑같은 시간' : `교관보다 ${gap.toFixed(2)}초 늦게`);
+  return done(medal, gap, lost ? '코너 이탈' : `${gap < 0 ? '−' : '+'}${Math.abs(gap).toFixed(2)}`);
 }
 /** is a new result better than the one on record? */
 export const beats = (l: Lesson, a: { medal: LessonMedal; score: number }, b: { medal: LessonMedal; score: number } | null): boolean => {

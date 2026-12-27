@@ -1,9 +1,10 @@
 /** Menu building blocks. Everything focusable is a slab that inverts to flash white. */
 import type { UIHost } from './contract';
 import { div, el, lamps, raw, setLamps, span, type Kid } from './dom';
-import { ICON } from './icons';
+import { ICON, PIC } from './icons';
 import { nudge, pop } from './motion';
 import type { Focusable } from './nav';
+import type { Assists } from '../core/types';
 import { MEDAL_NAME } from './text';
 import { logoSvg } from '../data/logos';
 import { COMPOUNDS, teamById, type Compound, type TeamDef } from '../data/teams';
@@ -29,8 +30,17 @@ export function button(text: string, onClick: () => void, cls = '', extra?: Kid)
 /** Primary start button: focusing it lights the five lamps in order. */
 export function goButton(text: string, onClick: () => void): HTMLElement { return button(text, onClick, 'btn--go', lamps(5, 'btn__l')); }
 
+/** one big thing to press: a picture, a name and at most one live figure. Nothing else fits on it, on purpose */
+export function tile(name: string, pic: Kid, onClick: () => void, cls = '', live?: Kid): HTMLElement {
+  const e = div('tile f ' + cls, div('tile__pic', pic), live ? div('tile__live', live) : null, span('tile__k', name), span('tile__lamp'));
+  e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', name); e.addEventListener('click', onClick);
+  return e;
+}
+/** what is left for the player to do, as pictures: the wheel always, then the brake, the gas and the gears */
+export const hands = (a: Assists, cls = 'hands') => span(cls, raw(PIC.wheel), a.autoBrake ? null : raw(PIC.brake), a.autoGas ? null : raw(PIC.gas), a.autoGear ? null : raw(PIC.gate));
+
 export interface Row { el: Focusable; sync(): void }
-interface RowBase { label: string; note?: string | (() => string) }
+interface RowBase { label: string }
 function rowShell(host: UIHost, o: RowBase, cls: string, role: string): { el: Focusable; v: HTMLElement } {
   const v = span('opt__v');
   const e: Focusable = div('opt f ' + cls, span('opt__k', o.label), v);
@@ -103,15 +113,14 @@ export function field(host: UIHost, o: { label: string; max: number; get: () => 
 
 /** keycap */
 export const cap = (t: string, wide = false) => el('kbd', 'cap' + (wide ? ' cap--w' : ''), t);
+/** keys on the keyboard, or the buttons with the same job while a gamepad is in use */
+export const keycaps = (...list: [keys: string[], pad: string][]) => span('kcs', ...list.map(([k, q]) => span('kc', span('hint__k', ...k.map((t) => cap(t))), span('hint__p', span('padk' + (q.length > 1 ? ' padk--w' : ''), q)))));
 export type Hint = [keys: string[], pad: string, text: string];
 export function hints(list: Hint[]): HTMLElement {
   const e = div('hints');
   for (const [keys, pad, text] of list) e.append(span('hint', span('hint__k', ...keys.map((k) => cap(k))), span('hint__p', span('padk padk--' + pad.toLowerCase(), pad)), span('hint__t', text)));
   return e;
 }
-export const H_MOVE: Hint = [['↑', '↓'], '✛', '이동'];
-export const H_ALL: Hint = [['↑', '↓', '←', '→'], '✛', '이동'];
-export const H_ADJ: Hint = [['←', '→'], '✛', '바꾸기'];
 export const H_OK: Hint = [['Enter'], 'A', '선택'];
 export const H_BACK: Hint = [['Esc'], 'B', '뒤로'];
 
@@ -119,10 +128,10 @@ export const H_BACK: Hint = [['Esc'], 'B', '뒤로'];
 export function page(cls: string, title: string | null, hintList: Hint[], ...body: Kid[]): HTMLElement {
   return div('scr ' + cls, title ? el('h1', 'scr__title', title) : null, ...body, hints(hintList));
 }
-/** 0..1 bar with a number, for car strengths */
-export function meter(label: string, v: number, text: string): HTMLElement {
+/** 0..1 bar with a rating up to 99, for car strengths */
+export function meter(label: string, v: number): HTMLElement {
   const b = el('b'); b.style.transform = `scaleX(${v})`;
-  return div('meter', span('meter__k', label), span('meter__b', b), span('meter__v', text));
+  return div('meter', span('meter__k', label), span('meter__b', b), span('meter__v', String(Math.round(60 + v * 39))));
 }
 /** scale big latin display text so that it fits its box */
 export function fit(e: HTMLElement, maxRem: number) {

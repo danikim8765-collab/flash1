@@ -25,12 +25,12 @@ describe('driving school', () => {
     const mean = (a: typeof best) => a.reduce((s, g) => s + val(g.medal), 0) / a.length;
     expect(mean(best)).toBeGreaterThan(mean(poor));
     if (l.kind !== 'pass') expect(mean(poor)).toBeGreaterThan(0);
-    for (const g of [...best, ...poor]) { expect(g.advice.length).toBeGreaterThan(0); expect(g.advice.length).toBeLessThan(4); for (const a of g.advice) { expect(a.text).not.toMatch(/NaN|undefined|Infinity/); expect(a.text.endsWith('.')).toBe(true); } }
+    for (const g of [...best, ...poor]) { expect(g.advice.length).toBeGreaterThan(0); expect(g.advice.length).toBeLessThan(4); for (const a of g.advice) { expect(a.text).not.toMatch(/NaN|undefined|Infinity/); expect(a.text.endsWith('.')).toBe(false); expect(a.text.length, a.text).toBeLessThan(27); } }
   });
   it('says what went wrong with the brake', () => {
     const run = lessonSession('brake'), say = (early: number) => attend(run, { lag: 0.05, sharp: true, pace: 0.95, shift: 0, early })[0].advice.map((a) => a.text).join(' ');
-    expect(say(45)).toMatch(/브레이크가 \d+m 빨랐다/);
-    expect(say(-26)).toMatch(/브레이크가 \d+m 늦었다|빠르게 들어갔다/);
+    expect(say(45)).toMatch(/브레이크 \d+m 빠름/);
+    expect(say(-26)).toMatch(/브레이크 \d+m 늦음|km\/h 초과/);
   });
   it('blames only what cost time: soft feet that match the instructor hear no complaint, late throttle is measured', () => {
     // pedals half way down, as on a gamepad: `late` metres of hesitation after the corner
@@ -44,11 +44,11 @@ describe('driving school', () => {
     };
     for (const id of ['brake', 'line', 'exit', 'down', 'wet']) { const q = soft(id, 0); expect(q.medal, id).toBe('gold'); expect(q.advice.filter((a) => !a.good).map((a) => a.text), id).toEqual([]); }
     // whoever hit the wall is never told to go faster
-    for (const seed of [11, 77, 5]) { const run = lessonSession('exit'), q = attend(run, { ...STUDENTS.practised, seed }, 1)[0]; if (run.wall || run.out) expect(q.advice.some((a) => a.text.includes('더 빨리'))).toBe(false); }
-    const q = soft('exit', 40), m = /가속을 (\d+)m 늦게/.exec(q.advice.map((a) => a.text).join(' ')); expect(m).toBeTruthy(); expect(Math.abs(+m![1] - 40)).toBeLessThan(8);
+    for (const seed of [11, 77, 5]) { const run = lessonSession('exit'), q = attend(run, { ...STUDENTS.practised, seed }, 1)[0]; if (run.wall || run.out) expect(q.advice.some((a) => a.text.includes('부족'))).toBe(false); }
+    const q = soft('exit', 40), m = /가속 (\d+)m 늦음/.exec(q.advice.map((a) => a.text).join(' ')); expect(m).toBeTruthy(); expect(Math.abs(+m![1] - 40)).toBeLessThan(8);
   });
   it('headline, medal and record show the same number', () => {
-    for (const seed of [11, 77, 5]) { const q = attend(lessonSession('brake'), { ...STUDENTS.expert, seed }, 1)[0], m = /교관보다 ([\d.]+)초 늦게/.exec(q.title); if (m) { expect(q.score.toFixed(2)).toBe(m[1]); expect(q.medal === 'gold').toBe(+m[1] <= LESSONS[0].medals[0]); } }
+    for (const seed of [11, 77, 5]) { const q = attend(lessonSession('brake'), { ...STUDENTS.expert, seed }, 1)[0], m = /^\+([\d.]+)$/.exec(q.title); if (m) { expect(q.score.toFixed(2)).toBe(m[1]); expect(q.medal === 'gold').toBe(+m[1] <= LESSONS[0].medals[0]); } }
   });
   it('a run that never touches a pedal ends by itself, and starting again puts everything back', () => {
     const run = lessonSession('brake'), s = run.s, idle = { steer: 0, throttle: 0, brake: 0, boost: false, drs: false, shift: 0 };

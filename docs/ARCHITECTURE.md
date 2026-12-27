@@ -135,11 +135,21 @@ The car is on the screen from the first menu to the results; only the world roun
 - **Repair**: `fix(car)` in the pit box (halfway through the stop, new parts slide on) and whenever a car is put back outside a race; `reset()` for a new try, `rewind()` for going back in practice.
 - **Look at it**: `node tools/crash.cjs shots/crash "front15,side8,rear20,scrape3" --clean 1 --views wingL,podL,tail`. Listen: scenes `impacts` and `loose` of `tools/audio-check.ts`.
 
+## Words on the screen (`src/ui`)
+Written like a console game, not like a manual. A thing has a **name, a picture and at most one live figure**; there is no line underneath that explains it. If a name needs explaining, find a better name.
+- Big choices are tiles (`tile()` in `parts.ts`): picture, name, optional figure. What an assist level leaves to the player is shown by `hands()`: wheel, brake, gas, gate. Keys are shown as caps (`keycaps`), never spelled out.
+- Notices, verdicts and results: at most a few words, then the number (`브레이크 12m 늦음`, `▲4`, `+0.35`). No full stops; `tests/school.test.ts` holds the lesson verdicts to that.
+- The race engineer still speaks in sentences. `brief()` in `hud.ts` puts only the first one on the screen, the voice reads all of it.
+
 ## Steering on keys (`KeySteer` in `src/sim/vehicle.ts`)
 A key is on or off, so **how long it is held is the amount**. The wheel starts slowly and gathers pace, more so at speed: 0.1 s at 300 km/h moves the car about 1 m, 0.2 s about 4 m, holding on reaches full grip in 0.6 to 0.8 s. The chase camera follows on a spring, so the car turns first and the world swings after it. Measure with `npx tsx tools/twitch.ts` before and after touching either; `tests/handling.test.ts` holds the limits. `Settings.keySteer` is the player's own taste (1 = as designed).
 
 ## Steering with the mouse (`MouseWheel` in `src/input/mouse.ts`)
-`Settings.steerBy = 'mouse'` makes the cursor's place the wheel's place: the middle of the window is straight, 26 % of its width (at most 380 px) is full lock. No pointer lock, so Escape still pauses. Wherever the cursor lies when driving begins counts as straight; movement uses that offset up. While `Input` holds the mouse, `<html>` carries `wheeling`: no cursor, no clicks on the HUD, mouse prompts instead of keys (`keyOr`), and `host.wheel()` feeds the small wheel. Left button brakes, right button accelerates, the scroll wheel shifts. Steering keys win while held. Duels stay on the keys. Measure with `npx tsx tools/novice.ts --mouse 1`.
+`Settings.steerBy = 'mouse'` turns the wheel by how far the mouse moves: 26 % of the window's width (at most 380 px) from straight to full lock, linear all the way, no curve and no dead zone. Full lock is an end stop: pushing on adds nothing, so the first movement back already turns back. Within 4 % of straight a hand that lies still settles to straight.
+
+The cursor is held by the browser (pointer lock) so that it never runs into the edge of the screen. `Input.expect()` asks for it while the start button is still a fresh gesture, `seize()` asks again after a refusal and with every key or click. Escape makes the browser let go without telling the page about the key, therefore **losing the lock while driving is what pauses**. Without the lock the same moves are read off the cursor; `unit` keeps both equally fast where `movementX` counts screen pixels.
+
+While `Input` holds the mouse, `<html>` carries `wheeling`: no cursor, no clicks on the HUD, mouse prompts instead of keys (`keyOr`), and `host.wheel()` feeds the small wheel with its gauge (green on the notch = straight, red = end stop). Left button brakes, right button accelerates, the scroll wheel shifts. Steering keys win while held. Duels stay on the keys. Measure with `npx tsx tools/novice.ts --mouse 1`.
 
 ## Performance budget (integrated GPU, 1080p-ish, "medium", 60 fps)
 ≤ 180 draw calls and ≤ 450 k triangles per view with 20 cars (≤ 480 k in the wet, mirror included); ≤ 1 shadow-casting light; ≤ 60 MB textures; JS ≤ 4 ms/frame. Merge/instance aggressively, chunk long geometry for frustum culling, avoid transparent overdraw, no per-frame material compile. "low" must drop post, shadows and dense props and be ~3× cheaper.

@@ -9,11 +9,11 @@ import { mapOf } from '../ui/maps';
 const shot = (o: Partial<Shot>): Shot => ({ ...blankShot(), fov: 26, ty: .8, ...o });
 const STAGES: Record<Stage, Shot> = {
   title: shot({ az: 1.02, el: .02, r: 10.4, ty: .95, x: .34, y: -.24 }),
-  first: shot({ az: .5, el: .05, r: 11.4, x: .38 }),
-  main: shot({ az: .857, el: .055, r: 11.95, x: .375 }),
+  first: shot({ az: .5, el: .05, r: 14.6, x: .02, y: .46 }),
+  main: shot({ az: .857, el: .055, r: 12.2, x: .06, y: .34 }),
   gp: shot({ az: .62, el: .05, r: 16.4, ty: .55, x: .42, y: -.09 }),
   timetrial: shot({ az: 1.42, el: .04, r: 16.4, ty: .55, x: .42, y: -.09 }),
-  season: shot({ az: 2.42, el: .24, r: 11.6, ty: .6, x: .4, y: .02 }),
+  season: shot({ az: 2.42, el: .2, r: 12.4, ty: .6, x: .43, y: .24 }),
   hub: shot({ az: 2.6, el: .16, r: 8.6, x: .3, y: -.1 }),
   champion: shot({ az: -.24, el: .02, r: 15.5, ty: .7, x: .03, y: 0 }),
   school: shot({ az: .24, el: .3, r: 11.2, ty: .5, x: .4, y: -.3 }),

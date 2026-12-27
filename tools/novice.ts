@@ -27,7 +27,7 @@ export class Novice {
   private l = false; private r = false; private t = true; private b = false; private corner = -1; private err = 0; private spd = 1; private lost = 0;
   /** with the mouse: where the hand is, where it wants to be (px from the middle), on a 1280 px window */
   private wheel = new MouseWheel(); private hand = 0; private reach = 0;
-  constructor(private slot: number, private q: Skill, seed: number, private quick = 0) { this.wheel.move(640, 1280); this.rng = new Rng(seed * 77 + 5); }
+  constructor(private slot: number, private q: Skill, seed: number, private quick = 0) { this.rng = new Rng(seed * 77 + 5); }
   step(s: RaceSession, dt: number) {
     const v = s.playerCar(this.slot)!, c = v.st, tr = s.track, o = this.ctl, g = this.rng, L = tr.length;
     if (s.phase !== 'race') { o.throttle = 0; o.brake = 0; o.steer = 0; s.setControls(this.slot, o); return; }
@@ -52,11 +52,11 @@ export class Novice {
     while (this.hist.length > n) {
       const [st, over, off] = this.hist.splice(0, 3);
       const e = st - this.ks.value; this.l = st > 0.14 && e > -0.05; this.r = st < -0.14 && e < 0.05;
-      this.reach = -Math.sign(st) * Math.pow(Math.min(1, Math.abs(st)), 1 / 1.4) * 333 / (this.quick || 1) * (1 + (this.rng.next() - 0.5) * this.q.misjudge * 2);
+      this.reach = -Math.sign(st) * Math.min(1, Math.abs(st)) * 333 / (this.quick || 1) * (1 + (this.rng.next() - 0.5) * this.q.misjudge * 2);
       this.b = over > (this.b ? -1 : 2.5); this.t = !this.b && over < 0.5 && !(off && c.u > 45);
     }
     if (this.quick) { // a hand gets there within a fifth of a second or so, never exactly
-      this.hand += Math.max(-1600 * dt, Math.min(1600 * dt, (this.reach - this.hand) * dt * 14)); this.wheel.move(640 + this.hand, 1280); o.steer = this.wheel.update(dt, c.u, this.quick);
+      const d = Math.max(-1600 * dt, Math.min(1600 * dt, (this.reach - this.hand) * dt * 14)); this.hand += d; this.wheel.move(d, 1280); o.steer = this.wheel.update(dt, c.u, this.quick);
     } else o.steer = this.ks.update(this.l, this.r, c.u, dt); o.throttle = this.t ? 1 : 0; o.brake = this.b && !this.q.nobrake ? 1 : 0; if (v.assists.autoGas) o.throttle = 0; if (v.assists.autoBrake) { o.brake = 0; o.throttle = v.assists.autoGas ? 0 : 1; }
     s.setControls(this.slot, o);
   }

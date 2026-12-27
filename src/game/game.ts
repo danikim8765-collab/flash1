@@ -18,6 +18,7 @@ import { wearForLaps } from '../sim/setup';
 import { circuitById } from '../track/circuits';
 import { Track } from '../track/track';
 import { UI, type UIHost } from '../ui/index';
+import { MEDAL_NAME } from '../ui/text';
 import type { LessonReport, SchoolRecords, SeasonState, StartRequest } from '../ui/contract';
 import { CamBlend, CameraRig, IntroCamera, OrbitView, TvDirector } from './cameras';
 import { blankShot, readShot, type Shot } from '../render/shot';
@@ -182,7 +183,7 @@ export class Game implements UIHost {
     // the car stays where it is on the screen, the garage comes up round it
     const seen = car && cam && this.state !== 'loading' ? readShot(cam, car.x, car.y, car.z, car.yaw, blankShot()) : null, at = seen && seen.r < 14 && Math.hypot(seen.tx, seen.tz) < 8 ? seen : null;
     if (seen && !this.leaving) this.hold(); else this.ui.veil.drop();
-    this.leaving = 0; this.token++; this.paused = false; this.audio.setPaused(false); this.endRace(); this.state = 'menu'; this.input.driving = false; this.engine.setSplit(1);
+    this.leaving = 0; this.token++; this.paused = false; this.audio.setPaused(false); this.endRace(); this.state = 'menu'; this.input.driving = false; this.input.expect(false); this.engine.setSplit(1);
     this.audio.music('menu'); this.ui.showMenu(this.seasonRace ? 'season' : mode === 'school' || mode === 'practice' ? 'school' : 'main');
     if (at) { at.r = clamp(at.r, 5, 9.4); at.el = clamp(at.el, 0.03, 0.5); this.showroom?.from(at); this.reveal = () => this.ui.veil.melt(420); }
     else if (seen) { this.showroom?.from({ ...blankShot(), az: 2.3, el: 0.12, r: 8.6 }); this.reveal = () => this.ui.veil.slash(-1, 400); }
@@ -238,7 +239,7 @@ export class Game implements UIHost {
     if (lesson) { req.circuitId = SCHOOL; req.weather = lesson.weather; req.cars = lesson.kind === 'pass' ? 2 : 1; req.players = [{ ...req.players[0], compound: lesson.compound }]; }
     for (const p of req.players) p.assists = this.assistsFor(req.mode, p.assists, req.lesson);
     const stale = () => token !== this.token, garage = this.state === 'menu' && !!this.showroom?.shot, again = !garage && !!this.session && req.circuitId === this.session.config.circuitId && req.mode === this.session.config.mode && req.mode !== 'school';
-    this.request = req; let from: Shot | null = null;
+    this.request = req; let from: Shot | null = null; this.input.expect(req.players.length === 1);
     if (garage) {
       // out of the garage: the camera swings in behind the car while the loading graphics slide over it
       this.state = 'loading'; this.leaving = 0.001; this.showroom!.depart(); this.audio.music('none'); this.input.driving = false;
@@ -315,7 +316,7 @@ export class Game implements UIHost {
       else { this.intro = new IntroCamera(track, me, from); this.state = 'intro'; this.input.driving = true; this.ui.showIntro(session); this.audio.ui('sweep'); this.reveal = from ? () => veil.melt(520) : () => veil.slash(1, 420); }
     } catch (err) {
       console.error(err);
-      if (!stale()) { this.ui.veil.drop(); this.ui.toast('서킷을 불러오지 못했어요. 화질을 한 단계 낮춰서 다시 시도해 보세요.'); this.quitToMenu(); }
+      if (!stale()) { this.ui.veil.drop(); this.ui.toast('불러오기 실패, 화질을 낮춰 주세요'); this.quitToMenu(); }
     }
   }
   /**
@@ -346,7 +347,7 @@ export class Game implements UIHost {
     else if (fly && (fly.t < fly.length || this.rigs[0].mode !== 'chase')) this.blends[0].start(fly.cam, car, fly.t < fly.length ? 0.55 : 0.4);
     this.state = 'race'; this.input.clear(); this.input.driving = true; this.rigs.forEach((r) => r.reset());
     this.ui.startHud(s, s.config.players.length > 1 ? this.settings.splitDir : null);
-    if (s.startSwap) this.ui.toast(s.startSwap === 'I' || s.startSwap === 'W' ? `출발선이 젖어 있어서 ${COMPOUNDS[s.startSwap].nameKo} 타이어로 바꿔 끼웠어요.` : '출발선이 말라 있어서 미디엄 타이어로 바꿔 끼웠어요.');
+    if (s.startSwap) this.ui.toast(s.startSwap === 'I' || s.startSwap === 'W' ? `노면 젖음, ${COMPOUNDS[s.startSwap].nameKo} 장착` : '노면 마름, 미디엄 장착');
     s.beginStart();
   }
   private endRace(keepScreen = false) {
@@ -401,9 +402,8 @@ export class Game implements UIHost {
     if (valid && time > 20 && (!rec || time < rec.best)) {
       const trace = g.take(); g.best = trace; save(key, { best: time, team: this.request!.players[0].teamId, ghost: trace } satisfies TimeRecord);
       const m = medalFor(time, this.medalTimes(id)), was = rec ? medalFor(rec.best, this.medalTimes(id)) : null;
-      const ko = { gold: '금', silver: '은', bronze: '동' } as const;
       this.ttRecord = true;
-      this.ui.toast(m && m !== was ? `${ko[m]}메달 기록. 고스트를 새로 저장했어요.` : '개인 최고 기록. 고스트를 새로 저장했어요.');
+      this.ui.toast(m && m !== was ? `${MEDAL_NAME[m]} 달성` : '신기록');
     }
     g.startLap();
   }
@@ -450,7 +450,7 @@ export class Game implements UIHost {
   private tuneQuality(dt: number) {
     this.tuneT += dt; if (this.tuneT < 0.5) return; this.tuneT = 0;
     const e = this.engine; if (!e.struggling || !(this.state === 'race' || this.state === 'after' ? e.crawling : this.state !== 'loading')) return;
-    if (e.lowerTier()) { this.fx?.setTier(e.tier); this.ui.toast('더 부드럽게 달리도록 화질을 한 단계 낮췄어요. 설정에서 바꿀 수 있어요.'); }
+    if (e.lowerTier()) { this.fx?.setTier(e.tier); this.ui.toast('화질 자동 조절'); }
   }
   tick(dt: number) {
     this.clock += dt; this.tuneQuality(dt);
