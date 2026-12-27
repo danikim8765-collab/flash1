@@ -91,7 +91,7 @@ export function mainPage(c: Ctx): Page {
   const list = div('main__list', ...rows.map(([k, v, n, f], i) => {
     const r = div('mrow f', span('mrow__s'), span('mrow__lamp'), span('mrow__k', k), span('mrow__v', v));
     r.tabIndex = 0; r.setAttribute('role', 'button'); r.setAttribute('aria-label', `${k}. ${n}`);
-    r.addEventListener('focus', () => { if (note.textContent !== n) { note.textContent = n; nudge(note, 1.2); } host.stage('main', { toward: go[i] }); });
+    r.addEventListener('focus', () => { if (note.textContent !== n) { const was = note.textContent; note.textContent = n; if (was) nudge(note, 1.2); } host.stage('main', { toward: go[i] }); });
     r.addEventListener('click', () => { host.uiSound('select'); mem = rows.findIndex((q) => q[0] === k); f(); });
     return r;
   }));

@@ -313,7 +313,7 @@
 .pause__me { display: flex; align-items: center; gap: .9rem; height: 3rem; font: 800 1.3rem/1 var(--lat); } .pause__me .stand__bar { width: .4rem; height: 2rem; } .pause__code { font-stretch: 118%; } .pause__s { margin-left: auto; color: var(--mute); font: 600 1.05rem/1 var(--kor); } .pause__v { font: 800 1.3rem/1 var(--kor); }
 
 /* ── results ── the race goes on behind the headline; only the tables sit on ink */
-.res:not(.ttres) { background: linear-gradient(rgba(11, 13, 17, .78), rgba(11, 13, 17, .1) 34%, rgba(11, 13, 17, .14) 48%, rgba(11, 13, 17, .88) 90%); }
+.res:not(.ttres) { background: linear-gradient(rgba(11, 13, 17, .84), rgba(11, 13, 17, .7) 23%, rgba(11, 13, 17, .06) 38%, rgba(11, 13, 17, .14) 48%, rgba(11, 13, 17, .88) 90%); }
 .res:not(.ttres) .res__where, .res:not(.ttres) .pod__name, .res .hints { color: #dfe3e8; }
 .res__l { position: absolute; left: 4rem; top: 2.9rem; bottom: 5rem; width: 23.6rem; display: flex; flex-direction: column; }
 .res__where { color: var(--mute); font-weight: 700; font-size: 1.1rem; } .res__h { font: 900 5.2rem/1 var(--kor) !important; letter-spacing: -.065em; margin: .3rem 0 .4rem -.04em !important; white-space: nowrap; transform-origin: 0 70%; } .res__h.win { color: var(--gold); } .res--season .res__h { font-size: 2.7rem !important; margin-top: .5rem !important; }
