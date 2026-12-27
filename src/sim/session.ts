@@ -117,7 +117,7 @@ export class RaceSession implements SessionLike {
       const team = teamById(TEAMS[e.team].id);
       let driver = team.drivers[e.seat];
       const p = e.player >= 0 ? cfg.players[e.player] : null;
-      if (p) driver = { ...driver, id: `player${e.player}`, code: p.code.toUpperCase().slice(0, 3), first: '', last: p.name, nameKo: p.name, tag: '', bio: '' };
+      if (p) driver = { ...driver, id: `player${e.player}`, code: p.code.toUpperCase().slice(0, 3), first: '', last: p.name, nameKo: p.name };
       const st = makeCarState(i, driver, team, e.player, p ? p.compound : 'M');
       const v = new Vehicle(st, p ? { ...p.assists } : { ...AI_ASSISTS });
       v.perf.power = team.power; v.perf.aero = team.aero;

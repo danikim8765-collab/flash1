@@ -3,36 +3,23 @@ import type { Difficulty, WeatherMode, WeatherState } from '../core/types';
 import type { Compound } from '../data/teams';
 import { compoundGrip } from '../sim/tyres';
 
-export const DIFFICULTY: { name: string; note: string }[] = [
-  { name: '입문', note: '앞선 차들이 너무 멀어지지 않게 기다려 준다. 트랙을 익히기 좋다.' },
-  { name: '보통', note: '실수 없이 달리면 앞줄에서 다툴 수 있다.' },
-  { name: '프로', note: '틈을 보이면 바로 들어온다. 타이어 관리가 필요하다.' },
-  { name: '레전드', note: '모든 차가 한계로 달린다. 한 번의 실수가 순위다.' },
-];
-export const difficultyName = (d: Difficulty) => DIFFICULTY[d].name;
-export const WEATHER: Record<WeatherMode, { name: string; note: string }> = {
-  dry: { name: '맑음', note: '끝까지 마른 노면. 순수한 속도 싸움.' },
-  dynamic: { name: '오락가락', note: '언제 비가 올지 모른다. 예보를 보고 피트를 정한다.' },
-  rain: { name: '비', note: '젖은 채로 출발한다. 인터가 기본.' },
-  storm: { name: '폭우', note: '앞차의 물보라에 시야가 사라진다. 웨트 필수.' },
-};
+export const DIFFICULTY = ['비기너', '세미프로', '프로', '레전드'] as const;
+export const difficultyName = (d: Difficulty): string => DIFFICULTY[d];
+export const WEATHER: Record<WeatherMode, string> = { dry: '맑음', dynamic: '랜덤', rain: '비', storm: '폭우' };
 /** what a changeable race really has in store; the floor is the one in sim/weather.ts */
-export const rainOdds = (chance: number) => `비 올 확률 ${Math.round(Math.max(0.35, chance) * 100)}%`;
+export const rainOdds = (chance: number) => `${Math.round(Math.max(0.35, chance) * 100)}%`;
 /** forecasts are vague until the rain is close; then the pit wall counts */
 export const EXACT = 100;
 const count = (t: number) => { const q = Math.max(5, Math.round(t / 5) * 5); return q >= 60 ? `${Math.floor(q / 60)}:${String(q % 60).padStart(2, '0')}` : `${q}초`; };
 export function skyNext(w: WeatherState): string {
   const t = w.nextChange;
-  if (w.nextKind === 'rain') return t > 180 ? '비 예보' : t > EXACT ? '곧 비' : `비까지 ${count(t)}`;
-  if (w.nextKind === 'dry') return t > EXACT ? '그칠 예보' : `그칠 때까지 ${count(t)}`;
-  return w.rain > 0.05 ? '계속 내림' : '비 소식 없음';
+  if (w.nextKind === 'rain') return t > 180 ? '비 예보' : t > EXACT ? '곧 비' : `비 ${count(t)} 전`;
+  if (w.nextKind === 'dry') return t > EXACT ? '곧 갬' : `갬 ${count(t)} 전`;
+  return '';
 }
 export const WEATHER_MODES: WeatherMode[] = ['dry', 'dynamic', 'rain', 'storm'];
-export const COMPOUND_NOTE: Record<Compound, string> = {
-  S: '가장 빠르고 가장 먼저 닳는다', M: '무난한 속도, 무난한 수명', H: '느리지만 오래 버틴다', I: '젖은 노면, 약한 비', W: '물이 고인 노면, 강한 비',
-};
 export const COMPOUND_LIST: Compound[] = ['S', 'M', 'H', 'I', 'W'];
-export const MEDAL_NAME = { gold: '금메달', silver: '은메달', bronze: '동메달' } as const;
+export const MEDAL_NAME = { gold: '골드', silver: '실버', bronze: '브론즈' } as const;
 
 export function skyName(w: WeatherState, night: boolean): string {
   if (w.rain > 0.72) return '폭우';

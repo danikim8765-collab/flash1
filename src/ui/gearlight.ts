@@ -12,7 +12,7 @@ export class GearLight {
   private l = lamps(5, 'sft__l'); private n = -1; private gear = new Txt(span('sft__g')); private on: Flag; private state: Cls; private tip: Cls;
   private last = 0; private deny = 9; private good = 0; private no = 0; private lim = 0; private lazy = 0;
   constructor(private c: CarState, private auto: () => boolean) {
-    const tip = div('sft__tip', span('sft__up', keyOr(['E'], 'RB'), '올린다'), span('sft__dn', keyOr(['Q'], 'LB'), '내린다'), span('sft__no', '아직 빠르다'));
+    const tip = div('sft__tip', span('sft__up', keyOr(['E'], 'RB'), '업'), span('sft__dn', keyOr(['Q'], 'LB'), '다운'), span('sft__no', '빠름'));
     this.el = div('sft', this.l, this.gear.el, tip); this.on = new Flag(this.el, 'on'); this.state = new Cls(this.el); this.tip = new Cls(tip);
     this.last = c.gear; this.deny = c.denyT;
   }

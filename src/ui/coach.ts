@@ -13,11 +13,11 @@ export const keyOr = (keys: string[], pad: string) => span('ko' + (MOUSE[pad] ? 
 
 export interface KeySet { thr: string[]; brk: string[]; steer: string[]; boost: string[]; pit: string[]; reset: string[] }
 /** the reset key does something else when driving alone */
-export const RESET_TEXT: Partial<Record<GameMode, string>> = { practice: '코너 앞으로', school: '처음부터 다시' };
+export const RESET_TEXT: Partial<Record<GameMode, string>> = { practice: '되감기', school: '다시' };
 export const keysOf = (duel: boolean, slot: number): KeySet =>
   !duel ? { thr: ['↑', 'W'], brk: ['↓', 'S'], steer: ['←', '→'], boost: ['Shift'], pit: ['P'], reset: ['R'] }
-    : slot === 0 ? { thr: ['W'], brk: ['S'], steer: ['A', 'D'], boost: ['왼쪽 Shift'], pit: ['Q'], reset: ['R'] }
-      : { thr: ['↑'], brk: ['↓'], steer: ['←', '→'], boost: ['오른쪽 Shift'], pit: ['Enter'], reset: ['Backspace'] };
+    : slot === 0 ? { thr: ['W'], brk: ['S'], steer: ['A', 'D'], boost: ['Shift'], pit: ['Q'], reset: ['R'] }
+      : { thr: ['↑'], brk: ['↓'], steer: ['←', '→'], boost: ['Shift'], pit: ['Enter'], reset: ['Backspace'] };
 
 /** the gamepad that drives this slot, by the rule in input.ts */
 export function padOf(duel: boolean, slot: number): Gamepad | null {
@@ -36,15 +36,15 @@ export class Coach {
   constructor(private s: SessionLike, private c: CarState, k: KeySet, private auto: () => boolean, private gas: () => boolean, hand = false) {
     const tt = !isRace(s.config.mode), item = (keys: string[], pad: string, t: string) => span('keys__i', keyOr(keys, pad), t);
     const own = !gas();
-    this.go = own ? div('go1', '불이 모두 꺼지면', keyOr(k.thr.slice(0, 1), 'RT')) : div('go1', '불이 모두 꺼지면 알아서 출발');
+    this.go = div('go1', keyOr(k.thr.slice(0, 1), 'RT'), '출발');
     this.strip = div('keys', own ? item(k.thr, 'RT', '가속') : null, auto() ? null : item(k.brk, 'LT', '브레이크'), item(k.steer, '왼쪽 스틱', '조향'), item(k.boost, 'A', '배터리'), hand ? span('keys__i', keyOr(['E'], 'RB'), keyOr(['Q'], 'LB'), '기어') : null, tt ? null : item(k.pit, 'X', '피트'));
-    this.brake = div('brk1', '지금', keyOr(k.brk.slice(0, 1), 'LT'), '브레이크');
+    this.brake = div('brk1', keyOr(k.brk.slice(0, 1), 'LT'), '브레이크');
     this.goOn = new Flag(this.go, 'on'); this.stripOn = new Flag(this.strip, 'on'); this.brakeOn = new Flag(this.brake, 'on');
   }
   /** every other frame: a brake cue that comes late is worse than none */
   update() {
     const { s, c } = this, wait = s.phase === 'grid' || s.phase === 'lights', race = s.phase === 'race' && !c.finished && !c.retired;
-    this.goOn.set(wait && isRace(s.config.mode)); this.stripOn.set(wait || (race && s.time < 9));
+    this.goOn.set(wait && isRace(s.config.mode) && !this.gas()); this.stripOn.set(wait || (race && s.time < 9));
     // whoever has braked at speed has found the key; with the gas on automatic the car may have done it, so the cue stays for longer
     const own = !this.gas(); if (own && race && c.u > 30 && c.brake > 0.1) this.knows = true;
     const driving = race && (c.pit.phase === 'none' || c.pit.phase === 'requested');

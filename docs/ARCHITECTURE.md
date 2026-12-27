@@ -126,6 +126,12 @@ The car is on the screen from the first menu to the results; only the world roun
 - **HUD**: `Burst` (`burst.ts`) for a place won or lost and for records: over the road's sky, 1.0 to 2.3 s, with light at the picture's edges. The position turns over once a change has held for 0.22 s.
 - `prefers-reduced-motion`: every helper above returns at once or sets the end state.
 
+## Words on the screen (`src/ui`)
+Written like a console game, not like a manual. A thing has a **name, a picture and at most one live figure**; there is no line underneath that explains it. If a name needs explaining, find a better name.
+- Big choices are tiles (`tile()` in `parts.ts`): picture, name, optional figure. What an assist level leaves to the player is shown by `hands()`: wheel, brake, gas, gate. Keys are shown as caps (`keycaps`), never spelled out.
+- Notices, verdicts and results: at most a few words, then the number (`브레이크 12m 늦음`, `▲4`, `+0.35`). No full stops; `tests/school.test.ts` holds the lesson verdicts to that.
+- The race engineer still speaks in sentences. `brief()` in `hud.ts` puts only the first one on the screen, the voice reads all of it.
+
 ## Steering on keys (`KeySteer` in `src/sim/vehicle.ts`)
 A key is on or off, so **how long it is held is the amount**. The wheel starts slowly and gathers pace, more so at speed: 0.1 s at 300 km/h moves the car about 1 m, 0.2 s about 4 m, holding on reaches full grip in 0.6 to 0.8 s. The chase camera follows on a spring, so the car turns first and the world swings after it. Measure with `npx tsx tools/twitch.ts` before and after touching either; `tests/handling.test.ts` holds the limits. `Settings.keySteer` is the player's own taste (1 = as designed).
 

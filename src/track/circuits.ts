@@ -9,11 +9,7 @@ export interface CircuitDef {
   id: string;
   name: string;
   nameKo: string;
-  place: string;
   theme: ThemeId;
-  blurb: string;
-  /** what the corners reward, used in menus */
-  character: string;
   verts: [x: number, z: number, radius: number][];
   /** which polygon edge the start line sits on (from verts[i] to verts[i+1]) and how far along it (0..1) */
   startEdge: number;
@@ -49,10 +45,7 @@ export const CIRCUITS: CircuitDef[] = [
     id: 'marea',
     name: 'PUNTA MAREA',
     nameKo: '푼타 마레아',
-    place: '남쪽 해안 · 늦은 오후',
     theme: 'coast',
-    blurb: '항구를 끼고 도는 5킬로미터. 긴 직선 끝의 1번 코너는 브레이크를 늦게 밟는 사람의 것.',
-    character: '슬립스트림 · 늦은 브레이크',
     verts: [
       [-560, 300, 0],
       [640, 300, 24],
@@ -88,10 +81,7 @@ export const CIRCUITS: CircuitDef[] = [
     id: 'hanbit',
     name: 'HANBIT CITY',
     nameKo: '한빛 시티',
-    place: '도심 스트리트 · 밤',
     theme: 'city',
-    blurb: '간판 불빛 사이, 벽까지 30센티. 비가 오면 도시 전체가 거울이 된다.',
-    character: '벽에 붙는 배짱 · 트랙션',
     verts: [
       [-520, 260, 0],
       [560, 260, 26],
@@ -126,10 +116,7 @@ export const CIRCUITS: CircuitDef[] = [
     id: 'eisental',
     name: 'EISENTAL',
     nameKo: '아이젠탈',
-    place: '산악 숲 · 흐린 아침',
     theme: 'forest',
-    blurb: '고저차 58미터. 다운포스를 믿고 발을 떼지 않는 사람만 아는 S자가 있다.',
-    character: '고속 코너 · 다운포스',
     verts: [
       [-420, 420, 0],
       [500, 420, 42],
@@ -166,10 +153,7 @@ export const CIRCUITS: CircuitDef[] = [
     id: 'sarab',
     name: 'SARAB',
     nameKo: '사라브',
-    place: '사막 · 해 질 녘',
     theme: 'desert',
-    blurb: '신기루라는 이름의 서킷. 노을과 조명이 교대하는 시간에 달린다.',
-    character: '긴 직선 · 트레일 브레이킹',
     verts: [
       [-640, 380, 0],
       [660, 380, 28],

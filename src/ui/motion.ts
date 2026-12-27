@@ -17,7 +17,7 @@ export function motionVars(root: HTMLElement) { root.style.setProperty('--snap',
 
 export type Way = 1 | -1;
 /** things that arrive one by one. data-in on an element overrides where it comes from: l r u d (toward), z (grows), - (stays put) */
-const ITEMS = '.brand, .scr__title, .mrow, .opt, .btn, .trow, .seat, .ask1, .fld, .medal, .badge, .stand__r, .hub__h, .cal__r, .rtab__r, .tab, .les, .hints, [data-in]';
+const ITEMS = '.brand, .scr__title, .mrow, .opt, .btn, .trow, .seat, .tile, .fld, .medal, .badge, .stand__r, .hub__h, .cal__r, .rtab__r, .tab, .les, .hints, [data-in]';
 const FROM: Record<string, [number, number]> = { l: [6, 0], r: [-6, 0], u: [0, 3.4], d: [0, -3.4] };
 
 /** let the children of a screen slide in, top to bottom */
