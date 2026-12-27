@@ -177,17 +177,75 @@ export function crunch(i: number): Sample {
   for (let k = 0; k < x.length; k++) x[k] = softClip(x[k] + bed.run(nz.next()) * 0.7 * decay(k, 0.055));
   return { name: `crunch${i}`, rate: SR, data: peakTo([edges(x, 0.0004, 0.08)], 0.85) };
 }
-/** bodywork dragged along a barrier */
-export function scrape(): Sample {
-  const x = buf(0.62), rng = new Rng(350), nz = new White(351), am = wander(x.length, 38, rng), am2 = wander(x.length, 130, rng), a = new Biquad('bp', 1250, 2.2), b = new Biquad('bp', 3100, 3), c = new Biquad('lp', 340, 0.8);
-  for (let k = 0; k < x.length; k++) { const w = nz.next(), t = k / SR, e = Math.min(1, t / 0.02) * Math.exp(-Math.max(0, t - 0.2) * 6.5); x[k] = (a.run(w) * 2 + b.run(w) * 1.5 + c.run(w) * 1.6) * Math.max(0.05, 0.6 + 0.5 * am[k] + 0.35 * am2[k]) * e; }
-  return { name: 'scrape', rate: SR, data: peakTo([edges(x, 0.002, 0.1)], 0.8) };
-}
 /** titanium skid blocks on asphalt */
 export function bottoming(): Sample {
   const x = buf(0.3), rng = new Rng(360), nz = new White(361), am = wander(x.length, 70, rng), a = new Biquad('bp', 2700, 2.4), b = new Biquad('bp', 5100, 3), c = new Biquad('bp', 170, 1);
   for (let k = 0; k < x.length; k++) { const w = nz.next(), t = k / SR, e = Math.min(1, t / 0.008) * Math.exp(-t * 15); x[k] = (a.run(w) * 1.7 + b.run(w) * 1.3) * Math.max(0, 0.6 + 0.7 * am[k]) * e + c.run(w) * 2.6 * Math.exp(-t * 24); }
   return { name: 'bottom', rate: SR, data: peakTo([edges(x, 0.001, 0.06)], 0.8) };
+}
+
+/** bodywork just touching: a dry knock on a hollow shell */
+export function tap(i: number): Sample {
+  const x = buf(0.13), rng = new Rng(410 + i), nz = new White(415 + i), f = [250, 330][i], b = new Biquad('bp', 1900, 0.9);
+  for (let k = 0; k < x.length; k++) { const t = k / SR; x[k] = 0.8 * sinT(f * t * (1 + 0.25 * Math.exp(-t * 200))) * Math.exp(-t * 62) + 0.35 * sinT(f * 2.76 * t + rng.next() * 0.02) * Math.exp(-t * 90) + b.run(nz.next()) * 1.2 * Math.exp(-t * 170); }
+  return { name: `tap${i}`, rate: SR, data: peakTo([edges(x, 0.0003, 0.02)], 0.8) };
+}
+/** the big one: the whole car stops, folds up, and rains down for a second */
+export function wreck(): Sample {
+  const x = buf(1.7), rng = new Rng(420), nz = new White(421), lp = new Biquad('lp', 240, 0.9), bp = new Biquad('bp', 780, 0.7), groan = Array.from({ length: 6 }, () => ({ f: rng.range(95, 520), a: rng.range(0.1, 0.26), t: rng.range(5, 13), p: rng.next(), b: rng.range(-0.35, -0.1) }));
+  for (let k = 0; k < x.length; k++) {
+    const t = k / SR, w = nz.next(); let y = 1.3 * sinT(44 * t * (1 + 1.1 * Math.exp(-t * 30))) * Math.exp(-t * 9) + lp.run(w) * 3.4 * Math.exp(-t * 13) + bp.run(w) * 2.6 * Math.exp(-t * 24);
+    for (const m of groan) y += m.a * sinT(m.f * t * (1 + m.b * t) + m.p) * Math.exp(-t * m.t) * Math.min(1, t / 0.02);
+    x[k] = y * 1.25;
+  }
+  for (let k = 0; k < 120; k++) {
+    const u = Math.pow(rng.next(), 1.7), at = secs(0.01 + u * 1.45), len = secs(rng.range(0.005, 0.045)), a = (1 - u * 0.86) * rng.range(0.15, 0.75), q = new Biquad('bp', rng.range(700, 5200), rng.range(1.5, 7)), tau = len / 4.5;
+    for (let i = 0; i < len && at + i < x.length; i++) x[at + i] += q.run(nz.next()) * a * 2.6 * Math.exp(-i / tau);
+  }
+  for (let k = 0; k < x.length; k++) x[k] = softClip(x[k]);
+  return { name: 'wreck', rate: SR, data: peakTo([edges(x, 0.0003, 0.2)], 0.95) };
+}
+/** a mounting gives way: one hard crack, and the part rings as it lets go */
+export function snap(): Sample {
+  const x = buf(0.42), rng = new Rng(430), nz = new White(431), a = new Biquad('hp', 1500, 0.7), b = new Biquad('bp', 1050, 1.6), modes = [310, 742, 1190, 1935].map((f) => ({ f: f * rng.range(0.97, 1.03), t: rng.range(9, 21) })), again = secs(0.031);
+  for (let k = 0; k < x.length; k++) {
+    const t = k / SR, w = nz.next(), t2 = Math.max(0, (k - again) / SR); let y = a.run(w) * 1.5 * (Math.exp(-t * 420) + (k >= again ? 0.6 * Math.exp(-t2 * 330) : 0)) + b.run(w) * 2.4 * Math.exp(-t * 80);
+    modes.forEach((m, i) => { y += (0.26 / (1 + i * 0.5)) * sinT(m.f * t * (1 - 0.06 * t)) * Math.exp(-t * m.t); }); x[k] = softClip(y * 1.5);
+  }
+  return { name: 'snap', rate: SR, data: peakTo([edges(x, 0.0002, 0.08)], 0.9) };
+}
+/** a carbon panel landing on asphalt: flat, hollow, bouncing once on its edge */
+export function clatter(i: number): Sample {
+  const x = buf(0.34), rng = new Rng(440 + i), nz = new White(450 + i), blows = [0, rng.range(0.045, 0.075), rng.range(0.11, 0.17)], f = [190, 265, 420][i], modes = Array.from({ length: 6 }, (_, k) => ({ f: f * [1, 1.83, 2.71, 3.9, 5.4, 7.7][k] * rng.range(0.96, 1.04), a: 0.5 / (1 + k * 0.55), t: rng.range(26, 60) + k * 9 }));
+  blows.forEach((at, n) => { const b = new Biquad('bp', rng.range(2100, 3600), 1.1), a = [1, 0.62, 0.34][n]; for (let k = secs(at); k < x.length; k++) { const t = k / SR - at, w = nz.next(); let y = b.run(w) * 1.7 * Math.exp(-t * 190); for (const m of modes) y += m.a * sinT(m.f * t) * Math.exp(-t * m.t); x[k] += y * a; } });
+  for (let k = 0; k < x.length; k++) x[k] = softClip(x[k]);
+  return { name: `clat${i}`, rate: SR, data: peakTo([edges(x, 0.0003, 0.05)], 0.85) };
+}
+/** loose bodywork beating against its mountings: hollow knocks that bunch and thin out, never quite a rhythm. Pitched and driven by road speed */
+export function rattle(): Sample {
+  const n = secs(2.3), x = new Float32Array(n), rng = new Rng(460), nz = new White(461); let at = 0;
+  for (let k = 0; at < n; k++) {
+    const swell = 0.55 + 0.45 * Math.sin((at / n) * Math.PI * 6 + 1) * Math.sin((at / n) * Math.PI * 4), a = rng.range(0.25, 1) * swell, f = rng.range(270, 430) * (k % 3 ? 1 : 1.6), len = secs(0.075), b = new Biquad('bp', rng.range(1500, 3300), 1.4);
+    for (let i = 0; i < len; i++) { const t = i / SR; x[(at + i) % n] += a * (0.75 * sinT(f * t) * Math.exp(-t * 75) + 0.34 * sinT(f * 2.63 * t) * Math.exp(-t * 120) + b.run(nz.next()) * 1.5 * Math.exp(-t * 260)); }
+    at += secs(rng.range(0.022, 0.085) / (0.55 + swell * 0.6));
+  }
+  new Biquad('hp', 140, 0.7).applyLoop(x);
+  return mono('rattle', level(x, 0.15));
+}
+/** a wing hanging down to the asphalt: a dry carbon rasp that catches and lets go */
+export function drag(): Sample {
+  const n = secs(1.9), x = seamless(noise(n + 6000, 470), 6000), lo = x.slice(), rng = new Rng(471), am = wander(n, 34, rng), am2 = wander(n, 9, rng), b = new Biquad('bp', 2050, 1.1), l = new Biquad('bp', 430, 1.3);
+  b.applyLoop(x); l.applyLoop(lo);
+  for (let i = 0; i < n; i++) x[i] = (x[i] * 1.3 + lo[i] * 1.5) * Math.max(0.04, 0.5 + 0.6 * am[i]) * Math.max(0.15, 0.75 + 0.6 * am2[i]);
+  return mono('drag', level(x, 0.15));
+}
+/** a flank along a barrier: steel on carbon, with the posts going by */
+export function grind(): Sample {
+  const n = secs(1.8), x = seamless(noise(n + 6000, 480), 6000), hi = x.slice(), lo = x.slice(), rng = new Rng(481), am = wander(n, 46, rng), am2 = wander(n, 120, rng), a = new Biquad('bp', 1180, 2), b = new Biquad('bp', 3250, 2.6), c = new Biquad('lp', 300, 0.8), posts = 13;
+  a.applyLoop(x); b.applyLoop(hi); c.applyLoop(lo);
+  for (let i = 0; i < n; i++) x[i] = (x[i] * 2.1 + hi[i] * 1.5) * Math.max(0.08, 0.6 + 0.45 * am[i] + 0.3 * am2[i]) + lo[i] * 1.5;
+  for (let k = 0; k < posts; k++) { const at = Math.round((k * n) / posts), f = rng.range(88, 120); for (let i = 0; i < secs(0.09); i++) { const t = i / SR; x[(at + i) % n] += 0.5 * sinT(f * t) * Math.exp(-t * 55); } }
+  return mono('grind', level(x, 0.17));
 }
 
 // ───────────── pit crew

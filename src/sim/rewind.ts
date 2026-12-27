@@ -49,7 +49,7 @@ export class Rewind implements Tutor {
     if (pick < 0) pick = spare;
     if (pick < 0) return false;
     const q = this.q, o = ((this.n - pick) % KEEP) * W, u = Math.max(18, q[o + 2]), lap = q[o + 4], wear = [q[o + 5], q[o + 6], q[o + 7], q[o + 8]], bat = q[o + 3], wing = q[o + 10], at = q[o + 1], dist = q[o];
-    s.setCar(c.id, at, clamp(t.line[t.idx(at)], -6, 6), u, dist); c.lap = lap; c.battery = Math.max(bat, 0.3); c.wingDamage = wing; for (let i = 0; i < 4; i++) c.wear[i] = wear[i];
+    s.setCar(c.id, at, clamp(t.line[t.idx(at)], -6, 6), u, dist); s.damage.rewind(q[o + 11], s.time); c.lap = lap; c.battery = Math.max(bat, 0.3); c.wingDamage = wing; for (let i = 0; i < 4; i++) c.wear[i] = wear[i];
     this.n -= pick; if (this.n < 0) this.n = 0; this.mark = dist; this.u = u; this.hold = HOLD; this.again = 0; this.acc = 0; this.count++;
     s.laps[c.id].valid = false;
     return true;

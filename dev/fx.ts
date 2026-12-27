@@ -12,6 +12,7 @@ import { FOG } from '../src/render/engine/shared';
 import type { CarState, QualityTier } from '../src/core/types';
 import { blankSample, type Track } from '../src/track/track';
 import { clamp, damp } from '../src/core/math';
+import { spotOf, wallTouch } from '../src/sim/damage';
 
 const scene = qs.get('scene') ?? 'start', tier = (qs.get('q') ?? 'medium') as QualityTier;
 const canvas = document.getElementById('c') as HTMLCanvasElement, info = document.getElementById('i')!;
@@ -142,7 +143,7 @@ async function main() {
     v.place(track, i0 * track.ds - 40, dd * 0.75, 46); each = () => { const d = track.at(c.s, 0, smp); void d; for (let j = 0; j < 4; j++) c.surf[j] = scene === 'gravel' ? 4 : 3; c.slip[2] = c.slip[3] = 0.6; c.speed = Math.max(c.speed, 26); };
     const w = qs.get('v') ?? 'side'; aim = () => { if (w === 'side') { const sx = Math.sin(c.yaw), k = Math.cos(c.yaw), sg = cr.dir; cam.position.set(c.x + sx * 6 + k * 7 * sg, c.y + 1.3, c.z + k * 6 - sx * 7 * sg); look.set(c.x - sx * 4, c.y + 0.9, c.z - k * 4); cam.lookAt(look); } else chase(c); };
   }
-  else if (scene === 'hit') { skip(40); focus = id < 0 ? pick((c) => c.speed) : id; run = T(0.22); each = (k) => { const c = session.cars[focus]; if (k % 4 === 0 && k < 12) fx.sparks(c.x + Math.cos(c.yaw), c.y + 0.4, c.z - Math.sin(c.yaw), 11, Math.sin(c.yaw) * c.speed, Math.cos(c.yaw) * c.speed); }; const c0 = session.cars[focus], s1 = c0.s + c0.speed * run; aim = () => trackside(s1 + 12, -5, 1.5, session.cars[focus], 55); }
+  else if (scene === 'hit') { skip(40); focus = id < 0 ? pick((c) => c.speed) : id; run = T(0.22); each = (k) => { const c = session.cars[focus]; if (k % 4 === 0 && k < 12) { const a = wallTouch(c, -Math.cos(c.yaw), Math.sin(c.yaw), 0); fx.crash({ force: +(qs.get('f') ?? 11), slide: c.speed, ...spotOf(a), a, b: null, rub: false }); } }; const c0 = session.cars[focus], s1 = c0.s + c0.speed * run; aim = () => trackside(s1 + 12, -5, 1.5, session.cars[focus], 55); }
   else if (scene === 'vortex') { skip(T(40)); let n = 0; session.weather.cloud = 1; while (n++ < 40000 && (focus = session.cars.findIndex((c) => c.speed > 58 && Math.abs(c.ay) > 30)) < 0) session.step(1 / 120); run = 0.3; each = () => { session.cars[focus].ay = 38; (session.weather as { cloud: number }).cloud = 1; (session.weather as { rain: number }).rain = Math.max(session.weather.rain, +(qs.get('hum') ?? 0.4)); }; aim = () => chase(session.cars[focus], 5.5, 1.9); }
   else if (scene === 'flame') { skip(T(40)); focus = 3; run = 0.5; aim = () => { const c = session.cars[focus], sx = Math.sin(c.yaw), k = Math.cos(c.yaw); cam.position.set(c.x - sx * 5 + k * 2.4, c.y + 1, c.z - k * 5 - sx * 2.4); look.set(c.x, c.y + 0.5, c.z); cam.lookAt(look); }; each = () => { const f = (fx as unknown as { cf: { gear: number }[] }).cf[focus]; f.gear = session.cars[focus].gear + 1; }; }
   else if (scene === 'confetti') { skip(1); run = T(1.6); focus = 0; each = (k) => { if (k === 0) for (const d of [-6, 6]) { const p = track.at(-20, d, smp); fx.confetti(p.x, p.y + 1, p.z); } }; aim = () => { const p = track.at(-38, 0, smp); cam.position.set(p.x, p.y + 1.8, p.z); const q = track.at(-8, 0, smp); look.set(q.x, q.y + 4, q.z); cam.lookAt(look); }; }

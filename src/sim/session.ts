@@ -5,6 +5,7 @@ import { TEAMS, teamById } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
 import { createAiDriver, type AiDriver } from './ai/driver';
 import { solveCarContacts } from './collision';
+import { DamageModel, carTouch, noseFirst, spotOf, wallTouch } from './damage';
 import { pedalToward, steerToward } from './follow';
 import { idealCompound } from './tyres';
 import { AI_ASSISTS, Vehicle, makeCarState, type StepEnv } from './vehicle';
@@ -71,6 +72,8 @@ export class RaceSession implements SessionLike {
   private yellowOn = false;
   private smp = blankSample();
   private endT = 0; private lateT = 0;
+  /** what crashes have done to the cars, for the eye and the ear */
+  readonly damage: DamageModel;
 
   constructor(track: Track, config: RaceConfig) {
     this.track = track; this.config = config;
@@ -84,8 +87,13 @@ export class RaceSession implements SessionLike {
       track, wet: this.weather.wet, wetLine: this.weather.wetLine, tyreWear: config.tyreWear, damage: config.damage,
       onWall: (v, force) => { const c = v.st; this.events.emit('wall', { car: c.id, force, x: c.x, y: c.y + 0.4, z: c.z }); },
       onLockup: (v) => this.events.emit('lockup', { car: v.st.id }),
+      onTouch: (v, nx, nz, force, slide) => {
+        const t = wallTouch(v.st, nx, nz, 0), nose = noseFirst(t); if (nose) t.wing = Math.max(0, force - 7) * 0.035;
+        this.damage.contact(this.time, v.st.id, -1, force, slide, () => ({ force, slide, ...spotOf(t), a: t, b: null, rub: false }));
+        return nose;
+      },
     };
-    this.buildField();
+    this.buildField(); this.damage = new DamageModel(track, this.cars, this.events);
     this.placeGrid();
     this.updateStandings(0);
   }
@@ -186,6 +194,7 @@ export class RaceSession implements SessionLike {
     const v = this.vehicles[id], c = v.st;
     v.fitTyres(c.compound); c.temp.fill(98); v.place(this.track, s, d, speed); v.ghost = 0; v.hold = false; v.limiter = Infinity;
     c.dist = dist; c.lap = 0; c.battery = 1; c.hit = 0; c.hitT = 9; c.tow = c.dirty = 0; c.boosting = c.drsOpen = false; c.shiftT = 9; c.shiftGrade = ''; c.denyT = 9; c.throttle = c.brake = 0;
+    this.damage.fix(id, this.time);
     c.pit.phase = 'none'; this.marks[id].fill(0); this.offT[id] = this.stuckT[id] = this.spinT[id] = 0; this.drsArm[id] = false;
     if (this.drivers[id]) this.drivers[id] = createAiDriver(this, v);
   }
@@ -226,6 +235,7 @@ export class RaceSession implements SessionLike {
     const d = clamp(this.track.line[c.ti], -5, 5);
     v.place(this.track, c.s, d, 12);
     c.dist = keep; c.lap = lap; v.ghost = 2.5; c.hit = 0;
+    if (!this.racing) this.damage.fix(id, this.time);
     this.laps[id].valid = false;
   }
 
@@ -259,16 +269,20 @@ export class RaceSession implements SessionLike {
     this.airflow();
     for (let i = 0; i < this.vehicles.length; i++) this.stepCar(i, dt);
     solveCarContacts(this.vehicles, this.track.length, (k) => {
-      const a = k.a.st, b = k.b.st;
+      const a = k.a.st, b = k.b.st, ta = carTouch(a, k.px, k.pz, -k.nx, -k.nz, k.flatA, 0), tb = carTouch(b, k.px, k.pz, k.nx, k.nz, k.flatB, 0);
       if (k.force > 2) { a.hit = Math.max(a.hitT < 0.3 ? a.hit : 0, k.force); a.hitT = 0; b.hit = Math.max(b.hitT < 0.3 ? b.hit : 0, k.force); b.hitT = 0; }
       if (this.config.damage && k.force > 6) {
         // whoever ran into the back pays with the nose
         const behind = loopDelta(a.s, b.s, this.track.length) < 0 ? a : b;
+        if (noseFirst(behind === a ? ta : tb))
         // a rub in the first corner must not ruin a keyboard driver's race: only real shunts bend a human's wing
         behind.wingDamage = clamp01(behind.wingDamage + Math.max(0, k.force - (behind.player >= 0 ? 8 : 5)) * 0.05);
       }
       this.events.emit('collision', { a: a.id, b: b.id, force: k.force, x: k.x, y: a.y + 0.4, z: k.z });
+      for (const t of [ta, tb]) if (noseFirst(t)) t.wing = Math.max(0, k.force - (this.cars[t.car].player >= 0 ? 8 : 5)) * 0.05;
+      this.damage.contact(this.time, a.id, b.id, k.force, k.slide, () => ({ force: k.force, slide: k.slide, x: k.px, y: (a.y + b.y) / 2 + 0.35, z: k.pz, a: ta, b: tb, rub: false }));
     });
+    this.damage.sweep(this.time); this.damage.advance(this.time);
     this.updateStandings(dt);
     this.flags(dt);
     if (this.phase === 'finished') this.endCheck(dt);
@@ -435,6 +449,7 @@ export class RaceSession implements SessionLike {
       }
     } else if (p.phase === 'box') {
       v.hold = true; p.t += dt;
+      if (p.t > p.total * 0.45) this.damage.fix(c.id, this.time); // new bodywork goes on while the car is up in the air
       if (p.t >= p.total) {
         v.fitTyres(p.next); this.picked[c.id] = false;
         p.stops++; p.history.push({ lap: Math.max(0, c.lap), compound: p.next });

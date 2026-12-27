@@ -96,8 +96,10 @@ export interface CarState {
   /** 0..1 current overall grip factor for UI/audio */
   grip: number;
 
-  // damage 0..1 (front wing)
+  // damage 0..1 (front wing): what it costs in downforce
   wingDamage: number;
+  /** what the crashes so far look like (sim/damage.ts); never touches the physics */
+  dmg: CarDamage;
 
   // track position
   ti: number; // sample index hint
@@ -115,6 +117,67 @@ export interface CarState {
   finished: boolean;
   /** last impact strength (m/s) and seconds since */
   hit: number; hitT: number;
+}
+
+/** pieces of bodywork that work loose and come off; order of CarDamage.part */
+export const PART = { EndL: 0, EndR: 1, WingL: 2, WingR: 3, Rear: 4, MirrorL: 5, MirrorR: 6 } as const;
+export const PARTS = 7;
+/** how many dents and scratched areas one car can carry; further ones deepen what is there */
+export const MARKS = 8;
+export interface CarDamage {
+  /** goes up with every change, so that a renderer knows when to look again */
+  rev: number;
+  /** 8 numbers each, in car space (left, up, forward): x y z radius | direction it was pushed (x, z), depth, half length along the surface */
+  dents: Float32Array; nDents: number;
+  /** x y z radius | outward direction (x, z), amount 0..1, half length; `runs` 0 = chipped, 1 = long streaks */
+  scuffs: Float32Array; runs: Float32Array; nScuffs: number;
+  /** 0 = firm, below 1 = hanging loose, 1 = gone */
+  part: Float32Array;
+  /** wheels knocked out of true, rad */
+  wheel: Float32Array;
+  /** strength (m/s) and race clock of the last blow, and which side it came from (+ = left) */
+  jolt: number; joltT: number; joltSide: number;
+  /** 0..1 grinding along a barrier right now, and where on the car (left, forward) */
+  rub: number; rubX: number; rubZ: number;
+}
+/** one car's half of a contact */
+export interface Touch {
+  car: number;
+  /** where on the car (left, forward), and the push it got: unit vector in the car's frame */
+  px: number; pz: number; nx: number; nz: number;
+  /** 1 = a whole flank or the whole nose against something flat, 0 = a corner */
+  flat: number;
+  /** share of the front wing this blow costs */
+  wing: number;
+  /** pose and velocity just after the blow */
+  x: number; y: number; z: number; yaw: number; vx: number; vz: number;
+}
+/** a blow, or a stretch of grinding along something (`rub`) */
+export interface Crash {
+  /** closing speed and sliding speed, m/s */
+  force: number; slide: number;
+  x: number; y: number; z: number;
+  a: Touch; b: Touch | null; rub: boolean;
+}
+/** bodywork on its own: a box that tumbles over the road */
+export interface Piece {
+  id: number; car: number;
+  /** bit per PART it is made of */
+  mask: number;
+  x: number; y: number; z: number; vx: number; vy: number; vz: number;
+  q: [number, number, number, number]; wx: number; wy: number; wz: number;
+  /** half sizes, and its middle in car space */
+  h: [number, number, number]; c: [number, number, number];
+  /** the points it can stand on, seen from its middle */
+  feet: Float32Array;
+  t0: number; steps: number; rest: boolean;
+  /** the pose half a second ago: once that is where it still lies, it has come to rest */
+  was: Float64Array;
+  /** place on the track */
+  ti: number; s: number; d: number;
+  kicks: number; kickT: number; soundT: number;
+  /** the marks the car had when this came off */
+  marks: { dents: Float32Array; scuffs: Float32Array; runs: Float32Array };
 }
 
 export type PitPhase = 'none' | 'requested' | 'entry' | 'lane' | 'box' | 'release' | 'exit';
@@ -225,6 +288,11 @@ export interface RaceEvents {
   fastestLap: { car: number; time: number };
   collision: { a: number; b: number; force: number; x: number; y: number; z: number };
   wall: { car: number; force: number; x: number; y: number; z: number };
+  /** everything seen and heard of a contact; a replay sends these again (collision and wall are for the rules of the race) */
+  crash: Crash;
+  partOff: { piece: Piece; force: number };
+  /** a loose part hits the road or a car (speed in m/s); broken = there is nothing left of it */
+  clatter: { piece: Piece; speed: number; broken: boolean };
   lockup: { car: number };
   spinout: { car: number };
   mistake: { car: number; kind: 'lockup' | 'wide' | 'spin' };

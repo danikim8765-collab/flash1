@@ -210,6 +210,7 @@ export class LessonRun implements Tutor {
   private reset() {
     const s = this.s, t = s.track, u = this.coach.u0, back = u * ROLL, s0 = this.at(-back), base = 10 * t.length;
     s.time = 30; // no first-lap manners from the other car
+    s.damage.reset();
     s.setCar(this.v.st.id, s0, t.line[t.idx(s0)], u, base - back);
     if (this.rival) { const r = this.rival, q = this.at(-back + PREY.gap); r.st.compound = 'M'; r.perf.power = PREY.power; s.setCar(r.st.id, q, t.line[t.idx(q)], u, base - back + PREY.gap); r.st.battery = 0.04; s.armDrs(this.v.st.id, true); }
     this.base = base; this.phase = 'roll'; this.t = 0; this.p = -back; this.delta = NaN; this.cue = ''; this.result = null; this.me.clear();

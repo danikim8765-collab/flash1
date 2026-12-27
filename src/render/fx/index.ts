@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp, clamp01, damp, lerp, smoothstep } from '../../core/math';
-import type { CarState, QualityTier, WeatherState } from '../../core/types';
+import { PART, type CarState, type Crash, type Piece, type QualityTier, type WeatherState } from '../../core/types';
 import { CAR } from '../../sim/spec';
 import { Surface, blankSample, type Track } from '../../track/track';
 import { CELL, buildAtlas } from './atlas';
@@ -47,7 +47,7 @@ class CarFx {
   readonly kind = new Int8Array(4).fill(-1); readonly run = new Float32Array(4);
   // fractional births carried to the next frame
   readonly smoke = new Float32Array(4); readonly dust = new Float32Array(4); readonly chips = new Float32Array(4); readonly jet = new Float32Array(4);
-  mist = 0; spark = 0; brake = 0; heat = 0;
+  mist = 0; spark = 0; brake = 0; heat = 0; rub = 0; drag = 0;
   shiftT = 9; gear = 1;
   tipX = new Float64Array(2); tipY = new Float64Array(2); tipZ = new Float64Array(2); tipOn = false;
   hot = 0; // recent skid-block contact, keeps showers coherent
@@ -64,6 +64,8 @@ export class RaceFx {
   private atlas!: THREE.DataTexture; private atlasCell = 0;
   private readonly cf: CarFx[] = [];
   private readonly pal: Palette;
+  /** two colours of each car, for its splinters */
+  private readonly paint: number[][];
   /** where the floor touches down at speed, 0..1 per track sample */
   private readonly touch: Float32Array;
   // views seen since the last update
@@ -86,6 +88,7 @@ export class RaceFx {
     this.pal = PALETTE[track.def.theme] ?? PALETTE.coast;
     this.group.name = 'fx'; this.group.matrixAutoUpdate = false;
     for (let i = 0; i < cars.length; i++) this.cf.push(new CarFx());
+    const rgb = (h: string) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }; this.paint = cars.map((c) => [...rgb(c.team.primary), ...rgb(c.team.secondary)]);
     this.touch = touchMap(track);
     this.build();
     scene.add(this.group);
@@ -227,6 +230,7 @@ export class RaceFx {
     if (V > 5) this.loose(c, f, dt, q, big, vx, vz, sy, cy, w.wet);
     if (water > 0.03 && V > 9) this.spray(c, f, dt, q, water, big, thick, vx, vz, sy, cy);
     if (V > 30) this.floor(c, f, dt, wt, water, vx, vz, sy, cy, tp, tr);
+    if (wt > 0.05) this.grind(c, f, dt, wt, water, vx, vz, sy, cy);
     this.exhaust(c, f, dt, q, vx, vz, sy, cy);
     this.vortex(c, f, wt, water, w, vx, vz, sy, cy);
   }
@@ -404,32 +408,59 @@ export class RaceFx {
   }
 
   // ───────────────────────── one-shots
-  /**
-   * Metal on metal or wall. `force` is the impact speed in m/s; dir is the direction the sparks should fly:
-   * either a unit vector or a velocity in m/s (the scraping car's velocity is ideal).
-   */
-  sparks(x: number, y: number, z: number, force: number, dirX = 0, dirZ = 0): void {
-    const T = this.spec, q = this.track.project(x, z, -1, this.smp), g = q.y, k = clamp01(force / 16);
-    const gx = q.tx * q.slope - q.lx * Math.sin(q.bank), gz = q.tz * q.slope - q.lz * Math.sin(q.bank);
-    let dl = Math.hypot(dirX, dirZ), sp = 0;
-    if (dl > 1e-3) { sp = dl > 1.6 ? Math.min(dl, 75) : 14 + force * 1.4; dirX /= dl; dirZ /= dl; } else dl = 0;
-    const n = Math.round((26 + 190 * k) * (T.sparks / 2000)), h = Math.max(0.03, y - g);
+  /** two cars, or a car and a barrier: sparks from where they touch, dust, and bits of their paintwork. Everything grows with the blow */
+  crash(e: Crash): void {
+    const A = e.a, B = e.b, vx = B ? (A.vx + B.vx) / 2 : A.vx, vz = B ? (A.vz + B.vz) / 2 : A.vz, sy = Math.sin(A.yaw), cy = Math.cos(A.yaw), nx = cy * A.nx + sy * A.nz, nz = -sy * A.nx + cy * A.nz;
+    const T = this.spec, k = clamp01((e.force - 1) / 21), slide = clamp01(e.slide / 50), q = this.track.project(e.x, e.z, -1, this.smp), g = q.y, h = Math.max(0.05, e.y - g);
+    const gx = q.tx * q.slope - q.lx * Math.sin(q.bank), gz = q.tz * q.slope - q.lz * Math.sin(q.bank), all = T.sparks / 2000;
+    if (e.rub) return; // the grinding itself is drawn while it lasts
+    const n = Math.round((3 + 34 * k + 230 * k * k + 46 * slide * Math.min(1, e.force / 3)) * all);
     for (let i = 0; i < n; i++) {
-      const a = rnd() * 6.283, c = rr(1, 4 + 8 * k), f = sp * rr(0.25, 0.85), hh = Math.max(0.02, h + sr(0.16)), up = rnd();
-      this.spk.add(this.t, 0, x + sr(0.15), g + hh, z + sr(0.15), dirX * f + Math.cos(a) * c, 0.4 + up * up * (3 + 5 * k), dirZ * f + Math.sin(a) * c, rr(0.25, 0.9), hh, gx, gz,
-        rr(2, 6.5), rr(0.005, 0.01), rr(0.012, 0.028), rr(1, 2.4), rr(0.25, 0.5));
+      const a = rnd() * 6.283, c = rr(0.6, 2 + 9 * k), f = rr(0.3, 0.95), out = rr(0, 1.5 + 7 * k), hh = Math.max(0.02, h + sr(0.12 + 0.12 * k)), up = rnd();
+      this.spk.add(this.t, 0, e.x + sr(0.1 + 0.2 * k), g + hh, e.z + sr(0.1 + 0.2 * k), vx * f + nx * out + Math.cos(a) * c, 0.3 + up * up * (1.5 + 8 * k), vz * f + nz * out + Math.sin(a) * c, rr(0.18, 0.4 + 0.75 * k), hh, gx, gz,
+        rr(1.8, 3.5 + 4 * k), rr(0.004, 0.006 + 0.006 * k), rr(0.012, 0.03), rr(1, 2.4), rr(0.25, 0.5));
     }
-    if (force < 3.5) return;
-    // scuffed paint and carbon dust, then the broken bits
-    const m = Math.round((2 + 7 * k) * T.rate);
-    for (let i = 0; i < m; i++) this.parts.add(this.t, 0, x + sr(0.4), y + sr(0.2), z + sr(0.4), dirX * sp * rr(0.1, 0.4) + sr(1.6), rr(0.3, 1.8), dirZ * sp * rr(0.1, 0.4) + sr(1.6), rr(0.6, 1.4),
-      0.25, rr(1, 2.1) * (0.6 + k * 0.6), rnd() * 6, sr(0.8), 1.8, 0.1, g, rnd() * 3 | 0, 0.42, 0.41, 0.4, 0.2 + 0.24 * k, 0, -1, 0, 0.8);
-    if (force < 6) return;
-    const d = Math.round((5 + 26 * k) * T.rate);
-    for (let i = 0; i < d; i++) {
-      const t = rnd() < 0.8 ? rr(0.012, 0.035) : rr(0.25, 0.6);
-      this.parts.add(this.t, 0, x + sr(0.3), y + sr(0.15), z + sr(0.3), dirX * sp * rr(0.2, 0.8) + sr(4 + 5 * k), rr(1.2, 4 + 4 * k), dirZ * sp * rr(0.2, 0.8) + sr(4 + 5 * k), rr(1.6, 3.6),
-        rr(0.025, 0.1), rr(0.35, 1), rnd() * 6, rr(7, 22), 0.75, -9.8, g, KIND.shard, t, t, t, 1, 0, -1, 0, 0);
+    if (e.force < 3.5) return;
+    // carbon dust, and at the hardest a cloud that hangs over the place
+    const m = Math.round((1 + 12 * k + 8 * k * k) * T.rate);
+    for (let i = 0; i < m; i++) this.parts.add(this.t, 0, e.x + sr(0.3 + 0.4 * k), e.y + sr(0.2), e.z + sr(0.3 + 0.4 * k), vx * rr(0.1, 0.4) + nx * rr(0, 2) + sr(1.2 + 1.6 * k), rr(0.3, 1.2 + 1.6 * k), vz * rr(0.1, 0.4) + nz * rr(0, 2) + sr(1.2 + 1.6 * k), rr(0.5, 1.1 + 1.6 * k),
+      0.2 + 0.15 * k, rr(0.8, 1.4 + 2.2 * k), rnd() * 6, sr(0.8), 1.8, 0.05, g, rnd() * 3 | 0, 0.36, 0.35, 0.34, 0.14 + 0.3 * k, 0, -1, 0, 0.8);
+    const bits = Math.round((3 + 50 * k) * T.rate / (B ? 2 : 1)); for (const t of B ? [A, B] : [A]) if (e.force > 5) this.shards(e.x, e.y, e.z, vx * 0.55 + nx * (1 + 4 * k), vz * 0.55 + nz * (1 + 4 * k), 1.5 + 6.5 * k, bits, 0.05 + 0.11 * k, t.car, g);
+  }
+  /** splinters: bare carbon, and some still in their team's colours */
+  private shards(x: number, y: number, z: number, vx: number, vz: number, spread: number, n: number, size: number, car: number, g: number) {
+    const rgb = this.paint[car];
+    for (let i = 0; i < n; i++) {
+      const p = rnd() < 0.42 && rgb ? (rnd() < 0.7 ? 0 : 3) : -1, t = p < 0 ? rr(0.012, 0.035) : 0, f = rr(0.5, 1.25);
+      this.parts.add(this.t, 0, x + sr(0.25), y + sr(0.15), z + sr(0.25), vx * f + sr(spread), rr(0.6, 1.6 + spread * 0.6), vz * f + sr(spread), rr(1.6, 3.8),
+        rr(0.4, 1) * size, rr(0.35, 1), rnd() * 6, rr(7, 22), 0.75, -9.8, g, KIND.shard, p < 0 ? t : rgb[p], p < 0 ? t : rgb[p + 1], p < 0 ? t : rgb[p + 2], 1, 0, -1, 0, 0);
+    }
+  }
+  /** a part tears off */
+  torn(p: Piece, force: number): void { const g = this.track.project(p.x, p.z, p.ti, this.smp).y, big = p.mask & 16 ? 1.6 : p.mask & 96 ? 0.5 : 1; this.shards(p.x, p.y, p.z, p.vx * 0.8, p.vz * 0.8, 2 + force * 0.12, Math.round((5 + force * 0.4) * big * this.spec.rate), 0.07, p.car, g); }
+  /** it hits the road: a few sparks if it is quick, or it goes to pieces under a wheel */
+  clatter(p: Piece, speed: number, broken: boolean): void {
+    const q = this.track.project(p.x, p.z, p.ti, this.smp), g = q.y;
+    if (broken) { this.shards(p.x, p.y + 0.1, p.z, p.vx, p.vz, 4.5, Math.round(22 * this.spec.rate), 0.13, p.car, g); return; }
+    const v = Math.hypot(p.vx, p.vz); if (v < 5) return; const n = Math.round(Math.min(26, 2 + v * 0.35 + speed) * this.spec.sparks / 2000 * (Math.abs(q.d) < this.track.hw[q.i] + 1.5 ? 1 : 0));
+    for (let i = 0; i < n; i++) this.spk.add(this.t, 0, p.x + sr(0.2), g + 0.03, p.z + sr(0.2), p.vx * rr(0.4, 1) + sr(1.6), rr(0.2, 2.6), p.vz * rr(0.4, 1) + sr(1.6), rr(0.12, 0.5), 0.03, 0, 0, rr(1.6, 4.5), rr(0.003, 0.007), rr(0.012, 0.03), rr(1, 2.4), rr(0.25, 0.5));
+    if (speed > 5 && rnd() < 0.6) this.shards(p.x, p.y, p.z, p.vx * 0.7, p.vz * 0.7, 1.5, 2, 0.05, p.car, g);
+  }
+  /** while a car grinds along a barrier, and while a wing hangs down to the road */
+  private grind(c: CarState, f: CarFx, dt: number, wt: number, water: number, vx: number, vz: number, sy: number, cy: number) {
+    const m = c.dmg, rate = 1500 * Math.min(1, wt * 1.6) * (this.spec.sparks / 2000) * lerp(1, 0.35, smoothstep(0.1, 0.5, water)), V = c.speed;
+    if (m.rub > 0 && V > 5) {
+      const side = Math.sign(m.rubX), k = m.rub * smoothstep(5, 20, V); f.rub += rate * k * dt; const n = Math.floor(f.rub); f.rub -= n;
+      for (let i = 0; i < n; i++) {
+        // the widest places take turns: wing tip, sidepod, tail
+        const e = rnd(), at = rnd(), lz = at < 0.4 ? rr(2.4, 2.8) : at < 0.75 ? rr(-0.3, 0.5) : rr(-2.3, -1.9), lx = side * (at < 0.4 ? 0.96 : at < 0.75 ? 0.82 : 0.6), hh = at < 0.4 ? rr(0.08, 0.3) : rr(0.3, 0.6), a = rr(0.45, 0.95), out = rr(0.2, 3.2);
+        this.spk.add(this.t, e * dt, c.x + cy * lx + sy * lz - vx * dt * e, c.y + hh, c.z - sy * lx + cy * lz - vz * dt * e, vx * a - cy * side * out, rr(0.1, 2.8), vz * a + sy * side * out, rr(0.1, 0.5), hh, 0, 0, rr(1.8, 5.5), rr(0.004, 0.008), rr(0.012, 0.034), rr(1, 2.4), rr(0.25, 0.5));
+      }
+    }
+    if (V > 9 && c.surf[0] !== Surface.Grass && c.surf[1] !== Surface.Grass) for (let s = 0; s < 2; s++) {
+      const l = m.part[PART.WingL + s]; if (l < 0.4 || l >= 1) continue;
+      f.drag += rate * 0.42 * (l - 0.3) * smoothstep(9, 45, V) * (rnd() < 0.55 ? 1.6 : 0.2) * dt; const n = Math.floor(f.drag); f.drag -= n; const lx = s ? -0.94 : 0.94;
+      for (let i = 0; i < n; i++) { const e = rnd(), lz = rr(2.4, 2.8), a = rr(0.4, 0.85); this.spk.add(this.t, e * dt, c.x + cy * lx + sy * lz - vx * dt * e, c.y + 0.03, c.z - sy * lx + cy * lz - vz * dt * e, vx * a + sr(1.4), rr(0.1, 1.9), vz * a + sr(1.4), rr(0.08, 0.38), 0.03, 0, 0, rr(1.6, 5), rr(0.003, 0.007), rr(0.012, 0.034), rr(1, 2.4), rr(0.25, 0.5)); }
     }
   }
 

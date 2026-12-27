@@ -1,5 +1,6 @@
-import type { CameraMode, CarState, WeatherState } from '../core/types';
+import { PART, type CameraMode, type CarState, type WeatherState } from '../core/types';
 import { clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
+import { looseness } from '../sim/damage';
 import { CAR, G } from '../sim/spec';
 import { Surface } from '../track/track';
 import type { SampleBank } from './bank';
@@ -20,7 +21,7 @@ const MIX: Record<CameraMode, Mix> = {
   tv: { low: 3, mid: 1.5, midF: 1000, cut: 13000, gain: 1.15, turbo: 0.55, gear: 0.25, mgu: 0.4, wind: 0, tyre: 1, body: 1, inside: false },
 };
 /** Loudness of the layers around the engine at full tilt (before the per-camera factors). The engine loops are ≈ 1. */
-export const LAYERS = { turbo: 0.1, gear: 0.085, mguBoost: 0.27, mguHarvest: 0.12, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.42, spray: 0.4, kerb: 0.76, gravel: 0.95, grass: 0.8 };
+export const LAYERS = { turbo: 0.1, gear: 0.085, mguBoost: 0.27, mguHarvest: 0.12, wind: 0.85, buffet: 0.5, squeal: 0.62, lock: 0.6, scrub: 0.42, spray: 0.4, kerb: 0.76, gravel: 0.95, grass: 0.8, rattle: 1.3, drag: 0.55, grind: 0.95 };
 
 /** Everything one followed car makes: the engine from crank-locked loops plus whines, tyres, surfaces and air. */
 export class CarVoice {
@@ -31,7 +32,7 @@ export class CarVoice {
   private low: Param; private mid: Param; private midF: Param; private top: Param; private out: Param; private panE: Param; private panS: Param;
   private engineOut: StereoPannerNode; private sfxOut: StereoPannerNode;
   private turbo: LoopLayer; private gearL: LoopLayer; private mgu: LoopLayer;
-  private wind: LoopLayer; private buffet: LoopLayer; private squeal: LoopLayer; private lock: LoopLayer; private scrub: LoopLayer; private spray: LoopLayer; private kerb: LoopLayer; private gravel: LoopLayer; private grass: LoopLayer;
+  private wind: LoopLayer; private buffet: LoopLayer; private squeal: LoopLayer; private lock: LoopLayer; private scrub: LoopLayer; private spray: LoopLayer; private kerb: LoopLayer; private gravel: LoopLayer; private grass: LoopLayer; private rattle: LoopLayer; private drag: LoopLayer; private grind: LoopLayer;
   private limRev: LoopLayer; private limPit: LoopLayer;
   private nodes: AudioNode[] = [];
 
@@ -62,7 +63,7 @@ export class CarVoice {
     });
     const eng = (n: string) => new LoopLayer(ctx, bank, n, out), sfx = (n: string) => new LoopLayer(ctx, bank, n, this.sfxOut);
     this.turbo = eng('turbo'); this.gearL = eng('gear'); this.mgu = eng('mgu');
-    this.wind = sfx('wind'); this.buffet = sfx('buffet'); this.squeal = sfx('squeal'); this.lock = sfx('lock'); this.scrub = sfx('scrub'); this.spray = sfx('spray'); this.kerb = sfx('kerb'); this.gravel = sfx('gravel'); this.grass = sfx('grass');
+    this.wind = sfx('wind'); this.buffet = sfx('buffet'); this.squeal = sfx('squeal'); this.lock = sfx('lock'); this.scrub = sfx('scrub'); this.spray = sfx('spray'); this.kerb = sfx('kerb'); this.gravel = sfx('gravel'); this.grass = sfx('grass'); this.rattle = sfx('rattle'); this.drag = sfx('drag'); this.grind = sfx('grind');
     this.limRev = new LoopLayer(ctx, bank, 'cutRev', this.cut.gain); this.limPit = new LoopLayer(ctx, bank, 'cutPit', this.cut.gain);
   }
 
@@ -191,6 +192,12 @@ export class CarVoice {
     this.kerb.set(kerb ? tyre.kerb * (0.55 + 0.2 * kerb) * smoothstep(3, 25, v) * M.body * near : 0, clamp(v / REF.kerb, 0.15, 1.7) * dop, t, 0.016);
     this.gravel.set(gravel ? (tyre.gravel * (0.5 + 0.125 * gravel)) * smoothstep(1, 18, v) * M.body * near : 0, (0.72 + 0.4 * Math.min(1, v / 50)) * dop, t, 0.03);
     this.grass.set(grass ? (tyre.grass * (0.5 + 0.125 * grass)) * smoothstep(1, 22, v) * M.body * near : 0, (0.7 + 0.55 * Math.min(1, v / 60)) * dop, t, 0.03);
+    // what the crashes left behind: loose parts beat in the wind and over bumps, a hanging wing rasps along the road, a barrier grinds
+    const m = c.dmg, slack = looseness(m), shake = 0.07 + 0.75 * Math.pow(Math.min(1, v / 80), 1.3) + (kerb || gravel || grass ? 0.5 * smoothstep(3, 25, v) : 0) + 0.02 * Math.min(12, Math.abs(c.ay) * 0.3), bang = m.jolt > 2 ? Math.exp(-(m.joltT < 0 ? 9 : Math.max(0, this.joltAge(dt, m.joltT))) * 3.2) : 0;
+    this.rattle.set(slack > 0 && !held ? tyre.rattle * slack * Math.min(1.15, (shake + 0.7 * bang) * Math.min(1, 0.25 + v / 12)) * M.body * near : 0, (0.72 + 0.5 * Math.min(1, v / 80) + 0.12 * (1 - slack)) * dop, t, 0.05);
+    const l = m.part[PART.WingL], r = m.part[PART.WingR], hang = Math.max(l < 1 ? l : 0, r < 1 ? r : 0), low = smoothstep(0.35, 0.8, hang) * smoothstep(4, 40, v);
+    this.drag.set(low > 0 ? tyre.drag * low * M.body * near * (1 - 0.4 * wet) : 0, (0.62 + 0.6 * Math.min(1, v / 75)) * dop, t, 0.05);
+    this.grind.set(m.rub > 0 && v > 3 ? tyre.grind * (0.3 + 0.7 * m.rub) * smoothstep(3, 14, v) * M.body * near : 0, (0.6 + 0.62 * Math.min(1, v / 65)) * dop, t, m.rub > 0 ? 0.02 : 0.07);
     // air
     this.wind.set(tyre.wind * M.wind * q * q * (c.drsOpen ? 1.08 : 1) * (1 - 0.35 * c.tow), 0.62 + 0.62 * q, t, 0.08);
     this.buffet.set(M.wind > 0 ? tyre.buffet * M.wind * Math.max(c.tow * 0.8, c.dirty) * q * q : 0, 0.8 + 0.4 * q, t, 0.1);
@@ -202,6 +209,10 @@ export class CarVoice {
       this.shots.play('bottom', this.sfxOut, { gain: (0.1 + 0.14 * Math.random()) * M.body * near, rate: 0.85 + Math.random() * 0.4 });
     }
   }
+
+  /** seconds since the blow that happened at race time `at` */
+  private joltAt = -1; private joltT = 9;
+  private joltAge(dt: number, at: number) { if (at !== this.joltAt) { this.joltAt = at; this.joltT = 0; } else this.joltT += dt; return this.joltT; }
 
   /** the crew: jack, four guns off, four wheels, four guns on, drop */
   private pit(c: CarState, dt: number, near: number, pan: number, t: number) {
@@ -221,7 +232,7 @@ export class CarVoice {
   /** nodes the audio thread is really computing for this car */
   get activeNodes() { let n = 0; for (const l of this.layers()) if (l.running) n += 2; return n + 10 + this.srcs.length * 2; }
   mute(t: number) { this.out.to(0, t, 0.06); for (const l of this.layers()) l.set(0, 1, t, 0.05); }
-  private layers() { return [this.turbo, this.gearL, this.mgu, this.wind, this.buffet, this.squeal, this.lock, this.scrub, this.spray, this.kerb, this.gravel, this.grass, this.limRev, this.limPit]; }
+  private layers() { return [this.turbo, this.gearL, this.mgu, this.wind, this.buffet, this.squeal, this.lock, this.scrub, this.spray, this.kerb, this.gravel, this.grass, this.rattle, this.drag, this.grind, this.limRev, this.limPit]; }
   dispose() {
     for (const s of this.srcs) { s.stop(); s.disconnect(); stats.sources--; }
     for (const l of this.layers()) l.dispose();

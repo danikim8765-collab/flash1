@@ -33,6 +33,7 @@ export class Replay {
       this.add(e.car, t - 5.2, t + 2.6, `${name(e.car)} · ${e.pos}위로`, score);
     });
     ev.on('collision', (e) => { if (e.force > 7) this.add(e.a, s.time - 3.2, s.time + 2.8, `접촉 · ${name(e.a)} / ${name(e.b)}`, 3 + Math.min(3, e.force * 0.15)); });
+    ev.on('wall', (e) => { if (e.force > 8) this.add(e.car, s.time - 3.2, s.time + 3.4, `접촉 · ${name(e.car)}`, 3 + Math.min(3, e.force * 0.15) + (s.cars[e.car].player >= 0 ? 1.5 : 0)); });
     ev.on('spinout', (e) => this.add(e.car, s.time - 3.5, s.time + 2.8, `스핀 · ${name(e.car)}`, 4));
     ev.on('finish', (e) => { if (e.pos === 1) this.add(e.car, s.time - 6, s.time + 2.2, `우승 · ${name(e.car)}`, 8); else if (s.cars[e.car].player >= 0) this.add(e.car, s.time - 5, s.time + 2, `완주 · ${name(e.car)}`, 7); });
   }
@@ -99,6 +100,8 @@ export class Replay {
       if (cut || jump) c.ti = -1;
       v.locate(this.track);
     }
+    // bodywork follows the same clock; frame k was taken one interval after k / hz
+    s.damage.play(t + 1 / this.hz);
   }
   /** remember what apply() overwrites that the results screen still needs */
   begin() { this.lastT = -9; this.saved = this.session.cars.map((c) => ({ pit: c.pit.phase, x: c.x, z: c.z, yaw: c.yaw, u: c.u })); }
@@ -109,5 +112,6 @@ export class Replay {
       c.pit.phase = q.pit as typeof c.pit.phase; c.x = q.x; c.z = q.z; c.yaw = q.yaw; c.u = q.u; c.v = 0; c.r = 0; c.ti = -1;
       this.session.vehicles[i].locate(this.track);
     });
+    this.session.damage.seek(this.session.time);
   }
 }

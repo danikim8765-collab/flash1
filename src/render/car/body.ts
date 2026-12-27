@@ -289,7 +289,7 @@ export function buildBody(lod: Lod): MeshData {
     const flapS = xs.map((x) => ({ x, le: [x, .830, -2.172] as V3, te: [x, .955, -2.306] as V3 }));
     const vMain = (q: number) => .20 + q * .24, vFlap = (q: number) => q * .2;
     both((L) => {
-      set(M.paint, 'primary');
+      set(M.paint, 'primary', Part.Rear);
       const uvs = (I: Island, f: (q: number) => number) => (p: V3, q: number) => uvIn(I, p[0] * b.side, f(1 - q));
       wing(b, mainS, hi ? 6 : mid ? 3 : 1, .11, .12, { group: 'rwm', top: uvs(ISL.rwFront, vMain), bottom: uvs(ISL.rwBack, vMain), flat: lo });
       b.part = Part.Flap;
@@ -302,15 +302,15 @@ export function buildBody(lod: Lod): MeshData {
       const zf = curve([[.285, -1.84], [.45, -1.90], [.6, -1.905], [.8, -1.865], [.9, -1.875], [.965, -1.94]]), zr = curve([[.285, -2.14], [.42, -2.165], [.52, -2.235], [.66, -2.322], [.9, -2.335], [.965, -2.328]]);
       const nu = hi ? 6 : mid ? 3 : 2;
       const E = (i: number, j: number, s: number): V3 => { const y = ys[j], z = zf(y) + ((zr(y) - zf(y)) * i) / (nu - 1); return [xe(y) + s * .005, y + (y > .9 ? s * .003 : 0), z]; };
-      set(M.paint, 'primary');
+      set(M.paint, 'primary', Part.Rear);
       b.grid(nu, ys.length, (i, j) => E(i, j, 1), { dir: [1, .1, 0], group: 'rwe', uv: (i, j, p) => uvIn(I, p[2], p[1]) });
       b.grid(nu, ys.length, (i, j) => E(i, j, -1), { dir: [-1, -.1, 0], group: 'rwei', uv: (i, j, p) => uvIn(L ? ISL.rwEndR : ISL.rwEndL, p[2], p[1]) });
       if (!lo) {
-        set(M.carbon, 'carbon');
+        set(M.carbon, 'carbon', Part.Rear);
         b.grid(2, ys.length, (i, j) => E(0, j, i ? 1 : -1), { dir: [0, 0, 1] }); b.grid(2, ys.length, (i, j) => E(nu - 1, j, i ? 1 : -1), { dir: [0, 0, -1] });
         b.grid(nu, 2, (i, j) => E(i, ys.length - 1, j ? 1 : -1), { dir: [0, 1, 0] });
         // rear light strips on the endplates
-        set(M.light, 'light'); b.box([.4865, .765, -2.335], [.0065, 0, 0], [0, .085, -.003], [0, 0, .004]);
+        set(M.light, 'light', Part.Rear); b.box([.4865, .765, -2.335], [.0065, 0, 0], [0, .085, -.003], [0, 0, .004]);
       }
       if (!lo) {
         // beam wing
@@ -325,7 +325,7 @@ export function buildBody(lod: Lod): MeshData {
     });
     if (!lo) {
       // DRS actuator, crash structure and rain light
-      set(M.carbon, 'carbon'); b.ellipsoid([0, .835, -2.10], [.016, .02, .075], 4, 6, {});
+      set(M.carbon, 'carbon', Part.Rear); b.ellipsoid([0, .835, -2.10], [.016, .02, .075], 4, 6, {}); b.part = Part.Body;
       b.tube([[0, .345, -1.90], [0, .345, -2.10], [0, .345, -2.262]], hi ? 10 : 6, (t) => .085 - .035 * t, (t) => .062 - .012 * t, [1, 0, 0], { cap: true });
       set(M.light, 'light'); b.box([0, .345, -2.267], [.027, 0, 0], [0, .043, 0], [0, 0, .008]);
     } else { set(M.light, 'light'); b.box([0, .345, -2.262], [.027, 0, 0], [0, .043, 0], [0, 0, .008]); set(M.carbon, 'carbon'); both(() => b.grid(2, 2, (i, j) => [i * .49, .40 + j * .09, -2.05 - j * .1], { dir: [0, .3, -1] })); }
@@ -343,11 +343,12 @@ export function buildBody(lod: Lod): MeshData {
   }
 
   // ── mirrors ──
-  if (!lo) both(() => {
-    set(M.paint, 'accent');
+  if (!lo) both((L) => {
+    const M_ = L ? Part.MirrorL : Part.MirrorR;
+    set(M.paint, 'accent', M_);
     b.ellipsoid([.535, .752, .655], [.095, .034, .042], hi ? 6 : 4, hi ? 12 : 8, { e: .55, uv: () => sw('primary') });
-    set(M.glass, 'mirror'); b.grid(2, 2, (i, j) => [.455 + i * .16, .728 + j * .048, .6165], { dir: [0, 0, -1] });
-    set(M.carbon, 'carbon'); b.tube([[.50, .72, .655], [.43, .69, .665], [.30, .655, .69]], 5, .022, .005, [0, 0, 1]);
+    set(M.glass, 'mirror', M_); b.grid(2, 2, (i, j) => [.455 + i * .16, .728 + j * .048, .6165], { dir: [0, 0, -1] });
+    set(M.carbon, 'carbon', M_); b.tube([[.50, .72, .655], [.43, .69, .665], [.30, .655, .69]], 5, .022, .005, [0, 0, 1]);
     if (hi) b.tube([[.575, .725, .655], [.59, .69, .64], [.60, .635, .60]], 5, .018, .004, [0, 0, 1]);
   });
 

@@ -1,6 +1,6 @@
 import type { Emitter } from '../core/events';
-import type { CarState, RaceEvents, SessionLike, Settings } from '../core/types';
-import { clamp, clamp01, damp, smoothstep } from '../core/math';
+import type { CarState, Crash, RaceEvents, SessionLike, Settings } from '../core/types';
+import { clamp01, damp, smoothstep } from '../core/math';
 import type { SampleBank } from './bank';
 import { CarVoice } from './carVoice';
 import { Ears, falloff, type Heard, type Listener } from './listener';
@@ -24,7 +24,7 @@ export class RaceAudio {
   private crowd: LoopLayer; private rainOut: LoopLayer; private rainIn: LoopLayer;
   private off: (() => void)[] = [];
   private stands: { x: number; z: number }[] = [];
-  private excite = 0.35; private thunderT = 6 + Math.random() * 10; private lastHit = -9; private lastScrape = -9;
+  private excite = 0.35; private thunderT = 6 + Math.random() * 10; private lastHit = -9; private lastForce = 0;
   private heard: Heard[] = [{ dist: 0, pan: 0, doppler: 1, tail: 0 }, { dist: 0, pan: 0, doppler: 1, tail: 0 }];
 
   constructor(private ctx: BaseAudioContext, private bank: SampleBank, private mix: Mixer, private shots: Shots, readonly session: RaceSessionLike, rivals: number) {
@@ -64,30 +64,41 @@ export class RaceAudio {
       if (this.human(e.car)) S.play(e.pos <= 3 ? 'st:win' : 'st:finish', ui, { gain: e.pos <= 3 ? 0.85 : 0.7, keep: true });
     });
     on('radio', (e) => this.radio.push(e));
-    on('collision', (e) => this.impact(e.force, e.x, e.y, e.z, e.a, e.b, fx));
-    on('wall', (e) => this.impact(e.force, e.x, e.y, e.z, e.car, -1, fx));
+    on('crash', (e) => this.impact(e, fx)); on('partOff', (e) => this.torn(e, fx)); on('clatter', (e) => this.clatter(e, fx));
   }
 
-  /** hit strength in m/s of closing speed: 1 = kiss, 6 = bang, 15+ = wreck */
-  private impact(force: number, x: number, y: number, z: number, a: number, b: number, dest: AudioNode) {
-    let near = 0, pan = 0;
+  /** how loud and from which side a place on the track is heard; a followed car's own noises are right here */
+  private near = 0; private side = 0;
+  private listen(x: number, y: number, z: number, a: number, b: number) {
+    this.near = this.side = 0;
     for (let k = 0; k < this.live; k++) {
       const v = this.voices[k], e = this.ears[k], mine = !!v.car && (v.car.id === a || v.car.id === b);
       const d = Math.hypot(x - e.x, y - e.y, z - e.z), own = mine && e.mode !== 'tv', g = own ? 1 : falloff(d) * 0.8;
-      if (g > near) { near = g; pan = this.pans[k]; }
+      if (g > this.near) { this.near = g; this.side = this.pans[k]; }
     }
-    const t = this.ctx.currentTime, S = this.shots, wall = b < 0;
-    if (near < 0.03) return;
-    const f = force, r = () => 0.9 + Math.random() * 0.2, strong = clamp01(f / 14);
-    if (t - this.lastHit > 0.07) {
-      this.lastHit = t;
-      const w = f > 10 ? 2 : f > 3.8 ? 1 : 0;
-      S.play(`thud${w}`, dest, { gain: near * (0.22 + 0.68 * Math.pow(strong, 0.6)), rate: r(), pan, keep: f > 6 });
-      if (f > 4.5) S.play(`crunch${Math.random() < 0.5 ? 0 : 1}`, dest, { gain: near * (0.18 + 0.6 * strong), rate: r(), pan, at: t + 0.012, keep: f > 8 });
-      if (f > 9) this.excite = Math.min(1.1, this.excite + 0.25);
-    }
-    const c = this.session.cars[a];
-    if (wall && c && c.speed > 9 && t - this.lastScrape > 0.28) { this.lastScrape = t; S.play('scrape', dest, { gain: near * clamp(0.16 + c.speed / 160, 0, 0.6), rate: 0.82 + Math.min(0.5, c.speed / 130) + Math.random() * 0.08, pan }); }
+    return this.near > 0.03;
+  }
+  /** closing speed in m/s: 1 = a knock on the bodywork, 5 = bang, 10 = something breaks, 15+ = wreck. Grinding along something has its own voice (carVoice) */
+  private impact(e: Crash, dest: AudioNode) {
+    if (e.rub || !this.listen(e.x, e.y, e.z, e.a.car, e.b ? e.b.car : -1)) return;
+    const t = this.ctx.currentTime, S = this.shots, f = e.force, near = this.near, pan = this.side, r = (v = 1) => v * (0.92 + Math.random() * 0.16), strong = clamp01(f / 18);
+    // a pile-up is many blows at once: only a harder one may talk over the last
+    if (t - this.lastHit < 0.09 && f < this.lastForce * 1.2) return;
+    this.lastHit = t; this.lastForce = f;
+    if (f < 3.2) S.play(`tap${Math.random() < 0.5 ? 0 : 1}`, dest, { gain: near * (0.34 + 0.1 * f), rate: r(1.15 - 0.07 * f), pan });
+    else S.play(`thud${f > 11 ? 2 : f > 5.5 ? 1 : 0}`, dest, { gain: near * (0.24 + 0.62 * Math.pow(strong, 0.7)), rate: r(1.1 - 0.22 * strong), pan, keep: f > 6 });
+    if (f > 4.5) S.play(`crunch${Math.random() < 0.5 ? 0 : 1}`, dest, { gain: near * (0.1 + 0.62 * strong), rate: r(1.18 - 0.3 * strong), pan, at: t + 0.012, keep: f > 8 });
+    if (f > 13) S.play('wreck', dest, { gain: near * (0.35 + 0.5 * clamp01((f - 13) / 14)), rate: r(1.06 - 0.16 * clamp01((f - 13) / 16)), pan, keep: true });
+    if (f > 9) this.excite = Math.min(1.1, this.excite + 0.02 * f);
+  }
+  private torn(e: RaceEvents['partOff'], dest: AudioNode) {
+    const p = e.piece; if (!this.listen(p.x, p.y, p.z, p.car, -1)) return; const mirror = (p.mask & 96) !== 0, big = (p.mask & 16) !== 0;
+    this.shots.play('snap', dest, { gain: this.near * (mirror ? 0.3 : big ? 0.72 : 0.55), rate: (mirror ? 1.7 : big ? 0.78 : 1.05) * (0.95 + Math.random() * 0.1), pan: this.side, at: this.ctx.currentTime + 0.03, keep: !mirror });
+  }
+  private clatter(e: RaceEvents['clatter'], dest: AudioNode) {
+    const p = e.piece, v = Math.min(1, e.speed / 8); if (!this.listen(p.x, p.y, p.z, -1, -1)) return; const mirror = (p.mask & 96) !== 0, big = (p.mask & 16) !== 0;
+    this.shots.play(`clat${mirror ? 2 : big ? 0 : 1}`, dest, { gain: Math.min(1, this.near * 1.25) * (0.05 + 0.5 * v) * (mirror ? 0.55 : 1), rate: (1.12 - 0.16 * v) * (0.9 + Math.random() * 0.22), pan: this.side });
+    if (e.broken) this.shots.play(`crunch${Math.random() < 0.5 ? 0 : 1}`, dest, { gain: this.near * 0.4, rate: 1.25, pan: this.side });
   }
 
   update(dt: number, listeners: readonly Listener[]) {

@@ -3,6 +3,8 @@
  * By machine: window.lab.render(scene) renders a scene through the real graph with an OfflineAudioContext (tools/audio-check.ts).
  */
 import * as THREE from 'three';
+import type { Piece } from '../src/core/types';
+import { wallTouch } from '../src/sim/damage';
 import { AudioEngine, type Listener } from '../src/audio/index';
 import { SampleBank } from '../src/audio/bank';
 import { Mixer } from '../src/audio/mixer';
@@ -86,9 +88,20 @@ const scenes: Record<string, Scene> = {
   } },
   ui: { seconds: 8, setup: (k) => { const seq = ['ui:move', 'ui:select', 'ui:back', 'ui:toggle', 'ui:error', 'ui:start']; let i = 0; return (t) => { if (i < seq.length && t >= i * 1.1 + 0.1) k.shots.play(seq[i++], k.mix.ui, { keep: true }); }; } },
   events: { seconds: 24, setup: (k) => { const seq: [string, number][] = [['light', 0.95], ['lightsOut', 1.05], ['radioOn', 0.62], ['radioOff', 0.45], ['good', 0.42], ['warn', 0.6], ['purple', 0.55], ['st:final', 0.62], ['st:win', 0.85], ['st:finish', 0.7]], at = [0, 1, 3.4, 4.4, 5.4, 6.6, 7.8, 9.2, 12.4, 18]; let i = 0; return (t) => { if (i < seq.length && t >= at[i] + 0.05) { k.shots.play(seq[i][0], k.mix.ui, { gain: seq[i][1], keep: true }); i++; } }; } },
-  impacts: { seconds: 8, setup: (k) => {
-    const s = makeSession({ cars: 2 }), l = mkListener(0, 'chase'), race = new RaceAudio(k.ctx, k.bank, k.mix, k.shots, s, 0), F = [1.5, 5, 12, 22]; let i = 0;
-    return (t, dt) => { const c = s.cars[0]; c.u = c.speed = 50; c.rpm = 9500; c.throttle = 0.7; place(l, s); k.mix.keepAlive(); race.update(dt, [l]); if (i < 8 && t > i * 0.95 + 0.3) { const f = F[i % 4]; if (i < 4) s.events.emit('collision', { a: 0, b: 1, force: f, x: c.x, y: c.y, z: c.z }); else s.events.emit('wall', { car: 0, force: f, x: c.x, y: c.y, z: c.z }); i++; } };
+  impacts: { seconds: 11, setup: (k) => {
+    const s = makeSession({ cars: 2 }), l = mkListener(0, 'chase'), race = new RaceAudio(k.ctx, k.bank, k.mix, k.shots, s, 0), F = [1, 2.5, 5, 8, 12, 17, 25]; let i = 0;
+    return (t, dt) => { const c = s.cars[0]; c.u = c.speed = 12; c.rpm = 5500; c.throttle = 0.2; place(l, s); k.mix.keepAlive(); race.update(dt, [l]); if (i < F.length && t > i * 1.4 + 0.4) { const a = wallTouch(c, 0, 1, 0); s.events.emit('crash', { force: F[i++], slide: 5, x: c.x, y: c.y, z: c.z, a, b: null, rub: false }); } };
+  } },
+  // a hanging wing, first slow, then fast, over a kerb, along a wall; then it goes and tumbles
+  loose: { seconds: 14, setup: (k) => {
+    const s = makeSession({ cars: 1 }), c = s.cars[0], l = mkListener(0, 'chase'), race = new RaceAudio(k.ctx, k.bank, k.mix, k.shots, s, 0), P = c.dmg.part; let gone = 0; s.phase = 'race';
+    const piece = () => ({ id: 0, car: 0, mask: 5, x: c.x, y: c.y, z: c.z, vx: 0, vy: 0, vz: 0 }) as unknown as Piece;
+    return (t, dt) => {
+      const p = Math.floor(t / 2); c.rpm = 7000; c.gear = 5; c.shiftT = 5; c.throttle = 0.4; c.surf.fill(0); c.dmg.rub = 0; P.fill(0); c.u = c.speed = p === 1 ? 18 : 62;
+      if (p === 1 || p === 2) P[2] = P[0] = 0.3; if (p === 3) P[2] = P[0] = 0.85; if (p === 4) { P[2] = P[0] = 0.85; c.surf[0] = c.surf[2] = 1; } if (p === 5) c.dmg.rub = 0.9;
+      place(l, s); k.mix.keepAlive(); race.update(dt, [l]);
+      if (p === 6 && gone < 6 && t > 12.1 + gone * 0.28) { if (!gone) s.events.emit('partOff', { piece: piece(), force: 16 }); else s.events.emit('clatter', { piece: piece(), speed: 8 - gone, broken: gone === 5 }); gone++; }
+    };
   } },
   menu: { seconds: 75, setup: (k) => { const m = new Music(k.ctx, k.bank, k.mix.music); m.manual = true; m.play('menu'); return () => m.pump(); } },
   results: { seconds: 28, setup: (k) => { const m = new Music(k.ctx, k.bank, k.mix.music); m.manual = true; m.play('results'); return () => m.pump(); } },

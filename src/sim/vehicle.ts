@@ -1,6 +1,7 @@
 import { approach, clamp, clamp01, damp, lerp, loopDelta, smoothstep, wrapAngle } from '../core/math';
 import { emptyControls, type Assists, type CarState, type Compound, type Controls, type DriverDef, type TeamDef } from '../core/types';
 import { Surface, blankSample, type Track } from '../track/track';
+import { makeDamage } from './damage';
 import { CAR, G } from './spec';
 import { TYRES, compoundGrip, tempGrip, wearCondition, wearGrip } from './tyres';
 
@@ -54,6 +55,8 @@ export interface StepEnv {
   tyreWear: number;
   damage: boolean;
   onWall?: (car: Vehicle, force: number) => void;
+  /** every moment a car presses against a barrier: its normal (towards the road), closing and sliding speed. Returns whether the front wing pays */
+  onTouch?: (car: Vehicle, nx: number, nz: number, force: number, slide: number) => boolean;
   onLockup?: (car: Vehicle) => void;
 }
 
@@ -65,7 +68,7 @@ export function makeCarState(id: number, driver: DriverDef, team: TeamDef, playe
     steerAngle: 0, wheelAngle: [0, 0, 0, 0], slip: [0, 0, 0, 0], lock: [0, 0], spin: 0, surf: [0, 0, 0, 0],
     gear: 1, rpm: CAR.idle, shiftT: 9, shiftDir: 1, shiftGrade: '', denyT: 9, throttle: 0, brake: 0, boosting: false, battery: 1,
     drsOpen: false, drsAllowed: false, tow: 0, dirty: 0,
-    compound, wear: [0, 0, 0, 0], temp: [88, 88, 88, 88], tyreLaps: 0, grip: 1, wingDamage: 0,
+    compound, wear: [0, 0, 0, 0], temp: [88, 88, 88, 88], tyreLaps: 0, grip: 1, wingDamage: 0, dmg: makeDamage(),
     ti: -1, s: 0, d: 0, lap: -1, dist: 0, offTrack: false, relYaw: 0,
     pit: { phase: 'none', next: 'M', t: 0, total: 0, stops: 0, history: [] },
     retired: false, finished: false, hit: 0, hitT: 99,
@@ -409,10 +412,11 @@ export class Vehicle {
       const along = wrapAngle(Math.atan2(tx * Math.sign(vt || 1), tz * Math.sign(vt || 1)) - c.yaw);
       if (Math.abs(along) < 1.3) c.r = lerp(c.r, clamp(along * 5, -2.4, 2.4), 0.55);
       else c.r *= 0.5;
+      const nose = env.onTouch?.(this, nx, nz, imp, Math.abs(vt)) ?? true;
       if (imp > 1.2 && c.hitT > 0.12) {
         c.hit = imp; c.hitT = 0;
         env.onWall?.(this, imp);
-        if (env.damage && imp > 7) c.wingDamage = clamp01(c.wingDamage + (imp - 7) * 0.035);
+        if (env.damage && nose && imp > 7) c.wingDamage = clamp01(c.wingDamage + (imp - 7) * 0.035);
       }
     }
     this.locate(t);

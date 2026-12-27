@@ -298,7 +298,7 @@ export class Game implements UIHost {
       this.ui.setLoading(0.94, '포메이션 랩'); await nextFrame();
       if (stale()) return;
       // draw once with everything on stage so shaders compile behind the loading screen
-      this.fleet.update(1 / 60, session.weather, track.def.night); this.updateActors(1 / 60);
+      this.fleet.update(1 / 60, session.weather, track.def.night, session.damage); this.updateActors(1 / 60);
       this.rigs.forEach((r, i) => { r.reset(); r.update(session.playerCar(i)?.st ?? session.cars[0], 1 / 60, this.fleet!, false); r.cam.updateMatrixWorld(); });
       await this.engine.compile(this.rigs[0].cam);
       if (stale()) return;
@@ -338,7 +338,7 @@ export class Game implements UIHost {
     const s = this.session, f = this.fleet; if (!s || !f) return;
     await preloadCars(s.cars, this.engine.tier); if (this.session !== s || this.fleet !== f) return;
     f.dispose(); this.fleet = new CarFleet(this.engine.scene, s.cars, this.engine.tier); this.fleet.attachTrack(s.track, this.world?.street);
-    this.fleet.update(1 / 60, s.weather, s.track.def.night);
+    this.fleet.update(1 / 60, s.weather, s.track.def.night, s.damage);
   }
   private toGrid() {
     const s = this.session!, fly = this.state === 'intro' ? this.intro : null, car = s.playerCar(0)?.st ?? s.cars[0], split = s.config.players.length > 1;
@@ -366,14 +366,14 @@ export class Game implements UIHost {
     h.push(on('lightsOut', () => { this.lights = 0; this.scenery?.setLights(0); this.rigs.forEach((r) => { r.kick(0.4); r.hold = 0; r.punch(95); }); this.input.rumble(0, 0.9, 0.9, 320); }));
     h.push(on('yellow', (e) => this.scenery?.setFlag(e.on ? 'yellow' : 'none')));
     h.push(on('chequered', () => this.scenery?.setFlag('chequered')));
+    // what is seen of a crash; a replay sends these again
+    h.push(on('crash', (e) => this.fx?.crash(e)), on('partOff', (e) => this.fx?.torn(e.piece, e.force)), on('clatter', (e) => this.fx?.clatter(e.piece, e.speed, e.broken)));
     h.push(on('collision', (e) => {
-      // sparks trail the impact: carried along by both cars
       const A = s.cars[e.a], B = s.cars[e.b];
-      this.fx?.sparks(e.x, e.y, e.z, e.force, (Math.sin(A.yaw) * A.u + Math.sin(B.yaw) * B.u) / 2, (Math.cos(A.yaw) * A.u + Math.cos(B.yaw) * B.u) / 2);
       for (const id of [e.a, e.b]) { const p = this.slotOf(id); if (p >= 0) { const o = id === e.a ? B : A, me = s.cars[id]; this.rigs[p]?.kick(clamp(e.force * 0.07, 0.1, 1), Math.sign((me.x - o.x) * Math.cos(me.yaw) - (me.z - o.z) * Math.sin(me.yaw))); this.input.rumble(p, e.force * 0.08, 0.5, 160); } }
     }));
     h.push(on('wall', (e) => {
-      const c = s.cars[e.car]; this.fx?.sparks(e.x, e.y, e.z, e.force, Math.sin(c.yaw), Math.cos(c.yaw));
+      const c = s.cars[e.car];
       const p = this.slotOf(e.car); if (p >= 0) { this.rigs[p]?.kick(clamp(e.force * 0.09, 0.1, 1.4), c.d > 0 ? -1 : 1); this.input.rumble(p, e.force * 0.1, 0.6, 220); }
     }));
     h.push(on('lesson', (e) => {
@@ -476,7 +476,7 @@ export class Game implements UIHost {
     if (this.run) { this.updateCoach(); this.marks!.update(); }
 
     // cars first: onboard cameras ride on this frame's body pose, not the last one
-    this.fleet!.update(dt, s.weather, s.track.def.night);
+    this.fleet!.update(dt, s.weather, s.track.def.night, s.damage);
     this.updateCameras(dt);
     this.updateActors(dt);
     this.engine.render(this.activeViews, dt); this.unveil();

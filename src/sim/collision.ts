@@ -1,10 +1,22 @@
-import { clamp, loopDelta } from '../core/math';
+import { clamp, loopDelta, smoothstep } from '../core/math';
 import { CAR } from './spec';
 import type { Vehicle } from './vehicle';
 
 const HL = (CAR.noseX + CAR.tailX) / 2, OFF = (CAR.noseX - CAR.tailX) / 2, HW = CAR.halfWidth;
 
-export interface Contact { a: Vehicle; b: Vehicle; force: number; x: number; z: number }
+export interface Contact {
+  a: Vehicle; b: Vehicle; force: number; x: number; z: number;
+  /** where the bodywork meets, the direction from a to b, how much of a's and of b's side is touching (0..1), and the speed they slide past each other */
+  px: number; pz: number; nx: number; nz: number; flatA: number; flatB: number; slide: number;
+}
+/** corners of one car inside the other: where the bodywork really meets */
+const meet = { x: 0, z: 0, n: 0 };
+function corners(x: number, z: number, s: number, c: number, ox: number, oz: number, os: number, oc: number) {
+  for (let k = 0; k < 4; k++) {
+    const f = k & 1 ? HL : -HL, l = k & 2 ? HW : -HW, X = x + s * f + c * l, Z = z + c * f - s * l, dx = X - ox, dz = Z - oz;
+    if (Math.abs(dx * os + dz * oc) <= HL && Math.abs(dx * oc - dz * os) <= HW) { meet.x += X; meet.z += Z; meet.n++; }
+  }
+}
 
 /**
  * Oriented-box contacts between cars. Side-by-side rubbing is deliberately forgiving:
@@ -46,6 +58,8 @@ function pair(A: Vehicle, B: Vehicle, onContact: (c: Contact) => void) {
   // contact point: midpoint of the overlap along the centre line, clamped into A's box
   const la = clamp((dx * sa + dz * ca) * 0.5, -HL, HL), lb = clamp((dx * ca - dz * sa) * 0.5, -HW, HW);
   const cx = ax + sa * la + ca * lb, cz = az + ca * la - sa * lb;
+  meet.x = meet.z = meet.n = 0; corners(ax, az, sa, ca, bx, bz, sb, cb); corners(bx, bz, sb, cb, ax, az, sa, ca);
+  const px = meet.n ? meet.x / meet.n : cx, pz = meet.n ? meet.z / meet.n : cz;
 
   // separate
   const push = Math.min(best, 0.8) * 0.52;
@@ -76,5 +90,10 @@ function pair(A: Vehicle, B: Vehicle, onContact: (c: Contact) => void) {
     st.v = clamp(st.v, -9, 9);
   };
   apply(A, -1, sa, ca); apply(B, 1, sb, cb);
-  if (imp > 0.8) onContact({ a: A, b: B, force: imp, x: cx, z: cz });
+  if (imp > 0.8) {
+    const turn = Math.abs(sa * cb - ca * sb), square = 1 - smoothstep(0.04, 0.3, Math.min(turn, Math.abs(sa * sb + ca * cb))), ends = Math.abs(nx * sa + nz * ca) > 0.7;
+    // across each other: the whole nose of one, a short piece of the other's flank
+    const cross = turn > 0.7, flat = square * clamp(ends ? 1 - Math.abs(side) / (2 * HW) : 1 - Math.abs(dx * sa + dz * ca) / (2 * HL), 0, 1), flatA = cross ? square * (ends ? 1 : 0.3) : flat, flatB = cross ? square * (ends ? 0.3 : 1) : flat;
+    onContact({ a: A, b: B, force: imp, x: cx, z: cz, px, pz, nx, nz, flatA, flatB, slide: Math.abs((bvx - avx) * nz - (bvz - avz) * nx) });
+  }
 }
