@@ -336,7 +336,7 @@ export class HudView {
       if (e.valid && (e.time < this.pb || !this.pb)) this.pb = e.time;
       this.tim.lapDone(e.time, !e.valid ? 'void' : e.fastest && s.time > 100 ? 'purple' : e.best ? 'green' : 'yellow', this.now); if (this.ttp && 'lap' in this.ttp) this.ttp.lap(e.lap, e.time, e.valid, e.best); });
     on('lesson', (e) => { this.les?.event(e); if (e.phase === 'roll') this.ntc.clear(); });
-    on('fastestLap', (e) => { if (this.tower) this.tower.fastest = e.car; const c = cars[e.car]; if (e.car === me) { if (!this.tv) { this.brst.record('rec', e.time, '가장 빠른 랩', this.pb > 0 && this.pb > e.time ? `내 기록보다 ${(this.pb - e.time).toFixed(3)}초 빠르다` : '지금 이 서킷에서 가장 빠르다'); this.host.punch?.(this.slot, 'record'); } } else N({ id: 'fast', k: 'purple', t: `${c.driver.code} 가장 빠른 랩`, sub: formatTime(e.time), pr: 1, ms: 3 }); });
+    on('fastestLap', (e) => { if (this.tower) this.tower.fastest = e.car; const c = cars[e.car]; if (e.car === me) { if (!this.tv) { this.brst.record('rec', e.time, '가장 빠른 랩', this.pb > 0 && this.pb > e.time ? `내 기록보다 ${(this.pb - e.time).toFixed(3)}초 빠르다` : '이 레이스에서 가장 빠르다'); this.host.punch?.(this.slot, 'record'); } } else N({ id: 'fast', k: 'purple', t: `${c.driver.code} 가장 빠른 랩`, sub: formatTime(e.time), pr: 1, ms: 3 }); });
     on('penalty', (e) => { if (e.car === me) N({ id: 'pen', k: 'warn', icon: 'flag', t: `${e.seconds}초 페널티`, sub: e.reason, pr: 5, ms: 4 }); });
     on('trackLimits', (e) => { if (e.car === me) N({ id: 'lim', k: 'info', t: '트랙 이탈', sub: !isRace(s.config.mode) ? '이 랩은 기록되지 않는다' : e.count >= 3 ? '한 번 더 나가면 5초 페널티' : '이 랩은 기록에서 빠진다', lamps: !isRace(s.config.mode) ? undefined : [Math.min(4, e.count), 4], pr: 3, ms: 2.8 }); });
     on('overtake', (e) => {
@@ -362,10 +362,10 @@ export class HudView {
     on('chequered', (e) => { if (e.car !== me) N({ id: 'chq', k: 'white', icon: 'chequer', t: `${cars[e.car].driver.code} 우승`, sub: cars[e.car].driver.nameKo, pr: 2, ms: 3 }); });
     on('finish', (e) => { if (e.car === me) this.finish(e.pos); });
   }
-  private finish(pos: number) { this.toTv(); this.banner(pos === 1 ? '우승' : `${pos}위`); }
+  private finish(pos: number) { this.toTv(); this.brst.glow(pos === 1 ? 'win' : 'fin'); this.host.uiSound('slam'); this.banner(pos === 1 ? '우승' : `${pos}위`); }
   /** the result as a lower third: it names the car without standing in front of it */
   private banner(big: string) {
-    const c = this.car; this.big.replaceChildren(div('fin__b', div('fin__chq'), div('fin__n', big), div('fin__x', span('fin__t', c.driver.nameKo), span('fin__s', c.team.name)), teamLogo(c.team, undefined, 'fin__logo'))); this.big.classList.add('on');
+    const c = this.car; this.big.replaceChildren(div('fin__b', div('fin__chq'), div('fin__n', big), div('fin__x', span('fin__t', c.driver.nameKo), span('fin__s', c.team.name)), teamLogo(c.team, undefined, 'fin__logo'))); this.big.classList.add('on'); pop(this.big.querySelector('.fin__n')!, 1.7, 460); slide(this.big.querySelector('.fin__x'), -3, 0, 130); slide(this.big.querySelector('.fin__logo'), -3, 0, 190);
   }
   /** my race is over and the director has the picture: tower and result only */
   toTv(result?: string): this {

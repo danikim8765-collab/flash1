@@ -7,6 +7,7 @@ import { div, el, reducedMotion, span } from './dom';
 import { SNAP, roll } from './motion';
 
 export type BurstKind = 'up' | 'dn' | 'rec' | 'pb';
+type Rim = BurstKind | 'win' | 'fin';
 const LIFE: Record<BurstKind, number> = { up: 1250, dn: 1000, rec: 2300, pb: 2300 };
 
 export class Burst {
@@ -20,11 +21,13 @@ export class Burst {
     this.el.append(box);
     if (!reducedMotion()) {
       big.animate([{ scale: kind === 'dn' ? '1.25' : '2', opacity: 0 }, { opacity: 1, offset: 0.12 }, { scale: '1', opacity: 1 }], { duration: 340, easing: SNAP });
-      const o = kind === 'dn' ? 0.5 : 1;
-      for (const [i, e] of [...this.rim.children].entries()) e.animate([{ opacity: 0, translate: `${i ? 40 : -40}% 0` }, { opacity: o, translate: '0 0', offset: 0.14 }, { opacity: 0, translate: `${i ? 30 : -30}% 0` }], { duration: kind === 'dn' ? 420 : 640, easing: 'ease-out' });
-      this.rim.dataset.k = kind;
+      this.glow(kind);
     }
     this.t = window.setTimeout(() => { box.classList.add('bye'); this.t = window.setTimeout(() => { box.remove(); if (this.box === box) this.box = null; }, 170); }, LIFE[kind]);
+  }
+  glow(kind: Rim) {
+    if (reducedMotion()) return; const o = kind === 'dn' ? 0.45 : 0.8; this.rim.dataset.k = kind;
+    for (const [i, e] of [...this.rim.children].entries()) e.animate([{ opacity: 0, translate: `${i ? 40 : -40}% 0` }, { opacity: o, translate: '0 0', offset: 0.14 }, { opacity: 0, translate: `${i ? 30 : -30}% 0` }], { duration: kind === 'dn' ? 420 : kind === 'win' ? 1100 : 620, easing: 'ease-out' });
   }
   /** a record on the screen is not wiped off by the next change of places */
   private get held() { return !!this.box && (this.kind === 'rec' || this.kind === 'pb'); }

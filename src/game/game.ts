@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AudioEngine, type Listener } from '../audio/index';
 import { clamp, clamp01, damp, smoothstep } from '../core/math';
-import { isRace, type CameraMode, type Compound, type Controls, type GameMode, type RaceConfig, type Settings } from '../core/types';
+import { isRace, type CameraMode, type CarState, type Compound, type Controls, type GameMode, type RaceConfig, type Settings } from '../core/types';
 import { Input, type ActionEvent } from '../input/input';
 import { CarFleet, preloadCars } from '../render/car/index';
 import { Engine, type ViewSpec, type World } from '../render/engine/engine';
@@ -178,11 +178,12 @@ export class Game implements UIHost {
     }
     const mode = this.request?.mode, s = this.session, car = s ? s.playerCar(0)?.st ?? s.cars[0] : null, cam = this.shown[0];
     // the car stays where it is on the screen, the garage comes up round it
-    const at = car && cam && this.state !== 'loading' ? readShot(cam, car.x, car.y, car.z, car.yaw, blankShot()) : null;
-    if (at && !this.leaving) this.hold(); else this.ui.veil.drop();
+    const seen = car && cam && this.state !== 'loading' ? readShot(cam, car.x, car.y, car.z, car.yaw, blankShot()) : null, at = seen && seen.r < 14 && Math.hypot(seen.tx, seen.tz) < 8 ? seen : null;
+    if (seen && !this.leaving) this.hold(); else this.ui.veil.drop();
     this.leaving = 0; this.token++; this.paused = false; this.audio.setPaused(false); this.endRace(); this.state = 'menu'; this.input.driving = false; this.engine.setSplit(1);
     this.audio.music('menu'); this.ui.showMenu(this.seasonRace ? 'season' : mode === 'school' || mode === 'practice' ? 'school' : 'main');
-    if (at) { at.r = Math.max(5, at.r); this.showroom?.from(at); this.reveal = () => this.ui.veil.melt(420); }
+    if (at) { at.r = clamp(at.r, 5, 9.4); at.el = clamp(at.el, 0.03, 0.5); this.showroom?.from(at); this.reveal = () => this.ui.veil.melt(420); }
+    else if (seen) { this.showroom?.from({ ...blankShot(), az: 2.3, el: 0.12, r: 8.6 }); this.reveal = () => this.ui.veil.slash(-1, 400); }
   }
   /** done once the first frame of the new world is on the canvas */
   private reveal: (() => void) | null = null;
@@ -193,9 +194,11 @@ export class Game implements UIHost {
     if (this.engine.still(this.ui.veil.still)) this.ui.veil.hold(o);
   }
   /** a camera cut the way television does it: the old picture is wiped off and the new one snaps into focus */
-  private cut(way: 1 | -1 = 1, ms = 360) { this.hold(); this.reveal = () => this.ui.veil.slash(way, ms); this.whip = 1; this.whipWay = way; }
-  private takeOrbit(i: number, w = 3.2) {
-    const s = this.session!, c = s.playerCar(i)?.st ?? s.cars[0], from = this.shown[i] ?? this.rigs[i]?.cam; const o = (this.orbits[i] ??= new OrbitView(s.track));
+  private cut(way: 1 | -1 = 1, ms = 360, quiet = false) { if (!quiet) this.audio.ui('sweep'); this.hold(); this.reveal = () => this.ui.veil.slash(way, ms); this.whip = 1; this.whipWay = way; }
+  /** the best of the humans: whoever the last pictures belong to */
+  private star(): CarState { const s = this.session!; for (const q of s.standings) if (s.cars[q.car].player >= 0) return s.cars[q.car]; return s.cars[0]; }
+  private takeOrbit(i: number, w = 3.2, c: CarState = this.session!.playerCar(i)?.st ?? this.session!.cars[0]) {
+    const s = this.session!, from = this.shown[Math.max(0, c.player)] ?? this.rigs[i]?.cam; const o = (this.orbits[i] ??= new OrbitView(s.track));
     if (from) o.take(from, c); o.to({ az: 0.62, el: 0.1, r: 7.4, fov: 40, ty: 0.55 }, w);
   }
   /** the same lesson again, at once: only the car goes back */
@@ -307,7 +310,7 @@ export class Game implements UIHost {
       if (solo) {
         this.state = 'race'; this.input.driving = true; this.ui.startHud(session, null); this.run?.restart(); this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1;
       } else if (again) { this.toGrid(); this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1; }
-      else { this.intro = new IntroCamera(track, me, from); this.state = 'intro'; this.input.driving = true; this.ui.showIntro(session); this.reveal = from ? () => veil.melt(520) : () => veil.slash(1, 420); }
+      else { this.intro = new IntroCamera(track, me, from); this.state = 'intro'; this.input.driving = true; this.ui.showIntro(session); this.audio.ui('sweep'); this.reveal = from ? () => veil.melt(520) : () => veil.slash(1, 420); }
     } catch (err) {
       console.error(err);
       if (!stale()) { this.ui.veil.drop(); this.ui.toast('서킷을 불러오지 못했어요. 화질을 한 단계 낮춰서 다시 시도해 보세요.'); this.quitToMenu(); }
@@ -357,8 +360,8 @@ export class Game implements UIHost {
 
   private wire(s: RaceSession) {
     const on = s.events.on.bind(s.events), h = this.unhook;
-    h.push(on('light', (e) => { this.lights = e.n; this.scenery?.setLights(e.n); }));
-    h.push(on('lightsOut', () => { this.lights = 0; this.scenery?.setLights(0); this.rigs.forEach((r) => { r.kick(0.35); r.punch(70); }); this.input.rumble(0, 0.9, 0.9, 320); }));
+    h.push(on('light', (e) => { this.lights = e.n; this.scenery?.setLights(e.n); this.rigs.forEach((r) => { r.hold = -2 - 1.3 * e.n; r.punch(-16); }); }));
+    h.push(on('lightsOut', () => { this.lights = 0; this.scenery?.setLights(0); this.rigs.forEach((r) => { r.kick(0.4); r.hold = 0; r.punch(95); }); this.input.rumble(0, 0.9, 0.9, 320); }));
     h.push(on('yellow', (e) => this.scenery?.setFlag(e.on ? 'yellow' : 'none')));
     h.push(on('chequered', () => this.scenery?.setFlag('chequered')));
     h.push(on('collision', (e) => {
@@ -499,13 +502,14 @@ export class Game implements UIHost {
 
   private updateCameras(dt: number) {
     const s = this.session!, st = this.state, P = s.config.players.length, split = P > 1 && (st === 'race');
+    if (st === 'race' && s.phase === 'grid') for (const r of this.rigs) r.hold = Math.max(-2, r.hold - dt * 0.7);
     this.whip = Math.max(0, this.whip - dt * 4.6); const tear = this.whip > 0 ? this.whipWay * 0.2 * (1 - easeOut(1 - this.whip)) : 0;
     const V = this.activeViews; V.length = 0; this.activeListeners.length = 0;
     const horiz = this.settings.splitDir === 'horizontal';
     const n = split ? P : 1;
     for (let i = 0; i < n; i++) {
       const view = this.views[i], ls = this.listeners[i];
-      let cam: THREE.PerspectiveCamera, car = s.playerCar(i)?.st ?? s.cars[0], mode: CameraMode = 'tv';
+      let cam: THREE.PerspectiveCamera, car = st === 'after' || st === 'results' ? this.star() : s.playerCar(i)?.st ?? s.cars[0], mode: CameraMode = 'tv';
       if (st === 'intro') { if (this.intro!.update(dt)) this.toGrid(); if (this.state === 'intro') cam = this.intro!.cam; else { this.rigs[0].update(car, dt, this.fleet!, false); cam = this.blends[0].apply(this.rigs[0].cam, car, dt); } }
       else if (st === 'replay') { this.tv!.shift = 0; car = s.cars[this.clips[this.clip]?.car ?? 0]; this.tv!.update(car, dt); cam = this.tv!.cam; }
       else if (st === 'race' && !car.finished && car.player >= 0) { const rig = this.rigs[i]; rig.update(car, dt, this.fleet!, this.input.look[i], split && horiz); cam = this.input.look[i] ? rig.cam : this.blends[i].apply(rig.cam, car, dt); mode = rig.mode; }
@@ -513,7 +517,7 @@ export class Game implements UIHost {
         // after the flag the camera lets go of the tail and walks round the car; left alone it goes on to show the rest of the podium
         this.tvT += dt / n;
         const o = this.orbits[i] ?? (this.takeOrbit(i), this.orbits[i]);
-        if (st === 'results' && !this.run && isRace(s.config.mode) && this.tvT > 13) { this.tvT = 4; this.cut(); this.tvCar = (this.tvCar + 1) % Math.min(4, s.standings.length); }
+        if (st === 'results' && !this.run && isRace(s.config.mode) && this.tvT > 13) { this.tvT = 4; this.cut(1, 360, true); this.tvCar = (this.tvCar + 1) % Math.min(4, s.standings.length); }
         const other = st === 'results' && this.tvCar > 0 ? s.cars[s.standings[this.tvCar - 1].car] : car;
         if (other !== car) { car = other; this.tv!.style = 'auto'; this.tv!.shift = -0.45; this.tv!.update(car, dt); cam = this.tv!.cam; } else { o.update(car, dt); cam = o.cam; }
       }
@@ -580,7 +584,7 @@ export class Game implements UIHost {
       if (this.state === 'race' && this.run.phase === 'done' && (this.doneT += dt) > 1.5) { this.state = 'results'; this.input.driving = false; this.tvT = 0; this.takeOrbit(0); this.orbits[0].to({ az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.5 }, 3.4); this.fleet!.setGhost(null); this.ui.showLesson(s, this.report!); }
     } else if (this.state === 'race' && isRace(s.config.mode)) {
       const humans = s.cars.filter((c) => c.player >= 0);
-      if (humans.length && (humans.every((c) => c.finished || c.retired) || s.over)) { if (humans.length > 1) this.cut(); this.state = 'after'; this.afterT = 0; this.tvCar = 0; this.input.driving = false; this.engine.setSplit(1); if (!this.orbits[0]) this.takeOrbit(0); }
+      if (humans.length && (humans.every((c) => c.finished || c.retired) || s.over)) { if (humans.length > 1) { const w = this.star(); this.cut(1, 420, true); this.orbits[0] = this.orbits[w.player]; if (!this.orbits[0]) this.takeOrbit(0, 3.2, w); } this.state = 'after'; this.afterT = 0; this.tvCar = 0; this.input.driving = false; this.engine.setSplit(1); if (!this.orbits[0]) this.takeOrbit(0); }
     } else if (this.state === 'after') {
       this.afterT += dt;
       if (this.afterT > 5) { this.state = 'results'; this.tvCar = 0; this.tvT = 0; this.showResults(); this.audio.music('results'); }
@@ -588,9 +592,9 @@ export class Game implements UIHost {
   }
   private lastExtra: Parameters<UI['showResults']>[1] | null = null;
   private showResults() {
-    const s = this.session!; if (!this.orbits[0]) this.takeOrbit(0);
+    const s = this.session!; if (!this.orbits[0]) this.takeOrbit(0, 3.2, this.star());
     // the tables come in over one side: the car moves over to the other
-    this.tvCar = 0; this.orbits[0].to(isRace(s.config.mode) ? { az: 0.78, el: 0.11, r: 8.6, fov: 40, ty: 0.6, x: -0.42, y: 0.1 } : { az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.52 }, 3.6);
+    this.tvCar = 0; this.orbits[0].to(isRace(s.config.mode) ? { az: 0.82, el: 0.09, r: 11.8, fov: 40, ty: 0.6, x: -0.57, y: 0.23 } : { az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.52 }, 3.6);
     if (!this.resultsShown) {
       this.resultsShown = true; s.classify();
       const points = pointsFor(s);

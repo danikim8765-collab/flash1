@@ -33,7 +33,7 @@ export function readShot(cam: THREE.PerspectiveCamera, x: number, y: number, z: 
   const t = Math.max(2, D.dot(F)), sy = Math.sin(yaw), cy = Math.cos(yaw);
   const wx = cam.position.x + F.x * t - x, wz = cam.position.z + F.z * t - z;
   o.ty = cam.position.y + F.y * t - y; o.tx = wx * cy - wz * sy; o.tz = wx * sy + wz * cy;
-  o.r = t; o.el = Math.asin(clamp(-F.y, -1, 1)); o.az = wrapAngle(Math.atan2(-F.x, -F.z) - yaw); o.fov = cam.fov; o.x = 0; o.y = 0;
+  o.r = t; o.el = Math.asin(clamp(-F.y, -1, 1)); o.az = wrapAngle(Math.atan2(-F.x, -F.z) - yaw); o.fov = cam.fov; const v = cam.view?.enabled ? cam.view : null; o.x = v ? -2 * v.offsetX : 0; o.y = v ? 2 * v.offsetY : 0;
   return o;
 }
 export const blankShot = (): Shot => ({ az: 0, el: 0, r: 6, fov: 40, tx: 0, ty: CENTRE, tz: 0, x: 0, y: 0 });

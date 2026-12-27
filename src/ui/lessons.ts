@@ -11,7 +11,7 @@ import { keyOr, type KeySet } from './coach';
 import { mapSvg } from './maps';
 import { Venue, optionList, player } from './menus';
 import type { Page } from './nav';
-import { H_ADJ, H_BACK, H_MOVE, H_OK, button, choice, goButton, page, teamVar, type Hint, type Row } from './parts';
+import { bigMedal, H_ADJ, H_BACK, H_MOVE, H_OK, button, choice, goButton, page, teamVar, type Hint, type Row } from './parts';
 import { PRESET, gearRow, presetAssists, presetOf } from './settings';
 import { MEDAL_NAME, WEATHER } from './text';
 
@@ -119,8 +119,8 @@ export function lessonResults(c: Ctx, s: SessionLike, x: LessonReport): Page {
   const e = teamVar(page('res ttres lres', null, HINT, div('res__l', div('res__head', div('res__where', `드라이빙 스쿨 ${no} / ${LESSONS.length}, ${l.name}`), el('h1', 'res__h', r.title), line ? el('p', 'res__line', line) : null),
     div('lres__adv', ...r.advice.map((a) => div('lres__a' + (a.good ? ' good' : ''), span('lres__lamp'), el('p', '', a.text)))),
     l.kind === 'pass' ? null : chart(run), div('res__acts', ...(r.medal ? [on, again] : [again, on]), button('스쿨로', () => { host.uiSound('back'); at = l.id; host.quitToMenu(); }))),
-    div('ttres__r', r.medal ? div(`bigmedal bigmedal--${r.medal}`, span('bigmedal__l'), span('bigmedal__k', MEDAL_NAME[r.medal])) : null)), s.cars[0].team.id);
-  return { id: 'results', el: e, first: () => (r.medal ? on : again), back: () => { at = l.id; host.quitToMenu(); }, key: (k) => { if (k.code === 'KeyR' && !k.repeat) { retry(); return true; } return false; } };
+    div('ttres__r', r.medal ? bigMedal(r.medal) : null)), s.cars[0].team.id);
+  return { id: 'results', el: e, pane: [44, 0, 0.93], depth: 1, first: () => (r.medal ? on : again), back: () => { at = l.id; host.quitToMenu(); }, key: (k) => { if (k.code === 'KeyR' && !k.repeat) { retry(); return true; } return false; } };
 }
 const short = (l: Lesson, v: number) => (l.kind === 'shift' ? `깨끗한 변속 ${l.medals[2] - v}번 모자랐다.` : l.kind === 'pass' ? '앞차 한 대가 남았다.' : !isFinite(v) || v <= l.medals[2] ? '필요한 건 깨끗한 한 번.' : `${(v - l.medals[2]).toFixed(2)}초 모자랐다.`);
 

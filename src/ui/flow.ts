@@ -5,11 +5,12 @@ import { COMPOUNDS } from '../data/teams';
 import { circuitById } from '../track/circuits';
 import type { ResultsExtra } from './contract';
 import type { Ctx } from './ctx';
-import { Txt, div, el, lamps, raw, setLamps, span, type Kid } from './dom';
+import { Txt, div, el, lamps, raw, reducedMotion, setLamps, span, type Kid } from './dom';
 import { ICON, skyIcon } from './icons';
+import { GLIDE, SNAP, pop, roll } from './motion';
 import { mapSvg } from './maps';
 import type { Page } from './nav';
-import { H_ALL, H_MOVE, H_OK, button, emblem, fit, goButton, hints, page, teamLogo, teamVar, tyreDot, type Hint } from './parts';
+import { H_ALL, H_MOVE, H_OK, bigMedal, button, emblem, fit, goButton, hints, page, teamLogo, teamVar, tyreDot, type Hint } from './parts';
 import { seasonTyre, standingsTable } from './menus';
 import { lessonById } from '../sim/school';
 import { MEDAL_NAME, WEATHER, difficultyName, gapText, josa, skyName, rainOdds } from './text';
@@ -104,7 +105,7 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
     }
   }
   const e = page('pause', '일시정지', [H_MOVE, H_OK, [['Esc'], 'B', '계속 달리기']], div('pause__info', ...info), list);
-  return { id: 'pause', el: e, first: () => { if (s) lastRow.delete(s); return list.children[at] as HTMLElement; }, back: () => host.resume(), start: () => host.resume() };
+  return { id: 'pause', el: e, pane: [35, 0], depth: 1, first: () => { if (s) lastRow.delete(s); return list.children[at] as HTMLElement; }, back: () => host.resume(), start: () => host.resume() };
 }
 
 // ───────────────────────── results
@@ -122,6 +123,8 @@ function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
     const i = st.indexOf(q), car = s.cars[q.car], t = car.team, step = duel ? (q === pair[0] ? 1 : 3) : i + 1;
     return teamVar(div(`pod pod--${step}` + (car.player >= 0 && !duel ? ' me' : ''), teamLogo(t, undefined, 'pod__logo'), div('pod__code', car.driver.code), div('pod__name', car.driver.nameKo), div('pod__gap', gap(q)), div('pod__block', span('pod__no', String(i + 1)))), t.id);
   }));
+  podium.dataset.in = '-'; for (const p of podium.children) (p as HTMLElement).dataset.in = 'u';
+  steps.forEach((q, i) => { (podium.children[i] as HTMLElement).dataset.at = String([420, 330, 240][Math.min(2, duel ? pair.indexOf(q) : st.indexOf(q))]); });
   const anyPts = x.points.some((p) => p > 0);
   const table = div('rtab' + (anyPts ? '' : ' rtab--nopts'), div('rtab__r rtab__h', span('', ''), span('', '변동'), span(''), span('', '드라이버'), span(''), span('', '타이어'), span('', '베스트 랩'), span('', '차이'), anyPts ? span('', '포인트') : null),
     ...st.map((q, i) => {
@@ -129,10 +132,10 @@ function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
       return teamVar(div('rtab__r' + (car.player >= 0 ? ' me' : '') + (car.retired ? ' out' : ''), span('rtab__p', String(i + 1)),
         span('rtab__d ' + (ch > 0 ? 'up' : ch < 0 ? 'dn' : ''), ch ? `${ch > 0 ? '▲' : '▼'}${Math.abs(ch)}` : '–'), span('rtab__bar'), span('rtab__c', car.driver.code),
         span('rtab__n', car.driver.nameKo, q.penalty ? span('rtab__pen', `+${q.penalty}초`) : null),
-        span('rtab__t', ...car.pit.history.slice(-4).map((h) => tyreDot(h.compound))), span('rtab__b' + (q === fast ? ' fast' : ''), q.bestLap ? formatTime(q.bestLap) : '-'), span('rtab__g', gap(q)), anyPts ? span('rtab__pt', pts ? `+${pts}` : '') : null), car.team.id);
+        span('rtab__t', ...car.pit.history.slice(-4).map((h) => tyreDot(h.compound))), span('rtab__b' + (q === fast ? ' fast' : ''), q.bestLap ? formatTime(q.bestLap) : '-'), span('rtab__g', gap(q)), anyPts ? points(pts, i) : null), car.team.id);
     }));
   const mine = st.filter((q) => s.cars[q.car].player >= 0).sort((a, b) => s.cars[a.car].player - s.cars[b.car].player);
-  const head = duel ? duelHead(s, mine) : soloHead(s, mine[0], x);
+  const head = duel ? duelHead(s, mine) : soloHead(host, s, mine[0], x);
   const season = s.config.mode === 'season' ? x.season : null;
   const acts = div('res__acts');
   const goMenu = button('메뉴로', () => { host.uiSound('back'); host.quitToMenu(); });
@@ -153,15 +156,37 @@ function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
       const e2 = page('res res--season', null, last ? HINT : [H_ALL, H_OK], div('res__l', div('res__head', div('res__where', last ? '시즌 종료' : `${season.round} / ${season.rounds.length} 라운드까지`), el('h1', 'res__h', '시즌 순위')), nx ? div('res__next', span('', '다음 서킷'), el('strong', '', nx.nameKo), raw(mapSvg(nx.id, { corners: false, drs: false, pad: 40 }), 'res__nmap')) : null, tyre?.el ?? null, div('res__acts', go, menu)),
         div('hub__m', el('h2', 'hub__h', '드라이버'), drv), div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(season, 'teams')));
       [...season.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins).slice(0, 20).forEach((q, i) => { const g = before.get(q.id); if (g) drv.children[i].querySelector('.stand__w')!.textContent = `+${g}`; });
-      c.open({ id: 'results', el: e2, first: () => go });
+      c.open({ id: 'results', el: e2, pane: PANE, depth: 2, first: () => go }); reorder(drv, season, before);
     };
   } else { first = again!; acts.append(again!, ...(rep ? [rep] : []), goMenu); }
-  return { id: 'results', el: e, first: () => first };
+  return { id: 'results', el: e, pane: PANE, depth: 1, first: () => first };
 }
-function soloHead(s: SessionLike, me: Standing, x: ResultsExtra): HTMLElement {
+/** the tables stand on a dark pane with the usual slant; the car drives on beside it */
+const PANE: Page['pane'] = [0, 50, 0.93];
+const points = (n: number, row: number) => { const e = span('rtab__pt'); if (n) roll(e, n, (v) => `+${Math.round(v)}`, { ms: 420, delay: 420 + row * 34 }); return e; };
+/** the championship as it stood before, then everybody moves to where the race has put them */
+function reorder(t: HTMLElement, s: NonNullable<ResultsExtra['season']>, won: Map<string, number>) {
+  if (reducedMotion()) return;
+  const now = [...s.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins), old = [...now].sort((a, b) => b.points - (won.get(b.id) ?? 0) - a.points + (won.get(a.id) ?? 0));
+  const rows = [...t.children] as HTMLElement[], h = rows.length > 1 ? rows[1].offsetTop - rows[0].offsetTop : 0;
+  now.slice(0, rows.length).forEach((d, i) => {
+    const e = rows[i], g = won.get(d.id) ?? 0, by = old.indexOf(d) - i, v = e.querySelector('.stand__v');
+    if (by) e.animate([{ transform: `translateY(${by * h}px)` }, { transform: 'none' }], { duration: 700, delay: 620, easing: GLIDE, fill: 'backwards' });
+    if (by > 0) e.style.zIndex = '1'; if (g && v) { roll(v, d.points, (x) => String(Math.round(x)), { from: d.points - g, ms: 520, delay: 380 }); window.setTimeout(() => pop(v, 1.35), 900); }
+  });
+}
+/** from the place on the grid to the place at the flag */
+function climb(host: Ctx['host'], e: HTMLElement, from: number, to: number, end: string) {
+  if (reducedMotion() || from === to) { e.textContent = end; pop(e, 1.5, 460); host.uiSound('slam'); return e; }
+  const ms = Math.min(760, 260 + Math.abs(from - to) * 70); let at = from;
+  roll(e, to, (v) => { const n = Math.round(v); if (n !== at) { at = n; if (n !== to) host.uiSound('count'); else { e.animate([{ scale: '1.32' }, { scale: '1' }], { duration: 460, easing: SNAP }); host.uiSound('slam'); } } return n === to ? end : `${n}위`; }, { from, ms, delay: 120 }); return e;
+}
+function soloHead(host: Ctx['host'], s: SessionLike, me: Standing, x: ResultsExtra): HTMLElement {
   const car = s.cars[me.car], g = x.gained.find((q) => q.slot === car.player), diff = g ? g.from - g.to : me.startPos - me.pos;
   const line = car.retired ? '완주하지 못했다.' : me.pos === 1 ? (diff > 0 ? `${me.startPos}번째에서 출발해 맨 앞에서 끝냈다.` : '맨 앞에서 출발해 맨 앞에서 끝냈다.') : diff > 0 ? `${me.startPos}번째에서 출발해 ${diff}대를 제쳤다.` : diff < 0 ? `출발 순위보다 ${-diff}자리 떨어졌다.` : '출발한 자리를 지켰다.';
-  return div('res__hd', el('h1', 'res__h' + (me.pos === 1 ? ' win' : ''), car.retired ? '리타이어' : me.pos === 1 ? '우승' : `${me.pos}위`), el('p', 'res__line', line));
+  const h = el('h1', 'res__h' + (me.pos === 1 ? ' win' : '')), end = car.retired ? '리타이어' : me.pos === 1 ? '우승' : `${me.pos}위`; h.dataset.in = 'l';
+  if (car.retired) h.textContent = end; else climb(host, h, me.startPos, me.pos, end);
+  return div('res__hd', h, el('p', 'res__line', line));
 }
 function duelHead(s: SessionLike, m: Standing[]): HTMLElement {
   const [a, b] = m[0].pos < m[1].pos ? m : [m[1], m[0]], ca = s.cars[a.car], margin = b.finishTime && a.finishTime ? b.finishTime + b.penalty - a.finishTime - a.penalty : 0;
@@ -174,13 +199,15 @@ function ttResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
   const again = button('다시 도전', () => { host.uiSound('start'); host.restart(); }, 'btn--main');
   const next = lap.best ? ([2, 1, 0] as const).find((i) => lap.best > m[i]) : undefined;
   const line = !lap.best ? '유효한 랩이 없다. 흰 선 안쪽을 지키면 기록이 남는다.' : x.newRecord ? `${wet ? '젖은 노면' : '내'} 최고 기록을 새로 썼다. 다음 고스트는 방금 그 랩이다.` : rec ? `${wet ? '젖은 노면' : '내'} 최고 기록 ${formatTime(rec.best)}까지 ${(lap.best - rec.best).toFixed(3)}초.` : '';
-  const e = teamVar(page('res ttres', null, HINT, div('res__l', div('res__head', div('res__where', `${s.track.def.nameKo} 타임 어택${wet ? ', 젖은 노면' : ''}`), el('h1', lap.best ? 'ttres__t' : 'res__h', lap.best ? formatTime(lap.best) : '기록 없음'), el('p', 'res__line', line)),
+  const best = el('h1', lap.best ? 'ttres__t' : 'res__h', '기록 없음'); if (lap.best) roll(best, lap.best, (v) => formatTime(v), { from: lap.best + 3, ms: 640, delay: 80 }); best.dataset.in = 'l';
+  const e = teamVar(page('res ttres', null, HINT, div('res__l', div('res__head', div('res__where', `${s.track.def.nameKo} 타임 어택${wet ? ', 젖은 노면' : ''}`), best, el('p', 'res__line', line)),
     div('ttres__sec', ...[0, 1, 2].map((i) => div('ttres__s', span('', `섹터 ${i + 1}`), el('strong', '', lap.bestSectors[i] ? lap.bestSectors[i].toFixed(3) : '-')))),
     div('medals', ...(['gold', 'silver', 'bronze'] as const).map((k, i) => div(`medal medal--${k}` + (lap.best && lap.best <= m[i] ? ' on' : ''), span('medal__lamp'), span('medal__k', MEDAL_NAME[k]), span('medal__t', formatTime(m[i])), next === i ? span('medal__need', gapText(lap.best - m[i])) : null))),
     div('res__acts', again, button('메뉴로', () => { host.uiSound('back'); host.quitToMenu(); }))),
-    div('ttres__r', x.medal ? div(`bigmedal bigmedal--${x.medal}`, span('bigmedal__l'), span('bigmedal__k', MEDAL_NAME[x.medal])) : null, raw(mapSvg(id, { corners: false }), 'ttres__map'))), car.team.id);
-  return { id: 'results', el: e, first: () => again };
+    div('ttres__r', x.medal ? bigMedal(x.medal) : null, raw(mapSvg(id, { corners: false }), 'ttres__map'))), car.team.id);
+  return { id: 'results', el: e, pane: TPANE, depth: 1, first: () => again };
 }
+const TPANE: Page['pane'] = [44, 0, 0.93];
 
 // ───────────────────────── replay bug
 export class ReplayBar {

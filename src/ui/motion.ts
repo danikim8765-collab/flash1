@@ -45,12 +45,12 @@ export function slide(e: Element | null | undefined, x: number, y: number, delay
 
 const going = new WeakMap<HTMLElement, () => void>();
 /** the old screen steps aside; it is already dead to input */
-export function leave(e: HTMLElement, way: Way, ms = 150, how: 'side' | 'in' = 'side') {
+export function leave(e: HTMLElement, way: Way, ms = 130, how: 'side' | 'in' = 'side') {
   if (reducedMotion()) { e.remove(); return; }
   e.inert = true; e.classList.add('leaving');
-  const a = e.animate(how === 'in' ? [{ scale: '1', opacity: 1 }, { scale: '1.05', opacity: 0 }] : [{ translate: '0 0', opacity: 1 }, { translate: `${-4.5 * way}rem 0`, opacity: 0 }], { duration: ms, easing: IN, fill: 'forwards' });
-  const done = () => { going.delete(e); a.cancel(); e.inert = false; e.classList.remove('leaving'); e.remove(); };
-  a.onfinish = done; going.set(e, () => { a.onfinish = null; a.cancel(); going.delete(e); e.inert = false; e.classList.remove('leaving'); });
+  const a = e.animate(how === 'in' ? [{ scale: '1' }, { scale: '1.05' }] : [{ translate: '0 0' }, { translate: `${-4.5 * way}rem 0` }], { duration: ms, easing: IN, fill: 'forwards' }), f = e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * 0.75, easing: 'ease-out', fill: 'forwards' });
+  const done = () => { going.delete(e); a.cancel(); f.cancel(); e.inert = false; e.classList.remove('leaving'); e.remove(); };
+  a.onfinish = done; going.set(e, () => { a.onfinish = null; a.cancel(); f.cancel(); going.delete(e); e.inert = false; e.classList.remove('leaving'); });
 }
 /** a screen that comes back while it was still leaving */
 export const recall = (e: HTMLElement) => going.get(e)?.();

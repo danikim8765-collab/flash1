@@ -147,7 +147,7 @@ export function uiSounds(): Sample[] {
     ['ui:start', 0.8, { len: 1.3, air: 0.22, hits: [{ at: 0, body: 1.3, click: 0.5, note: 0, glass: 0.24 }, { at: 0.07, body: 0.4, click: 0.1, note: 7, glass: 0.24, soft: 0.003 }, { at: 0.14, body: 0.2, click: 0.1, note: 12, glass: 0.26, soft: 0.003 }, { at: 0.21, body: 0, click: 0.05, note: 19, glass: 0.24, soft: 0.004 }] }],
   ];
   const out = set.map(([name, pk, spec]) => { const s = uiSound(name, spec); peakTo(s.data, pk); return s; });
-  out.push(sweep('ui:sweep', 0.34, 900, 3400, 0.16, 0.5), sweep('ui:slam', 0.42, 2600, 500, 0.02, 0.8, 1), sweep('ui:gain', 0.5, 700, 4200, 0.09, 0.62, 0.75, [7, 14]), sweep('ui:loss', 0.42, 1500, 420, 0.02, 0.5, 0.6, [3]));
+  out.push(sweep('ui:sweep', 0.36, 700, 3000, 0.12, 0.26), sweep('ui:slam', 0.42, 2600, 500, 0.02, 0.8, 1), sweep('ui:gain', 0.5, 700, 4200, 0.09, 0.62, 0.75, [7, 14]), sweep('ui:loss', 0.42, 1500, 420, 0.02, 0.5, 0.6, [3]));
   return out;
 }
 

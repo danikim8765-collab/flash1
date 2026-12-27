@@ -4,6 +4,7 @@ import { div, el, lamps, raw, setLamps, span, type Kid } from './dom';
 import { ICON } from './icons';
 import { nudge, pop } from './motion';
 import type { Focusable } from './nav';
+import { MEDAL_NAME } from './text';
 import { logoSvg } from '../data/logos';
 import { COMPOUNDS, teamById, type Compound, type TeamDef } from '../data/teams';
 
@@ -11,6 +12,8 @@ export const teamLogo = (t: TeamDef, mono?: string, cls = 'logo') => raw(logoSvg
 export const emblem = (cls = 'emblem') => raw(logoSvg('series', { primary: '#ff3d14', secondary: '#f7f6f2', accent: '#f7f6f2' }), cls);
 export const tyreDot = (c: Compound, cls = '') => { const e = span('tyre ' + cls, c); e.style.setProperty('--c', COMPOUNDS[c].color); e.title = COMPOUNDS[c].nameKo; return e; };
 export const teamVar = (e: HTMLElement, id: string) => { const t = teamById(id); e.style.setProperty('--team', t.ui); e.style.setProperty('--team2', t.secondary === '#15171c' || t.secondary === '#0b2540' || t.secondary === '#141a3a' || t.secondary === '#1c2126' ? t.accent : t.secondary); return e; };
+
+export const bigMedal = (k: 'gold' | 'silver' | 'bronze') => { const e = div(`bigmedal bigmedal--${k}`, span('bigmedal__l'), span('bigmedal__k', MEDAL_NAME[k])); e.dataset.in = 'z'; e.dataset.at = '520'; return e; };
 
 /** The wordmark with its five lamps. */
 export function brand(cls = ''): HTMLElement {

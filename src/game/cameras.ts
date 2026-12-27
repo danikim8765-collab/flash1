@@ -23,6 +23,8 @@ export class CameraRig {
 
   /** side: which way the blow goes, + = to the car's left */
   kick(force: number, side = 0) { this.shake = Math.min(1.6, this.shake + force); this.sway.v += side * Math.min(1, force) * 5; this.bob.v += Math.min(1, force) * 1.6; }
+  /** where the lens rests, degrees off its normal: it creeps closer while the lights come on */
+  hold = 0;
   /** degrees per second thrown at the lens; the spring brings it back within half a second. + opens it: the world rushes away */
   punch(v: number) { this.zoom.v += v; }
   cycle(): CameraMode {
@@ -31,7 +33,7 @@ export class CameraRig {
     this.init = false;
     return this.mode;
   }
-  reset() { this.init = false; this.shake = 0; this.zoom.set(0); this.sway.set(0); this.bob.set(0); }
+  reset() { this.init = false; this.shake = 0; this.hold = 0; this.zoom.set(0); this.sway.set(0); this.bob.set(0); }
 
   update(c: CarState, dt: number, src: AnchorSource, lookBack: boolean, narrow = false) {
     const s = this.settings(), cam = this.cam, sp = c.speed, k = s.cameraShake;
@@ -44,7 +46,7 @@ export class CameraRig {
     if (c.boosting && !this.boosted) this.punch(62); if (c.drsOpen && !this.open) this.punch(34); this.boosted = c.boosting; this.open = c.drsOpen;
     // the pause in the pull while a gear goes in: a hair closer, then away again
     if (c.gear > this.gear && this.gear > 0 && c.throttle > 0.5) { this.punch(-20); this.bob.v += 0.16; } this.gear = c.gear;
-    const zoom = this.zoom.step(0, h2) * feel, sway = this.sway.step(0, h2) * feel, bob = this.bob.step(0, h2) * feel;
+    const zoom = this.zoom.step(this.hold, h2) * feel, sway = this.sway.step(0, h2) * feel, bob = this.bob.step(0, h2) * feel;
     const kerb = (c.surf[0] === 1 || c.surf[1] === 1 || c.surf[2] === 1 || c.surf[3] === 1 ? 0.5 : 0) + (c.surf[2] >= 3 && c.surf[2] <= 4 ? 0.9 : 0);
     const buzz = (smoothstep(45, 92, sp) * 0.22 + kerb * smoothstep(5, 40, sp) + this.shake * this.shake * 1.1 + this.shake * 0.7) * k;
     const n1 = noise2(this.t * 23, 1.7), n2 = noise2(this.t * 27, 9.1), n3 = noise2(this.t * 19, 4.4);
