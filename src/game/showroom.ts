@@ -15,7 +15,7 @@ const STAGES: Record<Stage, Shot> = {
   timetrial: shot({ az: 1.42, el: .04, r: 16.4, ty: .55, x: .42, y: -.09 }),
   season: shot({ az: 2.42, el: .24, r: 11.6, ty: .6, x: .4, y: .02 }),
   hub: shot({ az: 2.6, el: .16, r: 8.6, x: .3, y: -.1 }),
-  champion: shot({ az: -.2, el: .02, r: 12.4, ty: .7, x: .04, y: 0 }),
+  champion: shot({ az: -.24, el: .02, r: 15.5, ty: .7, x: .03, y: 0 }),
   school: shot({ az: .24, el: .3, r: 11.2, ty: .5, x: .4, y: -.3 }),
   duel: shot({ az: 0, el: .06, r: 17.8, ty: .6, y: .6 }),
   duel1: shot({ az: .62, el: .06, r: 17, ty: .6, y: .6 }),

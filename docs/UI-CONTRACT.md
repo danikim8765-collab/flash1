@@ -10,7 +10,9 @@ export interface UIHost {                       // implemented by the game
   skip(): void;                                 // skip intro fly-by / replay
   watchReplay(): void;                          // from results
   nextSeasonRace(): void;
-  showCar(teamId: string | null, seat: 0 | 1): void;   // 3D showroom behind the menu
+  showCar(teamId: string, seat: 0 | 1): void;          // whose car stands in the garage behind the menu
+  stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void; // where the camera stands for this page
+  punch?(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost'): void;  // lens and sound of a burst
   uiSound(kind: 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error'): void;
   requestPit(slot: number, on: boolean, compound?: Compound): void;
   season(): SeasonState | null; newSeason(p: PlayerConfig, difficulty: Difficulty, laps: number): void; 

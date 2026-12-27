@@ -115,6 +115,17 @@ Surfaces: `scenery/surface.ts` holds brick, concrete, metal and stone (normal, a
 
 Night colours: amber and warm white carry the picture, cyan/red/green are accents. No pink light: it turns the haze pink.
 
+## How it moves (`src/core/spring.ts`, `src/render/shot.ts`, `src/ui/motion.ts`)
+The car is on the screen from the first menu to the results; only the world round it changes.
+- **Shot**: a camera described from the car (turn, height, distance, lens, where the car sits on the screen). `readShot` writes any live camera down as one, `placeShot` turns it back, so a camera can take over from another without the picture jumping. `ShotRig` = one spring per value: a new goal in the middle of a move bends it, never restarts it.
+- **Garage** (`src/game/showroom.ts`): `STAGES` holds one shot per menu page. Pages call `host.stage(name, { toward, circuit })`: `toward` leans the camera to what the cursor points at, `circuit` hangs the track over the car as one ribbon of light (`circuit3d.ts`, one draw call). Car and room turn under a fixed camera, so the lights follow it.
+- **Veil** (`Veil` in `motion.ts`): the last frame (`engine.still`, right after `render` in the same task) stays up while the world behind it is exchanged. `melt` when the car stands in the same place in both pictures (garage to grid, results to garage), `slash` for a cut. It moves on the compositor alone, so it keeps running while a circuit is built.
+- **In the race**: `IntroCamera` is one curve from the garage's last picture to the chase camera. `CamBlend` glides between two live cameras round the moving car (`C`, skipping the fly-by). `OrbitView` takes over at the flag. Cuts tear the picture sideways for a blink (`ViewSpec.whip`).
+- **Lens**: `CameraRig.punch(deg/s)` throws the FOV on a spring (boost, DRS, shift, launch, places won, records); `hold` rests it off its normal (closer with every start light); `kick(force, side)` shakes and shoves. All of it scales with the camera-shake setting. None of it touches the car.
+- **Interface**: screens slide in item by item (`enter`, `data-in`, `data-at`) and leave together in 0.13 s; input goes to the new page at once. `roll` runs numbers up, `pop` and `nudge` answer a press or a change. Two dark panes with a slanted edge (`Page.pane`) stretch from page to page. Slant everywhere: 12 degrees on graphics, 7 on panes.
+- **HUD**: `Burst` (`burst.ts`) for a place won or lost and for records: over the road's sky, 1.0 to 2.3 s, with light at the picture's edges. The position turns over once a change has held for 0.22 s.
+- `prefers-reduced-motion`: every helper above returns at once or sets the end state.
+
 ## Steering on keys (`KeySteer` in `src/sim/vehicle.ts`)
 A key is on or off, so **how long it is held is the amount**. The wheel starts slowly and gathers pace, more so at speed: 0.1 s at 300 km/h moves the car about 1 m, 0.2 s about 4 m, holding on reaches full grip in 0.6 to 0.8 s. The chase camera follows on a spring, so the car turns first and the world swings after it. Measure with `npx tsx tools/twitch.ts` before and after touching either; `tests/handling.test.ts` holds the limits. `Settings.keySteer` is the player's own taste (1 = as designed).
 

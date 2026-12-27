@@ -241,7 +241,7 @@ export class Game implements UIHost {
       // out of the garage: the camera swings in behind the car while the loading graphics slide over it
       this.state = 'loading'; this.leaving = 0.001; this.showroom!.depart(); this.audio.music('none'); this.input.driving = false;
       this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name });
-      while (this.leaving && this.leaving < 0.78 && !stale()) await nextFrame();
+      while (this.leaving && this.leaving < 0.64 && !stale()) await nextFrame();
       if (stale()) return;
       this.hold({ drift: 1.14, ms: 14000 }); from = { ...this.showroom!.shot! }; this.leaving = 0; this.endRace(true);
     } else {
