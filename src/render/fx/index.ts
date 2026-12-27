@@ -100,7 +100,8 @@ export class RaceFx {
     if (this.atlasCell !== s.cell) { this.atlas?.dispose(); this.atlas = buildAtlas(s.cell); this.atlasCell = s.cell; }
     this.parts = new Particles(s.parts, this.env, this.atlas);
     this.parts.mat.uniforms.uMaxSize.value = s.maxSize; this.parts.mat.uniforms.uCover.value = s.cover;
-    this.skids = new Skids(s.skids, this.env, this.pal.soil, this.pal.blade, this.pal.gravel); this.prints = new Skids(s.skids >> 1, this.env, this.pal.soil, this.pal.blade, this.pal.gravel);
+    this.skids = new Skids(s.skids, this.env, this.pal.soil, this.pal.blade, this.pal.gravel); this.prints = new Skids(s.skids >> 1, this.env, this.pal.soil, this.pal.blade, this.pal.gravel); this.prints.mesh.renderOrder = 1.5; // pressed grass lies under torn earth
+   
     this.spk = new Sparks(s.sparks, this.env);
     this.rain = new Rain(s.drops, this.env);
     this.group.add(this.prints.mesh, this.skids.mesh, this.parts.mesh, this.spk.mesh, this.rain.mesh);
@@ -428,7 +429,7 @@ export class RaceFx {
       if (sf === Surface.Grass) {
         const tear = clamp01((bad - 0.2) * 1.5 + 0.45 * smoothstep(0.2, 0.6, water) * smoothstep(4, 16, V));
         const open = this.ground ? this.ground.soil[this.ground.cellAt(c.s + WX[j], c.d + WY[j])] : 0;
-        if (tear > 0.14 || open > 0.3) { kind = MARK.torn; a = Math.max(0.3, 0.45 + 0.55 * tear - 0.3 * open); } else { kind = MARK.pressed; a = lerp(0.85, 0.34, smoothstep(5, 24, V)); }
+        if (tear > 0.14 || open > 0.3) { kind = MARK.torn; a = Math.max(0.3, 0.45 + 0.55 * tear - 0.3 * open); if (way === WAY.spin) a = Math.max(a, 0.85); } else { kind = MARK.pressed; a = lerp(0.85, 0.34, smoothstep(5, 24, V)); }
         if (V < 0.8 && spin < 0.2) a = 0;
       } else if (sf === Surface.Gravel) { kind = MARK.gravel; a = V < 0.8 && spin < 0.2 ? 0 : 0.7 + 0.3 * bad; }
       else {
@@ -454,7 +455,8 @@ export class RaceFx {
   }
   private lay(f: CarFx, j: number, x: number, y: number, z: number, a: number, sy: number, cy: number) {
     let dx = x - f.sx[j], dz = z - f.sz[j]; const l = Math.hypot(dx, dz);
-    if (l < 0.02 || l > 14) return;
+    if (l > 14) { f.sx[j] = x; f.sy[j] = y; f.sz[j] = z; f.sa[j] = 0; f.nx[j] = f.nz[j] = 0; return; } // the car was put somewhere else: carry on from there
+    if (l < 0.02) return;
     dx /= l; dz /= l;
     // contact patch seen across the direction of travel: wide when the tyre goes sideways
     const code = Math.max(0, f.kind[j]), kind = code >> 6, cr = Math.abs(dx * sy + dz * cy), side = Math.sqrt(1 - Math.min(1, cr * cr));

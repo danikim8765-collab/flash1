@@ -93,12 +93,12 @@ export class Ground {
     return Math.max(0, b * (1 - 0.5 * sw) - 0.05 * sw);
   }
   /** grip of hard ground, 1 = the dry racing line. Water itself is not in it, that depends on the tyre */
-  hardAt(o: number, x: number, film: number): number {
+  hardAt(o: number, x: number, film: number, bite = this.bite): number {
     const dry = 1 - smoothstep(0.08, 0.4, film), ax = Math.abs(x);
     let g = 1 - LOSS.green * smoothstep(3, 4.6, ax) * dry - LOSS.crumb * Math.pow(this.crumb[o], 0.75) * (0.25 + 0.75 * dry) - LOSS.soil * this.soil[o];
     // rubber polishes the stones and floats the water: once it is wet, the dark line is the slippery one
     if (film > 0.04) g *= 1 - LOSS.wetRubber * smoothstep(0.04, 0.24, film) * Math.min(1, 0.78 * Math.exp(-(x * x) / 3.6) + 0.5 * this.rub[o]);
-    return 1 - (1 - g) * this.bite;
+    return 1 - (1 - g) * bite;
   }
   /** the same anywhere on the road, for whoever plans ahead */
   ahead(i: number, d: number): number {
@@ -107,9 +107,9 @@ export class Ground {
     return this.hardAt(o, x, this.filmAt(o, x)) * (1 - 0.22 * this.poolAt(o) * this.bite);
   }
   /** grip on grass and gravel; old = what beginners get */
-  looseAt(o: number, sf: number, c: Compound, old: number): number {
+  looseAt(o: number, sf: number, c: Compound, old: number, bite = this.bite): number {
     const w = smoothstep(0, 0.6, this.wet), q = (sf === Surface.Gravel ? GRAVEL : GRASS)[tread(c)], g = lerp(q[0], q[1], w) * (sf === Surface.Grass ? 1 - lerp(0.06, 0.2, w) * this.soil[o] : 1);
-    return lerp(old, g, this.bite);
+    return lerp(old, g, bite);
   }
 
   private rnd() { let s = this.dice; s ^= s << 13; s ^= s >>> 17; s ^= s << 5; this.dice = s; return (s >>> 0) / 4294967296; }
@@ -128,7 +128,7 @@ export class Ground {
         this.crumb[o] = Math.min(1, this.crumb[o] + (m + still) * lerp(0.16, 0.55, slow));
         const tear = m * (0.012 * (1 - slow) + 0.05 * w + 0.75 * slip * slip + 0.5 * lock) + still * 0.5;
         this.soil[o] = Math.min(1, this.soil[o] + tear);
-        if (slip > 0.35 || lock > 0.4) for (const q of [o - 1, o + 1]) if (this.soft[q]) this.soil[q] = Math.min(1, this.soil[q] + tear * 0.45);
+        if (slip > 0.35 || lock > 0.4) for (let q = o - 1; q <= o + 1; q += 2) if (this.soft[q]) this.soil[q] = Math.min(1, this.soil[q] + tear * 0.45);
       } else { this.crumb[o] = Math.min(1, this.crumb[o] + m); this.soil[o] = Math.min(1, this.soil[o] + m * (0.35 + 0.9 * slip) + still * 0.6); }
       // it sticks, and wet soil sticks better
       c.dirt[j] = Math.min(1, c.dirt[j] + (1 - c.dirt[j]) * ((v * dt) / lerp(20, 11, w) + still * 0.4) * (0.6 + 0.4 * this.soil[o]));

@@ -17,12 +17,14 @@ export class InstancePool {
   clobbered = 0;
   born = 0;
   private from = 0; private pending = 0;
+  /** something was queued that the graphics card has not fetched yet */
+  private unsent = true;
   private readonly r0 = { start: 0, count: 0 }; private readonly r1 = { start: 0, count: 0 };
 
   constructor(readonly cap: number, readonly stride: number, layout: [name: string, size: number][], corners: Float32Array) {
     this.data = new Float32Array(cap * stride); this.dies = new Float32Array(cap);
     this.buf = new THREE.InstancedInterleavedBuffer(this.data, stride, 1);
-    this.buf.setUsage(THREE.DynamicDrawUsage);
+    this.buf.setUsage(THREE.DynamicDrawUsage); this.buf.onUpload(() => { this.unsent = false; });
     const g = (this.geo = new THREE.InstancedBufferGeometry());
     g.setAttribute('position', new THREE.BufferAttribute(corners, 3));
     g.setIndex([0, 1, 2, 2, 1, 3]);
@@ -47,17 +49,17 @@ export class InstancePool {
     const n = this.pending;
     if (!n) return;
     const st = this.stride, b = this.buf, u = b.updateRanges as { start: number; count: number }[];
-    if (u.length) { u.length = 0; b.needsUpdate = true; this.from = this.head; this.pending = 0; this.geo.instanceCount = this.used; return; } // previous upload never happened: send all
-    if (n < this.cap) {
+    if (this.unsent) u.length = 0; // an earlier upload never happened: send all, until one does
+    else if (n < this.cap) {
       const a = this.from, end = a + n;
       this.r0.start = a * st; this.r0.count = Math.min(n, this.cap - a) * st; u.push(this.r0);
       if (end > this.cap) { this.r1.start = 0; this.r1.count = (end - this.cap) * st; u.push(this.r1); }
     }
-    b.needsUpdate = true; this.from = this.head; this.pending = 0; this.geo.instanceCount = this.used;
+    b.needsUpdate = this.unsent = true; this.from = this.head; this.pending = 0; this.geo.instanceCount = this.used;
   }
   clear() {
     this.dies.fill(0); this.data.fill(0); this.head = this.used = this.from = this.pending = 0; this.clobbered = 0; this.geo.instanceCount = 0;
-    this.buf.updateRanges.length = 0; this.buf.needsUpdate = true;
+    this.buf.updateRanges.length = 0; this.buf.needsUpdate = this.unsent = true;
   }
   dispose() { this.geo.dispose(); }
 }

@@ -78,6 +78,8 @@ export function makeCarState(id: number, driver: DriverDef, team: TeamDef, playe
   };
 }
 
+const loose = (k: number, wet: number) => (k < 0.8 ? k * wet : k);
+
 export class Vehicle {
   readonly st: CarState;
   readonly ctl: Controls = emptyControls();
@@ -174,19 +176,27 @@ export class Vehicle {
    */
   feel(dt: number, env: StepEnv) {
     const g = env.ground, c = this.st; if (!g) { this.film = -1; this.mu.fill(1); return; }
-    this.bite = g.bite; const L = env.track.line; let film = 0;
+    // whoever drives with help gets the milder half of it; nothing at all changes in the driving school
+    const a = this.assists; this.bite = g.bite * (this.st.player < 0 ? 1 : a.autoBrake ? 0.4 : a.stability >= 0.7 ? 0.65 : 1); const L = env.track.line; let film = 0;
     for (let j = 0; j < 4; j++) {
       const o = g.cellAt(this.ws[j], this.wd[j]), x = this.wd[j] - L[env.track.idx(this.ws[j])], sf = c.surf[j], f = g.filmAt(o, x), p = g.poolAt(o); film += f / 4;
       const loose = sf === Surface.Grass || sf === Surface.Gravel;
       // wet paint: kerbs and run-off
-      const paint = sf === Surface.Kerb || sf === Surface.Runoff ? 1 - 0.13 * g.bite * smoothstep(0.05, 0.3, f) : 1;
-      const m = loose ? g.looseAt(o, sf, c.compound, SURF_MU[sf] * (1 - 0.3 * env.wet)) : SURF_MU[sf] * paint * (sf === Surface.Pit ? 1 : g.hardAt(o, x, f));
+      const paint = sf === Surface.Kerb || sf === Surface.Runoff ? 1 - 0.13 * this.bite * smoothstep(0.05, 0.3, f) : 1;
+      const m = loose ? g.looseAt(o, sf, c.compound, SURF_MU[sf] * (1 - 0.3 * env.wet), this.bite) : SURF_MU[sf] * paint * (sf === Surface.Pit ? 1 : g.hardAt(o, x, f, this.bite));
       this.mu[j] = damp(this.mu[j], m, m < this.mu[j] ? 11 : 16, dt);
       c.pool[j] = p; c.crumbs[j] = loose ? 0 : g.soft[o] ? 0 : g.crumb[o];
       if (!this.hold && this.ghost <= 0 && sf !== Surface.Pit) g.roll(c, j, this.ws[j], this.wd[j], this.tyreFx[j > 1 ? 1 : 0], dt);
     }
-    this.film = film;
+    this.film = this.bite > 0 ? film : -1;
   }
+
+  /** what the ground under it and the dirt on its tyres leave of this car's grip, for whoever helps the driver: 1 = all of it */
+  footing(ahead: number): number {
+    const c = this.st, q = Math.min(tyreState(c.dirt[0], c.pick[0], c.flat[0]) + tyreState(c.dirt[1], c.pick[1], c.flat[1]), tyreState(c.dirt[2], c.pick[2], c.flat[2]) + tyreState(c.dirt[3], c.pick[3], c.flat[3])) / 2;
+    return ahead * (1 - this.bite * (1 - q));
+  }
+  private under(j: number, own: number): number { const k = this.mu[j], s = this.st.surf[j]; return s === Surface.Grass || s === Surface.Gravel ? lerp(k, k / own, this.bite) : k; }
 
   private controls(dt: number) {
     const c = this.st, q = this.ctl, as = this.assists;
@@ -254,11 +264,10 @@ export class Vehicle {
     // ── surface under each axle
     const s0 = SURF_MU[c.surf[0]], s1 = SURF_MU[c.surf[1]], s2 = SURF_MU[c.surf[2]], s3 = SURF_MU[c.surf[3]];
     const wetLoose = 1 - 0.3 * env.wet;
-    const loose = (k: number) => (k < 0.8 ? k * wetLoose : k);
     // on loose ground the tread and the soil settle it between them: what the compound does with water does not come on top
-    const mu = this.mu, own = env.ground ? Math.max(0.3, compoundGrip(c.compound, wet)) / TYRES[c.compound].base : 1, soft = (k: number, j: number) => (c.surf[j] === Surface.Grass || c.surf[j] === Surface.Gravel ? lerp(k, k / own, env.ground!.bite) : k);
-    const sf = env.ground ? (soft(mu[0], 0) + soft(mu[1], 1)) / 2 : (loose(s0) + loose(s1)) / 2, sr = env.ground ? (soft(mu[2], 2) + soft(mu[3], 3)) / 2 : (loose(s2) + loose(s3)) / 2;
-    const swim = c.compound === 'W' ? 0.25 : c.compound === 'I' ? 0.7 : 1, bite = env.ground?.bite ?? 0;
+    const live = env.ground !== undefined && this.bite > 0, own = live ? Math.max(0.3, compoundGrip(c.compound, wet)) / TYRES[c.compound].base : 1;
+    const sf = live ? (this.under(0, own) + this.under(1, own)) / 2 : (loose(s0, wetLoose) + loose(s1, wetLoose)) / 2, sr = live ? (this.under(2, own) + this.under(3, own)) / 2 : (loose(s2, wetLoose) + loose(s3, wetLoose)) / 2;
+    const swim = c.compound === 'W' ? 0.25 : c.compound === 'I' ? 0.7 : 1, bite = live ? this.bite : 0;
     const aqua = 1 - 0.18 * smoothstep(0.55, 1, wet) * smoothstep(55, 85, u) * swim;
     // standing water lifts a tyre off the road, the faster the higher
     const swimF = 1 - bite * swim * (0.06 + 0.3 * smoothstep(18, 62, u)) * (c.pool[0] + c.pool[1]) / 2, swimR = 1 - bite * swim * (0.06 + 0.3 * smoothstep(18, 62, u)) * (c.pool[2] + c.pool[3]) / 2;
@@ -481,7 +490,7 @@ export class Vehicle {
     const k = 190, d = 17;
     // out of round: the nose nods once per turn of the wheel. Above ~20 turns a second only a buzz is left of it
     const flat = Math.max(c.flat[0], c.flat[1]), tail = Math.max(c.flat[2], c.flat[3]), turn = Math.min(1, c.speed / 14) * (1 - 0.45 * smoothstep(40, 80, c.speed));
-    const thump = flat + tail > 0.02 ? turn * (flat * Math.max(0, Math.cos(c.wheelAngle[0])) ** 6 - tail * Math.max(0, Math.cos(c.wheelAngle[2])) ** 6) : 0;
+    const thump = this.bite > 0 && flat + tail > 0.02 ? turn * (flat * Math.max(0, Math.cos(c.wheelAngle[0])) ** 6 - tail * Math.max(0, Math.cos(c.wheelAngle[2])) ** 6) : 0;
     const tp = clamp(-c.ax * 0.00042, -0.02, 0.026), tr = clamp(-c.ay * 0.00055, -0.03, 0.03);
     const jit = bump * Math.min(1, c.speed / 40) * 0.9 * Math.sin(c.dist * 3.1 + c.id);
     this.pitchV += ((tp - c.pitch) * k - this.pitchV * d) * dt + (jit * 0.6 + thump * 2.6) * dt;

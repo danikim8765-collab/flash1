@@ -44,9 +44,10 @@ precision highp float;
 varying vec3 vQ; varying vec4 vK; varying float vDist, vWay;
 uniform vec3 uSky, uSunCol, uSunDir, uSoilC, uBladeC, uStoneC; uniform float uWet;
 ${OUT_GLSL}
-float h1(float x){ return fract(sin(x * 91.345) * 47453.5); }
-float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  float a = dot(i, vec2(1.0, 57.0)); return mix(mix(h1(a), h1(a + 1.0), f.x), mix(h1(a + 57.0), h1(a + 58.0), f.x), f.y); }
+// no sin(): a lap is long, and far from the origin graphics cards run out of digits for it
+float h2(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); i = mod(i, 1024.0);
+  return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + 1.0), f.x), f.y); }
 // 1 = rubber touches the ground, 0 = groove
 float blocks(float x, float m){
   if (vK.w < 0.5) return 1.0;
@@ -78,11 +79,12 @@ void main(){
   } else if (vK.y < 3.5) {
     // torn open: crumbly earth with a ragged edge and tufts left standing in it
     float r = ax + (g5 - 0.5) * 0.75 + (g17 - 0.5) * 0.45, left = smoothstep(0.66, 0.74, n2(vQ.yz * 9.0 + 31.0));
-    a = (1.0 - smoothstep(0.62, 0.86, r)) * (1.0 - 0.8 * left) * min(vK.x * 1.25, 1.0); alb = uSoilC * (0.48 + 0.72 * g17) * mix(1.0, 0.45, uWet);
+    float clod = n2(vQ.yz * 24.0), crack = smoothstep(0.30, 0.52, clod), big = n2(vQ.yz * 8.0 + 7.0), lit = mix(0.80, 0.34 + 0.46 * crack + 0.34 * big * crack + 0.22 * g17, near);
+    a = (1.0 - smoothstep(0.55, 0.90, r + (clod - 0.5) * 0.4 * near)) * (1.0 - 0.8 * left) * min(vK.x * 1.25, 1.0) * mix(1.0, 0.62 + 0.38 * crack, near); alb = uSoilC * lit * mix(1.0, 0.45, uWet);
   } else if (vK.y < 4.5) {
     // what the tyre carries out of the verge comes off on the road
-    float patchy = smoothstep(0.92 - vK.x, 1.18 - vK.x * 0.7, n2(vec2(m * 1.9, x * 1.7)) * 0.55 + g17 * 0.45 + 0.12);
-    a = (1.0 - smoothstep(0.8, 1.0, ax + (g17 - 0.5) * 0.2)) * mix(vK.x * 0.6, patchy, near) * tread * 0.8; alb = uSoilC * (0.40 + 0.40 * g17) * vec3(0.92, 1.0, 1.08) * mix(1.0, 0.45, uWet);
+    float w = vK.x * 0.72, patchy = smoothstep(0.90 - w, 1.22 - w * 0.75, n2(vec2(m * 1.4, x * 1.3)) * 0.45 + g17 * 0.35 + g5 * 0.20 + 0.10);
+    a = (1.0 - smoothstep(0.8, 1.0, ax + (g17 - 0.5) * 0.35)) * mix(vK.x * 0.45, patchy, near) * tread * 0.8; alb = uSoilC * (0.40 + 0.40 * g17) * vec3(0.92, 1.0, 1.08) * mix(1.0, 0.45, uWet);
   } else {
     // wiped road: dull between two bright rims until the water runs back
     a = (1.0 - smoothstep(0.82, 1.0, ax)) * vK.x * (0.75 + 0.25 * g5) * (vWay > 0.5 ? 1.0 : mix(0.75, tread, near)); alb = vec3(0.030, 0.031, 0.034) * (0.8 + 0.4 * g17);

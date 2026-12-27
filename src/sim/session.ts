@@ -88,7 +88,7 @@ export class RaceSession implements SessionLike {
     this.weather.onEvent = (e) => this.events.emit('weather', e);
     const gr = (this.ground = new Ground(track));
     // a lesson finds the same road every time; beginners feel half of it. A short race must show as much in the end as a long one
-    gr.bite = config.mode === 'school' ? 0 : this.solo ? 0.85 : [0.5, 0.8, 1, 1][config.difficulty]; gr.evolve = config.mode !== 'timetrial' && config.mode !== 'school';
+    gr.bite = config.mode === 'school' ? 0 : this.solo ? 1 : [0.6, 0.9, 1, 1][config.difficulty]; gr.evolve = config.mode !== 'timetrial' && config.mode !== 'school';
     gr.rate = this.racing ? clamp(2.2 / Math.max(1, config.cars * config.laps), 0.02, 0.06) : 0.05;
     this.env = {
       ground: gr,
@@ -369,7 +369,7 @@ export class RaceSession implements SessionLike {
     const c = v.st, a = v.assists, t = this.track, q = v.ctl; if (a.guide > 0) this.keepOn(v, a.guide); if (!a.autoGas && !a.autoBrake) return;
     const gas = this.gasIn[c.id], brake = this.brakeIn[c.id]; q.throttle = gas; q.brake = brake;
     if (v.hold) return; // still on the grid
-    const i = t.idx(c.s + c.u * HELP.look), away = clamp01(Math.abs(c.d - t.line[c.ti]) / 3), k = Math.sqrt((v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0)) * this.ground.ahead(t.idx(c.s + c.u * 0.5), c.d));
+    const i = t.idx(c.s + c.u * HELP.look), away = clamp01(Math.abs(c.d - t.line[c.ti]) / 3), k = Math.sqrt((v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0)) * v.footing(this.ground.ahead(t.idx(c.s + c.u * 0.5), c.d)));
     const safe = Math.cos(c.relYaw) < 0 ? 12 : lerp(t.vRef[i], t.vMid[i] * HELP.mid, away) * k, over = c.u - safe * (a.autoBrake ? HELP.full : HELP.net);
     // braking all the way, or only catching what was missed
     if (over > 0) q.brake = Math.max(brake, clamp01(over * 0.3));

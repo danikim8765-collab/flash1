@@ -141,6 +141,15 @@ The car is on the screen from the first menu to the results; only the world roun
 - `LOCK` (18°) is as far as a tyre can turn without running into the track rod, bent wheels included. Change the wheel, the suspension or the front wing and `tests/steer.test.ts` tells whether it still fits. The wishbones end inside the brake drum, which turns with the wheel.
 - The replay records the sideways speed `v` because the front slip angle needs it. The time trial ghost has no steering on record and keeps its wheels straight.
 
+## The ground remembers (`src/sim/ground.ts`)
+- One grid in track space (0.5 m across, one row per track sample) holds rubber, crumbs / pressed grass, soil / torn grass and how far cars have dried the road. **Everything reads that one grid**: grip (`Vehicle.feel`), the AI (`Ground.ahead` through `roadAt` / `roadOn`), the pedal help (`Vehicle.footing`), the picture (`uRoad`, uploaded a few rows per frame by `render/engine/roadState.ts`) and through `CarState.crumbs / pool / dirt` the particles and the sound. Never give one of them its own idea of what is slippery: what cannot be seen must not cost grip.
+- The dry line is worth exactly what it was before (≥ 0.99). Marbles beside it, soil dragged onto it, standing water in `basin`s and wet rubber cost grip; on slicks grass is .43 dry and .15 wet, whatever the compound does with water on asphalt.
+- `CarState.dirt / pick / flat` sit on the tyre: soil and crumbs come off within a few hundred metres, a flat spot stays until new tyres are fitted.
+- `Ground.bite` scales all of it: 0 in the driving school (nothing changes there at all), less on the easy levels, and a player who drives with help gets a milder share (`Vehicle.feel`).
+- How a wheel moves decides what it leaves: `roll` in the simulation, `WAY` (roll, lock, side, spin) in `render/fx/skids.ts`, `loose` in `render/fx/index.ts`, the loops in `CarVoice.road`. Slicks have no pattern, only I and W print grooves.
+- Replays start from the last of ten pictures of the ground taken during the race and let the wheels add their marks again; `end()` puts the live one back.
+- `render/scenery`: verge plants, flags, leaves and fences move in the vertex shader from wind and the four nearest cars (`uCars`); wear on walls and boards is procedural. No extra draw calls.
+
 ## Words on the screen (`src/ui`)
 Written like a console game, not like a manual. A thing has a **name, a picture and at most one live figure**; there is no line underneath that explains it. If a name needs explaining, find a better name.
 - Big choices are tiles (`tile()` in `parts.ts`): picture, name, optional figure. What an assist level leaves to the player is shown by `hands()`: wheel, brake, gas, gate. Keys are shown as caps (`keycaps`), never spelled out.
