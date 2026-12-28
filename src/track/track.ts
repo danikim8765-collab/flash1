@@ -1,6 +1,7 @@
 import { CAR, G } from '../sim/spec';
 import { clamp, fbm2, lerp, loopDelta, mod, smoothstep } from '../core/math';
 import type { CircuitDef } from './circuits';
+import { loopLinear, loopSpline, surveyOf, type Survey } from './survey';
 
 /**
  * TRACK SPACE
@@ -74,6 +75,8 @@ export const BERM = 62;
 
 export class Track {
   readonly def: CircuitDef;
+  /** a measured circuit: widths, ground, run-off and pit lane are the real ones */
+  readonly survey: Survey | null;
   readonly n: number;
   readonly ds: number;
   readonly length: number;
@@ -96,6 +99,15 @@ export class Track {
   readonly kerbL: Float32Array; readonly kerbR: Float32Array;
   /** surface beyond the kerb */
   readonly runL: Uint8Array; readonly runR: Uint8Array;
+  /** measured circuits only: metres of tarmac from the white line to where the run-off surface begins, how strongly it is painted, how much further over the kerb the line may go, |d| of the pit lane and of its wall (0 = none) */
+  readonly apronL: Float32Array; readonly apronR: Float32Array;
+  /** where a service road along the barrier begins (|d|); the barrier itself where there is none */
+  readonly laneL: Float32Array; readonly laneR: Float32Array;
+  readonly paintL: Float32Array; readonly paintR: Float32Array;
+  readonly rideL: Float32Array; readonly rideR: Float32Array;
+  readonly pitD: Float32Array; readonly pitW: Float32Array;
+  /** … and height of the ground beside the road above the road's own plane, at survey.offs metres past the white line */
+  private readonly sideL: Float32Array; private readonly sideR: Float32Array;
   /** distance (positive number) from centre line to the barrier face on each side. On the pit side this is the outer garage/fence line. */
   readonly wallL: Float32Array; readonly wallR: Float32Array;
   /** racing line lateral offset, its curvature and dry reference speed */
@@ -133,7 +145,8 @@ export class Track {
 
   constructor(def: CircuitDef) {
     this.def = def;
-    const raw = buildCentreLine(def);
+    const sv = (this.survey = def.survey ? surveyOf(def.survey) : null);
+    const raw = sv ? measured(sv) : buildCentreLine(def);
     const n = (this.n = raw.n);
     this.length = raw.length;
     const ds = (this.ds = raw.length / n);
@@ -144,6 +157,15 @@ export class Track {
     this.kerbL = f(); this.kerbR = f(); this.wallL = f(); this.wallR = f();
     this.runL = new Uint8Array(n); this.runR = new Uint8Array(n);
     this.line = f(); this.lineK = f(); this.vRef = f(); this.vMid = f(); this.rise = f(); this.relief = !!def.relief;
+    const g = () => new Float32Array(sv ? n : 0), K = sv ? sv.offs.length : 0;
+    this.apronL = g(); this.apronR = g(); this.laneL = g(); this.laneR = g(); this.paintL = g(); this.paintR = g(); this.rideL = g(); this.rideR = g(); this.pitD = g(); this.pitW = g(); this.sideL = new Float32Array(n * K); this.sideR = new Float32Array(n * K);
+    if (sv) for (const [a, v] of [[this.apronL, sv.apron[0]], [this.apronR, sv.apron[1]], [this.pitW, sv.pitWall], [this.pitD, sv.pitD]] as const) {
+      const at = loopLinear(v, sv.n), whole = v === sv.pitWall || v === sv.pitD;
+      // where the pit lane or its wall ends it ends: no sloping down to nothing
+      for (let i = 0; i < n; i++) { const u = (i / n) * sv.n, p = Math.floor(u) % sv.n, q = (p + 1) % sv.n; a[i] = whole && !(v[p] && v[q]) ? (u - Math.floor(u) < 0.5 ? v[p] : v[q]) : at(u); }
+    }
+    if (sv) for (const [a, v] of [[this.sideL, sv.side[0]], [this.sideR, sv.side[1]]] as const) for (let k = 0; k < K; k++) { const at = loopLinear(v, sv.n, K, k); for (let i = 0; i < n; i++) a[i * K + k] = at((i / n) * sv.n); }
+    const wide = sv ? loopSpline(sv.hw) : null;
 
     for (let i = 0; i < n; i++) {
       const p = (i + n - 1) % n, q = (i + 1) % n;
@@ -152,7 +174,7 @@ export class Track {
       tx /= l; tz /= l;
       this.tx[i] = tx; this.tz[i] = tz;
       this.lx[i] = tz; this.lz[i] = -tx;
-      this.hw[i] = def.halfWidth;
+      this.hw[i] = wide ? wide((i / n) * sv!.n) : def.halfWidth;
     }
     for (let i = 0; i < n; i++) {
       const p = (i + n - 1) % n, q = (i + 1) % n;
@@ -163,7 +185,7 @@ export class Track {
     gaussLoop(this.kappa, 3);
 
     // elevation
-    const hills = def.relief ? ridge(def.elevation) : null;
+    const heights = sv ? loopSpline(sv.y) : null, hills = heights ? (t: number) => heights(t * sv!.n) : def.relief ? ridge(def.elevation) : null;
     for (let i = 0; i < n; i++) this.y[i] = hills ? hills(i / n) : periodicInterp(def.elevation, i / n);
     gaussLoop(this.y, def.relief ?? 28);
     for (let i = 0; i < n; i++) this.slope[i] = (this.y[(i + 1) % n] - this.y[(i + n - 1) % n]) / (2 * ds);
@@ -176,7 +198,8 @@ export class Track {
       if (def.bankOverrides) for (const [a, c, deg] of def.bankOverrides) if (i / n >= a && i / n <= c) b = deg * Math.sign(k || 1);
       this.bank[i] = (b * Math.PI) / 180;
     }
-    gaussLoop(this.bank, 10);
+    if (sv) { const at = loopLinear(sv.cross, sv.n); for (let i = 0; i < n; i++) this.bank[i] = -Math.atan(at((i / n) * sv.n)); }
+    gaussLoop(this.bank, sv ? 2 : 10);
 
     // bounds + projection grid
     let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
@@ -211,7 +234,8 @@ export class Track {
       boxS: [], wall0: L - def.pitEntry + 62, wall1: def.pitExit - 72, speedLimit: 80 / 3.6,
     };
     const boxStart = -(def.pitEntry - 85) + 34, boxEnd = def.pitExit - 105 - 22;
-    for (let t = 0; t < 10; t++) pit.boxS.push(mod(lerp(boxStart, boxEnd, t / 9), L));
+    for (let t = 0; t < 10; t++) pit.boxS.push(mod(sv ? lerp(loopDelta(sv.pit.box0, 0, L), sv.pit.box1, t / 9) : lerp(boxStart, boxEnd, t / 9), L));
+    if (sv) { const { s0, s1, s2, s3, wall0, wall1, wallD, laneD, boxD, garageD } = sv.pit; Object.assign(pit, { s0, s1, s2, s3, wall0, wall1, wallD, laneD, boxD, garageD }); }
     this.pit = pit;
 
     for (const v of def.water?.lines ?? []) {
@@ -227,7 +251,7 @@ export class Track {
     this.sides = this.inner ? [-this.inner as 1 | -1] : [1, -1];
     this.layoutSides();
     if (this.inner) this.yard = this.outlineYard();
-    solveRacingLine(this);
+    if (sv && sv.line.length === n) this.line.set(sv.line); else solveRacingLine(this);
     this.refLap = this.speedProfile(this.line, 1, this.vRef, this.lineK);
     this.speedProfile(new Float32Array(n), 1, this.vMid);
     for (const c of this.corners) {
@@ -250,9 +274,10 @@ export class Track {
       }
     }
     // sectors & DRS on the longest full-throttle stretches
-    this.sectors = [0, L / 3, (2 * L) / 3];
+    this.sectors = sv ? sv.plan.sectors : [0, L / 3, (2 * L) / 3];
     this.layoutDrs();
     this.terrain = this.buildTerrain();
+    if (sv) this.buildPitRoad(sv);
   }
 
   idx(s: number) { return Math.floor(mod(s, this.length) / this.ds) % this.n; }
@@ -270,15 +295,32 @@ export class Track {
     out.bank = lerp(this.bank[i], this.bank[j], t);
     out.slope = lerp(this.slope[i], this.slope[j], t);
     out.kappa = lerp(this.kappa[i], this.kappa[j], t);
-    out.y = lerp(this.y[i], this.y[j], t) + this.bankOffset(out.bank, d);
+    out.y = lerp(this.y[i], this.y[j], t) + this.bankOffset(out.bank, d, i);
     if (this.inner && this.relief) this.lean(out, d);
+    if (this.survey) this.beside(out, i, j, t, d);
     return out;
   }
+  /** half the width of the road at sample i */
+  half(i: number) { return this.survey ? this.hw[i] : this.def.halfWidth; }
+  /** measured ground: how far it lies above the plane of the road, ad metres from the centre line */
+  private verge(i: number, ad: number, left: boolean): number {
+    const e = ad - this.hw[i]; if (e <= 0) return 0;
+    const o = this.survey!.offs, K = o.length, a = left ? this.sideL : this.sideR; let k = 0; while (k < K - 1 && o[k] < e) k++;
+    const x0 = k ? o[k - 1] : 0, y0 = k ? a[i * K + k - 1] : 0; return y0 + (a[i * K + k] - y0) * Math.min(1, (e - x0) / (o[k] - x0));
+  }
+  /** past the white line of a measured road the sample follows the real ground */
+  private beside(out: TrackSample, i: number, j: number, t: number, d: number) {
+    const ad = Math.abs(d); if (ad <= this.hw[i]) return;
+    const left = d > 0, a = this.verge(i, ad, left), b = this.verge(j, ad, left), h = lerp(a, b, t); out.y += h;
+    const tilt = (lerp(this.verge(i, ad + 0.6, left), this.verge(j, ad + 0.6, left), t) - lerp(this.verge(i, ad - 0.6, left), this.verge(j, ad - 0.6, left), t)) / 1.2;
+    out.bank = -Math.atan(tilt * (left ? 1 : -1)); out.slope += (b - a) / this.ds;
+  }
   /** does the road of a practice ground run over a hill (or through a hole) here? */
-  knoll(i: number) { return this.relief && Math.abs(this.y[i] - this.def.elevation[0][1]) > 0.3; }
+  knoll(i: number) { return this.relief && !this.survey && Math.abs(this.y[i] - this.def.elevation[0][1]) > 0.3; }
   /** height of the ground at sample i, d metres beside the road, before kerbs */
   topAt(i: number, d: number): number {
-    const y = this.y[i] + this.bankOffset(this.bank[i], d), floor = this.def.elevation[0][1];
+    const y = this.y[i] + this.bankOffset(this.bank[i], d, i), floor = this.def.elevation[0][1];
+    if (this.survey) return y + this.verge(i, Math.abs(d), d > 0);
     return this.inner && this.relief ? floor + (y - floor) * this.berm(d) : y;
   }
   /** beside a hill in the practice ground: height, slope and lean of the bank that runs down to the yard */
@@ -297,8 +339,8 @@ export class Track {
   private berm(d: number) { return 1 - smoothstep(this.def.halfWidth + 2, this.def.halfWidth + BERM, d * this.inner); }
 
   /** Height offset caused by banking; flattens out beyond the verge. */
-  bankOffset(bank: number, d: number) {
-    const lim = this.def.halfWidth + 4;
+  bankOffset(bank: number, d: number, i = 0) {
+    const lim = this.survey ? this.hw[i] : this.def.halfWidth + 4;
     return -Math.sin(bank) * clamp(d, -lim, lim);
   }
 
@@ -322,12 +364,20 @@ export class Track {
       }
       i = bi;
     } else i = ((i % n) + n) % n;
+    const lp = this.survey?.loop;
     if (hint >= 0 || this.inner) {
       let bd = sq(this.x[i] - x) + sq(this.z[i] - z);
       for (let guard = this.inner ? -400 : 0; guard < 80; guard++) {
         const a = (i + 1) % n, b = (i + n - 1) % n;
         const da = sq(this.x[a] - x) + sq(this.z[a] - z), db = sq(this.x[b] - x) + sq(this.z[b] - z);
         if (da < bd && da <= db) { i = a; bd = da; } else if (db < bd) { i = b; bd = db; } else break;
+      }
+    }
+    // the pit exit turns inside the hairpin: past its tip the road next to it is the one beyond the corner
+    if (lp && hint >= 0) {
+      const a = Math.round((lp[0] / this.survey!.n) * n), b = Math.round((lp[1] / this.survey!.n) * n), side = this.pit.side;
+      if (i >= a && i < b && ((x - this.x[i]) * this.lx[i] + (z - this.z[i]) * this.lz[i]) * side > this.wallAt(i, side) + 0.4) {
+        let bd = 1e18; for (let j = b; j < b + 60; j++) { const e = sq(this.x[j] - x) + sq(this.z[j] - z); if (e < bd) { bd = e; i = j; } }
       }
     }
     // refine along tangent
@@ -338,6 +388,7 @@ export class Track {
     const s = mod(i * this.ds + clamp(along / scale, -this.ds, this.ds), this.length);
     this.at(s, 0, out);
     const d = (x - out.x) * out.lx + (z - out.z) * out.lz;
+    if (this.survey) { this.at(s, d, out); out.x = x; out.z = z; return out; }
     out.d = d;
     out.x = x; out.z = z;
     out.y += this.bankOffset(out.bank, d);
@@ -353,6 +404,7 @@ export class Track {
     const left = d > 0;
     if (this.inner && this.relief && d * this.inner > 0) return ad < hw + BERM * 0.8 && this.knoll(i) ? Surface.Grass : Surface.Asphalt;
     if (ad <= hw + (left ? this.kerbL[i] : this.kerbR[i])) return Surface.Kerb;
+    if (this.survey && (ad <= hw + (left ? this.apronL[i] : this.apronR[i]) || ad >= (left ? this.laneL[i] : this.laneR[i]))) return Surface.Runoff;
     return (left ? this.runL[i] : this.runR[i]) as Surface;
   }
 
@@ -365,6 +417,7 @@ export class Track {
   }
   /** |d| of the pit path centre at s (merging in and out of the road edge). */
   pitPathD(s: number): number {
+    if (this.survey) { const i = this.idx(s); return this.pitD[i] || this.hw[i] - 1.6; }
     const p = this.pit, L = this.length, hw = this.def.halfWidth;
     const edge = hw - 1.6;
     const into = mod(s - p.s0, L), len0 = mod(p.s1 - p.s0, L);
@@ -377,11 +430,38 @@ export class Track {
     if (!this.inPitRange(s)) return false;
     const a = d * this.pit.side;
     if (a <= this.hw[this.idx(s)]) return false;
+    if (this.survey) { const i = this.idx(s), c = this.pitD[i], w = this.pitW[i]; return c > 0 && (Math.abs(a - c) < 3.4 || (w > 0 && a > w && a < this.wallAt(i, this.pit.side))); }
     if (this.inPitRange(s, this.pit.s1, this.pit.s2)) return a > this.pit.wallD && a < this.pit.garageD;
     const c = this.pitPathD(s);
     return a > c - 3 && a < c + 3.4;
   }
+  private wallAt(i: number, side: number) { return side > 0 ? this.wallL[i] : this.wallR[i]; }
+  /** |d| of the wall between the road and the pit lane */
+  pitWallD(s: number): number { return (this.survey && this.pitW[this.idx(s)]) || this.pit.wallD; }
   pitWallAt(s: number) { return this.inPitRange(s, this.pit.wall0, this.pit.wall1); }
+
+  /** the way through the pits of a measured circuit as points in the world, 2 m apart, with the speed each can be driven at: its exit leaves the road's side for a while, so a distance along the road does not say where on it a car is */
+  pitRoad: { x: Float32Array; z: Float32Array; v: Float32Array; s1: number; s2: number; n: number } | null = null;
+  private buildPitRoad(sv: Survey) {
+    const X: number[] = [], Z: number[] = [], P = this.pit, L = this.length, p = blankSample(), a = P.s0 - 60, end = L + 100;
+    const put = (x: number, z: number) => { const n = X.length; if (n && Math.hypot(x - X[n - 1], z - Z[n - 1]) < 1.2) return; X.push(x); Z.push(z); };
+    for (let s = a; s < end; s += this.ds) { const i = this.idx(s), to = P.side * this.pitPathD(s); this.at(s, lerp(this.line[i], to, smoothstep(P.s0 - 45, P.s0, s)), p); put(p.x, p.z); }
+    for (let q = 0; q < sv.exit.x.length; q++) if (q > 4 || Math.hypot(sv.exit.x[q] - X[X.length - 1], sv.exit.z[q] - Z[Z.length - 1]) < 2) put(sv.exit.x[q], sv.exit.z[q]);
+    for (let s = P.s3; s < P.s3 + 160; s += this.ds) { this.at(s, lerp(P.side * this.pitPathD(s), this.line[this.idx(s)], smoothstep(P.s3, P.s3 + 140, s)), p); put(p.x, p.z); }
+    // even steps, then how fast: 0.7 g round its bends, brakes used gently, the limit between the lines
+    const len = [0]; for (let q = 1; q < X.length; q++) len.push(len[q - 1] + Math.hypot(X[q] - X[q - 1], Z[q] - Z[q - 1]));
+    const n = Math.floor(len[len.length - 1] / 2), x = new Float32Array(n), z = new Float32Array(n), v = new Float32Array(n); let s1 = 0, s2 = 0;
+    for (let q = 0, k = 0; q < n; q++) { while (len[k + 1] < q * 2) k++; const f = (q * 2 - len[k]) / (len[k + 1] - len[k]); x[q] = lerp(X[k], X[k + 1], f); z[q] = lerp(Z[k], Z[k + 1], f); }
+    for (let pass = 0; pass < 6; pass++) for (let q = 1; q < n - 1; q++) { x[q] += ((x[q - 1] + x[q + 1]) / 2 - x[q]) * 0.5; z[q] += ((z[q - 1] + z[q + 1]) / 2 - z[q]) * 0.5; }
+    for (let q = 0; q < n; q++) {
+      const b = clamp(q, 3, n - 4), ax = x[b] - x[b - 3], az = z[b] - z[b - 3], cx = x[b + 3] - x[b], cz = z[b + 3] - z[b], k = Math.abs(Math.asin(clamp((ax * cz - az * cx) / (Math.hypot(ax, az) * Math.hypot(cx, cz)), -1, 1))) / 6;
+      v[q] = Math.min(90, Math.sqrt(7 / Math.max(k, 1e-4)));
+    }
+    const near = (s: number) => { this.at(s, P.side * this.pitPathD(s), p); let b = 0, bd = 1e18; for (let q = 0; q < n; q++) { const e = sq(x[q] - p.x) + sq(z[q] - p.z); if (e < bd) { bd = e; b = q; } } return b; };
+    s1 = near(P.s1); s2 = near(P.s2); for (let q = s1 - 2; q <= s2; q++) v[q] = Math.min(v[q], P.speedLimit - 0.4);
+    for (let q = n - 2; q >= 0; q--) v[q] = Math.min(v[q], Math.sqrt(v[q + 1] ** 2 + 2 * 22 * 2));
+    this.pitRoad = { x, z, v, s1, s2, n };
+  }
 
   /** Allowed lateral corridor for a car centre at (s,d): [min,max] of d. Handles the pit wall. */
   corridor(s: number, d: number, out: [number, number] = [0, 0]): [number, number] {
@@ -389,9 +469,12 @@ export class Track {
     out[0] = -this.wallR[i]; out[1] = this.wallL[i];
     if (this.inner) out[this.inner > 0 ? 1 : 0] = this.inner * 1e6;
     if (this.pitWallAt(s)) {
-      const p = this.pit, inPit = d * p.side > p.wallD;
-      if (p.side > 0) { if (inPit) { out[0] = p.wallD + 0.3; } else out[1] = p.wallD - 0.3; }
-      else { if (inPit) { out[1] = -p.wallD - 0.3; } else out[0] = -p.wallD + 0.3; }
+      const p = this.pit, w = this.pitWallD(s), inPit = d * p.side > w;
+      if (p.side > 0) { if (inPit) { out[0] = w + 0.3; } else out[1] = w - 0.3; }
+      else { if (inPit) { out[1] = -w - 0.3; } else out[0] = -w + 0.3; }
+    } else if (this.survey && this.pitD[i] > 0 && d * this.pit.side > this.wallAt(i, this.pit.side)) {
+      // the exit lane on its own, behind the barrier of the road
+      const a = this.pitD[i] * this.pit.side, w = 3.7 + 2.5 * Math.abs(this.pitD[i] - (this.pitD[i - 2] || this.pitD[i])); out[0] = a - w; out[1] = a + w;
     }
     return out;
   }
@@ -460,6 +543,10 @@ export class Track {
 
   private solveCorners() {
     const n = this.n, ds = this.ds, k = this.kappa;
+    if (this.survey) {
+      this.survey.plan.corners.forEach((c, q) => { let peak = 1e-4; for (let s = c.s0; s <= c.s1; s += ds) peak = Math.max(peak, k[this.idx(s)] * c.dir); this.corners.push({ index: q, number: q + 1, name: c.name, s0: c.s0, apex: c.apex, s1: c.s1, dir: c.dir, radius: 1 / peak, speed: 0 }); });
+      return;
+    }
     const thr = 1 / 420;
     // rotate so we begin on a straight
     let start = 0;
@@ -496,6 +583,7 @@ export class Track {
   private layoutSides() {
     const { n, ds, def, length: L } = this;
     const street = def.street;
+    if (this.survey) { this.layMeasured(this.survey); return; }
     // base verge
     const baseWall = def.halfWidth + (street ? 2.4 : def.open ? 24 : def.easy ? 8 : 13);
     this.wallL.fill(baseWall); this.wallR.fill(baseWall);
@@ -583,6 +671,37 @@ export class Track {
     gaussLoop(this.kerbL, 2); gaussLoop(this.kerbR, 2);
   }
 
+  /** run-off, barriers and kerbs as they were measured */
+  private layMeasured(sv: Survey) {
+    const { n, ds, length: L } = this, S = [Surface.Runoff, Surface.Grass, Surface.Gravel];
+    [this.wallL, this.wallR].forEach((w, q) => {
+      const at = loopLinear(sv.wall[q], sv.n), run = q ? this.runR : this.runL, side = q ? -1 : 1;
+      for (let i = 0; i < n; i++) {
+        const u = (i / n) * sv.n; run[i] = S[sv.run[q][Math.round(u) % sv.n]]; let free = 1e9;
+        const nx = this.lx[i] * side, nz = this.lz[i] * side, k = this.kappa[i] * side;
+        for (let j = 0; j < n; j += 2) {
+          if (Math.abs(loopDelta(j * ds, i * ds, L)) < 90) continue;
+          const rx = this.x[j] - this.x[i], rz = this.z[j] - this.z[i], lat = rx * nx + rz * nz; if (lat <= 0 || lat > 130 || Math.abs(rx * this.tx[i] + rz * this.tz[i]) > 14) continue;
+          free = Math.min(free, lat / 2 - 1.2);
+        }
+        if (k > 1e-4) free = Math.min(free, 0.86 / k);
+        w[i] = this.hw[i] + Math.max(1.4, Math.min(at(u), free - this.hw[i]));
+      }
+      for (let pass = 0; pass < 2; pass++) {
+        for (let q = 0; q < n * 2; q++) { const i = q % n, j = (i + 1) % n; if (w[j] > w[i] + 0.9 * ds) w[j] = w[i] + 0.9 * ds; }
+        for (let q = n * 2; q > 0; q--) { const i = q % n, j = (i + n - 1) % n; if (w[j] > w[i] + 0.9 * ds) w[j] = w[i] + 0.9 * ds; }
+      }
+      gaussLoop(w, 1.2);
+    });
+    this.laneL.set(this.wallL); this.laneR.set(this.wallR);
+    for (const [side, a, b, w] of sv.plan.lanes ?? []) { const lane = side > 0 ? this.laneL : this.laneR; for (let s = a; s <= b; s += ds) { const i = this.idx(s); if (lane[i] - w > this.hw[i] + 1.5) lane[i] -= w; } }
+    const on = (a: Float32Array, s0: number, s1: number, v: number) => { for (let s = s0; s <= s1; s += ds) { const i = this.idx(s); a[i] = Math.max(a[i], v); } };
+    for (const [side, a, b, w, ride] of sv.plan.kerbs) { on(side > 0 ? this.kerbL : this.kerbR, a, b, w); if (ride) on(side > 0 ? this.rideL : this.rideR, a + 8, b - 8, ride); }
+    for (const [side, a, b] of sv.plan.paint) on(side > 0 ? this.paintL : this.paintR, a, b, 1);
+    gaussLoop(this.kerbL, 2); gaussLoop(this.kerbR, 2); for (const a of [this.rideL, this.rideR, this.paintL, this.paintR]) gaussLoop(a, 6);
+    for (let i = 0; i < n; i++) { this.kerbL[i] = Math.min(this.kerbL[i], this.wallL[i] - this.hw[i] - 0.3); this.kerbR[i] = Math.min(this.kerbR[i], this.wallR[i] - this.hw[i] - 0.3, this.pitW[i] ? this.pitW[i] - this.hw[i] - 0.5 : 9); }
+  }
+
   /** the barrier round the yard as a capsule, for whoever wants to know how much room is left ahead */
   private outlineYard() {
     const { minX, maxX, minZ, maxZ } = this.bounds, long = maxX - minX > maxZ - minZ, half = (long ? maxZ - minZ : maxX - minX) / 2, cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2, e = (long ? maxX - minX : maxZ - minZ) / 2 - half;
@@ -605,6 +724,7 @@ export class Track {
   }
 
   private layoutDrs() {
+    if (this.survey) { for (const [detect, s0, s1] of this.survey.plan.drs) this.drs.push({ detect, s0, s1 }); this.drs.sort((p, q) => p.s0 - q.s0); return; }
     // longest stretches where the reference line is gaining speed
     const { n, ds, vRef, length: L } = this;
     const runs: { a: number; len: number }[] = [];
@@ -633,7 +753,21 @@ export class Track {
     return Math.sqrt(best);
   }
 
+  /** the measured land, pressed down where road and run-off lie on it */
+  private measuredLand(sv: Survey) {
+    const { x0, z0, cell, w, h, y } = sv.land, height = Float32Array.from(y), smp = blankSample(), last = sv.offs[sv.offs.length - 1];
+    for (let iz = 0; iz < h; iz++) for (let ix = 0; ix < w; ix++) {
+      const x = x0 + ix * cell, z = z0 + iz * cell, k = iz * w + ix, g = this.grid[clamp(Math.floor((z - this.gz0) / this.cell), 0, this.gh - 1) * this.gw + clamp(Math.floor((x - this.gx0) / this.cell), 0, this.gw - 1)];
+      if (sq(this.x[g] - x) + sq(this.z[g] - z) > 160 * 160) continue;
+      this.project(x, z, -1, smp); const wall = smp.d > 0 ? this.wallL[smp.i] : this.wallR[smp.i], ad = Math.hypot(x - this.x[smp.i], z - this.z[smp.i]); if (ad > this.hw[smp.i] + last) continue;
+      const out = ad - wall, steep = Math.abs(smp.slope) + Math.abs(Math.tan(smp.bank));
+      height[k] = lerp(Math.min(height[k], smp.y) - 0.35 - cell * 0.35 * steep, height[k], smoothstep(2, 22, out));
+    }
+    return { x0, z0, cell, w, h, height };
+  }
+
   private buildTerrain() {
+    if (this.survey) return this.measuredLand(this.survey);
     const cell = 12, pad = 460, b = this.bounds, def = this.def;
     const x0 = b.minX - pad, z0 = b.minZ - pad;
     const w = Math.ceil((b.maxX - b.minX + 2 * pad) / cell) + 1, h = Math.ceil((b.maxZ - b.minZ + 2 * pad) / cell) + 1;
@@ -777,6 +911,13 @@ function buildCentreLine(def: CircuitDef) {
   return resample(pts2, DS);
 }
 
+/** the surveyed centre line every 2 m */
+function measured(sv: Survey) {
+  const X = loopSpline(sv.x), Z = loopSpline(sv.z), n = Math.round(sv.length / DS), x = new Float32Array(n), z = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const u = (i / n) * sv.n; x[i] = X(u); z[i] = Z(u); }
+  return { x, z, n, length: sv.length };
+}
+
 /** curvature (left +) and arc step of the lateral path */
 export function pathCurvature(t: Track, path: Float32Array, k: Float32Array, step: Float32Array) {
   const n = t.n;
@@ -795,15 +936,15 @@ function menger(ax: number, az: number, bx: number, bz: number, cx: number, cz: 
   return p < 1e-9 ? 0 : (2 * cr) / p;
 }
 
+/** how far left and right of the centre line the middle of a car may go on the racing line */
+export const lineRoom = (t: Track, i: number): [number, number] => [t.hw[i] - 1.15 + Math.min(0.55, t.kerbL[i] * 0.45) + (t.survey ? t.rideL[i] : 0), t.hw[i] - 1.15 + Math.min(0.55, t.kerbR[i] * 0.45) + (t.survey ? t.rideR[i] : 0)];
+
 /** Remi Coulom's K1999 path optimiser. */
 function solveRacingLine(t: Track) {
   const n = t.n, off = t.line;
   const X = new Float64Array(n), Z = new Float64Array(n);
   const lim = new Float32Array(n), limR = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    lim[i] = t.hw[i] - 1.15 + Math.min(0.55, t.kerbL[i] * 0.45);
-    limR[i] = t.hw[i] - 1.15 + Math.min(0.55, t.kerbR[i] * 0.45);
-  }
+  for (let i = 0; i < n; i++) [lim[i], limR[i]] = lineRoom(t, i);
   const upd = (i: number) => { X[i] = t.x[i] + t.lx[i] * off[i]; Z[i] = t.z[i] + t.lz[i] * off[i]; };
   for (let i = 0; i < n; i++) upd(i);
   const rinv = (a: number, i: number, b: number) => -menger(X[a], Z[a], X[i], Z[i], X[b], Z[b]);

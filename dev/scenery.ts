@@ -18,11 +18,11 @@ const cam = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.2, 6000)
 let scenery: Scenery, draw: () => { calls: number; tris: number };
 
 function place(q: string) {
-  const v = q.split(',').map(Number);
+  const v = q.split(',').map(Number); cam.fov = v.length === 7 ? v[6] : 62; cam.updateProjectionMatrix();
   if (q[0] === '@') { // @mark,dx,dy,dz: look at a named place from an offset
     const [n, ...o] = q.slice(1).split(','), marks = (scenery?.group.userData.marks ?? {}) as Record<string, number[]>, m = marks[n] ?? [0, 0, 0], e = o.map(Number); cam.position.set(m[0] + e[0], m[1] + e[1], m[2] + e[2]); cam.lookAt(m[0], m[1] + (e[3] ?? 0), m[2]); cam.updateMatrixWorld(); return;
   }
-  if (v.length === 6) { cam.position.set(v[0], v[1], v[2]); cam.lookAt(v[3], v[4], v[5]); }
+  if (v.length >= 6) { cam.position.set(v[0], v[1], v[2]); cam.lookAt(v[3], v[4], v[5]); }
   else {
     const p = track.at(v[0], v[1]), yaw = Math.atan2(p.tx, p.tz) + ((v[3] ?? 0) * Math.PI) / 180, pit = ((v[4] ?? -1.5) * Math.PI) / 180;
     cam.position.set(p.x, p.y + v[2], p.z); cam.lookAt(p.x + Math.sin(yaw) * Math.cos(pit), p.y + v[2] + Math.sin(pit) + p.slope * Math.cos((v[3] ?? 0) * Math.PI / 180), p.z + Math.cos(yaw) * Math.cos(pit));
@@ -31,15 +31,15 @@ function place(q: string) {
 }
 async function standIn() {
   const r = new THREE.WebGLRenderer({ canvas, antialias: true }); r.setPixelRatio(1); r.setSize(innerWidth, innerHeight, false); r.toneMapping = THREE.ACESFilmicToneMapping;
-  const scene = new THREE.Scene(), C = { coast: ['#8fb7d8', '#ffd9a0', 0.00035], city: ['#0d1220', '#cfd8ff', 0.0007], forest: ['#aab8c0', '#eef2f4', 0.0011], desert: ['#e09a66', '#ffb070', 0.0005], river: ['#9cc4dc', '#ffe9c4', 0.0004] }[def.theme] as [string, string, number];
+  const scene = new THREE.Scene(), C = { coast: ['#8fb7d8', '#ffd9a0', 0.00035], city: ['#0d1220', '#cfd8ff', 0.0007], forest: ['#aab8c0', '#eef2f4', 0.0011], desert: ['#e09a66', '#ffb070', 0.0005], river: ['#9cc4dc', '#ffe9c4', 0.0004], ardennes: ['#aab8c0', '#eef2f4', 0.0008] }[def.theme] as [string, string, number];
   scene.background = new THREE.Color(C[0]); scene.fog = new THREE.FogExp2(C[0], C[2]);
   const env = new THREE.Scene(); env.background = new THREE.Color(C[0]).multiplyScalar(def.night ? 1.4 : 1.1); const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(env).texture;
   const sun = new THREE.DirectionalLight(C[1], def.night ? 0.5 : 3); const el = (def.sun.elevation * Math.PI) / 180, az = (def.sun.azimuth * Math.PI) / 180; sun.position.set(Math.sin(az) * Math.cos(el) * 500, Math.sin(el) * 500, Math.cos(az) * Math.cos(el) * 500); scene.add(sun);
   const t = track.terrain, g = new THREE.PlaneGeometry(1, 1, t.w - 1, t.h - 1), pos = g.attributes.position as THREE.BufferAttribute; for (let z = 0; z < t.h; z++) for (let x = 0; x < t.w; x++) pos.setXYZ(z * t.w + x, t.x0 + x * t.cell, t.height[z * t.w + x], t.z0 + z * t.cell); g.computeVertexNormals();
-  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: { coast: '#6f7a45', city: '#1c1e24', forest: '#4d6a35', desert: '#b98a58', river: '#5f8a3a' }[def.theme] })));
+  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: { coast: '#6f7a45', city: '#1c1e24', forest: '#4d6a35', desert: '#b98a58', river: '#5f8a3a', ardennes: '#4d6a35' }[def.theme] })));
   if (def.theme === 'coast') { const s = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000), new THREE.MeshStandardMaterial({ color: '#1d5a78', roughness: 0.25 })); s.rotation.x = -Math.PI / 2; scene.add(s); }
   const strip = (a: (i: number) => number, b: (i: number) => number, col: string, dy: number) => { const p: number[] = [], ix: number[] = []; for (let i = 0; i <= track.n; i++) { const j = i % track.n; for (const d of [a(j), b(j)]) p.push(track.x[j] + track.lx[j] * d, track.y[j] + track.bankOffset(track.bank[j], d) + dy, track.z[j] + track.lz[j] * d); if (i < track.n) ix.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3); } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); q.setIndex(ix); q.computeVertexNormals(); scene.add(new THREE.Mesh(q, new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }))); };
-  strip((i) => track.wallL[i] + 4, (i) => -track.wallR[i] - 4, def.street ? '#3a3c42' : { coast: '#7d8a4e', city: '#333', forest: '#5a7a3d', desert: '#c49a68', river: '#6a9444' }[def.theme], -0.05); strip((i) => track.hw[i], (i) => -track.hw[i], '#3c3d40', 0); strip((i) => track.hw[i], (i) => track.hw[i] - 0.15, '#eee', 0.01); strip((i) => -track.hw[i] + 0.15, (i) => -track.hw[i], '#eee', 0.01);
+  strip((i) => track.wallL[i] + 4, (i) => -track.wallR[i] - 4, def.street ? '#3a3c42' : { coast: '#7d8a4e', city: '#333', forest: '#5a7a3d', desert: '#c49a68', river: '#6a9444', ardennes: '#5a7a3d' }[def.theme], -0.05); strip((i) => track.hw[i], (i) => -track.hw[i], '#3c3d40', 0); strip((i) => track.hw[i], (i) => track.hw[i] - 0.15, '#eee', 0.01); strip((i) => -track.hw[i] + 0.15, (i) => -track.hw[i], '#eee', 0.01);
   scenery = await buildScenery(track, tier, {}, () => {}); scene.add(scenery.group);
   draw = () => { scenery.update(0.016, 12.3, weather, cam.position); r.info.reset(); r.render(scene, cam); return { calls: r.info.render.calls, tris: r.info.render.triangles }; };
 }

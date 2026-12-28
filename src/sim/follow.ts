@@ -12,7 +12,13 @@ export function steerToward(veh: Vehicle, track: Track, offset: (sampleIndex: nu
   const La = (4.5 + 0.24 * u) * look;
   const s = c.s + La, i = track.idx(s);
   track.at(s, offset(i), p);
-  const dx = p.x - c.x, dz = p.z - c.z, dist = Math.hypot(dx, dz) || 1;
+  return steerAt(veh, p.x, p.z, wet);
+}
+
+/** the same toward a point in the world */
+export function steerAt(veh: Vehicle, x: number, z: number, wet: number): number {
+  const c = veh.st, u = Math.max(c.u, 4);
+  const dx = x - c.x, dz = z - c.z, dist = Math.hypot(dx, dz) || 1;
   // aim relative to the velocity direction, so drift angle is already accounted for
   const vel = c.yaw + Math.atan2(c.v, u);
   const err = wrapAngle(Math.atan2(dx, dz) - vel);

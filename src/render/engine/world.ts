@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildRoof, landMask } from './landmask';
 import { DEG, clamp01, lerp, smoothstep } from '../../core/math';
 import type { QualityTier, WeatherState } from '../../core/types';
 import type { ThemeId } from '../../track/circuits';
@@ -114,6 +115,7 @@ export class World {
     const tiles = buildTerrain(track, params.terrainNear, params.terrainFar);
     await step(0.74, '지형 올리는 중');
 
+    const mask = track.survey ? landMask(track) : null; if (mask) w.trash.push(mask.texture);
     const c3 = (c: RGB) => ({ value: new THREE.Vector3(...c) }), p = track.pit;
     const shared: Record<string, THREE.IUniform> = {
       uNoise: { value: tex.noise }, uDetail: { value: tex.detail }, uEnv: u.uEnv, uEnvMaxLod: u.uEnvMaxLod,
@@ -123,13 +125,14 @@ export class World {
       uHalf: { value: track.def.halfWidth }, uLen: { value: track.length }, uCanyon: { value: pal.canyon }, uGlow: w.uGlow,
       uPit: { value: new THREE.Vector4(p.s0, p.s1, p.s2, p.s3) }, uPitD: { value: new THREE.Vector4(p.side, p.wallD, p.laneD, p.garageD) },
       uPool: { value: w.lights.pool }, uNeon: { value: w.lights.neon }, uCarLight: { value: w.carLights }, uCarLights: w.carLightCount,
+      ...(mask ? { uLand: { value: mask.texture }, uLandMap: { value: mask.rect } } : {}),
       uAtlas: { value: atlas.texture }, uRoad: w.road.uRoad, uRoadK: w.road.uRoadK, ...w.mirror,
     };
     const material = (name: string, defines: Record<string, string>, extra: THREE.ShaderMaterialParameters = {}) => {
       const m = new THREE.ShaderMaterial({
         name, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, lights: true, fog: true,
         uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...fogUniforms(), ...shared },
-        defines: { ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), DAMP: (params.tier === 'low' ? 0 : pal.damp ?? 0).toFixed(3), GROOVE: (pal.groove ?? 1).toFixed(3), SHEEN: (pal.sheen ?? 1).toFixed(3), PUDDLE: (pal.puddle ?? 0.12).toFixed(3), TURF: (pal.turf ?? 1).toFixed(3), ...(pal.streak ? { STREAK: pal.streak.toFixed(3) } : {}), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...(params.mirror ? { MIRROR: '' } : {}), ...defines },
+        defines: { ...(track.survey ? { SURVEY: '' } : {}), ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), DAMP: (params.tier === 'low' ? 0 : pal.damp ?? 0).toFixed(3), GROOVE: (pal.groove ?? 1).toFixed(3), SHEEN: (pal.sheen ?? 1).toFixed(3), PUDDLE: (pal.puddle ?? 0.12).toFixed(3), TURF: (pal.turf ?? 1).toFixed(3), ...(pal.streak ? { STREAK: pal.streak.toFixed(3) } : {}), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...(params.mirror ? { MIRROR: '' } : {}), ...defines },
         ...extra,
       });
       w.trash.push(m);
@@ -149,13 +152,14 @@ export class World {
     chunks.forEach((c, i) => add(c.geometry, road, 'road-' + i, 1));
     decals.forEach((g, i) => add(g, paint, 'paint-' + i, -5));
     tiles.forEach((t, i) => add(t.geometry, land, 'land-' + i, 2));
+    if (mask) { const roof = material('flash-canopy', { TERRAIN: '', CANOPY: '' }); buildRoof(track, params.tier === 'low' ? 0 : params.tier === 'medium' ? 200 : 330).forEach((g, i) => add(g, roof, 'canopy-' + i, 3)); }
     w.stats.road = chunks.length; w.stats.decals = decals.length; w.stats.terrain = tiles.length;
     w.trash.push(atlas.texture);
     await step(0.84, '수평선 그리는 중');
 
     const horizon = new THREE.ShaderMaterial({
       name: 'flash-horizon', vertexShader: HORIZON_VERT, fragmentShader: HORIZON_FRAG, fog: true, side: THREE.DoubleSide,
-      uniforms: { ...fogUniforms(), uNoise: { value: tex.noise }, uSunDir: u.uSunDir, uSunColor: u.uSunColor, uAmbSky: u.uAmbSky, uAmbGround: u.uAmbGround, uNight: { value: def01(track.def.night) }, uTime: u.uTime, uFade: { value: theme === 'city' ? 0.5 : theme === 'forest' ? 0.3 : 0.42 } },
+      uniforms: { ...fogUniforms(), uNoise: { value: tex.noise }, uSunDir: u.uSunDir, uSunColor: u.uSunColor, uAmbSky: u.uAmbSky, uAmbGround: u.uAmbGround, uNight: { value: def01(track.def.night) }, uTime: u.uTime, uFade: { value: theme === 'city' ? 0.5 : theme === 'forest' ? 0.3 : theme === 'ardennes' ? 0.62 : 0.42 } },
     });
     w.trash.push(horizon);
     add(buildHorizon(track, theme, params.rich), horizon, 'horizon', 20, false).frustumCulled = false;

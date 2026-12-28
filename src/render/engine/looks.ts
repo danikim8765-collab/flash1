@@ -83,6 +83,22 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
       exposure: 1.4, shadowTint: [0.93, 1.0, 1.05], lightTint: [0.98, 1.0, 1.01], saturation: 0.88, contrast: 1.16, bloom: 0.055, bloomTint: [1.0, 0.95, 0.9], vignette: 0.34, grain: 0.016, shade: 0.85, mist: 0, shafts: 0, flood: 0,
     },
   },
+  // high Ardennes in late August: big clouds, sun between them, moisture hanging over the valley floor
+  ardennes: {
+    minCover: 0.46, stars: 0, night: 0,
+    clear: {
+      zenith: [0.082, 0.172, 0.345], haze: [0.42, 0.50, 0.58], hazeSun: [1.12, 1.02, 0.86],
+      sun: [4.7, 4.25, 3.5], cloudLit: [1.42, 1.37, 1.28], cloudShade: [0.44, 0.49, 0.58],
+      ground: [0.12, 0.145, 0.082], fogDensity: 0.00044, fogFalloff: 0.022, fogBase: 12,
+      exposure: 0.98, shadowTint: [0.94, 1.0, 1.05], lightTint: [1.03, 1.0, 0.95], saturation: 0.98, contrast: 1.12, bloom: 0.045, bloomTint: [1.0, 0.96, 0.9], vignette: 0.25, grain: 0.012, shade: 0.8, mist: 0, shafts: 0.36, flood: 0,
+    },
+    rain: {
+      zenith: [0.165, 0.192, 0.218], haze: [0.31, 0.352, 0.376], hazeSun: [0.35, 0.385, 0.40],
+      sun: [0.38, 0.39, 0.39], cloudLit: [0.41, 0.445, 0.47], cloudShade: [0.155, 0.178, 0.20],
+      ground: [0.055, 0.065, 0.05], fogDensity: 0.0037, fogFalloff: 0.0085, fogBase: 16,
+      exposure: 1.42, shadowTint: [0.93, 1.0, 1.05], lightTint: [0.98, 1.0, 1.01], saturation: 0.86, contrast: 1.18, bloom: 0.055, bloomTint: [1.0, 0.95, 0.9], vignette: 0.38, grain: 0.018, shade: 0.85, mist: 0, shafts: 0, flood: 0,
+    },
+  },
   // the last minutes of a desert sunset, floodlights already on
   desert: {
     minCover: 0.3, stars: 0.8, night: 0.5, lightElevation: 13,

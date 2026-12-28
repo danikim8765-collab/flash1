@@ -204,7 +204,7 @@ export class IntroCamera {
   /** per key: time, s and d on the track, height, heading (0 = driving direction), pitch, lens, shift x, shift y */
   private k: number[][] = [];
   constructor(private track: Track, private focus: CarState, from: Shot | null) {
-    const L = track.length, f = focus, cam = this.cam, here = loopDelta(f.s, 0, L), side = f.d >= 0 ? 1 : -1, edge = track.def.halfWidth - 0.5;
+    const L = track.length, f = focus, cam = this.cam, here = loopDelta(f.s, 0, L), side = f.d >= 0 ? 1 : -1, edge = track.half(track.idx(f.s)) - 0.5;
     const key = (t: number, s: number, d: number, h: number, yaw: number, pitch: number, fov: number, x = 0, y = 0) => this.k.push([t, s, d, h, yaw, pitch, fov, x, y]);
     // where the last picture was taken from, in track terms
     const pose = (t: number, sh: Shot, turn: number) => {

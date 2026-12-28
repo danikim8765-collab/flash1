@@ -35,8 +35,8 @@ export class RaceLines {
     this.edgeL = f(); this.edgeR = f();
     const loL = f(), hiL = f(), loR = f(), hiR = f();
     for (let i = 0; i < n; i++) {
-      const a = (this.edgeL[i] = track.hw[i] - 1.12 + Math.min(0.5, track.kerbL[i] * 0.4));
-      const b = (this.edgeR[i] = track.hw[i] - 1.12 + Math.min(0.5, track.kerbR[i] * 0.4));
+      const a = (this.edgeL[i] = track.hw[i] - 1.12 + Math.min(0.5, track.kerbL[i] * 0.4) + (track.survey ? track.rideL[i] : 0));
+      const b = (this.edgeR[i] = track.hw[i] - 1.12 + Math.min(0.5, track.kerbR[i] * 0.4) + (track.survey ? track.rideR[i] : 0));
       loL[i] = HALF_GAP; hiL[i] = a; loR[i] = -b; hiR[i] = -HALF_GAP;
     }
     this.left = solveLane(track, loL, hiL);

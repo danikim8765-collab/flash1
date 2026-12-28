@@ -1,0 +1,26 @@
+/**
+ * The quickest way round a surveyed circuit for this game's own car, found by trying: push the line sideways somewhere, keep it if the lap gets shorter.
+ *   npx tsx tools/spa/line.ts [seconds]      writes src/track/spa.line.ts. Run it again after changing widths, kerbs or the car.
+ */
+import { writeFileSync } from 'node:fs';
+import { circuitById } from '../../src/track/circuits';
+import { gaussLoop, lineRoom, pathCurvature, Track } from '../../src/track/track';
+import { pack } from '../../src/track/survey';
+import { Rng, clamp } from '../../src/core/math';
+
+const t = new Track(circuitById('spa')), n = t.n, rng = new Rng(7), end = Date.now() + 1000 * Number(process.argv[2] ?? 60);
+const L = new Float32Array(n), R = new Float32Array(n); for (let i = 0; i < n; i++) { const [a, b] = lineRoom(t, i); L[i] = a; R[i] = b; }
+let line = t.line.slice(); const v = new Float32Array(n), k = new Float32Array(n), st = new Float32Array(n);
+/** lap time plus a little for every sudden change of direction: a line no hands could steer is worth nothing */
+const cost = (p: Float32Array) => { const T = t.speedProfile(p, 1, v, k); let j = 0; for (let i = 0; i < n; i++) { const d = (k[(i + 1) % n] - k[i]) * v[i] * v[i]; j += d * d; } return T + j * 2.2e-5; };
+void pathCurvature; void st;
+let best = cost(line), tries = 0, kept = 0; console.log('start', t.speedProfile(line, 1, v, k).toFixed(3));
+const trial = new Float32Array(n);
+while (Date.now() < end) {
+  tries++; const c = rng.int(0, n - 1), half = Math.round(5 + 70 * rng.next() ** 2), amp = (rng.next() * 2 - 1) * 1.6 * rng.next() ** 1.5, skew = rng.range(-0.5, 0.5); trial.set(line);
+  for (let q = -half; q <= half; q++) { const i = (c + q + n) % n, u = q / half, x = u + skew * (1 - u * u) * 0.6; trial[i] = clamp(line[i] + amp * 0.5 * (1 + Math.cos(Math.PI * clamp(x, -1, 1))), -R[i], L[i]); }
+  const e = cost(trial); if (e < best) { best = e; line.set(trial); kept++; }
+  if (tries % 4000 === 0) { const s = line.slice(); gaussLoop(s, 1.2); for (let i = 0; i < n; i++) s[i] = clamp(s[i], -R[i], L[i]); const q = cost(s); if (q < best) { best = q; line = s; } }
+}
+const T = t.speedProfile(line, 1, v, k); console.log('end', T.toFixed(3), 'tries', tries, 'kept', kept);
+writeFileSync(new URL('../../src/track/spa.line.ts', import.meta.url), `// Made by tools/spa/line.ts; do not edit.\nexport const SPA_LINE = '${pack(line, 100)}';\n`);

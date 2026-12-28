@@ -22,6 +22,9 @@ uniform samplerCube uEnv; uniform float uEnvMaxLod;
 	attribute vec4 aSD, aSurf, aMisc;
 	attribute vec4 aRef;     // pit path, wall, lap direction x z (length = 1 + 8 * curvature)
 	varying vec4 vSD, vSurf, vRef, vMisc;
+	#ifdef SURVEY
+		attribute vec4 aWide; varying vec4 vWide;     // half width, tarmac beyond the white line, paint on it, start of a service road
+	#endif
 #endif
 #ifdef DECAL
 	attribute vec4 aCol;
@@ -37,6 +40,9 @@ void main() {
 		vDist = aDist;
 	#else
 		vSD = aSD; vSurf = aSurf; vMisc = aMisc; vRef = aRef;
+		#ifdef SURVEY
+			vWide = aWide;
+		#endif
 	#endif
 	#ifdef DECAL
 		vCol = aCol; vUvD = uv;
@@ -59,10 +65,29 @@ uniform samplerCube uEnv;
 uniform float uEnvMaxLod, uTime, uWet, uWetLine, uRain, uFlood, uNight;
 uniform vec3 uSunDir, uSunColor;
 uniform vec3 uGrassA, uGrassB, uSoil, uRock, uGravelC, uBandA, uBandB, uKerbA, uKerbB, uTar;
+#ifdef SURVEY
+	uniform sampler2D uLand; uniform vec4 uLandMap;
+	/** what the survey found on the ground beyond the barriers: woods stand on dark needles, lots and lanes are bare */
+	vec3 surveyed( vec3 c, vec2 p, vec4 lo, vec4 mi, float keep, inout float layer, inout float bump ) {
+		vec4 m = texture2D( uLand, ( p - uLandMap.xy ) * uLandMap.zw );
+		float n = ( mi.r - 0.5 ), wood = smoothstep( 0.22, 0.46, m.b + n * 0.2 ) * keep;
+		c = mix( c, mix( uSoil * 0.9, uSoil * vec3( 0.52, 0.55, 0.5 ), smoothstep( 0.6, 0.9, m.b ) ) * ( 0.55 + 0.75 * mi.g ), wood * 0.86 );
+		float worn = smoothstep( 0.30, 0.62, m.r + n * 0.5 + ( lo.r - 0.5 ) * 0.3 ) * keep, hard = smoothstep( -0.55, 0.55, ( m.g - 0.5 ) * 12.0 + n * 1.5 ) * keep;
+		vec3 pave = mix( vec3( 0.200, 0.190, 0.172 ), mix( uGravelC * 0.78, uSoil * 1.7, 0.4 ), m.a ) * ( 0.84 + 0.32 * mi.g ) * ( 0.92 + 0.16 * lo.b );
+		float g = max( worn, hard ); c = mix( c, pave, g * 0.94 ); if ( g > 0.5 ) { layer = 0.0; bump = 0.5; }
+		return c;
+	}
+#endif
 #ifdef TERRAIN
 	varying float vDist;
 #else
 	varying vec4 vSD, vSurf, vRef, vMisc;
+	#ifdef SURVEY
+		varying vec4 vWide;
+		#define HALF vWide.x
+	#else
+		#define HALF uHalf
+	#endif
 	uniform float uHalf, uLen, uCanyon, uGlow;
 	uniform vec4 uPit;       // s0, s1, s2, s3
 	uniform vec4 uPitD;      // side, wall, lane, garage (|d|)
@@ -148,7 +173,7 @@ vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out
 		vec3 c = mix( uGrassA, uGrassB, clamp( smoothstep( 0.2, 0.8, lo.r + ( mi.r - 0.5 ) * 0.35 ) * mix( 1.0, 0.45, mown ), 0.0, 1.0 ) );
 		float bare = smoothstep( 0.58, 0.95, lo.g + ( mi.g - 0.5 ) * 0.3 ) * ( 1.0 - mown * 0.8 );
 		c = mix( c, uSoil, bare * 0.75 );
-		#ifdef THEME_FOREST
+		#if defined( THEME_FOREST ) || defined( THEME_ARDENNES )
 			#define ROCK_UP 0.13      // alpine meadows climb steeper before the rock shows
 		#else
 			#define ROCK_UP 0.0
@@ -178,7 +203,9 @@ void main() {
 	vec2 duv = vWP.xz * 0.5;
 	vec4 lo = texture2D( uNoise, vWP.xz * 0.0063 ), mi = texture2D( uNoise, vWP.zx * 0.043 );
 	alb = country( vWP.xz, N0.y, vWP.y, lo, mi, 0.0, layer, bump );
-	#ifdef THEME_FOREST
+	#ifdef SURVEY
+		alb = surveyed( alb, vWP.xz, lo, mi, 1.0, layer, bump );
+	#elif defined( THEME_FOREST )
 		// needle floor under the woods away from the lap
 		alb = mix( alb, uSoil * ( 0.6 + 0.8 * mi.g ), smoothstep( 25.0, 90.0, vDist ) * smoothstep( 0.42, 0.62, lo.b * 0.5 + mi.r * 0.5 ) * 0.8 );
 	#endif
@@ -189,10 +216,19 @@ void main() {
 	#endif
 	vec4 det = texture( uDetail, vec3( duv, layer ) );
 	alb *= det.b * 2.0;
+	#ifdef CANOPY
+		// crowns side by side: light catches their tops, between them it is dark
+		float spr = smoothstep( 0.62, 0.88, texture2D( uLand, ( vWP.xz - uLandMap.xy ) * uLandMap.zw ).b );
+		vec2 cp = mat2( 0.79, 0.61, -0.61, 0.79 ) * vWP.xz + ( lo.rb - 0.5 ) * 26.0;
+		vec4 cw = texture2D( uNoise, cp * mix( 0.041, 0.060, spr ) ), c2 = texture2D( uNoise, vWP.zx * vec2( 0.143, 0.117 ) + ( mi.rb - 0.5 ) * 0.4 );
+		float crown = smoothstep( 0.30, 0.72, cw.r * 0.62 + c2.r * 0.38 );
+		alb = mix( mix( vec3( 0.038, 0.066, 0.018 ), vec3( 0.066, 0.096, 0.026 ), lo.r ), mix( vec3( 0.018, 0.036, 0.016 ), vec3( 0.030, 0.052, 0.022 ), lo.r ), spr ) * ( 0.20 + 1.35 * crown );
+		nAdd.xz += ( cw.gb - 0.5 ) * 1.5 + ( c2.gb - 0.5 ) * 0.7; bump = 0.0; det.rg = vec2( 0.5 );
+	#endif
 	film = uWet * 0.55; specOcc = TURF;
 	float key = mix( 1.0, 0.06 + 0.94 * exp( - vDist / 55.0 ), uNight );
 #else
-	float s = vSD.x, d = vSD.y, ad = abs( d ), hw = uHalf, k = vSD.w, side = d > 0.0 ? 1.0 : -1.0;
+	float s = vSD.x, d = vSD.y, ad = abs( d ), hw = HALF, k = vSD.w, side = d > 0.0 ? 1.0 : -1.0;
 	float fd = max( fwidth( d ), 1e-4 ), fs = max( fwidth( s ), 1e-4 );
 	// T points left (+d), B along the lap (+s): smooth across triangles, so mirrored lights bend with the road
 	vec2 lap = normalize( vRef.zw + vec2( 1e-6, 0.0 ) );
@@ -217,8 +253,14 @@ void main() {
 	float edge = beyond - kerbW;
 	float lined = beyond - vMisc.w * 3.0;       // same, but gliding past the ends of a kerb: for painted lines
 	float jag = ( mi.r - 0.5 ) * 0.5;
-	float grass = smoothstep( 0.42, 0.58, vSurf.r + jag * 0.7 ) * smoothstep( 0.10, 0.16, edge + jag * 0.22 );
-	float gravel = smoothstep( 0.42, 0.58, vSurf.g + jag * 0.7 ) * smoothstep( 0.9, 1.0, edge + jag * 0.5 );
+	#ifdef SURVEY
+		float past = min( min( edge, beyond - vWide.y ), vWide.w - ad );      // the tarmac goes on beyond the white line for as far as it really does
+		float grass = smoothstep( 0.42, 0.58, vSurf.r + jag * 0.7 ) * smoothstep( 0.02, 0.10, past + jag * 0.30 );
+		float gravel = smoothstep( 0.42, 0.58, vSurf.g + jag * 0.7 ) * smoothstep( 0.02, 0.10, past + jag * 0.24 );
+	#else
+		float grass = smoothstep( 0.42, 0.58, vSurf.r + jag * 0.7 ) * smoothstep( 0.10, 0.16, edge + jag * 0.22 );
+		float gravel = smoothstep( 0.42, 0.58, vSurf.g + jag * 0.7 ) * smoothstep( 0.9, 1.0, edge + jag * 0.5 );
+	#endif
 	float wild = max( grass, smoothstep( 0.15, 0.6, vMisc.z ) );      // beyond the barrier everything is landscape
 	#ifdef THEME_CITY
 		wild = smoothstep( 0.3, 0.5, vMisc.z );
@@ -271,7 +313,19 @@ void main() {
 	// ---- painted run-off, pit apron
 	float paintKeep = 0.80 + 0.36 * ( mi.g - 0.5 ) + 0.2 * ( st.r - 0.5 );
 	float band = smoothstep( 0.42, 0.58, vSurf.b ) * step( 0.0, edge ) * ( 1.0 - wild );
-	#ifdef THEME_CITY
+	#ifdef SURVEY
+	{
+		// run-off is newer, darker tarmac; where a corner is famous for it, broad bands follow the road: red, yellow, red, white
+		float out1 = step( 0.0, beyond ) * ( 1.0 - wild ) * ( 1.0 - gravel ) * ( 1.0 - isPit );
+		alb = mix( alb, uTar * 0.74 * tone, out1 * smoothstep( 0.0, 0.05, edge ) );
+		float on = out1 * vWide.z * step( 0.0, edge ) * ( 1.0 - smoothstep( 24.0, 24.2, edge ) ), q = edge / 2.0, id = floor( q ), f = fract( q ), fq = fd / 2.0;
+		float bar = line( f, 0.5, 0.42, fq );
+		vec3 pc3 = mod( id, 4.0 ) < 0.5 ? uBandA : mod( id, 4.0 ) < 1.5 ? uBandB : mod( id, 4.0 ) < 2.5 ? uBandA : vec3( 0.60 );
+		alb = mix( alb, pc3 * 0.92, on * bar * clamp( paintKeep, 0.0, 1.0 ) );
+		rough = mix( rough, 0.58, on * bar ); paint = on * bar;
+		float lane = step( vWide.w + 1.0, vRef.y ), le = max( line( ad, vWide.w + 0.24, 0.06, fd ), line( ad, vRef.y - 0.7, 0.06, fd ) ) * lane; alb = mix( alb, vec3( 0.60 ), le * paintKeep * ( 1.0 - wild ) );
+	}
+	#elif defined( THEME_CITY )
 	{
 		float w1 = line( lined, 0.55, 0.16, fd ) * ( 1.0 - onKerb );
 		alb = mix( alb, vec3( 0.13, 0.128, 0.132 ) * tone, band );
@@ -295,12 +349,17 @@ void main() {
 		alb = mix( alb, vec3( 0.118, 0.118, 0.122 ) * ( 0.8 + 0.4 * tone * 0.5 + 0.2 * lo.g ), isPit * step( 0.0, beyond ) );
 		float dw = abs( vRef.x );
 		float inner = line( a, dw - 3.05, 0.07, fd ), outer = line( a, dw + 3.4, 0.07, fd );
+		#ifdef SURVEY
+			outer *= step( vRef.y - 15.0, dw );
+		#endif
 		float pathOn = step( 0.5, dw );
 		float sep = pathOn * smoothstep( hw + 0.2, hw + 1.2, dw - 3.0 );
 		float lines = max( inner * sep, outer * pathOn * step( hw, a ) );
 		// gore between track and lane
 		float gore = step( hw + 0.25, a ) * step( a, dw - 3.2 ) * stripes( ( s + a * 1.0 ) / 3.0, 0.28, ( fs + fd ) / 3.0 ) * sep * step( dw, uPitD.z - 0.05 );
-		lines = max( lines, gore * 0.8 );
+		#ifndef SURVEY
+			lines = max( lines, gore * 0.8 );
+		#endif
 		alb = mix( alb, vec3( 0.62 ), isPit * clamp( lines * paintKeep, 0.0, 1.0 ) );
 		rub = max( rub, isPit * 0.45 * exp( - sq( ( a - dw ) / 1.1 ) ) * st.b );
 	}
@@ -341,7 +400,12 @@ void main() {
 	float spill = rd.a * ( 1.0 - offroad );
 	// the edge of the road is never clean: earth creeps over the paint where the verge begins
 	#if ! defined( THEME_CITY )
-		spill = max( spill, ( 1.0 - smoothstep( 0.05, 0.85, - beyond ) ) * step( k, 0.12 ) * smoothstep( 0.3, 0.7, vSurf.r + vSurf.g ) * 0.42 );
+		#ifdef SURVEY
+			#define VERGE past
+		#else
+			#define VERGE beyond
+		#endif
+		spill = max( spill, ( 1.0 - smoothstep( 0.05, 0.85, - VERGE ) ) * step( k, 0.12 ) * smoothstep( 0.3, 0.7, vSurf.r + vSurf.g ) * 0.42 );
 	#endif
 	if ( spill > 0.01 ) {
 		float sc = smoothstep( 0.30, 0.62, spill * 0.95 + ( mi.a - 0.5 ) * 0.75 + ( st.g - 0.5 ) * 0.35 );
@@ -373,9 +437,17 @@ void main() {
 		vec4 lw4 = textureLod( uNoise, vWP.xz * 0.0063, 0.0 ), mw4 = mi;
 		float mown = 1.0 - smoothstep( 0.2, 0.7, vMisc.z );
 		vec3 gc = country( vWP.xz, N0.y, vWP.y, lw4, mw4, mown, cLayer, cBump );
-		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER )
+		#ifdef SURVEY
+			gc = surveyed( gc, vWP.xz, lw4, texture2D( uNoise, vWP.zx * 0.043 ), 1.0 - mown, cLayer, cBump );
+		#endif
+		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES )
+			#ifdef SURVEY
+				#define EDGE past
+			#else
+				#define EDGE edge
+			#endif
 			gc *= 1.0 + mown * ( stripes( ( s + ad * 0.6 ) / 11.0, 0.5, ( fs + fd * 0.6 ) / 11.0 ) - 0.5 ) * 0.26;
-			gc = mix( gc, uSoil * 0.8, mown * ( 1.0 - smoothstep( 0.0, 1.1, edge + jag ) ) * 0.7 );      // worn strip next to the asphalt
+			gc = mix( gc, uSoil * 0.8, mown * ( 1.0 - smoothstep( 0.0, 1.1, EDGE + jag ) ) * 0.7 );      // worn strip next to the asphalt
 		#endif
 		// where wheels have been: grass lies down and shows its pale side, or it is gone and the earth is open, rougher and darker
 		float torn = smoothstep( 0.30, 0.52, rd.a * 1.02 + ( mi.a - 0.5 ) * 0.62 + ( mi.g - 0.5 ) * 0.30 ) * step( 0.004, rd.a );
@@ -520,10 +592,10 @@ void main() {
 		#endif
 		vec3 R = reflect( - V, Nw ); R.y = abs( R.y ) + 0.004;
 		if ( uWet < 0.01 ) refl = envDry; else refl = textureLod( uEnv, normalize( R ), envLod( max( wr, 0.42 * uNight ) ) ).rgb;   // lamps come from uNeon, the env only adds their glow
-		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER )
+		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES )
 		{
 			// what stands around the circuit is mirrored too: a dark, uneven treeline under the sky
-			#ifdef THEME_FOREST
+			#if defined( THEME_FOREST ) || defined( THEME_ARDENNES )
 				const vec3 TREES = vec3( 0.30, 0.36, 0.31 );
 			#else
 				const vec3 TREES = vec3( 0.45, 0.50, 0.42 );

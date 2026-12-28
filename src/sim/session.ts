@@ -7,7 +7,7 @@ import { Surface, blankSample, type Track } from '../track/track';
 import { createAiDriver, type AiDriver } from './ai/driver';
 import { solveCarContacts } from './collision';
 import { DamageModel, carTouch, noseFirst, spotOf, wallTouch } from './damage';
-import { pedalToward, steerToward } from './follow';
+import { pedalToward, steerAt, steerToward } from './follow';
 import { Ground } from './ground';
 import { idealCompound } from './tyres';
 import { AI_ASSISTS, Vehicle, makeCarState, type StepEnv } from './vehicle';
@@ -352,7 +352,8 @@ export class RaceSession implements SessionLike {
     const s0 = c.s;
     v.step(dt, this.env);
     let ds = loopDelta(c.s, s0, L);
-    if (Math.abs(ds) > 40) ds = 0;
+    // (a pit exit that cuts a corner takes the car from one side of it to the other)
+    if (Math.abs(ds) > (this.track.pitRoad && c.pit.phase === 'exit' ? 160 : 40)) ds = 0;
     const before = c.dist;
     c.dist += ds;
     this.timing(i, before, c.dist, dt);
@@ -499,6 +500,19 @@ export class RaceSession implements SessionLike {
   }
   posOf(id: number) { return this.standings.findIndex((q) => q.car === id) + 1; }
 
+  /** steers along the pit road of a measured circuit; returns the speed it allows here */
+  private roadAt = new Int16Array(32);
+  private alongPitRoad(v: Vehicle, toBox: number, boxing: boolean): number {
+    const c = v.st, t = this.track, R = t.pitRoad!, u = Math.max(c.u, 4), pl = t.pit;
+    let k = this.roadAt[c.id], bd = 1e18; const entry = c.pit.phase === 'entry', from = entry ? 0 : Math.max(0, k - 10), to = entry ? R.s1 + 20 : Math.min(R.n, k + 30);
+    for (let q = from; q < to; q++) { const e = (R.x[q] - c.x) ** 2 + (R.z[q] - c.z) ** 2; if (e < bd) { bd = e; k = q; } } this.roadAt[c.id] = k;
+    const La = (4.5 + 0.24 * u) * (u < 25 ? 0.62 : 0.85), q = Math.min(R.n - 2, k + Math.max(2, Math.round(La / 2))), tx = R.x[q + 1] - R.x[q - 1], tz = R.z[q + 1] - R.z[q - 1], l = Math.hypot(tx, tz) || 1;
+    // out of the fast lane to the box and back
+    const rel = toBox - La, off = (pl.boxD - pl.laneD) * pl.side * (boxing ? 1 - smoothstep(4, 17, rel) : 1 - smoothstep(5, 20, -rel)) * (Math.abs(toBox) < 200 ? 1 : 0);
+    v.ctl.steer = steerAt(v, R.x[q] + (tz / l) * off, R.z[q] - (tx / l) * off, this.weather.wet);
+    const grip = lerp(1, 0.72, this.weather.wet); return R.v[Math.min(R.n - 1, k + 2)] * Math.sqrt(grip);
+  }
+
   /** drives cars in the pit lane and after the flag */
   private autopilot(v: Vehicle, dt: number) {
     const c = v.st, t = this.track, L = t.length, pl = t.pit, p = c.pit;
@@ -530,6 +544,7 @@ export class RaceSession implements SessionLike {
         }
       } else want = t.inPitRange(c.s, pl.s1, pl.s2) ? lim : 90;
       v.ctl.steer = steerToward(v, t, off, this.weather.wet, c.u < 25 ? 0.62 : 0.85);
+      if (t.pitRoad) want = Math.min(want, this.alongPitRoad(v, boxing || p.phase === 'exit' || p.phase === 'release' ? toBox : 1e9, boxing));
       const ped = pedalToward(v, want);
       v.ctl.throttle = clamp(ped, 0, 1) * (p.phase === 'exit' ? 0.9 : 1); v.ctl.brake = clamp(-ped, 0, 1);
       if (boxing && toBox < 0.35) { v.ctl.brake = 1; v.ctl.throttle = 0; }

@@ -1,4 +1,6 @@
-export type ThemeId = 'river' | 'coast' | 'city' | 'forest' | 'desert';
+import type { SurveyId } from './survey';
+
+export type ThemeId = 'river' | 'coast' | 'city' | 'forest' | 'desert' | 'ardennes';
 
 /**
  * Circuits are drawn as closed polygons whose vertices are rounded with a fillet radius,
@@ -19,6 +21,8 @@ export interface CircuitDef {
   elevation: [number, number][];
   /** real hills: how far the elevation keys are rounded off, in samples of 2 m (28 = gentle, as everywhere else). Dips press the car down and crests lift it, in the physics too */
   relief?: number;
+  /** measured, not drawn: line, widths, heights, run-off, pit lane and land come from the survey of a real place; verts, elevation and the pit distances are not used */
+  survey?: SurveyId;
   /** degrees of banking per corner strength; keyed overrides [frac0, frac1, deg] */
   bankOverrides?: [number, number, number][];
   /** side of the pit lane, +1 = left of the driving direction */
@@ -229,6 +233,27 @@ export const CIRCUITS: CircuitDef[] = [
     terrain: { amp: 18, scale: 300 },
     rainChance: 0.12,
     sun: { azimuth: 250, elevation: 7 },
+    night: false,
+    laps: 5,
+    medals: [0, 0, 0],
+  },
+  {
+    // the real lap of Spa-Francorchamps out of open survey data, under a name of our own (tools/spa/README.md)
+    id: 'spa',
+    name: 'VALFAGNE',
+    nameKo: '발파뉴',
+    theme: 'ardennes',
+    survey: 'spa',
+    verts: [], startEdge: 0, startFrac: 0,
+    halfWidth: 5,
+    elevation: [[0, 57]],
+    relief: 3,
+    pitSide: -1, pitEntry: 360, pitExit: 552,
+    street: false,
+    cornerNames: [],
+    terrain: { amp: 0, scale: 300 },
+    rainChance: 0.7,
+    sun: { azimuth: 214, elevation: 33 },
     night: false,
     laps: 5,
     medals: [0, 0, 0],

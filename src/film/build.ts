@@ -196,7 +196,7 @@ export function buildSet(t: Track, tierLow: boolean): FilmSet {
     for (const side of both) for (let s = S0, k = 0; s < S1; s += rng.range(9, 15) * more, k++) {
       if (nearStand(s, side)) continue; const [x, y, z] = spot(s, side, rng.range(7, 13)); if (!free(x, z, 5)) continue;
       if (theme === 'river') { if (k % 9 === 4) { g.kind = K.plain; g.base = y; g.col = rgb('#5b4636'); box(g, x, z, y, y + 2.5, 0, 0.12, 0.12); g.kind = K.sign; g.glow = 0.7; g.col = rgb('#ffd59a'); box(g, x, z, y + 1.9, y + 2.7, 0.4, 0.5, 0.5); g.glow = 0; glow(x, y + 2.3, z, 1.6, '#ffc277'); } else if (k % 3 === 0) willow(x, y, z, rng.range(0.85, 1.25)); else leafy(x, y, z, rng.range(2.4, 3.6), rng.range(6, 8), rgb(k % 3 === 1 ? '#f3b9c8' : '#e9a3b8')); }
-      else if (theme === 'forest') { pine(x, y, z, rng.range(11, 21)); }
+      else if (theme === 'forest' || theme === 'ardennes') { pine(x, y, z, rng.range(11, 21)); }
       else if (theme === 'coast') { if (k % 3 === 0) palm(x, y, z, rng.range(8, 12)); else if (k % 3 === 1) { trunk(x, y, z, 1.6, 0.2); g.kind = K.leaf; g.seed = rng.next(); g.col = rgb('#3f6b43'); const h = rng.range(8, 13); cone(g, x, z, y + 0.8, y + h * 0.5, 0.75, 1.1, 7); cone(g, x, z, y + h * 0.5, y + h, 1.1, 0.02, 7); } else leafy(x, y, z, rng.range(2, 3), rng.range(4.5, 6), rgb('#8f9d58')); }
       else if (k % 2 === 0) palm(x, y, z, rng.range(8, 12));
     }
@@ -204,7 +204,7 @@ export function buildSet(t: Track, tierLow: boolean): FilmSet {
       if (nearStand(s, side)) continue; const off = rng.range(24, 46), p = spot(s, side, off); if (!free(p[0], p[2], 12)) continue; const yaw = heading(s) + (rng.chance(0.5) ? 0 : Math.PI / 2) + rng.range(-0.12, 0.12);
       if (theme === 'river') house(p, yaw, rng.range(8, 13), rng.range(6.5, 8.5), rng.range(3, 3.6), ['#fbf7ec', '#f4eddc', '#ffffff', '#f1e6d2'][Math.floor(rng.next() * 4)], ['#59636b', '#4e575f', '#646c70'][Math.floor(rng.next() * 3)], 2.6, 1.1);
       else if (theme === 'coast') house(p, yaw, rng.range(8, 14), rng.range(7, 10), rng.range(5, 9), ['#fffdf8', '#f6ead4', '#f3d9bd', '#fbfaf6'][Math.floor(rng.next() * 4)], ['#b5593a', '#a94f33', '#c0683f'][Math.floor(rng.next() * 3)], 1.9, 0.5);
-      else if (theme === 'forest') { if (rng.chance(0.3)) house(p, yaw, rng.range(9, 12), rng.range(8, 10), rng.range(4, 5.6), ['#e8dfcf', '#8a6248'][Math.floor(rng.next() * 2)], '#5a4a40', 3.8, 1.2); else for (let q = 0; q < 3; q++) { const r = spot(s + rng.range(-9, 9), side, off + rng.range(-8, 14)); if (free(r[0], r[2], 6)) pine(r[0], r[1], r[2], rng.range(14, 26)); } }
+      else if (theme === 'forest' || theme === 'ardennes') { if (rng.chance(0.3)) house(p, yaw, rng.range(9, 12), rng.range(8, 10), rng.range(4, 5.6), ['#e8dfcf', '#8a6248'][Math.floor(rng.next() * 2)], '#5a4a40', 3.8, 1.2); else for (let q = 0; q < 3; q++) { const r = spot(s + rng.range(-9, 9), side, off + rng.range(-8, 14)); if (free(r[0], r[2], 6)) pine(r[0], r[1], r[2], rng.range(14, 26)); } }
       else { const h = rng.range(5, 13); house(p, yaw, rng.range(8, 15), rng.range(8, 13), h, ['#d9b58a', '#c99c70', '#e2c49b', '#b98a62'][Math.floor(rng.next() * 4)], '#c99c70', 0, 0); if (rng.chance(0.3)) house([p[0] + 6, p[1], p[2] + 4], yaw, 4.4, 4.4, h + rng.range(7, 13), '#dcb98f', '#c99c70', 0, 0); }
     }
   }
