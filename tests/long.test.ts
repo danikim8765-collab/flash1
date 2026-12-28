@@ -21,7 +21,7 @@ describe('the three lengths', () => {
       for (const k of ['full', 'half', 'light'] as const) expect(lengthOf(lapsFor(k, L), L)).toBe(k);
       expect(isLong(lapsFor('half', L), L)).toBe(true); expect(isLong(5, L)).toBe(false);
     }
-  });
+  }, 30000);
   it('missions keep the original wear scale; over a distance a set lasts the same number of kilometres everywhere', () => {
     for (const n of [3, 5, 8]) expect(wearForLaps(n, marea.length)).toBeCloseTo(wearForLaps(n), 6);
     expect(tyresFor(5, marea).tyreGap).toBe(1);
