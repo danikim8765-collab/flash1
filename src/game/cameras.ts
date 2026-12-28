@@ -35,6 +35,12 @@ export class CameraRig {
     this.init = false;
     return this.mode;
   }
+  /** 0..1: how much of a wall the road ahead is, seen from here. The picture narrows on it, so the hill grows while the car falls toward it, and opens again on the way up */
+  private loom(c: CarState): number {
+    const t = this.track, i = t.idx(c.s), D = 60 + c.speed * 1.6; let w = 0;
+    for (let q = 2; q < 5; q++) { const l = (D * q) / 4; w = Math.max(w, (t.y[t.idx(c.s + l)] - t.y[i]) / l - t.slope[i]); }
+    return smoothstep(0.035, 0.115, w) * smoothstep(25, 60, c.speed);
+  }
   reset() { this.init = false; this.shake = 0; this.hold = 0; this.zoom.set(0); this.sway.set(0); this.bob.set(0); }
 
   update(c: CarState, dt: number, src: AnchorSource, lookBack: boolean, narrow = false) {
@@ -52,7 +58,7 @@ export class CameraRig {
     const kerb = (c.surf[0] === 1 || c.surf[1] === 1 || c.surf[2] === 1 || c.surf[3] === 1 ? 0.5 : 0) + (c.surf[2] >= 3 && c.surf[2] <= 4 ? 0.9 : 0);
     const buzz = (smoothstep(45, 92, sp) * 0.22 + kerb * smoothstep(5, 40, sp) + this.shake * this.shake * 1.1 + this.shake * 0.7) * k;
     const n1 = noise2(this.t * 23, 1.7), n2 = noise2(this.t * 27, 9.1), n3 = noise2(this.t * 19, 4.4);
-    const wide = (narrow ? 6 : 0) + (s.fov - 72), hills = this.track.relief, weight = hills ? this.weight.step(clamp((c.press[0] + c.press[1]) / 2 - 1, -1, 1.1), h2) * Math.min(1.15, 0.55 + 0.45 * feel) : 0;
+    const wide = (narrow ? 6 : 0) + (s.fov - 72), hills = this.track.relief, weight = hills ? this.weight.step(clamp((c.press[0] + c.press[1]) / 2 - 1, -1, 1.1), h2) * Math.min(1.15, 0.55 + 0.45 * feel) : 0, wall = hills && !lookBack ? this.loom(c) : 0;
     if (!this.init) this.incline = Math.tan(c.roadPitch);
     const onboard = this.mode === 'tcam' || this.mode === 'cockpit' || this.mode === 'nose';
     if (onboard) {
@@ -70,7 +76,7 @@ export class CameraRig {
       if (hills) { cam.position.y -= weight * (this.mode === 'cockpit' ? 0.03 : 0.05); cam.rotateX(-weight * 0.016); }
       if (lookBack) cam.rotateY(Math.PI);
       cam.position.y += n1 * 0.006 * buzz; cam.rotateX(n2 * 0.0045 * buzz - bob * 0.05); cam.rotateY(sway * 0.09); cam.rotateZ(n3 * 0.004 * buzz + sway * 0.05);
-      const f = -weight * 3.4 + (this.mode === 'cockpit' ? 66 : this.mode === 'nose' ? 74 : 68) + wide + 9 * smoothstep(30, 92, sp);
+      const f = -weight * 3.4 - wall * 7 + (this.mode === 'cockpit' ? 66 : this.mode === 'nose' ? 74 : 68) + wide + 9 * smoothstep(30, 92, sp);
       this.fov = this.init ? damp(this.fov, f, 4, dt) : f;
       cam.near = 0.05;
     } else {
@@ -101,7 +107,7 @@ export class CameraRig {
       cam.position.copy(P);
       UP.set(-cy * Math.sin(this.roll), Math.cos(this.roll), sy * Math.sin(this.roll));
       cam.up.copy(UP); cam.lookAt(T);
-      const f = 60 + wide - weight * 5 + 20 * smoothstep(18, 95, sp) + (c.boosting ? 3 : 0) + (c.drsOpen ? 1.5 : 0) - clamp01(-c.ax / 50) * 4;
+      const f = 60 + wide - weight * 5 - wall * 14 + 20 * smoothstep(18, 95, sp) + (c.boosting ? 3 : 0) + (c.drsOpen ? 1.5 : 0) - clamp01(-c.ax / 50) * 4;
       this.fov = this.init ? damp(this.fov, f, f < this.fov ? 4.6 : 3.2, dt) : f;
       cam.near = 0.15;
     }

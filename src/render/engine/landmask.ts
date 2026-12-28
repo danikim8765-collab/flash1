@@ -3,6 +3,7 @@
  * r bare ground 0..1 · g lanes and car parks as a distance to their edge (0.5 = edge, 12 m across the range) · b woods: 0.5 leafy, 1 spruce · a bare ground is sand-coloured
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, noise2 } from '../../core/math';
 import type { Track } from '../../track/track';
 
@@ -38,6 +39,12 @@ export function landMask(track: Track): { texture: THREE.DataTexture; rect: THRE
   return { texture, rect: new THREE.Vector4(W.x0, W.z0, 1 / (w * CELL), 1 / (h * CELL)) };
 }
 
+/** neighbouring tiles in one piece: a big country is cut fine for its detail, but every piece costs a call */
+export function joinTiles(tiles: THREE.BufferGeometry[], size: number): THREE.BufferGeometry[] {
+  const m = new Map<string, THREE.BufferGeometry[]>(); for (const g of tiles) { const c = g.boundingSphere!.center, k = Math.floor(c.x / size) + ',' + Math.floor(c.z / size); (m.get(k) ?? m.set(k, []).get(k)!).push(g); }
+  return [...m.values()].map((a) => { if (a.length < 2) return a[0]; const g = mergeGeometries(a)!; a.forEach((q) => q.dispose()); g.computeBoundingSphere(); return g; });
+}
+
 /** metres outside the barrier from which the woods are one closed roof instead of single trees */
 export const ROOF_FROM = 38;
 /** the tops of the trees as a surface: dark, lumpy, as high as the canopy was measured */
@@ -60,5 +67,5 @@ export function buildRoof(track: Track, near: number): THREE.BufferGeometry[] {
     if (!idx.length) continue;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aDist', new THREE.BufferAttribute(ad, 1)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere(); out.push(g);
   }
-  return out;
+  return joinTiles(out, 560);
 }

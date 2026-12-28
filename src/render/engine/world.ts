@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildRoof, landMask } from './landmask';
+import { buildRoof, joinTiles, landMask } from './landmask';
 import { DEG, clamp01, lerp, smoothstep } from '../../core/math';
 import type { QualityTier, WeatherState } from '../../core/types';
 import type { ThemeId } from '../../track/circuits';
@@ -107,7 +107,7 @@ export class World {
     await step(0.2, '아스팔트 까는 중');
     const data = prepareRibbon(track);
     await step(0.3, '아스팔트 까는 중');
-    const chunks = buildRibbon(track, data, 128, params.roadStep);
+    const chunks = buildRibbon(track, data, track.survey ? 210 : 128, params.roadStep);
     await step(0.46, '연석 칠하는 중');
     const atlas = new DecalAtlas(track, params.anisotropy);
     const decals = buildDecals(track, data, atlas, 400);
@@ -151,7 +151,7 @@ export class World {
     };
     chunks.forEach((c, i) => add(c.geometry, road, 'road-' + i, 1));
     decals.forEach((g, i) => add(g, paint, 'paint-' + i, -5));
-    tiles.forEach((t, i) => add(t.geometry, land, 'land-' + i, 2));
+    (mask ? joinTiles(tiles.map((t) => t.geometry), 560) : tiles.map((t) => t.geometry)).forEach((g, i) => add(g, land, 'land-' + i, 2));
     if (mask) { const roof = material('flash-canopy', { TERRAIN: '', CANOPY: '' }); buildRoof(track, params.tier === 'low' ? 0 : params.tier === 'medium' ? 200 : 330).forEach((g, i) => add(g, roof, 'canopy-' + i, 3)); }
     w.stats.road = chunks.length; w.stats.decals = decals.length; w.stats.terrain = tiles.length;
     w.trash.push(atlas.texture);
