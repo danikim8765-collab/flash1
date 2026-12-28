@@ -121,8 +121,8 @@ describe('garage', () => {
         eligible = mode === 'season' || mode === 'mission';
       for (const level of [1, 2, 3, 99]) {
         const car = session(level).playerCar(0)!;
-        expect(car.enginePowerAt(160 / 3.6) / base.perf.power).toBeCloseTo(eligible ? 1 + Math.min(level, 3) * .03 : 1);
-        for (const kmh of [0, 100, 220, 300]) expect(car.enginePowerAt(kmh / 3.6)).toBe(base.perf.power);
+        expect(car.enginePowerAt(210 / 3.6) / base.perf.power).toBeCloseTo(eligible ? 1 + Math.min(level, 3) * .03 : 1);
+        for (const kmh of [0, 150, 260, 300]) expect(car.enginePowerAt(kmh / 3.6)).toBe(base.perf.power);
       }
       expect(v.wearRate).toBeCloseTo(eligible ? 0.94 : 1);
       if (mode === 'duel' || mode === 'timetrial') expect(v.perf.power).toBe(1);

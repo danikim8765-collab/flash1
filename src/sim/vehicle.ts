@@ -92,7 +92,7 @@ export class Vehicle {
   enginePowerAt(speed: number) {
     if (!this.exitLevel) return this.perf.power;
     const kmh = speed * 3.6;
-    const band = smoothstep(100, 140, kmh) * (1 - smoothstep(180, 220, kmh));
+    const band = smoothstep(150, 190, kmh) * (1 - smoothstep(230, 260, kmh));
     return this.perf.power * (1 + band * this.exitLevel * EXIT_POWER_PERCENT / 100);
   }
   perf = { power: 1, aero: 1, grip: 1 };
