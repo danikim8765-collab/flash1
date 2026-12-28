@@ -606,8 +606,7 @@ export class Game implements UIHost {
   private flow(dt: number) {
     const s = this.session; if (!s) return;
     if (this.run) {
-      // a breath to see where it ended, then the verdict
-      if (this.state === 'race' && this.run.phase === 'done' && (this.doneT += dt) > 1.5) { this.state = 'results'; this.input.driving = false; this.tvT = 0; this.takeOrbit(0); this.orbits[0].to({ az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.5 }, 3.4); this.fleet!.setGhost(null); this.ui.showLesson(s, this.report!); }
+      if (this.state === 'race' && this.run.phase === 'done') { this.state = 'results'; this.input.driving = false; this.tvT = 0; this.takeOrbit(0); this.orbits[0].to({ az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.5 }, 3.4); this.fleet!.setGhost(null); this.ui.showLesson(s, this.report!); }
     } else if (this.state === 'race' && isRace(s.config.mode)) {
       const humans = s.cars.filter((c) => c.player >= 0);
       if (humans.length && (humans.every((c) => c.finished || c.retired) || s.over)) { if (humans.length > 1) { const w = this.star(); this.cut(1, 420, true); this.orbits[0] = this.orbits[w.player]; if (!this.orbits[0]) this.takeOrbit(0, 3.2, w); } this.state = 'after'; this.afterT = 0; this.tvCar = 0; this.input.driving = false; this.engine.setSplit(1); if (!this.orbits[0]) this.takeOrbit(0); }

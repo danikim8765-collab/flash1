@@ -1,3 +1,5 @@
+import '../styles/award.css';
+import { award } from './award';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
 import type { Film } from '../film/index';
 import '../styles/fonts.css';
@@ -145,7 +147,9 @@ export class UI {
     this.dropHud(); this.dropReplay(); this.session = session; this.open(resultsPage(this.ctx, session, extra)); }
 
   /** the verdict on a lesson; the car drives on behind it */
-  showLesson(session: SessionLike, report: LessonReport): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(lessonResults(this.ctx, session, report)); }
+  showLesson(session: SessionLike, report: LessonReport): void { this.dropHud(); this.dropReplay(); this.session = session; const m=report.run.result!.medal, verdict=()=>this.open(lessonResults(this.ctx,session,report));
+    if (m) this.open(award(this.ctx,m,report.run.lesson.name+(report.earned?' 라이센스 취득':' · 기록 도전'),report.earned,verdict));
+    else verdict(); }
   showReplayBar(label: string | null): void {
     if (label === null) { if (this.replay_) { this.dropReplay(); if (this.nav_.page?.id === 'replay') this.open(null); } return; }
     if (!this.replay_) {
@@ -165,7 +169,7 @@ export class UI {
   /** gamepad buttons, forwarded by the host */
   nav(dir: NavDir): void {
     const id = this.nav_.page?.id;
-    if (dir === 'ok' && (id === 'title' || id === 'intro' || id === 'replay')) { this.nav_.pad('start'); return; }
+    if (dir === 'ok' && (id === 'award' || id === 'title' || id === 'intro' || id === 'replay')) { this.nav_.pad('start'); return; }
     this.nav_.pad(dir);
   }
   /** current screen id, '' when only the HUD (or nothing) is up */

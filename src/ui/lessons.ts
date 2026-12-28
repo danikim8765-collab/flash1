@@ -169,7 +169,7 @@ export function lessonResults(c: Ctx, s: SessionLike, x: LessonReport): Page {
   const e = teamVar(page('res ttres lres', null, [H_OK, [[keyName('reset')], 'Y', '다시']], div('res__l', div('res__head', div('res__where', l.name, x.best ? span('res__new', '신기록') : null), el('h1', 'res__h', r.title)),
     div('lres__adv', ...r.advice.map((a) => div('lres__a' + (a.good ? ' good' : ''), span('lres__lamp'), el('p', '', a.text)))),
     l.kind === 'pass' ? null : chart(run), div('res__acts', ...(r.medal ? [on, again] : [again, on]), button('라이센스', () => { host.uiSound('back'); at = l.id; host.quitToMenu(); }))),
-    div('ttres__r', r.medal ? bigMedal(r.medal) : null)), s.cars[0].team.id);
+    div('ttres__r', r.medal ? div('careerTag', MEDAL_NAME[r.medal]+' · '+(x.earned?'라이센스 취득  +'+x.earned+' CR':'취득 완료')) : null)), s.cars[0].team.id);
   return { id: 'results', el: e, pane: [44, 0, 0.93], depth: 1, first: () => (r.medal ? on : again), back: () => { at = l.id; host.quitToMenu(); }, key: (k) => { if (bindings.solo.reset.includes(k.code) && !k.repeat) { retry(); return true; } return false; } };
 }
 /** speed along the road, mine over the instructor's: where the two part is where the time went */
@@ -229,7 +229,7 @@ export class LessonCenter {
     if (e.phase === 'roll') { this.cls.set(''); this.num.set(''); this.text.set(run.lesson.goal); this.on.set(true); this.until = 0; }
     else if (e.phase === 'count') this.num.set(String(e.n));
     else if (e.phase === 'drive') { this.cls.set('go'); this.num.set(''); this.text.set('출발!'); this.until = this.now + 1; }
-    else { const m = run.result!.medal; this.cls.set('m-' + (m ?? 'none')); this.num.set(''); this.text.set(m ? MEDAL_NAME[m] : run.result!.title); this.on.set(true); this.until = 0; }
+    else this.on.set(false);
   }
   update(dt: number) {
     this.now += dt; const run = this.run; if (this.until && this.now > this.until) { this.until = 0; this.on.set(false); }
