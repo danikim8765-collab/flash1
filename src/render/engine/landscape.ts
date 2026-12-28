@@ -180,9 +180,18 @@ export function buildHorizon(track: Track, theme: ThemeId, rich: boolean): THREE
     for (let i = 0; i < seg; i++) for (let j = 0; j < g.rows; j++) { const p = base + i * w + j; idx.push(p, p + w, p + 1, p + 1, p + w, p + w + 1); }
   };
   /** land from the terrain's rim out to the first ring */
-  const apron = (y: number, c: number[], r1: number, mask?: (a: number) => number, r0 = R0 * 0.55) => {
-    const base = pos.length / 3, n = 96, rows = [r0, Math.max(r0 + 60, R0 * 1.1), r1];
-    for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2; for (const r of rows) { const yy = mask && mask(a) < 0.5 ? -12 : y; pos.push(cx + Math.sin(a) * r, yy - (r === rows[0] ? 14 : 0), cz + Math.cos(a) * r); col.push(c[0], c[1], c[2]); fx.push(0, 0); } }
+  const apron = (y: number, c: number[], r1: number) => {
+    const base = pos.length / 3, n = 96, rows = [R0 * 0.55, R0 * 1.1, r1];
+    for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2; for (const r of rows) { pos.push(cx + Math.sin(a) * r, y - (r === rows[0] ? 14 : 0), cz + Math.cos(a) * r); col.push(c[0], c[1], c[2]); fx.push(0, 0); } }
+    for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { const p = base + i * 3 + j; idx.push(p, p + 1, p + 3, p + 1, p + 4, p + 3); }
+  };
+  /** carries the drawn land on from its own edge, at the height it has there, to the foot of the first ridge */
+  const beyond = (y: number, c: number[], r1: number, mask: (a: number) => number) => {
+    const base = pos.length / 3, n = 144, t = track.terrain, X = [t.x0 + 14, t.x0 + (t.w - 1) * t.cell - 14], Z = [t.z0 + 14, t.z0 + (t.h - 1) * t.cell - 14];
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2, u = Math.sin(a), v = Math.cos(a), e = Math.min(Math.abs(u) < 1e-6 ? 1e9 : ((u > 0 ? X[1] : X[0]) - cx) / u, Math.abs(v) < 1e-6 ? 1e9 : ((v > 0 ? Z[1] : Z[0]) - cz) / v), m = mask(a), g = track.groundHeight(cx + u * e, cz + v * e) - 3;
+      for (const [r, h] of [[e, g], [Math.max(e + 160, 1420), m * y - (1 - m) * 40], [r1, m * y - (1 - m) * 40]]) { pos.push(cx + u * r, h, cz + v * r); col.push(c[0], c[1], c[2]); fx.push(0, 0); }
+    }
     for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { const p = base + i * 3 + j; idx.push(p, p + 1, p + 3, p + 1, p + 4, p + 3); }
   };
   if (track.survey) {
@@ -210,7 +219,7 @@ export function buildHorizon(track: Track, theme: ThemeId, rich: boolean): THREE
   } else if (theme === 'coast') {
     // a cape: open water east, south and west; only behind the northern bay the land goes on, up to bare limestone mountains
     const land = (a: number) => smoothstep(0.66, 0.88, -Math.cos(a) + 0.05 * noise2(Math.sin(a) * 5, 3, 1)), far = (a: number) => smoothstep(0.50, 0.92, -Math.cos(a) + 0.06 * noise2(Math.sin(a) * 6, 7, 2));
-    apron(96, [0.12, 0.135, 0.06], 2400, land, R0 * 0.72);
+    beyond(96, [0.12, 0.135, 0.06], 2400, land);
     ring({ r0: 1500, r1: 2700, base: -6, rows: 5, low: [0.115, 0.13, 0.055], high: [0.20, 0.185, 0.10], h: (a) => 190 + 150 * fold(a, 4.0, 4) + 130 * fbm2(a * 6, 3, 4) }, land);
     ring({ r0: 3200, r1: 5200, base: -6, rows: 8, low: [0.17, 0.18, 0.11], high: [0.50, 0.465, 0.41], h: (a) => 560 + 420 * fbm2(a * 4.2 + 3, 7, 5) + 230 * fold(a, 15, 17) + 120 * fbm2(a * 31, 5, 3) }, far);
     // what stands on the horizon: a sleeping volcano across the gulf, islands, a far cape; [azimuth, half width, height, distance, peak: 1 = a cone]
