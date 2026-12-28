@@ -16,6 +16,7 @@ const LOOK: Record<ThemeId, PitLook> = {
   forest: { wall: '#8a6a4a', trim: '#e9e3d4', dark: '#4b3827', roof: '#39423c', glassGlow: 0.12, upperH: 3.6 },
   desert: { wall: '#d6b68a', trim: '#f0e2c6', dark: '#8c6c48', roof: '#c79f6e', glassGlow: 0.55, upperH: 3.8 },
   ardennes: { wall: '#e3e6e6', trim: '#b7bdc1', dark: '#39424a', roof: '#667077', glassGlow: 0.08, upperH: 4.4 },
+  paulista: { wall: '#ebece5', trim: '#069675', dark: '#253942', roof: '#eeeede', glassGlow: 0.06, upperH: 5.6 },
   satoyama: { wall: '#eff0ec', trim: '#c9cdcc', dark: '#3b4348', roof: '#dfe2e0', glassGlow: 0.08, upperH: 4.6 },
 };
 
@@ -192,6 +193,16 @@ function roofs(g: Geo, theme: ThemeId, look: PitLook, cx: number, w: number, y: 
     g.paint('#b08a5c', 0.7).ao(1, 1); for (let X = cx - w / 2; X <= cx + w / 2; X += w / 2) g.box(X, y - 3.5, 2.5, 0.14, 3.7, 0.14);
   } else if (theme === 'airfield' || theme === 'satoyama') { // a flat deck: the hall above it is one piece (silverstone.ts, suzune.ts)
     g.paint(look.roof, 0.6, 0.1, 0, 0.6).ao(1, 1); g.box(cx, y, -DEP / 2 + 0.6, w, 0.4, DEP + 2.4, Face.All);
+  } else if (theme === 'paulista') {
+    // Cantilevered sun deck, emerald parapet and gold reveal.
+    g.paint(look.roof, 0.44, 0.28).ao(0.79, 1).box(cx, y, -DEP / 2 + 1.6, w, 0.52, DEP + 4.8, Face.All);
+    g.paint(look.trim, 0.48, 0.25).box(cx, y, 3.98, w, 0.92, 0.18);
+    g.paint('#ffd44b', 0.52, 0.27).box(cx, y, 4.09, w, 0.14, 0.07);
+    g.paint('#d6ddde', 0.46, 0.56);
+    for (let X = cx - w / 2 + 0.9; X < cx + w / 2; X += low ? 12 : 6) {
+      g.beam(X, y - 4.1, uz, X, y, 3.5, 0.19);
+      if (!low) g.beam(X, y - 2, uz, X, y, 2.85, 0.1);
+    }
   } else if (theme === 'ardennes') { // long light metal roof, a thin red edge
     g.paint(look.roof, 0.5, 0.3, 0, 0.6).ao(1, 1); g.box(cx, y + 0.35, -DEP / 2 + 1.6, w, 0.4, DEP + 4.2, Face.All); g.paint('#b8362b', 0.5, 0, 0, 0.3); g.box(cx, y + 0.33, 3.74, w, 0.44, 0.08, Face.F | Face.T | Face.D);
     g.paint('#c3c9cd', 0.4, 0.5).ao(1, 1); for (let X = cx - w / 2 + 1; X < cx + w / 2; X += low ? 15 : 7.5) g.beam(X, y - 3.6, 0.8, X, y + 0.35, 3.0, 0.14);
@@ -205,7 +216,7 @@ function roofs(g: Geo, theme: ThemeId, look: PitLook, cx: number, w: number, y: 
 
 /** Finish structure over s = 0 and the light beam a few metres behind it, one portal frame. */
 export function buildGantry(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId) {
-  const { track, atlas, spec } = st, p = track.pit, low = spec.tier === 'low', main = -p.side as 1 | -1, night = track.def.night || theme === 'desert', accent = { river: '#1f7a63', coast: '#1f7f95', airfield: '#1f4fa3', city: '#ff2f7d', forest: '#d8351f', desert: '#177a7d', ardennes: '#b8302a', satoyama: '#1f8a7a' }[theme];
+  const { track, atlas, spec } = st, p = track.pit, low = spec.tier === 'low', main = -p.side as 1 | -1, night = track.def.night || theme === 'desert', accent = { river: '#1f7a63', coast: '#1f7f95', airfield: '#1f4fa3', city: '#ff2f7d', forest: '#d8351f', desert: '#177a7d', ardennes: '#b8302a', paulista: '#057857', satoyama: '#1f8a7a' }[theme];
   const DEPTH = 9, q0 = track.at(0, 0), yaw = Math.atan2(-q0.tx, -q0.tz); // faces the oncoming cars
   const wMain = Math.min(st.site.wall(0, main), st.site.wall(DEPTH, main)) + 0.9 + (edges[main].fence[0] ? 0.6 : 0);
   // local X = left of the facing direction = right-hand side of the track

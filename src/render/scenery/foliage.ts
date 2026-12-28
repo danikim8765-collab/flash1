@@ -204,6 +204,12 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
     add('bush', 2.3, 170, (g, lo) => leafy(g, r, lo, 'leaf', { H: 3.6, trunk: '#5b4c3c', tr: 0.12, crownR: 2.0, crownH: 3.2, cy: 1.75, cards: 18, size: 1.9, bare: 0.4 }));
     add('conifer', 4.1, 200, (g, lo) => conifer(g, r, lo));
     add('hedge', 2.3, 100, (g, lo) => { for (let k = 0; k < (lo ? 1 : 3); k++) g.sub(lo ? 0 : (k - 1) * 1.25, 0, 0, k * 1.3, () => leafy(g, r, lo, 'leaf', { H: 2.5, trunk: '#5b4c3c', tr: 0.05, crownR: lo ? 1.7 : 1.15, crownH: 2.5, cy: 1.15, cards: lo ? 16 : 11, size: 1.5, bare: 0.2 })); return 2.5; });
+  } else if (theme === 'paulista') {
+    add('fig', 6, 278, (g, lo) => leafy(g, r, lo, 'leaf', { H: 12, trunk: '#594735', tr: 0.48, crownR: 5.4, crownH: 8.8, cy: 7.1, cards: 43, size: 4.1, bare: 2.1 }));
+    add('gum', 4, 218, (g, lo) => leafy(g, r, lo, 'olive', { H: 18, trunk: '#978671', tr: 0.31, crownR: 3.5, crownH: 10.2, cy: 12.4, cards: 36, size: 3.8, bare: 5.8 }));
+    add('ipe', 4.3, 210, (g, lo) => leafy(g, r, lo, 'leaf', { H: 8.5, trunk: '#5d4f42', tr: 0.26, crownR: 3.8, crownH: 5.4, cy: 5.6, cards: 30, size: 3, bare: 2.6 }));
+    add('palm', 4.4, 184, (g, lo) => palm(g, r, lo, false));
+    add('bush', 2.1, 100, (g, lo) => leafy(g, r, lo, 'olive', { H: 2.7, trunk: '#594735', tr: 0.1, crownR: 1.8, crownH: 2.5, cy: 1.2, cards: 17, size: 1.5, bare: 0.3 }));
   } else if (theme === 'satoyama') { // the wooded hill behind a village: planted cedar, oaks in new leaf, evergreen domes, bamboo
     add('sugi', 3.2, 170, (g, lo) => sugi(g, r, lo));
     add('nara', 4.6, 270, (g, lo) => leafy(g, r, lo, 'leaf', { H: 11.5, trunk: '#6a5f52', tr: 0.26, crownR: 4.1, crownH: 7.6, cy: 7.3, cards: 34, size: 3.5, bare: 3 }));

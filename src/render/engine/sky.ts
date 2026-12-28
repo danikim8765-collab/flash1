@@ -73,17 +73,26 @@ void main() {
 		vec2 p = dir.xz / ( dir.y + 0.11 ) * 1.05 + uWindS * uTimeS * 0.0016;
 		float raw, raw2;
 		float fine = smoothstep( 0.02, 0.32, dir.y );
-		float d = cloudDensity( p, uCover, fine, raw );
+		float cover = uCover;
+		#ifdef STORM
+			// A bank of storm clouds in the east. Share it with the reflection probe.
+			float front = smoothstep( 0.04, 0.82, dot( dir.xz, vec2( 0.88, 0.47 ) ) - dir.y * 0.55 + 0.19 * ( ci - 0.25 ) );
+			cover = mix( cover, 1.0, front * 0.93 );
+		#endif
+		float d = cloudDensity( p, cover, fine, raw );
 		if ( d > 0.002 ) {
 			vec2 toSun = normalize( uDiscDir.xz + 1e-4 ) * 0.22;
-			float d2 = cloudDensity( p + toSun * ( 1.15 - uCover * 0.5 ), uCover, fine, raw2 );
-			float thick = clamp( ( raw - mix( 0.86, 0.16, uCover ) ) * 2.4, 0.0, 1.0 );
+			float d2 = cloudDensity( p + toSun * ( 1.15 - uCover * 0.5 ), cover, fine, raw2 );
+			float thick = clamp( ( raw - mix( 0.86, 0.16, cover ) ) * 2.4, 0.0, 1.0 );
 			float light = exp( - d2 * 1.5 ) * ( 1.0 - 0.55 * thick ) + clamp( ( raw - raw2 ) * 2.6, -0.25, 0.5 );
 			light = clamp( light + 0.12, 0.0, 1.25 );
 			light = mix( light, 0.46, 0.6 * smoothstep( 0.6, 1.0, uCover ) );      // a closed deck is soft, not brushed
 			vec3 cc = mix( uCloudShade, uCloudLit, light );
 			cc += uSunRad * pow( mu01, 14.0 ) * ( 1.0 - thick ) * 0.10 * clear;       // silver lining
 			cc *= mix( 1.0, 0.72 + 0.56 * texture2D( uNoise, p * 0.05 ).r, uCover );   // large scale variation of an overcast
+			#ifdef STORM
+				cc *= mix( vec3( 1.0 ), vec3( 0.23, 0.29, 0.40 ), front * ( 0.52 + 0.48 * thick ) );
+			#endif
 			float far = exp( - y * 9.0 );
 			cc = mix( cc, haze, far * 0.85 );
 			col = mix( col, cc, d * smoothstep( 0.0, 0.05, dir.y ) );
@@ -164,7 +173,7 @@ export class Sky {
   private step = -1;
   private readonly steps: number;
 
-  constructor(noise: THREE.Texture, rich: boolean, shared: WorldUniforms) {
+  constructor(noise: THREE.Texture, rich: boolean, shared: WorldUniforms, storm = false) {
     this.u = {
       uNoise: { value: noise }, uFogP: { value: FOG }, uTimeS: shared.uTime, uWindS: shared.uWind,
       uZenith: { value: new THREE.Color() }, uSunRad: { value: new THREE.Color() }, uCloudLit: { value: new THREE.Color() }, uCloudShade: { value: new THREE.Color() },
@@ -172,12 +181,13 @@ export class Sky {
       uCover: { value: 0.2 }, uStars: { value: 0 }, uFloodEnv: { value: 0 }, uNightK: { value: 0 },
     };
     const defs: Record<string, string> = rich ? { RICH: '' } : {};
+    if (storm) defs.STORM = '';
     this.mat = new THREE.ShaderMaterial({ name: 'flash-sky', vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.u, defines: defs, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth });
     this.mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 2), this.mat);
     this.mesh.name = 'sky'; this.mesh.frustumCulled = false; this.mesh.renderOrder = 1000; // after all opaque geometry: only visible pixels are shaded
     this.mesh.matrixAutoUpdate = false;
 
-    this.envMat = new THREE.ShaderMaterial({ name: 'flash-sky-env', vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.u, defines: { ENV: '' }, side: THREE.BackSide, depthWrite: false, depthTest: false });
+    this.envMat = new THREE.ShaderMaterial({ name: 'flash-sky-env', vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.u, defines: storm ? { ENV: '', STORM: '' } : { ENV: '' }, side: THREE.BackSide, depthWrite: false, depthTest: false });
     this.filterMat = new THREE.ShaderMaterial({
       name: 'flash-env-filter', vertexShader: SKY_VERT, fragmentShader: FILTER_FRAG, defines: { SAMPLES: 40, SRC: ENV_SIZE },
       uniforms: { uSrc: { value: null }, uRough: { value: 0 } }, side: THREE.BackSide, depthWrite: false, depthTest: false,

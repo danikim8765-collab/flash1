@@ -18,6 +18,7 @@ const LOOK: Record<ThemeId, Look | null> = {
   forest: { post: '#f4f4f2', band: ['#d1291f'], h: 0.92, w: 0.11, glow: 0.04, bars: ['#eef1ee', '#2f8a5b'], stones: ['#8d9089', '#74786f'], tuft: [[0.68, 0.78, 0.62], [0.55, 0.68, 0.52], [0.86, 0.9, 0.66]], dense: 1.25 },
   desert: { post: '#e9d7b4', band: ['#ff9a3c'], h: 0.5, w: 0.17, glow: 1.6, bars: ['#f4ead6', '#e0a63c'], stones: ['#a57f5d', '#8f6b4d', '#b89472'], tuft: [[1.05, 0.95, 0.75], [0.8, 0.75, 0.55]], dense: 0.55 },
   ardennes: { post: '#f2f2ee', band: ['#c5281f'], h: 0.86, w: 0.12, glow: 0.04, bars: ['#eef1ee', '#c5281f'], stones: ['#8d8c84', '#77766e'], tuft: [[0.7, 0.86, 0.56], [0.58, 0.74, 0.48], [0.9, 0.96, 0.62]], dense: 1.3 },
+  paulista: { post: '#eeeede', band: ['#0a8857', '#ffcb15'], h: 0.84, w: 0.105, glow: 0.04, bars: ['#008663', '#eebe32'], stones: ['#af9375', '#887363'], tuft: [[0.63, 0.85, 0.38], [0.41, 0.71, 0.25], [0.92, 0.93, 0.53]], dense: 1.35 },
   satoyama: { post: '#f6f6f3', band: ['#c8372f'], h: 0.8, w: 0.11, glow: 0.04, bars: ['#f2f3f1', '#2f7d5a'], stones: ['#a99f8c', '#8f8675'], tuft: [[0.72, 0.8, 0.5], [0.6, 0.72, 0.42], [0.98, 0.92, 0.66]], dense: 1.2 },
   city: null,
 };

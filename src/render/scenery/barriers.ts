@@ -59,6 +59,7 @@ export const STYLE: Record<ThemeId, BarrierStyle> = {
   forest: { concrete: '#c9cac4', stripe: '#d8351f', belt: '#d8351f', belt2: '#f3f3ee', armco: '#aeb4b2' },
   desert: { concrete: '#d9c3a0', stripe: '#177a7d', belt: '#177a7d', belt2: '#f1e3c6', armco: '#c4b8a6' },
   ardennes: { concrete: '#cfd0cb', stripe: '#c5281f', belt: '#c5281f', belt2: '#e8b41e', armco: '#b3b8b8' },
+  paulista: { concrete: '#c3c4bc', stripe: '#e8e8df', belt: '#038460', belt2: '#08745c', armco: '#aab6b6', painted: true, post: '#293937', wrap: ['#077959', '#f8f4e9', '#eab92a', '#f8f4e9'] },
   satoyama: { concrete: '#d6d5ce', stripe: '#eeeee9', belt: '#f4f4f0', belt2: '#ece9df', armco: '#e6e9e8', painted: true, post: '#26332f', wrap: ['#c2352c', '#f1f1ec', '#1f7a4c', '#f1f1ec'] },
 };
 
