@@ -3,7 +3,7 @@ import { loopDelta } from '../src/core/math';
 import { fullLaps } from '../src/data/lengths';
 import { TEAMS } from '../src/data/teams';
 import { RaceSession } from '../src/sim/session';
-import { makeRaceConfig } from '../src/sim/setup';
+import { makeRaceConfig, tyresFor } from '../src/sim/setup';
 import { CIRCUITS } from '../src/track/circuits';
 import { Surface, Track } from '../src/track/track';
 
@@ -104,6 +104,19 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
     }
   }, 60000);
 }
+
+// A whole light race, everybody called in on the second lap: where the first box lies right behind the entry, the second car
+// of a team could end up on top of the first. Then the two waited for each other, and the queue behind them, until the flag.
+it.each([['marea', 1], ['marea', 5], ['hanbit', 1], ['eisental', 5], ['sarab', 5]] as const)('%s lets everybody out again after one pit call in the race (seed %i)', (id, seed) => {
+  const t = new Track(CIRCUITS.find((c) => c.id === id)!, true), laps = 5;
+  const race = new RaceSession(t, makeRaceConfig({ circuitId: id, laps, cars: 20, players: [], weather: 'dry', seed, difficulty: 1, ...tyresFor(laps, t) }));
+  const asked = new Set<number>(), out = new Set<number>(); race.events.on('pitExit', ({ car }) => out.add(car)); race.beginStart();
+  for (let k = 0; k < 300 * 120 && out.size < 20; k++) {
+    for (const c of race.cars) if (!asked.has(c.id) && c.lap === 1 && c.s > t.length * 0.5 && c.pit.phase === 'none') { asked.add(c.id); race.requestPit(c.id, true, c.compound === 'M' ? 'S' : 'M'); }
+    race.step(1 / 120);
+  }
+  expect(race.cars.filter((c) => !out.has(c.id)).map((c) => `${c.id} ${c.pit.phase} at ${Math.round(c.s)} m`)).toEqual([]);
+}, 60000);
 
 // Only cars that had not asked for the pits were pulled out of the gravel: the others stayed there for the rest of the race.
 it.each(['silverstone', 'monza', 'suzuka'])('%s helps a car out of the gravel that is on its way to the pits', (id) => {
