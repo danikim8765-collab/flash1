@@ -1,3 +1,4 @@
+import { garagePage } from './garage';
 import { missionsPage } from './missions';
 import { keyName, layoutOf } from '../input/bindings';
 /** Title, main menu, race set-up screens. */
@@ -87,6 +88,7 @@ export function mainPage(c: Ctx): Page {
     T('timetrial', '타임 어택', raw(PIC.watch), () => c.open(timeTrialPage(c)), '', tt ? formatTime(tt.best) : null),
     T('school', '라이센스', raw(PIC.cone), () => c.open(schoolPage(c)), '', div('dots', ...LESSONS.map((l) => el('i', won[l.id]?.medal ?? '')))),
     T('school','미션',raw(ICON.chequer),()=>c.open(missionsPage(c))),
+    T('team','차고',raw(PIC.gun),()=>c.open(garagePage(c)),'',host.career.credits+' CR'),
     T('duel', '2인 대결', div('vs', span('', 'P1'), span('', 'P2')), () => c.open(duelPage(c))),
     div('tiles__s',
       teamVar(T('team', '팀', teamLogo(team), () => c.open(teamPage(c, 0, () => c.main())), 'tile--s tile--team'), team.id),
@@ -260,14 +262,14 @@ export function duelPage(c: Ctx, focus = -1): Page {
     const q = p.players[slot], head = div('dside__head');
     const paint = () => { const t = teamById(q.teamId); teamVar(e, t.id); head.replaceChildren(span('dside__p', slot ? 'P2' : 'P1'), teamLogo(t, undefined, 'dside__logo'), span('dside__team', t.name)); };
     const e: HTMLElement = div('dside dside--' + (slot + 1), head);
-    const tr = choice(host, { label: '팀', values: TEAMS.map((t) => t.id), wrap: true, marks: false, get: () => q.teamId, set: (v) => { q.teamId = v; paint(); host.showCar(v, q.seat); c.save(); }, show: (v) => teamById(v).nameKo });
+    const tr = choice(host, { label: '팀', values: TEAMS.map((t) => t.id), wrap: true, marks: false, get: () => q.teamId, set: (v) => { q.teamId = v; paint(); host.showCar(v,q.seat,slot?host.career.second:host.career.look); c.save(); }, show: (v) => teamById(v).nameKo });
     const tyre = choice(host, { label: '타이어', values: COMPOUND_LIST, get: () => q.compound, set: (v: Compound) => { q.compound = v; c.save(); }, show: (v) => span('tyrev', tyreDot(v), { S: '소프트', M: '미디엄', H: '하드', I: '인터', W: '웨트' }[v]), marks: false });
     teamRows.push(tr);
     const name = field(host, { label: '이름', max: 10, get: () => duelTag(q, slot, 'name'), set: (v) => { q.name = v; c.save(); }, placeholder: '이름' });
     const code = field(host, { label: '코드', max: 3, get: () => duelTag(q, slot, 'code'), set: (v) => { q.code = v; c.save(); }, placeholder: 'ABC', code: true });
     e.append(div('opts', tr.el, tyre.el), div('dside__flds', name.el, code.el), div('dkeys', ...duelKeys()[slot][1].map(([k, t]) => div('dkeys__r', span('dkeys__k', ...k.split(' ').map((x) => cap(x, x.length > 2))), span('', t)))));
     // the garage has one stand: whoever is choosing has their car on it
-    e.addEventListener('focusin', () => { host.showCar(q.teamId, q.seat); host.stage(slot ? 'duel2' : 'duel1'); });
+    e.addEventListener('focusin', () => { host.showCar(q.teamId,q.seat,slot?host.career.second:host.career.look); host.stage(slot ? 'duel2' : 'duel1'); });
     paint(); return e;
   };
   const again = () => { c.save(); list.sync(); };
@@ -335,7 +337,7 @@ function hubPage(c: Ctx, s: SeasonState): Page {
   const e = page('hub', null, [H_OK, H_BACK],
     div('hub__l', div('hub__head', el('h1', 'scr__title', '시즌'), done, span('hub__rd', `${s.round + 1}/${s.rounds.length}`)), cal, tyre.el, start, reset),
     div('hub__m', el('h2', 'hub__h', '드라이버'), standingsTable(s, 'drivers')),
-    div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(s, 'teams'), crewRow(host, s)));
+    div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(s, 'teams'), crewRow(host)));
   void d;
   return { id: 'season', el: e, pane: [104, 0, 0.8], depth: 2, first: () => start, back: () => c.main(), start: () => start.click() };
 }

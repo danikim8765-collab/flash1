@@ -60,7 +60,7 @@ export async function preloadCars(cars: CarState[], tier: QualityTier, onProgres
 function teamSlots(cars: CarState[]): TeamSlot[] {
   const out: TeamSlot[] = [];
   for (const c of cars) {
-    let s = out.find((q) => q.team.id === c.team.id);
+    let s = out.find((q) => q.team === c.team);
     if (!s) { const def = TEAMS.find((t) => t.id === c.team.id) ?? c.team; out.push((s = { team: c.team, drivers: [def.drivers[0], def.drivers[1]] })); }
     s.drivers[seatOf(c)] = c.driver;
   }
@@ -84,7 +84,7 @@ export class CarFleet {
   constructor(private scene: THREE.Scene, private cars: CarState[], readonly tier: QualityTier) {
     const n = (this.n = cars.length), slots = teamSlots(cars);
     this.array = liveryArray(slots, atlasSize(tier), tier === 'low' ? 1 : tier === 'medium' ? 4 : 8);
-    this.u = { uLivery: { value: this.array }, uFinish: { value: Array.from({ length: 10 }, (_, i) => (slots[i] ? finishOf(slots[i].team) : new THREE.Vector4(.3, 0, 1, 0))) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 }, ...streetUniforms() };
+    this.u = { uLivery: { value: this.array }, uFinish: { value: Array.from({ length: 12 }, (_, i) => (slots[i] ? finishOf(slots[i].team) : new THREE.Vector4(.3, 0, 1, 0))) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 }, ...streetUniforms() };
     this.wreck = new Wreck(cars); this.u.uDmg.value = this.wreck.tex; this.depth = bodyDepth(this.u); this.mats.push(this.depth);
     const wt = wheelTextures(tier); this.wu = { uWheel: { value: wt.map }, uWheelAvg: { value: wt.avg } };
     const bm = bodyMaterial(tier, this.u), wm = wheelMaterial(this.wu); this.mats.push(bm, wm);
@@ -114,8 +114,8 @@ export class CarFleet {
     const rgb = (h: string): [number, number, number] => { col.set(h); return [col.r, col.g, col.b]; };
     this.compoundRGB = { S: rgb(COMPOUNDS.S.color), M: rgb(COMPOUNDS.M.color), H: rgb(COMPOUNDS.H.color), I: rgb(COMPOUNDS.I.color), W: rgb(COMPOUNDS.W.color) };
     cars.forEach((c, i) => {
-      this.A[i * 4] = slots.findIndex((s) => s.team.id === c.team.id); this.A[i * 4 + 1] = seatOf(c);
-      const ac = rgb(c.team.id === 'noctis' ? c.team.secondary : c.team.id === 'kestrel' ? c.team.primary : c.team.accent); for (let w = 0; w < 4; w++) this.wC.set(ac, (i * 4 + w) * 4);
+      this.A[i * 4] = slots.findIndex((s) => s.team === c.team); this.A[i * 4 + 1] = seatOf(c);
+      const ac = rgb(c.rim || (c.team.id === 'noctis' ? c.team.secondary : c.team.id === 'kestrel' ? c.team.primary : c.team.accent)); for (let w = 0; w < 4; w++) this.wC.set(ac, (i * 4 + w) * 4);
     });
     this.crew = new PitCrew(this.group, tier);
     scene.add(this.group);

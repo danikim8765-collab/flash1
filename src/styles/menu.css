@@ -412,3 +412,23 @@
 .jobPay .silver {color:var(--silver)}
 .jobPay .bronze {color:var(--bronze)}
 .jobStatus {background:var(--ink);border-left:.26rem solid var(--signal);font:800 1rem var(--lat);padding:.5rem 1rem;color:var(--gold)}
+
+:is(.brief,.jobs,.bindings)>.scr__title {position:absolute;left:4rem;top:3.1rem}
+.main .vs {font-size:2.1rem;gap:.25rem}
+.main .tile--s {padding:0 .6rem;gap:.4rem}
+.main .tile__live {font-size:1rem;left:.78rem}
+.main .tile--gp .tile__k {font-size:1.95rem}
+.main .tile__pic {min-width:0;grid-template-columns:minmax(0,1fr)}
+.main .tile__pic>span {min-width:0}
+.garageBody {position:absolute;top:6.6rem;left:4rem;width:28rem}
+.modChoice {display:grid;grid-template-columns:1fr 7.5rem;gap:.2rem;margin-top:.2rem}
+.garageBody .opt {height:3.3rem}
+.garageBody .modBuy {height:100%;font-size:1rem;padding:0 .4rem}
+.modStats,.modRow.btn {display:flex;align-items:center;justify-content:space-between}
+.modRow.btn {width:100%;margin-bottom:.2rem;font-size:1.18rem;padding:0 1rem}
+.modStats {font:700 1rem var(--lat);width:15rem;white-space:pre}
+.modStats span:last-child,.modBuy {color:var(--gold)}
+.modRow:focus .modStats span:last-child {color:inherit}
+.garageNote {margin-top:1.35rem;font-size:1.05rem;font-weight:700}
+.trimName {display:flex;align-items:center;gap:.6rem;font-size:1.15rem}
+.swatch {width:1.2rem;height:1.2rem;border-radius:50%;box-shadow:inset 0 0 0 .1rem #0003}

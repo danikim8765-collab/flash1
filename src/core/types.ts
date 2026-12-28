@@ -42,6 +42,7 @@ export interface CarState {
   id: number;
   driver: DriverDef;
   team: TeamDef;
+  rim?:string;
   /** 0 or 1 = human player slot, -1 = AI */
   player: number;
 
@@ -212,7 +213,8 @@ export interface PlayerConfig {
   seat: 0 | 1;
   assists: Assists;
   compound: Compound;
-  /** season only: how good the pit crew has become, 0–4 (data/crew.ts); every other mode has the same crew for everybody */
+  /** Garage levels, used only in seasons and missions. */
+  power?:number; tyres?:number;
   crew?: number;
 }
 /** a race with a grid, rivals, pit stops and a flag, as opposed to driving alone or in a lesson */

@@ -42,7 +42,7 @@ attribute vec4 iB; // row in the table of damage + 1 (0 = in one piece), hide ma
 attribute vec4 iC; // rain light, rpm 0..1, gear + 16 * km/h + 8192 * lap, battery
 attribute vec4 iD; // lap distance, offset from the centre line, direction of the road (x, z)
 varying vec4 vD; varying float vH;
-uniform vec4 uFinish[10];
+uniform vec4 uFinish[12];
 varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON; varying vec3 vWing;
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.0-c); }
 `;

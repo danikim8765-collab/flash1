@@ -1,3 +1,5 @@
+import { dress, rim } from '../data/look';
+import type { Look as CarLook } from '../game/career';
 /** The loading film's renderer: a few hundred lines of WebGL2 of its own, so nothing here waits for the engine that is being loaded. */
 import { TAU, clamp, clamp01, lerp, mod, wrapAngle } from '../core/math';
 import { Spring } from '../core/spring';
@@ -32,7 +34,7 @@ const mul = (a: M4, b: M4, o: M4) => { for (let c = 0; c < 4; c++) for (let r = 
 const hex = (h: string) => [1, 3, 5].map((i) => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2));
 
 /** who drives: one car, or both of a duel side by side */
-export interface FilmCar { team: string; seat: number }
+export interface FilmCar { look?:CarLook; team: string; seat: number }
 interface Coat { key: string; tex: WebGLTexture; finish: number[]; accent: number[]; flat: number[]; seat: number }
 interface Place { x: number; y: number; z: number; tx: number; tz: number; slope: number; d: number; s: number; yaw: number }
 const place = (): Place => ({ x: 0, y: 0, z: 0, tx: 0, tz: 1, slope: 0, d: 0, s: 0, yaw: 0 });
@@ -80,8 +82,8 @@ export class FilmStage {
   /** the game's own painter, on a sheet of its own. Two cars: the second takes the seat and the team the players gave it */
   paint(cars: FilmCar[]) {
     const gl = this.gl, size = this.tier === 'low' ? 768 : 1024, old = this.coats;
-    this.coats = cars.slice(0, 2).map(({ team, seat }) => {
-      const same = old.find((c) => c.key === team) ?? null, t = teamById(team), f = FINISH[t.finish], coat = { key: team, finish: [f[0], f[1], f[2], 0], accent: hex(t.id === 'noctis' ? t.secondary : t.id === 'kestrel' ? t.primary : t.accent), flat: hex(t.ui), seat };
+    this.coats = cars.slice(0, 2).map(({ team, seat,look }) => {
+      const key=team+JSON.stringify(look), same = old.find((c) => c.key === key) ?? null, t = dress(teamById(team),look), f = FINISH[t.finish], coat = { key, finish: [f[0], f[1], f[2], 0], accent: hex(rim(t,look)), flat: hex(t.ui), seat };
       if (same) return { ...coat, tex: same.tex };
       const c = new OffscreenCanvas(size, size), x = c.getContext('2d', { alpha: false })!; paintTeam(x as unknown as CanvasRenderingContext2D, size, t, [t.drivers[0], t.drivers[1]]);
       const q = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, q); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);

@@ -87,6 +87,7 @@ export class Vehicle {
   readonly ctl: Controls = emptyControls();
   assists: Assists;
   /** performance multipliers: engine power, downforce, tyre friction */
+  wearRate=1;
   perf = { power: 1, aero: 1, grip: 1 };
   /** multiplies rear traction during the launch phase, set by the session */
   launch = 1;
@@ -488,7 +489,7 @@ export class Vehicle {
       const rate = (eq > c.temp[i] ? 0.17 * sp.warm : 0.075) * (0.35 + Math.min(1, v * 1.4));
       c.temp[i] = damp(c.temp[i], eq, rate, dt);
       const hot = 1 + 1.6 * smoothstep(112, 145, c.temp[i]);
-      c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * sp.wear * cond * hot * work * 0.0021);
+      c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * this.wearRate * sp.wear * cond * hot * work * 0.0021);
       // a locked wheel grinds one spot flat, on a dry road within a second
       const stuck = c.lock[ax] - 0.35; if (stuck > 0 && c.surf[i] < Surface.Grass) c.flat[i] = Math.min(1, c.flat[i] + dt * stuck * Math.min(1.2, v) * 0.85 * (1 - 0.85 * smoothstep(0.05, 0.35, wet)));
     }

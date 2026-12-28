@@ -139,6 +139,10 @@ export class RaceSession implements SessionLike {
       const v = new Vehicle(st, p ? { ...p.assists } : { ...AI_ASSISTS });
       v.perf.power = team.power; v.perf.aero = team.aero;
       if (cfg.mode === 'duel' || !this.racing) { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
+      if (p && (cfg.mode==='season'||cfg.mode==='mission')) {
+        v.perf.power*=1+.005*clamp(p.power??0,0,3);
+        v.wearRate=1-.02*clamp(p.tyres??0,0,3);
+      }
       this.vehicles.push(v); this.cars.push(st);
       this.laps.push({ cur: 0, last: 0, best: 0, sectors: [0, 0, 0], lastSectors: [0, 0, 0], bestSectors: [0, 0, 0], sector: 0, valid: true, delta: NaN });
       this.standings.push({ car: i, pos: i + 1, gapLeader: 0, gapAhead: 0, lapsDown: 0, startPos: i + 1, bestLap: 0, penalty: 0, finishTime: 0, delta: 0 });
@@ -472,7 +476,7 @@ export class RaceSession implements SessionLike {
       if (to < 0.35 && c.u < 2.4) {
         p.phase = 'box'; p.t = 0; v.hold = true;
         const slow = this.rng.chance(0.09) ? this.rng.range(1.2, 3.4) : 0;
-        const crew = this.config.mode === 'season' && c.player >= 0 ? this.config.players[c.player].crew ?? 0 : 0;
+        const crew = (this.config.mode==='season'||this.config.mode==='mission') && c.player>=0 ? clamp(this.config.players[c.player].crew??0,0,4) : 0;
         p.total = cleanStop(this.rng.range(CREW.stop[0], CREW.stop[1]), crew) + slow + (c.wingDamage > 0.12 ? 4.2 : 0);
       }
     } else if (p.phase === 'box') {

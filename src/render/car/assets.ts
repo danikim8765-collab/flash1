@@ -16,7 +16,7 @@ export const atlasSize = (tier: QualityTier) => (tier === 'low' ? 512 : tier ===
 export interface TeamSlot { team: TeamDef; drivers: DriverDef[] }
 const painted = new Map<string, Uint8Array>();
 let paintCtx: CanvasRenderingContext2D | null = null;
-const liveryKey = (s: TeamSlot, size: number, fonts: boolean) => `${s.team.id}|${size}|${fonts ? 1 : 0}|${s.drivers.map((d) => d.code + d.number + d.helmet.join('')).join('|')}`;
+const liveryKey = (s: TeamSlot, size: number, fonts: boolean) => `${s.team.id}|${s.team.primary}|${size}|${fonts ? 1 : 0}|${s.drivers.map((d) => d.code + d.number + d.helmet.join('')).join('|')}`;
 export const fontsReady = () => { try { return document.fonts.check('900 20px "Flash Latin"') && document.fonts.check('800 20px "Flash Korean"', '미래단청'); } catch { return true; } };
 export async function loadFonts(): Promise<void> {
   try { await Promise.race([Promise.all([document.fonts.load('900 20px "Flash Latin"'), document.fonts.load('italic 900 20px "Flash Latin"'), document.fonts.load('800 20px "Flash Korean"', '미래단청')]), new Promise((r) => setTimeout(r, 1500))]); } catch { /* system fonts will do */ }

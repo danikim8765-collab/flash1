@@ -1,4 +1,4 @@
-import type { Career } from '../game/career';
+import type { Career, Look } from '../game/career';
 import type { Compound, Difficulty, GameMode, PlayerConfig, Settings, WeatherMode } from '../core/types';
 import type { LessonId, LessonMedal, LessonRun } from '../sim/school';
 /** Shared shapes between the game and the UI. See docs/UI-CONTRACT.md */
@@ -28,7 +28,7 @@ export interface UIHost {
   resume(): void; restart(): void; quitToMenu(): void; skip(): void; watchReplay(): void;
   /** the compound is for the next round only; without it the season's own player settings count */
   nextSeasonRace(compound?: Compound): void;
-  showCar(teamId: string, seat: 0 | 1): void;
+  showCar(teamId: string, seat: 0 | 1,look?:Look): void;
   /** swing the garage camera over to a screen's place. toward = lean to where the cursor points; circuit = hang its outline over the car. No effect outside the garage */
   stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void;
   /** something the player should feel: a camera punch in time with the graphics */

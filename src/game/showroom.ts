@@ -1,3 +1,4 @@
+import type { Look } from '../game/career';
 /** The car that stands in the light behind the menus. Every screen is a place to look at it from; going there is the transition. */
 import { createShowroomScene, type ShowroomScene } from '../render/car/index';
 import type { Engine, ViewSpec } from '../render/engine/engine';
@@ -29,7 +30,7 @@ const STAGES: Record<Stage, Shot> = {
 export class Showroom {
   private room: ShowroomScene | null = null;
   private tier = '';
-  private team = 'mirae';
+  private team = 'mirae'; private look?:Look;
   private seat: 0 | 1 = 0;
   private at: Shot = STAGES.title;
   private circuit: string | null = null;
@@ -38,7 +39,7 @@ export class Showroom {
 
   constructor(private engine: Engine) {}
 
-  show(team: string, seat: 0 | 1): void { this.team = team; this.seat = seat; this.room?.setTeam(team, seat); }
+  show(team: string, seat: 0 | 1, look?:Look): void { this.look=look; this.team = team; this.seat = seat; this.room?.setTeam(team, seat,look); }
   /** swing over to a screen's place. `toward` leans part of the way to another one: what the cursor is pointing at */
   stage(at: Stage, o: { toward?: Stage; circuit?: string | null; fast?: boolean } = {}): void {
     this.at = o.toward ? mixShot(STAGES[at], { ...STAGES[o.toward], x: STAGES[at].x, y: STAGES[at].y, r: Math.max(8.5, STAGES[o.toward].r), fov: 26, tz: 0 }, .42) : STAGES[at];
@@ -72,7 +73,7 @@ export class Showroom {
     this.room?.dispose();
     this.tier = this.engine.tier;
     const r = (this.room = createShowroomScene(this.engine.renderer, this.engine.tier));
-    r.setTeam(this.team, this.seat); r.setShot(this.at, true); this.hang();
+    r.setTeam(this.team, this.seat,this.look); r.setShot(this.at, true); this.hang();
     this.view = { scene: r.scene, camera: r.camera, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0, whip: this.whip };
   }
 }

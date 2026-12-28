@@ -18,7 +18,7 @@ export const cost = {paint:150,wheel:90,helmet:60};
 export interface Career {
   credits:number;
   levels:Record<Upgrade,number>;
-  look:Look;
+  look:Look; second:Look;
   owned:string[];
   licenses:SchoolRecords;
   missions:Record<string,NonNullable<Medal>>;
@@ -28,11 +28,11 @@ export function newCareer(season:SeasonState|null, licenses:SchoolRecords):Caree
   // Retain completed levels. Convert progress towards the next level once.
   const thresholds=[0,2,5,8,11];
   const credits=crew===4 ? 0 : Math.floor(prices.crew[crew]*(tools-thresholds[crew])/(thresholds[crew+1]-thresholds[crew]));
-  return {credits, levels:{crew,power:0,tyres:0}, look:stock(),owned:[],licenses,missions:{}};
+  return {credits, levels:{crew,power:0,tyres:0}, look:stock(),second:stock(),owned:[],licenses,missions:{}};
 }
 export function loadCareer(season:SeasonState|null) {
   const saved=load<Career>('career');
-  if (saved?.levels && saved.look && saved.licenses && saved.missions && Array.isArray(saved.owned)) return saved;
+  if (saved?.levels && saved.look && saved.licenses && saved.missions && Array.isArray(saved.owned)) return {...saved,second:saved.second??stock()};
   const initial=newCareer(season,load<SchoolRecords>('school')??{});
   save('career',initial);
   return initial;
@@ -52,9 +52,9 @@ export function upgrade(c:Career,k:Upgrade) {
   c.credits-=price; c.levels[k]++; save('career',c); return true;
 }
 export const trimPrice=(c:Career,k:Trim,color:string)=>!color||c.owned.includes(k+color)?0:cost[k];
-export function equip(c:Career,k:Trim,color:string) {
+export function equip(c:Career,k:Trim,color:string,slot=0) {
   const price=trimPrice(c,k,color);
   if (!palette.some(p=>p[1]===color) || c.credits<price) return false;
   if (price) { c.credits-=price; c.owned.push(k+color); }
-  c.look[k]=color; save('career',c); return true;
+  (slot?c.second:c.look)[k]=color; save('career',c); return true;
 }

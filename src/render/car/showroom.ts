@@ -1,3 +1,5 @@
+import { dress, rim } from '../../data/look';
+import type { Look } from '../../game/career';
 /** Menu hero: one car at full detail, a polished studio floor, softboxes, and five light tubes that come on like the start lights. */
 import * as THREE from 'three';
 import { clamp01, damp, smoothstep } from '../../core/math';
@@ -23,7 +25,7 @@ export class ShowroomCar {
   constructor(tier: QualityTier = 'high') {
     const S = (this.size = tier === 'low' ? 1024 : 1536);
     this.array = new THREE.DataArrayTexture(new Uint8Array(S * S * 4), S, S, 1); const t = this.array; t.format = THREE.RGBAFormat; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8;
-    this.u = { uLivery: { value: t }, uFinish: { value: Array.from({ length: 10 }, () => new THREE.Vector4(.26, 0, 1, 0)) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 }, ...streetUniforms() };
+    this.u = { uLivery: { value: t }, uFinish: { value: Array.from({ length: 12 }, () => new THREE.Vector4(.26, 0, 1, 0)) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 }, ...streetUniforms() };
     const bm = bodyMaterial(tier === 'low' ? 'medium' : 'ultra', this.u, { coat: tier !== 'low' }), wt = wheelTextures(tier === 'low' ? 'medium' : 'high'), wm = wheelMaterial({ uWheel: { value: wt.map }, uWheelAvg: { value: wt.avg } });
     const bg = toGeometry(bodyData(0)), wg = toGeometry(wheelData(0));
     bg.setAttribute('iA', (this.a = one([0, 0, 0, 0]))); bg.setAttribute('iB', one([0, 0, 0, 0])); bg.setAttribute('iC', (this.c = one([.55, .8, 1, .86])));
@@ -38,12 +40,12 @@ export class ShowroomCar {
     for (let w = 0; w < 4; w++) { const f = w < 2, sg = w % 2 ? -1 : 1; e.set(0, (f ? this.steer : 0) + (sg < 0 ? Math.PI : 0), sg * (f ? .045 : .018)); this.wheels.setMatrixAt(w, m.compose(p.set((sg * (f ? CAR.trackF : CAR.trackR)) / 2, .356, f ? CAR.a : -CAR.b), q.setFromEuler(e), s.set((f ? .30 : .38) / (WHEEL_HW * 2), 1, 1))); }
     this.wheels.instanceMatrix.needsUpdate = true; this.a.setW(0, this.steer * 5); this.a.needsUpdate = true;
   }
-  setTeam(teamId: string, seat: 0 | 1): void {
-    const t = teamById(teamId);
-    if (t.id !== this.team) {
-      this.team = t.id; (this.array.image as { data: Uint8Array }).data = livery({ team: t, drivers: [t.drivers[0], t.drivers[1]] }, this.size, false); this.array.needsUpdate = true;
+  setTeam(teamId: string, seat: 0 | 1, look?:Look): void {
+    const t = dress(teamById(teamId),look), key=teamId+JSON.stringify(look);
+    if (key !== this.team) {
+      this.team = key; (this.array.image as { data: Uint8Array }).data = livery({ team: t, drivers: [t.drivers[0], t.drivers[1]] }, this.size, false); this.array.needsUpdate = true;
       this.u.uFinish.value[0].copy(finishOf(t)); this.color.set(t.ui);
-      const ac = new THREE.Color(t.id === 'noctis' ? t.secondary : t.id === 'kestrel' ? t.primary : t.accent); for (let i = 0; i < 4; i++) this.wc.setXYZ(i, ac.r, ac.g, ac.b); this.wc.needsUpdate = true;
+      const ac = new THREE.Color(rim(t,look)); for (let i = 0; i < 4; i++) this.wc.setXYZ(i, ac.r, ac.g, ac.b); this.wc.needsUpdate = true;
     }
     this.a.setY(0, seat); this.a.needsUpdate = true;
   }
@@ -74,7 +76,7 @@ export interface ShowroomScene {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   car: ShowroomCar;
-  setTeam(teamId: string, seat: 0 | 1): void;
+  setTeam(teamId: string, seat: 0 | 1, look?:Look): void;
   /** the camera swings round the car to a new place; `cut` = be there already */
   setShot(s: Shot, cut?: boolean, w?: number): void;
   /** what the camera shows right now */
@@ -148,7 +150,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     const old = r.getRenderTarget(), au = r.shadowMap.autoUpdate, tone = r.toneMapping; floor.visible = false; r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(rt); r.state.buffers.depth.setMask(true); r.clear(); r.render(scene, vcam); r.setRenderTarget(old); r.shadowMap.autoUpdate = au; r.toneMapping = tone; floor.visible = true;
   }; else floor.onBeforeRender = (_r, _s, cam) => { floorU.uCam.value.setFromMatrixPosition(cam.matrixWorld); };
 
-  let t = 0, since = 0, dim = 0, pend: [string, 0 | 1] | null = null, cur = '', surge = 0;
+  let t = 0, since = 0, dim = 0, pend: [string, 0 | 1, Look?] | null = null, cur = '', surge = 0;
   const rig = new ShotRig(), eye = blankShot(); rig.cut(HOME);
   const pose = () => {
     // the camera stays on its axis and the room turns under it: the soft lights keep following the camera, so the paint is always lit at its best
@@ -158,12 +160,12 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     placeShot(camera, eye, 0, 0, 0, 0);
     pivot.rotation.y = yaw; floorU.uYaw.value.set(sy, cy); wallU.uSpin.value = yaw;
   };
-  const setTeam = (id: string, seat: 0 | 1) => { if (id === cur && !pend) { car.setTeam(id, seat); return; } if (cur && !pend) rig.push('az', 1.5); pend = [id, seat]; if (!cur) dim = 0; };
+  const setTeam = (id: string, seat: 0 | 1, look?:Look) => { if (id === cur && !pend) { car.setTeam(id, seat,look); return; } if (cur && !pend) rig.push('az', 1.5); pend = [id, seat,look]; if (!cur) dim = 0; };
   const update = (dt: number) => {
     t += dt; since += dt; surge = damp(surge, 0, 3.2, dt);
     // never quite still: a slow walk round the subject, less when standing close
     rig.step(dt, Math.sin(t * .16) * .16 * clamp01((rig.goal.r - 2) / 9));
-    if (pend) { dim = Math.max(0, dim - dt * 6.5); if (dim <= 0) { car.setTeam(pend[0], pend[1]); cur = pend[0]; pend = null; since = 0; } }
+    if (pend) { dim = Math.max(0, dim - dt * 6.5); if (dim <= 0) { car.setTeam(...pend); cur = pend[0]; pend = null; since = 0; } }
     else if (cur) dim = damp(dim, since > .16 ? 1 : 0, 6.5, dt);
     for (let i = 0; i < 5; i++) { const v = pend ? wallU.uLit.value[i] * Math.exp(-dt * 14) : cur ? clamp01((since - i * .055) * 16) : 0; wallU.uLit.value[i] = v; }
     light.update(dt); const k = light.level; wallU.uTube.value = 1 - .88 * k; wallU.uGlow.value = .75 * k + .5 * surge; wallU.uCol.value.copy(car.color).lerp(light.color, k);

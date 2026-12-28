@@ -1,3 +1,4 @@
+import { dress,rim } from '../data/look';
 import { MISSIONS, MissionRun, ranks, payout } from '../sim/mission';
 import { loadCareer, licenseResult } from './career';
 import * as THREE from 'three';
@@ -17,7 +18,7 @@ import { pedalToward, steerToward } from '../sim/follow';
 import { Rewind } from '../sim/rewind';
 import { LessonRun, SCHOOL, beats, lessonById } from '../sim/school';
 import { RaceSession } from '../sim/session';
-import { crewLevel, toolsOf } from '../data/crew';
+
 import { wearForLaps } from '../sim/setup';
 import { circuitById } from '../track/circuits';
 import { Track } from '../track/track';
@@ -149,7 +150,7 @@ export class Game implements UIHost {
   uiSound(kind: Parameters<AudioEngine['ui']>[0]) { this.audio.ui(kind); }
   /** lens and sound of a burst, in step with its graphics */
   punch(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost') { this.rigs[slot]?.punch({ gain: 78, loss: -46, record: 92, boost: 62 }[kind]); if (kind === 'gain' || kind === 'loss') this.audio.ui(kind); }
-  showCar(teamId: string, seat: 0 | 1) { this.showroom?.show(teamId, seat); const f = this.filmFor; f.team = teamId; f.seat = seat; f.t = 0; }
+  showCar(teamId: string, seat: 0 | 1,look=this.career.look) { this.showroom?.show(teamId, seat,look); const f = this.filmFor; f.team = teamId; f.seat = seat; f.t = 0; }
   stage(...a: Parameters<UIHost['stage']>) {
     if (this.state !== 'menu') return; this.showroom?.stage(...a);
     const f = this.filmFor, s = this.seasonState; f.t = 0; f.circuit = a[1]?.circuit ?? (a[0] === 'hub' && s ? s.rounds[s.round] ?? '' : a[0] === 'school' ? SCHOOL : f.circuit);
@@ -162,7 +163,7 @@ export class Game implements UIHost {
   newSeason(p: StartRequest['players'][0], difficulty: Settings['difficulty'], laps: number) { this.seasonState = createSeason(p, difficulty, laps); save('season', this.seasonState); }
   nextSeasonRace(compound?: Compound) {
     const s = this.seasonState; if (!s || s.done) return;
-    this.startRace({ mode: 'season', circuitId: s.rounds[s.round], laps: s.laps, difficulty: s.difficulty, weather: 'dynamic', grid: 0, cars: 20, players: [{ ...s.player, crew: crewLevel(toolsOf(s.results)), compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
+    this.startRace({ mode: 'season', circuitId: s.rounds[s.round], laps: s.laps, difficulty: s.difficulty, weather: 'dynamic', grid: 0, cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
   }
   records(id: string, weather: StartRequest['weather'] = 'dry') {
     const r = load<TimeRecord>(ttKey(id, weather)); if (!r) return null;
@@ -249,10 +250,11 @@ export class Game implements UIHost {
     const token = ++this.token;
     const lesson = req.mode === 'school' ? lessonById(req.lesson) : null, tt = req.mode === 'timetrial', solo = !isRace(req.mode);
     if (lesson) { req.circuitId = SCHOOL; req.weather = lesson.weather; req.cars = lesson.kind === 'pass' ? 2 : 1; req.players = [{ ...req.players[0], compound: lesson.compound }]; }
+    if (req.mode==='mission'||req.mode==='season') Object.assign(req.players[0],this.career.levels);
     for (const p of req.players) p.assists = this.assistsFor(req.mode, p.assists, req.lesson);
     const stale = () => token !== this.token, garage = this.state === 'menu' && !!this.showroom?.shot, again = !garage && !!this.session && req.circuitId === this.session.config.circuitId && req.mode === this.session.config.mode && req.mode !== 'school';
     // the car on its way round the chosen circuit, unless the same race just starts over: that is ready before a film could say anything
-    const film = !again && Film.ok() && (garage || this.worldKey !== req.circuitId + this.engine.tier) ? this.film : null; if (film) film.want(req.circuitId, req.players.map((p) => ({ team: p.teamId, seat: p.seat }))); else this.film.drop();
+    const film = !again && Film.ok() && (garage || this.worldKey !== req.circuitId + this.engine.tier) ? this.film : null; if (film) film.want(req.circuitId, req.players.map((p,i) => ({ team: p.teamId, seat: p.seat,look:i?this.career.second:this.career.look }))); else this.film.drop();
     const stage = (p: number, label: string) => { this.ui.setLoading(p, label); film?.set(p); };
     this.request = req; let from: Shot | null = null; this.input.expect(req.players.length === 1);
     if (garage) {
@@ -294,6 +296,11 @@ export class Game implements UIHost {
       const session = (this.session = new RaceSession(track, cfg));
       if (req.mode==='mission') new MissionRun(session,MISSIONS.find(m=>m.id===req.mission)??MISSIONS[0]);
       if (solo) for (const v of session.vehicles) v.st.temp.fill(98);
+      for (const car of session.cars) if (car.player>=0) {
+        const look=car.player?this.career.second:this.career.look;
+        car.team=dress(car.team,look); car.rim=rim(car.team,look);
+        if (look.helmet) car.driver={...car.driver,helmet:[look.helmet,'#111621']};
+      }
       await preloadCars(session.cars, this.engine.tier, (p) => stage(0.82 + p * 0.05, '차량 배치'));
       if (stale()) return;
       this.fleet = new CarFleet(this.engine.scene, session.cars, this.engine.tier); this.fleet.attachTrack(track, this.world?.street);
@@ -475,7 +482,7 @@ export class Game implements UIHost {
   /** while somebody is choosing, the film for what they are looking at is put together on its own thread */
   private warmFilm(dt: number) {
     const f = this.filmFor; f.t += dt; if (f.t < 0.9 || !Film.ok()) return; f.t = -1e9;
-    const p = this.ui.profile, page = this.ui.page; const at = page === 'duel' ? p.duel.circuit : ['gp', 'timetrial', 'season', 'school', 'practice'].includes(page) ? f.circuit || p.circuit : p.circuit; this.film.want(at, page === 'duel' ? p.players.map((q) => ({ team: q.teamId, seat: q.seat })) : [{ team: f.team, seat: f.seat }]);
+    const p = this.ui.profile, page = this.ui.page; const at = page === 'duel' ? p.duel.circuit : ['gp', 'timetrial', 'season', 'school', 'practice'].includes(page) ? f.circuit || p.circuit : p.circuit; this.film.want(at, page === 'duel' ? p.players.map((q,i) => ({ team: q.teamId, seat: q.seat,look:i?this.career.second:this.career.look })) : [{ team: f.team, seat: f.seat,look:this.career.look }]);
   }
   tick(dt: number) {
     this.clock += dt; this.tuneQuality(dt); if (this.state === 'menu') this.warmFilm(dt);
