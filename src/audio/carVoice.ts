@@ -37,7 +37,7 @@ export class CarVoice {
   private nodes: AudioNode[] = [];
 
   // running state
-  private load = 0; private spool = 0; private lastGear = 1; private liftT = 9; private blip = 0; private slope = 0; private scrapeT = 0; private clock = Math.random() * 100; private boxT = -1; private wing = false; private boxStep = 0; private wasThrottle = 0; private rpm: number = CAR.idle; private popT = 0;
+  private load = 0; private spool = 0; private lastGear = 1; private liftT = 9; private blip = 0; private slope = 0; private sunk = false; private scrapeT = 0; private clock = Math.random() * 100; private boxT = -1; private wing = false; private boxStep = 0; private wasThrottle = 0; private rpm: number = CAR.idle; private popT = 0;
 
   constructor(private ctx: BaseAudioContext, private bank: SampleBank, private mix: Mixer, private shots: Shots) {
     const gain = (v: number) => { const g = ctx.createGain(); g.gain.value = v; this.nodes.push(g); return g; };
@@ -96,7 +96,9 @@ export class CarVoice {
 
     // ── crank speed: sim value, a hint of life, and the little over/undershoot of a shift
     const idle = 1 - smoothstep(4300, 6500, c.rpm), k = this.clock;
-    const life = 1 + idle * (0.011 * Math.sin(k * 11.3) + 0.014 * Math.sin(k * 4.7 + 1.3)) + 0.0025 * Math.sin(k * 31) * smoothstep(20, 60, v) + (c.surf[2] === Surface.Kerb ? 0.006 * Math.sin(k * 57) : 0);
+    // over a crest the rear wheels lose their load and the engine races for a moment
+    const heft = clamp((c.press[0] + c.press[1]) / 2, 0, 2.2), light = clamp01(1 - heft);
+    const life = 1 + 0.02 * light * c.throttle + idle * (0.011 * Math.sin(k * 11.3) + 0.014 * Math.sin(k * 4.7 + 1.3)) + 0.0025 * Math.sin(k * 31) * smoothstep(20, 60, v) + (c.surf[2] === Surface.Kerb ? 0.006 * Math.sin(k * 57) : 0);
     const shift = c.shiftDir > 0 ? 1 - 0.03 * Math.exp(-c.shiftT * 20) : 1 + 0.03 * Math.exp(-c.shiftT * 17);
     const jump = Math.abs(c.rpm - this.rpm) > 5000; // replay cut or reset
     this.rpm = jump ? c.rpm : damp(this.rpm, c.rpm, 70, dt);
@@ -120,7 +122,7 @@ export class CarVoice {
     const body = M.gain * near * share * alive * (0.82 + 0.18 * revs) * (1 - 0.25 * idle);
     this.out.to(body, t, heard ? 0.03 : 0.05);
     const cutF = heard ? Math.min(M.cut, airCut(heard.dist * 0.8) * (heard.tail > 0 ? 1 : 0.8)) : M.cut;
-    this.low.to(M.low, t, 0.08); this.mid.to(M.mid + (L > 0.9 ? 0.8 : 0), t, 0.08); this.midF.to(M.midF, t, 0.08); this.top.to(lerp(cutF * 0.62, cutF, L), t, 0.03);
+    this.low.to(M.low + 5 * clamp(heft - 1, -0.6, 0.9), t, 0.05); this.mid.to(M.mid + (L > 0.9 ? 0.8 : 0), t, 0.08); this.midF.to(M.midF, t, 0.08); this.top.to(lerp(cutF * 0.62, cutF, L), t, 0.03);
     const pan = clamp(basePan + (heard ? heard.pan * 0.85 : 0), -1, 1);
     this.panE.to(pan, t, 0.03); this.panS.to(pan, t, 0.03);
 
@@ -173,7 +175,9 @@ export class CarVoice {
   }
 
   private road(c: CarState, dt: number, M: Mix, near: number, dop: number, w: WeatherState, t: number, held: boolean) {
-    const v = c.speed, tyre = LAYERS, gT = M.tyre * near, q = Math.min(1.25, v / 88), move = smoothstep(4, 16, v);
+    // hills: a tyre that is pressed into the road roars, one that hardly touches it falls silent and leaves the wind
+    const heft = clamp((c.press[0] + c.press[1]) / 2, 0, 2.2), light = clamp01(1 - heft), deep = smoothstep(1.18, 1.8, heft);
+    const v = c.speed, tyre = LAYERS, gT = M.tyre * near * (heft < 1 ? 0.2 + 0.8 * heft : 1 + 0.35 * deep), q = Math.min(1.25, v / 88), move = smoothstep(4, 16, v);
     let kerb = 0, gravel = 0, grass = 0, hard = 0;
     for (let i = 0; i < 4; i++) { const s = c.surf[i]; if (s === Surface.Kerb) kerb++; else if (s === Surface.Gravel) gravel++; else if (s === Surface.Grass) grass++; else hard++; }
     const wet = lerp(w.wetLine, w.wet, 0.5), dry = 1 - 0.82 * smoothstep(0.05, 0.4, wet), grip = clamp01((hard + kerb) / 4);
@@ -185,8 +189,8 @@ export class CarVoice {
     this.lock.set(tyre.lock * lk * gT, (0.8 + 0.28 * Math.min(1, v / 70)) * dop, t, 0.025);
     // at the limit but not over it: the tyre talks before it slides
     const maxA = CAR.mu * Math.max(0.3, c.grip) * (G + (CAR.kDown * v * v) / CAR.mass), use = clamp01(Math.hypot(c.ay, Math.min(0, c.ax) * 0.8) / maxA);
-    const sc = held ? 0 : smoothstep(0.68, 1, use) * grip * move * (0.35 + 0.65 * Math.min(1, v / 70));
-    this.scrub.set(tyre.scrub * sc * gT * (1 - 0.3 * wet), (0.8 + 0.45 * use * Math.min(1, v / 70)) * dop, t, 0.06);
+    const sc = held ? 0 : Math.max(0.85 * deep * smoothstep(25, 60, v), smoothstep(0.68, 1, use) * grip * move * (0.35 + 0.65 * Math.min(1, v / 70)));
+    this.scrub.set(tyre.scrub * sc * gT * (1 - 0.3 * wet), (0.8 + 0.45 * use * Math.min(1, v / 70)) * (1 - 0.22 * deep) * dop, t, 0.06);
     const pool = (c.pool[0] + c.pool[1] + c.pool[2] + c.pool[3]) / 4;
     this.spray.set(tyre.spray * smoothstep(0.06, 0.6, wet) * (1 + 0.9 * pool) * Math.pow(q, 1.25) * gT, (0.72 + 0.4 * q) * dop, t, 0.09);
     // surfaces
@@ -208,7 +212,8 @@ export class CarVoice {
     this.rattle.set(slack > 0 && !held ? tyre.rattle * slack * Math.min(1.15, (shake + 0.7 * bang) * Math.min(1, 0.25 + v / 12)) * M.body * near : 0, (0.72 + 0.5 * Math.min(1, v / 80) + 0.12 * (1 - slack)) * dop, t, 0.05);
     const l = m.part[PART.WingL], r = m.part[PART.WingR], hang = Math.max(l < 1 ? l : 0, r < 1 ? r : 0), low = smoothstep(0.35, 0.8, hang) * smoothstep(4, 40, v);
     this.drag.set(low > 0 ? tyre.drag * low * M.body * near * (1 - 0.4 * wet) : 0, (0.62 + 0.6 * Math.min(1, v / 75)) * dop, t, 0.05);
-    this.grind.set(m.rub > 0 && v > 3 ? tyre.grind * (0.3 + 0.7 * m.rub) * smoothstep(3, 14, v) * M.body * near : 0, (0.6 + 0.62 * Math.min(1, v / 65)) * dop, t, m.rub > 0 ? 0.02 : 0.07);
+    const plank = 0.34 * smoothstep(1.32, 1.8, heft) * smoothstep(42, 62, v) * (1 - 0.6 * wet);
+    this.grind.set(m.rub > 0 && v > 3 ? tyre.grind * (0.3 + 0.7 * m.rub) * smoothstep(3, 14, v) * M.body * near : tyre.grind * plank * M.body * near, (0.6 + 0.62 * Math.min(1, v / 65)) * dop, t, m.rub > 0 ? 0.02 : 0.07);
     // the wing: a rush of air as it lies down, a dull latch as it shuts by itself
     if (c.drsOpen !== this.wing) {
       this.wing = c.drsOpen;
@@ -216,11 +221,13 @@ export class CarVoice {
       else if (!held && v > 8) { this.shots.play('ui:sweep', this.sfxOut, { gain: 0.6 * near, rate: 0.72, at: t, keep: true }); this.shots.play('clunk', this.sfxOut, { gain: 0.5 * near, rate: 0.8, at: t + 0.06 }); }
     }
     // air
-    this.wind.set(tyre.wind * M.wind * q * q * (c.drsOpen ? 1.08 : 1) * (1 - 0.35 * c.tow), 0.62 + 0.62 * q, t, 0.08);
-    this.buffet.set(M.wind > 0 ? tyre.buffet * M.wind * Math.max(c.tow * 0.8, c.dirty) * q * q : 0, 0.8 + 0.4 * q, t, 0.1);
+    this.wind.set(tyre.wind * M.wind * q * q * (c.drsOpen ? 1.08 : 1) * (1 - 0.35 * c.tow) * (1 + 0.45 * light), 0.62 + 0.62 * q, t, 0.08);
+    this.buffet.set(M.wind > 0 ? tyre.buffet * M.wind * Math.max(c.tow * 0.8, c.dirty, 0.7 * light) * q * q : 0, 0.8 + 0.4 * q, t, 0.1);
     // skid blocks touching down where the road rises under a car at speed
     const comp = dt > 0 ? ((c.roadPitch - this.slope) / dt) * v : 0; this.slope = c.roadPitch;
     this.scrapeT -= dt;
+    // the bottom of a dip: springs home, floor on the road. Once per dip, as hard as it was
+    if (heft > 1.3 && !this.sunk && v > 30 && !held) { this.sunk = true; this.shots.play('bottom', this.sfxOut, { gain: Math.min(0.75, 0.2 + 0.75 * (heft - 1.2)) * M.body * near, rate: 0.62 + 0.12 * Math.random(), at: t }); } else if (heft < 1.1) this.sunk = false;
     if (this.scrapeT <= 0 && v > 52 && !held && (comp > 7 || (kerb > 1 && v > 60)) && Math.random() < 0.5) {
       this.scrapeT = 0.25 + Math.random() * 0.8;
       this.shots.play('bottom', this.sfxOut, { gain: (0.1 + 0.14 * Math.random()) * M.body * near, rate: 0.85 + Math.random() * 0.4 });

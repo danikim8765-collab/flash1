@@ -14,6 +14,7 @@ const LOOK: Record<ThemeId, PitLook> = {
   city: { wall: '#2b2e38', trim: '#e8ecf6', dark: '#15171d', roof: '#1d2028', glassGlow: 0.9, upperH: 4.2 },
   forest: { wall: '#8a6a4a', trim: '#e9e3d4', dark: '#4b3827', roof: '#39423c', glassGlow: 0.12, upperH: 3.6 },
   desert: { wall: '#d6b68a', trim: '#f0e2c6', dark: '#8c6c48', roof: '#c79f6e', glassGlow: 0.55, upperH: 3.8 },
+  ardennes: { wall: '#e3e6e6', trim: '#b7bdc1', dark: '#39424a', roof: '#667077', glassGlow: 0.08, upperH: 4.4 },
 };
 
 export function buildPit(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId) {
@@ -98,6 +99,7 @@ export function buildPit(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId)
     // railing
     if (!low) { g.paint('#cfd6dc', 0.35, 0.6).ao(1, 1); g.box(cx, H1 + 1.4, 0.85, w, 0.06, 0.06); for (let X = w0; X < w1; X += 2.6) g.box(X, H1 + 0.35, 0.85, 0.05, 1.08, 0.05, 15); }
     g.paint(tcol, 0.5, 0, night ? 0.12 : 0, 0.2).ao(1, 1); g.panel(cx, H1 - 0.02, 1.81, w - 0.2, 0.36);
+    if (theme === 'ardennes' && !low) for (let f = 0; f < 2; f++) for (let c = 0; c < 4; c++) g.sub(cx, 0, 0, Math.PI, () => { g.paint('#ffffff', 0.12, 0.35, 0.05, 0.1).ao(1, 1); g.panel((c - 1.5) * (w / 4), 0.6 + f * H1, DEP + 0.03, w / 4 - 1.4, 2.6, atlas.get('glass')); });
     // back + ends
     g.paint(look.wall, 0.85, 0, 0, 1).ao(0.6, 1); g.quad(w1, -2, -DEP, w0, -2, -DEP, w0, H1 + HU, -DEP, w1, H1 + HU, -DEP);
     if (i === 0 || i === 9 || true) { g.quad(w1, -2, 0, w1, -2, -DEP, w1, H1 + HU, -DEP, w1, H1 + HU, uz); g.quad(w0, -2, -DEP, w0, -2, 0, w0, H1 + HU, uz, w0, H1 + HU, -DEP); }
@@ -112,10 +114,10 @@ export function buildPit(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId)
   });
 
   // ── pit wall: a 0.3 m concrete wall with a screen on top, timing stands for each team ──
-  const i0 = track.idx(p.wall0), cnt = Math.round(mod(p.wall1 - p.wall0, L) / track.ds), step = low ? 6 : 4;
+  const i0 = track.idx(p.wall0), cnt = Math.round(mod(p.wall1 - p.wall0, L) / track.ds) - (track.survey ? 1 : 0), step = low ? 6 : 4;
   let uu = 0;
   for (let k = 0; k < cnt; k += step) {
-    const sa = (i0 + k) * track.ds, sb = (i0 + Math.min(cnt, k + step)) * track.ds, A = track.at(sa, side * p.wallD), a = { ...A }, b = { ...track.at(sb, side * p.wallD) }, g = st.nearAt(sa), len = sb - sa;
+    const sa = (i0 + k) * track.ds, sb = (i0 + Math.min(cnt, k + step)) * track.ds, A = track.at(sa, side * track.pitWallD(sa)), a = { ...A }, b = { ...track.at(sb, side * track.pitWallD(sb)) }, g = st.nearAt(sa), len = sb - sa;
     const ox = side * a.lx, oz = side * a.lz, bx = side * b.lx, bz = side * b.lz, T = 0.16;
     const q = (o: number, y0: number, o1: number, y1: number, flip: boolean, r?: Parameters<Geo['quad']>[12]) => { // face toward the road unless flipped
       const P = side > 0 !== flip ? [a, b] : [b, a], N = side > 0 !== flip ? [ox, oz, bx, bz] : [bx, bz, ox, oz];
@@ -179,6 +181,9 @@ function roofs(g: Geo, theme: ThemeId, look: PitLook, cx: number, w: number, y: 
     for (let X = cx - w / 2 + 1; X < cx + w / 2 - 0.5; X += low ? 5 : 2.5) { g.box(X, y + 0.9, uz - 0.2, 1.1, 0.5, 0.4); g.box(X, y + 1.4, uz - 0.2, 0.5, 0.4, 0.4); }
     for (let k = 0; k < 2; k++) { const X = cx - w / 4 + (k * w) / 2, hw = w / 4 - 0.4; g.paint(k ? '#f1e3c6' : tcol, 0.85, 0, 0, 0.3).ao(0.9, 1); g.quad(X - hw, y - 0.3, 2.6, X + hw, y + 0.2, 2.6, X + hw, y + 0.9, uz, X - hw, y + 0.9, uz); g.ao(0.55, 0.5); g.quad(X + hw, y + 0.16, 2.6, X - hw, y - 0.34, 2.6, X - hw, y + 0.86, uz, X + hw, y + 0.86, uz); }
     g.paint('#b08a5c', 0.7).ao(1, 1); for (let X = cx - w / 2; X <= cx + w / 2; X += w / 2) g.box(X, y - 3.5, 2.5, 0.14, 3.7, 0.14);
+  } else if (theme === 'ardennes') { // long light metal roof, a thin red edge
+    g.paint(look.roof, 0.5, 0.3, 0, 0.6).ao(1, 1); g.box(cx, y + 0.35, -DEP / 2 + 1.6, w, 0.4, DEP + 4.2, Face.All); g.paint('#b8362b', 0.5, 0, 0, 0.3); g.box(cx, y + 0.33, 3.74, w, 0.44, 0.08, Face.F | Face.T | Face.D);
+    g.paint('#c3c9cd', 0.4, 0.5).ao(1, 1); for (let X = cx - w / 2 + 1; X < cx + w / 2; X += low ? 15 : 7.5) g.beam(X, y - 3.6, 0.8, X, y + 0.35, 3.0, 0.14);
   } else { // city: floating slab with LED edge
     g.paint(look.roof, 0.5, 0.2, 0, 0.5).ao(1, 1); g.box(cx, y + 0.5, -DEP / 2 + 1.4, w, 0.55, DEP + 3.4, Face.All);
     g.paint(i % 2 ? '#ffb45e' : '#ffe6c4', 0.5, 0, 3.2, 0); g.box(cx, y + 0.62, 3.13, w, 0.16, 0.06, Face.F | Face.T | Face.D);
@@ -189,14 +194,14 @@ function roofs(g: Geo, theme: ThemeId, look: PitLook, cx: number, w: number, y: 
 
 /** Finish structure over s = 0 and the light beam a few metres behind it, one portal frame. */
 export function buildGantry(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId) {
-  const { track, atlas, spec } = st, p = track.pit, low = spec.tier === 'low', main = -p.side as 1 | -1, night = track.def.night || theme === 'desert', accent = { river: '#1f7a63', coast: '#1f7f95', city: '#ff2f7d', forest: '#d8351f', desert: '#177a7d' }[theme];
+  const { track, atlas, spec } = st, p = track.pit, low = spec.tier === 'low', main = -p.side as 1 | -1, night = track.def.night || theme === 'desert', accent = { river: '#1f7a63', coast: '#1f7f95', city: '#ff2f7d', forest: '#d8351f', desert: '#177a7d', ardennes: '#b8302a' }[theme];
   const DEPTH = 9, q0 = track.at(0, 0), yaw = Math.atan2(-q0.tx, -q0.tz); // faces the oncoming cars
   const wMain = Math.min(st.site.wall(0, main), st.site.wall(DEPTH, main)) + 0.9 + (edges[main].fence[0] ? 0.6 : 0);
   // local X = left of the facing direction = right-hand side of the track
   const X = (d: number) => -d, xa = X(main * wMain), xb = X(p.side * p.wallD), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), cx = (x0 + x1) / 2, w = x1 - x0;
   const g = st.geo(4000), y = q0.y;
   g.frame(q0.x, y, q0.z, yaw);
-  const steel = theme === 'city' ? '#23262f' : theme === 'coast' || theme === 'river' ? '#f4f0e6' : theme === 'forest' ? '#2f3a35' : '#e6d3ae';
+  const steel = theme === 'city' ? '#23262f' : theme === 'coast' || theme === 'river' ? '#f4f0e6' : theme === 'ardennes' ? '#d3d8db' : theme === 'forest' ? '#2f3a35' : '#e6d3ae';
   const truss = (z: number, y0: number, h: number, d: number, hex: string) => {
     g.paint(hex, 0.45, 0.35, 0, 0.3).ao(0.9, 1);
     for (const [yy, zz] of [[y0, z - d / 2], [y0, z + d / 2], [y0 + h, z - d / 2], [y0 + h, z + d / 2]]) g.box(cx, yy - 0.08, zz, w, 0.16, 0.16, Face.All);

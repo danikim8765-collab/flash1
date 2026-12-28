@@ -67,7 +67,7 @@ export function planBridges(st: Stage, want: number): number[] {
     let bend = 0; for (let k = -36; k <= 36; k += 6) bend = Math.max(bend, Math.abs(track.kappa[track.idx(s + k)]));
     const w = Math.max(site.wall(s, 1), site.wall(s, -1));
     const q = track.at(s, 0); if (track.def.water && track.waterAt(q.x, q.z) < track.def.water.half + 60) return -1; // not on top of a canal bridge
-    return bend > 0.0035 || w > track.def.halfWidth + 16 || Math.abs(track.rel(s)) < 420 ? -1 : 1 - bend * 100 - w * 0.01 + st.site.rng.next() * 0.12;
+    return bend > 0.0035 || w > track.half(track.idx(s)) + 16 || Math.abs(track.rel(s)) < 420 ? -1 : 1 - bend * 100 - w * 0.01 + st.site.rng.next() * 0.12;
   };
   for (let q = 0; q < want; q++) {
     let best = 0, bs = -1;
@@ -85,7 +85,7 @@ export function buildBridge(st: Stage, s: number, theme: ThemeId, n: number) {
   const wl = site.wall(s, 1) + 3.2, wr = site.wall(s, -1) + 3.2, x0 = -wl, x1 = wr, cx = (x0 + x1) / 2, w = x1 - x0, H = 6.9, W = 4.4; // local +X = right of the road
   const g = st.cellAt(q.x, q.z); g.frame(q.x, q.y, q.z, yaw);
   for (const x of [x0, x1]) { const c = Math.cos(yaw), n2 = Math.sin(yaw); site.claimBox(q.x + c * x, q.z - n2 * x, yaw, 5, 7); }
-  const C = { river: ['#f1ece0', '#e8694a', '#b9b2a2'], coast: ['#f3eee3', '#e2572b', '#d9cfbb'], city: ['#2a2e3a', '#38c8ff', '#1b1e27'], forest: ['#7a5634', '#d8351f', '#4b3420'], desert: ['#d4b283', '#177a7d', '#a98456'] }[theme];
+  const C = { river: ['#f1ece0', '#e8694a', '#b9b2a2'], coast: ['#f3eee3', '#e2572b', '#d9cfbb'], city: ['#2a2e3a', '#38c8ff', '#1b1e27'], forest: ['#7a5634', '#d8351f', '#4b3420'], desert: ['#d4b283', '#177a7d', '#a98456'], ardennes: ['#d9dcdc', '#b8362b', '#4a5157'] }[theme];
   // deck
   g.paint(C[0], 0.75, 0, 0, 0.7).ao(0.85, 1); g.box(cx, H, 0, w + 2, 0.55, W, Face.All);
   g.paint(C[2], 0.8).ao(0.9, 1);
@@ -172,7 +172,7 @@ export function vehicle(g: Geo, x: number, y: number, z: number, yaw: number, ki
 }
 
 /** recovery vehicles and camera towers at the corners, screens where people sit */
-export function buildService(st: Stage, edges: Edges, theme: ThemeId) {
+export function buildService(st: Stage, edges: Edges, theme: ThemeId, screens = true) {
   const { track, site, spec } = st, L = track.length, street = track.def.street, night = track.def.night;
   track.corners.forEach((c, q) => {
     const e = edges[-c.dir as 1 | -1];
@@ -182,6 +182,7 @@ export function buildService(st: Stage, edges: Edges, theme: ThemeId) {
       if (site.freeBox(x, z, yaw, 2, 5, Occ.Road | Occ.Built)) { site.claimBox(x, z, yaw, 2.4, 5.5); vehicle(st.nearAt(s), x, site.ground(x, z) + 0.05, z, yaw, (['crane', 'ambulance', 'truck'] as const)[(q >> 1) % 3], ['#ff8a1a', '#f6f7f8', '#d8351f'][(q >> 1) % 3], night); }
     }
   });
+  if (!screens) return;
   const main = -track.pit.side as 1 | -1;
   bigScreen(st, edges[main], mod(-250, L), 12, street ? 2.4 : 7) || bigScreen(st, edges[main], mod(-280, L), 12, street ? 2.4 : 7);
   const zones = track.brakeZones.slice().sort((a, b) => b.vIn - b.vOut - (a.vIn - a.vOut)).slice(0, 5);

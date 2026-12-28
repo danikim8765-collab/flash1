@@ -62,7 +62,7 @@ export function crowdTexture(theme: ThemeId): THREE.DataTexture {
   const dull = (hex: string, k: number, q: number) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255, l = r * 0.3 + g * 0.59 + b * 0.11, f = (v: number) => Math.round((v + (l - v) * k) * q); return `rgb(${f(r)},${f(g)},${f(b)})`; };
   const K = theme === 'city' ? 0.66 : 0.4, Q = theme === 'city' ? 0.62 : 0.86;
   const fan = TEAMS.map((t) => dull(t.id === 'noctis' ? t.secondary : t.primary, K, Q));
-  const plain = theme === 'desert' ? ['#f4efe4', '#ffffff', '#e8dcc4', '#c9b48e', '#1f6f73'] : theme === 'city' ? ['#1b1d26', '#e9ecf2', '#3a4152', '#8d95a8', '#57606f'] : theme === 'forest' ? ['#d8351f', '#2b4a38', '#f2efe6', '#e9a21a', '#274a7a'] : ['#ffffff', '#f7e6c4', '#79b8c9', '#e2572b', '#2f4b6b'];
+  const plain = theme === 'desert' ? ['#f4efe4', '#ffffff', '#e8dcc4', '#c9b48e', '#1f6f73'] : theme === 'city' ? ['#1b1d26', '#e9ecf2', '#3a4152', '#8d95a8', '#57606f'] : theme === 'forest' || theme === 'ardennes' ? ['#d8351f', '#2b4a38', '#f2efe6', '#e9a21a', '#274a7a'] : ['#ffffff', '#f7e6c4', '#79b8c9', '#e2572b', '#2f4b6b'];
   for (let i = 0; i < COLS; i++) for (let fr = 0; fr < 2; fr++) {
     const x = i * 32, y = fr ? 0 : 64, sk = skin[(i * 5) % 6], team = i % 10, isFan = i % 3 !== 2, shirt = isFan ? fan[team] : plain[i % 5], cap = i % 4 === 1 ? (isFan ? dull(TEAMS[team].accent, K, Q) : dull('#ffffff', 0, Q)) : null;
     c.save(); c.beginPath(); c.rect(x, y, 32, 64); c.clip(); c.translate(x + 16, y);
@@ -94,6 +94,7 @@ export const STANDS: Record<ThemeId, StandPalette> = {
   city: { frame: '#3a3e49', roof: '#22252e', roofUnder: '#4a4f5e', seatA: '#26345a', seatB: '#4d2f38', back: '#2a2d37', fascia: '#ffb056', canvas: false },
   forest: { frame: '#5a4634', roof: '#3f4a42', roofUnder: '#8a6a48', seatA: '#b8301e', seatB: '#e8e4d8', back: '#6b5238', fascia: '#d8351f', canvas: false },
   desert: { frame: '#d8bf98', roof: '#efe2c8', roofUnder: '#c9a878', seatA: '#177a7d', seatB: '#c8752e', back: '#cfae80', fascia: '#177a7d', canvas: true },
+  ardennes: { frame: '#c9ced2', roof: '#e6e9ea', roofUnder: '#99a2a9', seatA: '#b8302a', seatB: '#d9ab2c', back: '#a6adb2', fascia: '#28323b', canvas: false },
 };
 
 let ring = 0;

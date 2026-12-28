@@ -166,7 +166,18 @@ export function buildHorizon(track: Track, theme: ThemeId, rich: boolean): THREE
     for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2; for (const r of rows) { const yy = mask && mask(a) < 0.5 ? -12 : y; pos.push(cx + Math.sin(a) * r, yy - (r === rows[0] ? 14 : 0), cz + Math.cos(a) * r); col.push(c[0], c[1], c[2]); fx.push(0, 0); } }
     for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { const p = base + i * 3 + j; idx.push(p, p + 1, p + 3, p + 1, p + 4, p + 3); }
   };
-  if (theme === 'forest') {
+  if (track.survey) {
+    // the real skyline: what stands highest at each bearing, ridge behind ridge
+    const F = track.survey.far, m = 3 * F.n, B = F.rings.length;
+    F.rings.forEach((g, q) => {
+      const base = pos.length / 3, f = q / (B - 1), low = [lerp(0.040, 0.085, f), lerp(0.068, 0.115, f), lerp(0.030, 0.085, f)], high = [lerp(0.062, 0.105, f), lerp(0.098, 0.138, f), lerp(0.044, 0.105, f)];
+      for (let i = 0; i <= m; i++) {
+        const a = (i / m) * Math.PI * 2, u = (i / 3) % F.n, i0 = Math.floor(u), i1 = (i0 + 1) % F.n, t = smoothstep(0, 1, u - i0), h = lerp(g.h[i0], g.h[i1], t) + 14 + 5 * noise2(i * 0.9, q * 7, 3) + 3 * noise2(i * 2.3, q * 3, 4), r = lerp(g.r[i0], g.r[i1], t);
+        for (const [dr, dy] of [[q ? -0.24 : -0.42, -150], [-0.13, -62], [-0.05, -20], [0, 0], [0.10, -46]]) { const R = r * (1 + dr), k = clamp01(1 + dy / 90 + noise2(i * 0.5, dr * 40 + q, 3) * 0.4); pos.push(cx + Math.sin(a) * R, h + dy + (dy ? 7 * noise2(i * 0.35, dr * 90, 8) : 0), cz + Math.cos(a) * R); for (let c = 0; c < 3; c++) col.push(lerp(low[c], high[c], k)); fx.push(0, 0); }
+      }
+      for (let i = 0; i < m; i++) for (let j = 0; j < 4; j++) { const p = base + i * 5 + j; idx.push(p, p + 1, p + 5, p + 1, p + 6, p + 5); }
+    });
+  } else if (theme === 'forest') {
     apron(12, [0.05, 0.075, 0.04], 2700);
     ring({ r0: 1900, r1: 2700, base: 0, rows: 5, low: [0.035, 0.062, 0.035], high: [0.05, 0.08, 0.045], h: (a) => 120 + 130 * fold(a, 3.2, 2) + 45 * fold(a, 9, 12) });
     ring({ r0: 2900, r1: 4300, base: 40, rows: 7, low: [0.055, 0.085, 0.055], high: [0.20, 0.20, 0.20], snow: 700, h: (a) => 300 + 330 * fold(a, 3.4, 5) ** 2 + 170 * fold(a, 9, 15) ** 2 + 70 * fold(a, 26, 16) });

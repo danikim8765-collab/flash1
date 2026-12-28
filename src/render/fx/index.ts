@@ -24,6 +24,7 @@ const PALETTE: Record<string, Palette> = {
   coast: { dust: [0.5, 0.44, 0.33], gravel: [0.62, 0.55, 0.44], blade: [0.14, 0.2, 0.05], soil: [0.2, 0.15, 0.095] },
   city: { dust: [0.4, 0.39, 0.37], gravel: [0.5, 0.48, 0.45], blade: [0.12, 0.18, 0.06], soil: [0.16, 0.14, 0.12] },
   forest: { dust: [0.38, 0.33, 0.25], gravel: [0.52, 0.49, 0.44], blade: [0.09, 0.17, 0.04], soil: [0.14, 0.1, 0.065] },
+  ardennes: { dust: [0.40, 0.35, 0.26], gravel: [0.64, 0.58, 0.47], blade: [0.10, 0.19, 0.045], soil: [0.16, 0.115, 0.07] },
   desert: { dust: [0.68, 0.5, 0.32], gravel: [0.7, 0.53, 0.35], blade: [0.3, 0.28, 0.12], soil: [0.42, 0.29, 0.17] },
 };
 const MAXV = 4;
@@ -371,6 +372,8 @@ export class RaceFx {
     const V = c.speed, i = c.ti < 0 ? 0 : c.ti;
     let hit = this.touch[i] * smoothstep(52, 74, V);
     if (c.pitch > 0.014 && V > 66) hit = Math.max(hit, 0.35);
+    // at the bottom of a real dip the whole floor grinds along the road
+    hit = Math.max(hit, smoothstep(1.3, 1.75, (c.press[0] + c.press[1]) / 2) * smoothstep(42, 62, V)); if (c.air[0] + c.air[1] > 0.02) hit = 0;
     const kerb = (c.surf[0] === Surface.Kerb || c.surf[1] === Surface.Kerb || c.surf[2] === Surface.Kerb || c.surf[3] === Surface.Kerb) && V > 38;
     if (kerb && rnd() < dt * 5) f.hot = Math.max(f.hot, 0.5);
     if (hit > 0.05 && rnd() < dt * 14 * hit) f.hot = Math.max(f.hot, 0.45 + 0.55 * hit);

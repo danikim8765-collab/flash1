@@ -22,7 +22,7 @@ export class Edge {
     for (let i = 0; i < n; i++) {
       const d = side * w[i];
       this.x[i] = track.x[i] + track.lx[i] * d; this.z[i] = track.z[i] + track.lz[i] * d;
-      this.y[i] = track.y[i] + track.bankOffset(track.bank[i], d);
+      this.y[i] = track.survey ? track.topAt(i, d) : track.y[i] + track.bankOffset(track.bank[i], d);
     }
     for (let i = 0; i < n; i++) { // normal of the barrier line itself (it is not parallel to the road where run-off opens up)
       const a = (i + n - 1) % n, b = (i + 1) % n;
@@ -55,10 +55,12 @@ export const STYLE: Record<ThemeId, BarrierStyle> = {
   city: { concrete: '#b9bcc4', stripe: '#c93a30', belt: '#1d54ff', belt2: '#f4f6ff', armco: '#b7bcc4' },
   forest: { concrete: '#c9cac4', stripe: '#d8351f', belt: '#d8351f', belt2: '#f3f3ee', armco: '#aeb4b2' },
   desert: { concrete: '#d9c3a0', stripe: '#177a7d', belt: '#177a7d', belt2: '#f1e3c6', armco: '#c4b8a6' },
+  ardennes: { concrete: '#cfd0cb', stripe: '#c5281f', belt: '#c5281f', belt2: '#e8b41e', armco: '#b3b8b8' },
 };
 
 /** which stretches get which protection: tyres / TecPro where cars arrive fast */
 export function planPads(edges: Record<1 | -1, Edge>, track: Track) {
+  if (track.survey) return;
   let q = 0;
   for (const z of track.brakeZones) {
     const c = track.corners[z.corner], e = edges[-c.dir as 1 | -1];

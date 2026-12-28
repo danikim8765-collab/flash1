@@ -60,7 +60,7 @@ describe('race rules', { timeout: 50000 }, () => {
     expect(['I', 'W']).toContain(wet);
     s.requestPit(c.id, true, 'S'); run(s, 0.2); expect(c.pit.next).toBe('S');
   });
-  it.each([['marea', 58], ['hanbit', 30], ['eisental', 45]])('%s: a stop called %i s before the rain gets a wet-weather tyre, one in the dry does not', (id, ahead) => {
+  it.each([['marea', 58], ['hanbit', 30], ['eisental', 45], ['spa', 60]])('%s: a stop called %i s before the rain gets a wet-weather tyre, one in the dry does not', (id, ahead) => {
     const t = new Track(circuitById(id)), me = defaultPlayer();
     const s = new RaceSession(t, { mode: 'gp', circuitId: id, laps: 6, difficulty: 1, weather: 'dry', cars: 2, grid: 2, seed: 3, tyreWear: wearForLaps(6), damage: true, players: [me] } as RaceConfig);
     s.beginStart(); toGreen(s); run(s, 1);

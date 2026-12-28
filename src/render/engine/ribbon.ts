@@ -1,7 +1,7 @@
 /** Road ribbon geometry: asphalt, kerbs, run-off and verge up to and beyond the barrier, cut into chunks along the lap. */
 import * as THREE from 'three';
 import { clamp, clamp01, lerp, loopDelta, mod, smoothstep } from '../../core/math';
-import { Surface, type Track } from '../../track/track';
+import { BERM, Surface, type Track } from '../../track/track';
 
 export const KERB_H = 0.05;
 
@@ -68,6 +68,8 @@ export function prepareRibbon(track: Track): RibbonData {
 export class RibbonBuffers {
   pos: number[] = []; nor: number[] = []; sd: number[] = []; surf: number[] = []; misc: number[] = []; ref: number[] = []; idx: number[] = [];
   uv: number[] = []; col: number[] = [];
+  /** measured circuits: half width of the road, tarmac beyond the white line, how much of that is painted */
+  wide: number[] = [];
   get count(): number { return this.pos.length / 3; }
   toGeometry(decal: boolean): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry(), n = this.count;
@@ -80,6 +82,7 @@ export class RibbonBuffers {
     const u8 = (a: number[]) => { const o = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) o[i] = clamp(Math.round(a[i] * 255), 0, 255); return o; };
     g.setAttribute('aSurf', new THREE.BufferAttribute(u8(this.surf), 4, true));
     g.setAttribute('aMisc', new THREE.BufferAttribute(u8(this.misc), 4, true));
+    if (this.wide.length) g.setAttribute('aWide', new THREE.Float32BufferAttribute(this.wide, 4));
     if (decal) {
       g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
       g.setAttribute('aCol', new THREE.BufferAttribute(u8(this.col), 4, true));
@@ -93,16 +96,18 @@ export class RibbonBuffers {
 /** Shared per-vertex attributes at track sample i, lateral d. */
 export function pushAttribs(b: RibbonBuffers, track: Track, data: RibbonData, i: number, s: number, d: number, natural: number): void {
   const left = d > 0, k = left ? track.kerbL[i] : track.kerbR[i], run = (left ? track.runL[i] : track.runR[i]) as Surface;
-  const pit = track.inPitRange(s, track.pit.s0 - 20, track.pit.s3 + 20) && d * track.pit.side > 0;
+  const sv = track.survey, pd = sv ? track.pitD[i] : 0, ad = Math.abs(d);
+  const pit = sv ? pd > 0 && d * track.pit.side > 0 && ad < Math.max(pd + 4.2, track.pitW[i] ? track.pitW[i] + 14 : 0) : track.inPitRange(s, track.pit.s0 - 20, track.pit.s3 + 20) && d * track.pit.side > 0;
+  if (sv) b.wide.push(track.hw[i], left ? track.apronL[i] : track.apronR[i], left ? track.paintL[i] : track.paintR[i], left ? track.laneL[i] : track.laneR[i]);
   b.sd.push(s, d, track.line[i], k);
   // grass · gravel · painted band · pit apron (plain asphalt)
-  const open = track.inner !== 0 && d * track.inner > 0;
-  b.surf.push(run === Surface.Grass ? 1 : 0, run === Surface.Gravel ? 1 : 0, run === Surface.Runoff && !pit ? 1 : 0, pit || open ? 1 : 0);
+  const open = track.inner !== 0 && d * track.inner > 0, bank = open && track.knoll(i) && Math.abs(d) < track.hw[i] + BERM * 0.79 && Math.abs(d) > track.hw[i] + 0.2;
+  b.surf.push(run === Surface.Grass || bank ? 1 : 0, run === Surface.Gravel ? 1 : 0, run === Surface.Runoff && !pit ? 1 : 0, pit || (open && !bank) ? 1 : 0);
   b.misc.push(data.brake[i], data.drive[i], natural, data.skirt[left ? 0 : 1][i] / 3);
   // direction of the lap, interpolated between samples: reflections must turn smoothly through a bend
   // (its length carries the curvature: 1 + 8 κ, left bends longer)
   const j = (i + 1) % track.n, f = clamp01(s / track.ds - i), kl = 1 + 8 * clamp(lerp(track.kappa[i], track.kappa[j], f), -0.06, 0.06);
-  b.ref.push(pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, open ? 1e3 : left ? track.wallL[i] : track.wallR[i], lerp(track.tx[i], track.tx[j], f) * kl, lerp(track.tz[i], track.tz[j], f) * kl);
+  b.ref.push(sv ? pd * track.pit.side : pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, open ? 1e3 : left ? track.wallL[i] : track.wallR[i], lerp(track.tx[i], track.tx[j], f) * kl, lerp(track.tz[i], track.tz[j], f) * kl);
 }
 
 export interface RoadChunk { geometry: THREE.BufferGeometry; s0: number; s1: number }
@@ -110,7 +115,7 @@ export interface RoadChunk { geometry: THREE.BufferGeometry; s0: number; s1: num
 export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, straightStep: number): RoadChunk[] {
   const { n, ds, length: L } = track, chunks: RoadChunk[] = [];
   const count = Math.max(8, Math.round(L / chunkLen)), kink = track.def.halfWidth + 4;
-  const D: number[] = [], H: number[] = [], M: number[] = [];
+  const D: number[] = [], H: number[] = [], M: number[] = [], sv = track.survey;
   for (let c = 0; c < count; c++) {
     const i0 = Math.round((c * n) / count), i1 = Math.round(((c + 1) * n) / count);
     // rows: every 2 m where it bends or has a kerb, coarser on plain straights
@@ -144,9 +149,11 @@ export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, st
         }
         const e1 = Math.min(3.6, ext * 0.45), e2 = Math.min(10, ext * 0.72), e3 = Math.min(21, ext);
         const inner = hw + k + 0.04;
-        put(Math.max(inner, Math.min(kink, wall)), 0, 0);
+        if (sv) for (let q = 0; q < sv.offs.length && sv.offs[q] < 30; q++) put(Math.max(inner, Math.min(hw + sv.offs[q], wall)), 0, 0);
+        else put(Math.max(inner, Math.min(kink, wall)), 0, 0);
         put(Math.max(inner, wall), 0, 0);
-        if (track.inner === sg) { for (let q = 0; q < 3; q++) put(wall, 0, 0); return; }
+        // the yard is one sheet, but the bank of a hill needs its own rows
+        if (track.inner === sg) { if (track.relief) { D.pop(); H.pop(); M.pop(); for (const f of [0.28, 0.52, 0.78, 0.8, 1]) put(hw + BERM * f, 0, 0); put(wall, 0, 0); } else for (let q = 0; q < 3; q++) put(wall, 0, 0); return; }
         put(wall + e1, 0, 0.5);
         put(wall + e2, NaN, 1);
         put(wall + e3, NaN, 1);
@@ -156,14 +163,14 @@ export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, st
       cols = D.length;
       for (let q = 0; q < cols; q++) {
         const d = D[q], x = track.x[i] + track.lx[i] * d, z = track.z[i] + track.lz[i] * d;
-        const flat = y0 + track.bankOffset(bank, d);
+        const flat = track.inner || sv ? track.topAt(i, d) : y0 + track.bankOffset(bank, d);
         let y: number;
         if (isNaN(H[q])) {
           // blend the verge into the landscape; the last row dives under the terrain skin
           const ad = Math.abs(d), left = d > 0, wall = left ? track.wallL[i] : track.wallR[i], ext = data.ext[left ? 0 : 1][i];
           const g = track.groundHeight(x, z), last = q === 0 || q === cols - 1;
           const t = smoothstep(3, 21, ad - wall);
-          y = lerp(flat, Math.max(g, flat - 12), t);
+          y = lerp(flat, sv ? g : Math.max(g, flat - 12), t);
           if (last) y = Math.min(y, g) - (ext < 20 ? lerp(0.05, 0.4, clamp01(ext / 20)) : 0.4);
         } else y = flat + H[q];
         b.pos.push(x, y, z);

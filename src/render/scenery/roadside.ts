@@ -16,6 +16,7 @@ const LOOK: Record<ThemeId, Look | null> = {
   coast: { post: '#f7f5ee', band: ['#d4552f', '#17678a'], h: 0.74, w: 0.15, glow: 0.05, bars: ['#f3eee0', '#d9643c'], stones: ['#cbb894', '#b9a684'], tuft: [[0.92, 0.9, 0.7], [0.78, 0.84, 0.6], [1.12, 1, 0.72]], dense: 1 },
   forest: { post: '#f4f4f2', band: ['#d1291f'], h: 0.92, w: 0.11, glow: 0.04, bars: ['#eef1ee', '#2f8a5b'], stones: ['#8d9089', '#74786f'], tuft: [[0.68, 0.78, 0.62], [0.55, 0.68, 0.52], [0.86, 0.9, 0.66]], dense: 1.25 },
   desert: { post: '#e9d7b4', band: ['#ff9a3c'], h: 0.5, w: 0.17, glow: 1.6, bars: ['#f4ead6', '#e0a63c'], stones: ['#a57f5d', '#8f6b4d', '#b89472'], tuft: [[1.05, 0.95, 0.75], [0.8, 0.75, 0.55]], dense: 0.55 },
+  ardennes: { post: '#f2f2ee', band: ['#c5281f'], h: 0.86, w: 0.12, glow: 0.04, bars: ['#eef1ee', '#c5281f'], stones: ['#8d8c84', '#77766e'], tuft: [[0.7, 0.86, 0.56], [0.58, 0.74, 0.48], [0.9, 0.96, 0.62]], dense: 1.3 },
   city: null,
 };
 
@@ -23,8 +24,10 @@ export function buildRoadside(st: Stage, theme: ThemeId) {
   const look = LOOK[theme]; if (look) verge(st, look); else street(st);
 }
 const side0 = (t: Track, i: number, side: number) => (side > 0 ? { kerb: t.kerbL[i], run: t.runL[i] as Surface, wall: t.wallL[i] } : { kerb: t.kerbR[i], run: t.runR[i] as Surface, wall: t.wallR[i] });
+/** grass starts behind the kerb, or on a measured road where its tarmac really ends */
+const apron = (t: Track, i: number, side: number) => (t.survey ? (side > 0 ? t.apronL[i] : t.apronR[i]) : 0);
 /** widest kerb within a few metres, so that posts never stand at a kerb's end */
-function kerbNear(t: Track, i: number, side: number, m: number) { let k = 0; const q = Math.ceil(m / t.ds); for (let a = -q; a <= q; a += 2) k = Math.max(k, side0(t, (i + a + t.n) % t.n, side).kerb); return k; }
+function kerbNear(t: Track, i: number, side: number, m: number) { let k = 0; const q = Math.ceil(m / t.ds); for (let a = -q; a <= q; a += 2) k = Math.max(k, side0(t, (i + a + t.n) % t.n, side).kerb); return Math.max(k, apron(t, i, side)); }
 
 function verge(st: Stage, look: Look) {
   const { track: t, site, spec, atlas } = st, rng = site.rng, low = spec.tier === 'low', L = t.length, p = blankSample();
@@ -43,7 +46,7 @@ function verge(st: Stage, look: Look) {
     // ── painted bars across the run-off outside the corners ──
     let q = 0;
     for (let s = 0; s < L; s += low ? 7 : 4.5, q++) {
-      const i = t.idx(s), e = side0(t, i, side); if (e.run !== Surface.Runoff || site.pitSide(s, side, 24)) continue;
+      const i = t.idx(s), e = side0(t, i, side); if (t.survey || e.run !== Surface.Runoff || site.pitSide(s, side, 24)) continue;
       const a = t.hw[i] + kerbNear(t, i, side, 4) + 0.7, b = Math.min(a + 3.6, e.wall - 1.6); if (b - a < 1) continue;
       const g = st.nearAt(s), w = 0.55, lean = 1.7, P = (ss: number, d: number): [number, number, number] => { t.at(ss, side * d, p); return [p.x, p.y + 0.028, p.z]; }, c = [P(s, a), P(s + lean, b), P(s + lean + w, b), P(s + w, a)];
       g.frame(0, 0, 0).paint(look.bars[q % 2], 0.75, 0, 0, 1).ao(1, 1); if (side > 0) g.quad(...c[0], ...c[3], ...c[2], ...c[1]); else g.quad(...c[0], ...c[1], ...c[2], ...c[3]);

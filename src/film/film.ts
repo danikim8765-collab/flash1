@@ -28,7 +28,7 @@ const KEYS = ['az', 'el', 'r', 'fov', 'tx', 'ty', 'tz', 'x', 'y'] as const;
 const RIDE: Shot = { az: Math.PI, el: 0.115, r: 9.6, fov: 52, tx: 0, ty: 0.95, tz: 1.6, x: 0, y: -0.16 };
 /** the race's own first look from behind a standing car (game/cameras.ts, CHASE) */
 export const CHASE: Shot = { az: Math.PI, el: Math.atan2(2.15 - 1.12, 13.6), r: Math.hypot(13.6, 2.15 - 1.12), fov: 60, tx: 0, ty: 1.12, tz: 7.5, x: 0, y: 0 };
-const FLATSKY: Record<ThemeId, [number, number, number]> = { river: [0.52, 0.72, 0.74], coast: [0.50, 0.71, 0.80], forest: [0.55, 0.70, 0.78], desert: [0.84, 0.62, 0.42], city: [0.36, 0.38, 0.56] };
+const FLATSKY: Record<ThemeId, [number, number, number]> = { river: [0.52, 0.72, 0.74], coast: [0.50, 0.71, 0.80], forest: [0.55, 0.70, 0.78], desert: [0.84, 0.62, 0.42], city: [0.36, 0.38, 0.56], ardennes: [0.56, 0.69, 0.76] };
 const THEMES: ThemeId[] = ['river', 'coast', 'city', 'forest', 'desert'];
 const mul = (a: M4, b: M4, o: M4) => { for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; };
 const hex = (h: string) => [1, 3, 5].map((i) => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2));
@@ -130,7 +130,7 @@ export class FilmStage {
     const j = T.idx(mod(this.s, L)), line = T.line[j]; this.d += clamp((line - this.d) * dt * 2.2, -4 * dt, 4 * dt); const ahead = T.idx(mod(this.s + 6, L)), dl = (T.line[ahead] - line) / 6;
     const turn = Math.atan(dl) * 0.8 + T.lineK[j] * 1.2; this.put(this.cars[0], this.s, this.d, turn);
     // the other car of a duel runs beside this one, on whichever side has the room, half a length up and never quite still
-    if (this.coats.length > 1) { const w = this.d > 0.6 ? -1 : this.d < -0.6 ? 1 : this.side || -1; this.side = this.side || w; this.side += clamp(w - this.side, -dt * 0.7, dt * 0.7); const hw = T.def.halfWidth - 1.3; this.put(this.cars[1], this.s + 2.4 + Math.sin(this.t * 0.7) * 1.5, clamp(this.d + this.side * 3.9, -hw, hw), turn); }
+    if (this.coats.length > 1) { const w = this.d > 0.6 ? -1 : this.d < -0.6 ? 1 : this.side || -1; this.side = this.side || w; this.side += clamp(w - this.side, -dt * 0.7, dt * 0.7); const hw = T.half(0) - 1.3; this.put(this.cars[1], this.s + 2.4 + Math.sin(this.t * 0.7) * 1.5, clamp(this.d + this.side * 3.9, -hw, hw), turn); }
     this.yaw = this.cars[0].yaw; this.steer += (clamp(T.lineK[T.idx(mod(this.s + 8, L))] * 5.2, -0.3, 0.3) - this.steer) * (1 - Math.exp(-dt * 6)); this.lean += (clamp(-T.lineK[j] * this.u * this.u * 0.0011, -0.03, 0.03) - this.lean) * (1 - Math.exp(-dt * 5)); this.spin = (this.spin + (this.u / 0.36) * dt) % TAU;
     // the camera: out of the picture that was there before, in behind the car, and at the end to where the race looks from
     if (this.end) this.endT += dt; const g = this.end ? CHASE : RIDE, w = this.end ? 5.5 : 2.3, sway = this.end ? 0 : Math.sin(this.t * 0.55) * 0.10 - clamp(T.lineK[j] * 9, -0.16, 0.16);
@@ -166,10 +166,10 @@ export class FilmStage {
   private lampsOf(th: ThemeId): [number, number, number[]] { return th === 'city' ? [32, 1.25, [1.0, 0.70, 0.40]] : th === 'desert' ? [64, 0.8, [1.0, 0.86, 0.62]] : [32, 0, [1, 1, 1]]; }
 
   private scene(w: number, h: number, vp: M4, mirror: boolean, plane: number[]) {
-    const gl = this.gl, T = this.track!, th = T.def.theme, hw = T.def.halfWidth, [gap, power, lampCol] = this.lampsOf(th), pal = PALETTES[th]; gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clearStencil(0); gl.disable(gl.BLEND); gl.depthMask(true); gl.stencilMask(255); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+    const gl = this.gl, T = this.track!, th = T.def.theme, hw = T.half(0), [gap, power, lampCol] = this.lampsOf(th), pal = PALETTES[th]; gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 1); gl.clearStencil(0); gl.disable(gl.BLEND); gl.depthMask(true); gl.stencilMask(255); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
     // sky
     let u = this.use(this.sky, w, h); const tf = Math.tan((this.shot.fov * Math.PI) / 360), as = w / h, r = this.right, y = this.upv, f = this.fwd; gl.disable(gl.DEPTH_TEST);
-    gl.uniform3f(u.uRx, r[0] * tf * as, r[1] * tf * as, r[2] * tf * as); gl.uniform3f(u.uRy, y[0] * tf, y[1] * tf, y[2] * tf); gl.uniform3f(u.uRz, f[0] - r[0] * tf * as * this.shot.x - y[0] * tf * this.shot.y, f[1] - r[1] * tf * as * this.shot.x - y[1] * tf * this.shot.y, f[2] - r[2] * tf * as * this.shot.x - y[2] * tf * this.shot.y); gl.uniform1i(u.uTheme, THEMES.indexOf(th)); gl.uniform1f(u.uMirror, mirror ? -1 : 1); gl.bindVertexArray(this.tri); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    gl.uniform3f(u.uRx, r[0] * tf * as, r[1] * tf * as, r[2] * tf * as); gl.uniform3f(u.uRy, y[0] * tf, y[1] * tf, y[2] * tf); gl.uniform3f(u.uRz, f[0] - r[0] * tf * as * this.shot.x - y[0] * tf * this.shot.y, f[1] - r[1] * tf * as * this.shot.x - y[1] * tf * this.shot.y, f[2] - r[2] * tf * as * this.shot.x - y[2] * tf * this.shot.y); gl.uniform1i(u.uTheme, THEMES.indexOf(th === 'ardennes' ? 'forest' : th)); gl.uniform1f(u.uMirror, mirror ? -1 : 1); gl.bindVertexArray(this.tri); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     // world
     u = this.use(this.world, w, h); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform4fv(u.uPlane, plane); gl.uniform1f(u.uGloss, mirror ? 0 : this.gloss()); gl.uniform1f(u.uHw, hw); gl.uniform1f(u.uSpeed, this.u); gl.uniform1f(u.uFar, this.look.fogDensity * 1.5 + 0.00035); gl.uniform3fv(u.uKerbB, pal.kerbB); gl.uniform3fv(u.uLampCol, lampCol); gl.uniform2f(u.uLamps, gap, power);
     const n = Math.min(2, this.coats.length), c0 = this.cars[0], c1 = this.cars[n - 1]; gl.uniform4f(u.uCar, c0.x, c0.z, c0.x - Math.sin(c0.yaw) * 3.1, c0.z - Math.cos(c0.yaw) * 3.1); gl.uniform4f(u.uCar2, c1.x, c1.z, c1.x - Math.sin(c1.yaw) * 3.1, c1.z - Math.cos(c1.yaw) * 3.1); gl.uniform2f(u.uRearY, c0.y, n > 1 ? 1 : 0); this.tex(0, this.refl!.tex, u.uRefl); if (mirror) gl.bindTexture(gl.TEXTURE_2D, this.coats[0].tex);

@@ -4,7 +4,7 @@ import { mod } from '../../core/math';
 import { TEAMS } from '../../data/teams';
 import { RaceSession } from '../../sim/session';
 import { Surface, type Track } from '../../track/track';
-import { YARD_WORDS, yardPlan } from '../../track/yard';
+import { HILLS, YARD_WORDS, yardPlan } from '../../track/yard';
 import { pushAttribs, RibbonBuffers, type RibbonData } from './ribbon';
 
 const AW = 2048, AH = 1024;
@@ -45,7 +45,7 @@ export class DecalAtlas {
     put('nameKo', 4, 800, 1000, 200, () => text(track.def.nameKo, 1000, 200, 800, 1.1));
     // speed slashes: the championship's own mark, five bars that lean forward
     put('slashes', 1430, 360, 600, 200, () => { for (let i = 0; i < 5; i++) { const x = 20 + i * 112, w = 30 + i * 13; g.beginPath(); g.moveTo(x, 200); g.lineTo(x + 70, 0); g.lineTo(x + 70 + w, 0); g.lineTo(x + w, 200); g.fill(); } });
-    if (track.inner) YARD_WORDS.forEach((w, i) => put('yard:' + w, 1430 + (i % 2) * 304, 580 + (i >> 1) * 136, 296, 130, () => text(w, 296, 130, 800)));
+    if (track.inner) { YARD_WORDS.forEach((w, i) => put('yard:' + w, 1430 + (i % 2) * 304, 580 + (i >> 1) * 136, 296, 130, () => text(w, 296, 130, 800))); put('yard:' + HILLS.name, 1040, 806, 296, 130, () => text(HILLS.name, 296, 130, 800)); }
     const px = g.getImageData(0, 0, AW, AH).data, d = new Uint8Array(AW * AH);
     for (let i = 0; i < d.length; i++) d[i] = px[i * 4];
     const t = (this.texture = new THREE.DataTexture(d, AW, AH, THREE.RedFormat, THREE.UnsignedByteType));
@@ -86,8 +86,9 @@ export function buildDecals(track: Track, data: RibbonData, atlas: DecalAtlas, s
       if (flipW) b.idx.push(a, e, c, c, e, f); else b.idx.push(a, c, e, c, f, e);
     }
   };
-  const hw = track.def.halfWidth, W: [number, number, number] = [0.86, 0.86, 0.84];
+  let hw = track.def.halfWidth; const at = (s: number) => { if (track.survey) hw = track.hw[track.idx(s)]; }, W: [number, number, number] = [0.86, 0.86, 0.84];
 
+  at(0);
   // start / finish: chequered band, solid line on the timing beam
   for (let q = 0; q < 2; q++) quad('chequer', 0.15 + q * 0.0, 1.35, hw - 0.2, -hw + 0.2, q ? W : [0.12, 0.12, 0.13], 1);
   quad('solid', -0.35, 0.1, hw - 0.2, -hw + 0.2, W);
@@ -99,16 +100,16 @@ export function buildDecals(track: Track, data: RibbonData, atlas: DecalAtlas, s
     quad('n' + (i + 1), front - 7.6, front - 6.2, g.d + 0.62 + 1.5, g.d - 0.62 + 1.5, W, 0.55);
   }
   // timing sectors and drag-reduction zones
-  track.sectors.forEach((s, i) => { if (i) quad('solid', s, s + 0.3, hw - 0.2, -hw + 0.2, [0.95, 0.78, 0.2], 0.8); });
+  track.sectors.forEach((s, i) => { at(s); if (i) quad('solid', s, s + 0.3, hw - 0.2, -hw + 0.2, [0.95, 0.78, 0.2], 0.8); });
   for (const z of track.drs) {
-    quad('solid', z.detect, z.detect + 0.25, hw - 0.2, -hw + 0.2, [0.35, 0.85, 0.95], 0.75);
-    for (let q = 0; q < 2; q++) quad('solid', z.s0 + q * 0.7, z.s0 + q * 0.7 + 0.35, hw - 0.2, -hw + 0.2, [0.25, 0.95, 0.55], 0.85);
+    at(z.detect); quad('solid', z.detect, z.detect + 0.25, hw - 0.2, -hw + 0.2, [0.35, 0.85, 0.95], 0.75);
+    at(z.s0); for (let q = 0; q < 2; q++) quad('solid', z.s0 + q * 0.7, z.s0 + q * 0.7 + 0.35, hw - 0.2, -hw + 0.2, [0.25, 0.95, 0.55], 0.85);
     for (const sg of [1, -1]) quad('arrow', z.s0 + 4, z.s0 + 9, sg * 2.6 + 1.1, sg * 2.6 - 1.1, [0.25, 0.95, 0.55], 0.55);
   }
   // braking references: short ticks on the outside edge 200/150/100/50 m before the corner's turn-in
   for (const z of track.brakeZones) {
     const c = track.corners[z.corner], out = c ? -c.dir : 1;
-    for (let q = 1; q <= 4; q++) { const s = (c ? c.s0 : z.s) - q * 50; for (let t = 0; t < q; t++) quad('solid', s + t * 0.75, s + t * 0.75 + 0.35, out * (hw - 0.25), out * (hw - 1.35), W, 0.8); }
+    for (let q = 1; q <= 4; q++) { const s = (c ? c.s0 : z.s) - q * 50; at(s); for (let t = 0; t < q; t++) quad('solid', s + t * 0.75, s + t * 0.75 + 0.35, out * (hw - 0.25), out * (hw - 1.35), W, 0.8); }
   }
   // pit lane
   const p = track.pit, sg = p.side, cross = (s: number, a: number, b: number, w: number, c: [number, number, number]) => quad('solid', s, s + w, sg * a, sg * b, c, 0.95);
@@ -134,9 +135,9 @@ export function buildDecals(track: Track, data: RibbonData, atlas: DecalAtlas, s
   const names = ['FLASH', 'circuit', 'slashes', 'FLASH', 'nameKo'];
   let k = 0;
   for (const c of track.corners) {
-    const left = c.dir < 0, s = c.s1 + 6, i = track.idx(s), wall = left ? track.wallL[i] : track.wallR[i], kb = left ? track.kerbL[i] : track.kerbR[i];
+    const left = c.dir < 0, s = c.s1 + 6, i = (at(s), track.idx(s)), wall = left ? track.wallL[i] : track.wallR[i], kb = left ? track.kerbL[i] : track.kerbR[i];
     const run = (left ? track.runL[i] : track.runR[i]) as Surface, room = wall - hw - kb;
-    if (run !== Surface.Runoff || track.inPitRange(s) || room < 9 || track.def.street) continue;
+    if (run !== Surface.Runoff || track.inPitRange(s) || room < 9 || track.def.street || track.survey) continue;
     const nm = names[k++ % names.length], r = atlas.rects[nm], h = Math.min(5, room - 6.4), len = Math.min(34, (h * r.w) / r.h), d0 = hw + kb + 5.7, sgn = left ? 1 : -1;
     // image x along the track: for a run-off on the left the letters' top points away from the road
     quad(nm, s - len / 2, s + len / 2, sgn * (d0 + h), sgn * d0, W, 0.82, left ? -1 : 1);
@@ -149,6 +150,7 @@ export function buildDecals(track: Track, data: RibbonData, atlas: DecalAtlas, s
     // where an exercise begins there is a bright bar, and the two ends of the yard carry the championship's own signs
     for (const [s, d] of y.arrows) { quad('solid', s + 8.4, s + 9.6, d * side + 6, d * side - 6, [1, 0.24, 0.06], 0.92); quad('solid', s + 10, s + 10.3, d * side + 6, d * side - 6, W, 0.9); }
     quad('FLASH', 292, 322, 125 * side + 105, 125 * side - 105, W, 0.2); quad('slashes', -330, -290, 128 * side + 60, 128 * side - 60, [0.16, 0.72, 0.52], 0.5);
+    const h = HILLS.s0; quad('yard:' + HILLS.name, h - 48, h - 41.4, 7.5, -7.5, W, 0.92); quad('arrow', h - 36, h - 29.5, 1.9, -1.9, YEL, 0.92); quad('solid', h - 24, h - 22.8, hw - 0.6, 0.6 - hw, [1, 0.24, 0.06], 0.92); quad('solid', h - 22.4, h - 22.1, hw - 0.6, 0.6 - hw, W, 0.9);
     for (const r of y.rings) {
       const n = 72, b = bufs[0], base = b.count, q = atlas.rects.solid, u = (q.x + q.w / 2) / AW, v = (q.y + q.h / 2) / AH;
       for (let i = 0; i <= n; i++) for (const e of [-0.5, 0.5]) {
@@ -159,7 +161,7 @@ export function buildDecals(track: Track, data: RibbonData, atlas: DecalAtlas, s
     }
   }
   // the title across the front straight
-  if (!track.def.street) quad('FLASH', 40, 58, hw - 1.2, -hw + 1.2, W, 0.16);
+  at(49); if (!track.def.street) quad('FLASH', 40, 58, hw - 1.2, -hw + 1.2, W, 0.16);
   return bufs.filter((b) => b.count > 0).map((b) => b.toGeometry(true));
 }
 function hex(c: string): [number, number, number] {
