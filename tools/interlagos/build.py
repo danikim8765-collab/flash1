@@ -9,7 +9,7 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.ndimage import gaussian_filter, gaussian_filter1d
 from scipy.spatial import cKDTree
 
-src, out = map(Path, sys.argv[1:])
+src, out = map(Path, sys.argv[1:3])
 L, START = 4309, 60  # 71 laps less 305879 m
 n = 1077
 s = np.arange(n) * L / n
@@ -88,6 +88,29 @@ wall_l = offsets([(-900, 19), (-430, 15), (-300, 26), (-220, 38), (-130, 25),
 wall_r = offsets([(-900, 26), (-500, 13), (-100, 12), (120, 13), (350, 44),
                   (470, 16), (700, 30), (950, 16), (1420, 50), (1600, 28),
                   (1900, 17), (2350, 18), (2460, 32), (2730, 15), (3100, 30), (3280, 44)])
+
+# Independent check of handedness and travel direction from pit traces.
+# Ignore the stationary part of the in-lap and the flying part of the out-lap.
+if '--check-pit' in sys.argv:
+    tangent = np.roll(centre, -1, 0) - np.roll(centre, 1, 0)
+    tangent /= np.linalg.norm(tangent, axis=1)[:, None]
+    for file, stations in [('26_tel', [-220, -100, 0, 60]), ('27_tel', [420, 475, 600, 700, 780])]:
+        path = trace(file)[:, :2] @ rotation + shift
+        ix = tree.query(path)[1]
+        along = (ix + 1000) % L - 1000
+        delta = path - centre[ix]
+        lateral = tangent[ix, 0] * delta[:, 1] - tangent[ix, 1] * delta[:, 0]
+        if file == '26_tel':
+            along[:np.argmax(along) + 1] = -1000  # discard the start of the flying lap
+        previous = -1
+        for m in stations:
+            samples = np.flatnonzero(abs(along - m) < 20)
+            assert len(samples) and samples[0] > previous, (file, m)
+            previous = samples[-1]
+            measured = np.median(lateral[samples])
+            model = lane[np.argmin(abs(station - m))]
+            print(f'{file} {m:4} m: left {measured:.1f} m, model {model:.1f} m')
+            assert measured > 8 and abs(measured - model) < 8
 
 # A plain foundation below the ribbon until the scenery pass.
 z = -north
