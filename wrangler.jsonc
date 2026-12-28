@@ -1,0 +1,7 @@
+// How Cloudflare puts the game online after a merge into main: build command `npm run build`, deploy command `npx wrangler deploy`
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flash1",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "./dist" }
+}

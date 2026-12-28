@@ -61,7 +61,7 @@ npm run dev
 
 ## 배포
 
-`main`에 합치면 Cloudflare가 빌드해 https://flash1.lexioative.workers.dev 에 올립니다. GitHub Actions도 같은 커밋을 테스트하고 GitHub Pages에 올립니다(`.github/workflows/pages.yml`).
+`main`에 합치면 Cloudflare가 빌드해 https://flash1.lexioative.workers.dev 에 올립니다(`wrangler.jsonc`). GitHub Actions도 같은 커밋을 테스트하고 GitHub Pages에 올립니다(`.github/workflows/pages.yml`).
 
 ## 라이선스 표기
 
