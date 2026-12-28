@@ -204,8 +204,8 @@
 .hub__lamps { font-size: 1.05rem; }
 .hub__rd { margin-left: auto; font-weight: 700; color: var(--mute); }
 .cal { display: grid; gap: 2px; }
-.cal__r { display: grid; grid-template-columns: 6.6rem 1fr auto; align-items: center; gap: 1.1rem; height: min(5rem, calc(20.4rem / var(--n))); padding: 0 1.2rem 0 0; background: var(--ink2); }
-.cal__map { display: block; height: 100%; padding: .55rem .5rem; background: var(--field); }
+.cal__r { display: grid; grid-template: 100% / 6.6rem 1fr auto; align-items: center; gap: 1.1rem; height: min(5rem, calc(20.4rem / var(--n))); padding: 0 1.2rem 0 0; background: var(--ink2); }
+.cal__map { position: relative; display: block; height: 100%; background: var(--field); } .cal__map .map { position: absolute; left: .5rem; top: .5rem; width: calc(100% - 1rem); height: calc(100% - 1rem); }
 .cal__map .map__road { stroke-width: 52; animation: none; } .cal__map .map__bed, .cal__map .map__dir { display: none; } .cal__map .map__start { stroke-width: 30; }
 .cal__t { display: grid; gap: .3rem; }
 .cal__n { font-weight: 800; font-size: 1.3rem; letter-spacing: -.04em; line-height: 1; }
@@ -257,6 +257,10 @@
 .key__l { font: 700 1.02rem/1 var(--lat); white-space: nowrap; } .key__u { position: absolute; left: .4rem; bottom: .85rem; font-weight: 800; font-size: .94rem; line-height: 1; letter-spacing: -.07em; white-space: nowrap; }
 .key.use { background: var(--ink3); color: var(--flash); } .key.use.p1 { background: var(--flash); color: var(--ink); box-shadow: inset 0 -.24rem 0 #bdbcb7; } .key.use.p2 { background: var(--signal); color: var(--ink); box-shadow: inset 0 -.24rem 0 #b32608; }
 .key.down { background: #ffb39f !important; color: var(--ink); transform: translateY(.12rem); }
+.key.f { cursor: pointer; transition: box-shadow .08s linear, translate .16s var(--out), background .12s linear; } .key.f:focus { overflow: visible; box-shadow: 0 0 0 .22rem var(--ink), 0 0 0 .42rem var(--flash); z-index: 1; } .key.f.p1:focus { box-shadow: 0 0 0 .22rem var(--ink), 0 0 0 .42rem var(--signal); }
+/* one key is in the hand: every other one that can take the job lies open */
+.lifted .key { cursor: pointer; } .lifted .key:not(.lift) { background: #232a34; color: #c9cfd8; } .lifted .key.use:not(.lift) .key__u { opacity: .45; } .key.lift { background: var(--signal) !important; color: var(--ink); translate: 0 -.7rem; box-shadow: inset 0 -.24rem 0 #b32608, 0 1.1rem 1.4rem rgba(0, 0, 0, .55) !important; z-index: 2; animation: held .7s ease-in-out infinite alternate; } @keyframes held { to { translate: 0 -.95rem; } } .calm .key.lift { animation: none; }
+.ctl__foot { position: absolute; left: 4rem; right: 4rem; top: 37.6rem; height: 3rem; display: flex; align-items: center; justify-content: space-between; } .ctl__foot.off { display: none; } .ctl__say { display: flex; font-weight: 900; font-size: 1.5rem; line-height: 3rem; letter-spacing: -.05em; } .ctl__job { padding: 0 1.2rem; background: rgba(11, 13, 17, .9); } .ctl__new { padding: 0 1.3rem; background: var(--signal); color: var(--ink); }
 .padwrap { width: 100%; height: 100%; } .pad { height: 100%; margin: 0 auto; overflow: visible; }
 .pad__b { fill: var(--ink2); stroke: var(--ink3); stroke-width: 2; } .pad__p { fill: var(--ink3); stroke: #59626f; stroke-width: 1.5; } .pad__l { fill: none; stroke: #59626f; stroke-width: 1.2; } .pad__d { fill: var(--signal); }
 .pad__k { fill: var(--flash); font: 800 17px var(--kor); letter-spacing: -.04em; } .pad__t { fill: var(--mute); font: 700 13px var(--lat); }
@@ -303,7 +307,7 @@
 .res:not(.ttres) .res__where, .res:not(.ttres) .pod__name, .res .hints { color: #dfe3e8; }
 .res__l { position: absolute; left: 4rem; top: 2.9rem; bottom: 5rem; width: 23.6rem; display: flex; flex-direction: column; }
 .res__where { display: flex; align-items: center; gap: .6rem; color: var(--mute); font-weight: 700; font-size: 1.1rem; } .res__h { font: 900 5.2rem/1 var(--kor) !important; letter-spacing: -.065em; margin: .3rem 0 .4rem -.04em !important; white-space: nowrap; transform-origin: 0 70%; } .res__h.win { color: var(--gold); } .res--season .res__h { font-size: 2.7rem !important; margin-top: .5rem !important; }
-.res__line { display: flex; gap: .5rem; font: 900 1.9rem/1 var(--lat); letter-spacing: -.03em; } .res__line.up { color: var(--green); } .res__line.dn { color: var(--signal); } .res__new { padding: .22rem .55rem; background: var(--purple); color: var(--ink); font-weight: 900; font-size: .95rem; line-height: 1.1; }
+.res__hd .slab--pay { margin-top: 1rem; } .res__line { display: flex; gap: .5rem; font: 900 1.9rem/1 var(--lat); letter-spacing: -.03em; } .res__line.up { color: var(--green); } .res__line.dn { color: var(--signal); } .res__new { padding: .22rem .55rem; background: var(--purple); color: var(--ink); font-weight: 900; font-size: .95rem; line-height: 1.1; }
 .podium { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; align-items: end; margin-top: auto; }
 .pod { display: grid; justify-items: start; }
 .pod__logo { width: 1.8rem; margin-bottom: .5rem; } .pod__code { font: 900 1.6rem/1 var(--lat); font-stretch: 122%; letter-spacing: -.04em; } .pod__name { margin-top: .3rem; font-weight: 600; font-size: .95rem; color: var(--mute); white-space: nowrap; max-width: 7.6rem; overflow: hidden; text-overflow: ellipsis; } .pod__gap { margin: .25rem 0 .7rem; font: 700 1rem/1 var(--lat); }
@@ -335,14 +339,6 @@
 /* the season's calendar, one poster per round */
 .tour { position: absolute; left: 36.5rem; right: 4rem; bottom: 5.1rem; height: 11.6rem; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .35rem; } .tour__c { position: relative; background: var(--field); } .tour__m { position: absolute; inset: .8rem .6rem 2.8rem; }
 .tour__n { position: absolute; left: .7rem; bottom: 1rem; font-weight: 900; font-size: 1.05rem; line-height: 1; letter-spacing: -.06em; white-space: nowrap; } .tour .map__dir, .tour .map__bed { display: none; } .tour .map__road { stroke-width: 26; }
-.bindBody {position:absolute; inset:7rem 5rem 5rem}
-.bindTabs,.bindCaps {display:flex;gap:.4rem}
-.bindTabs .chosen {box-shadow:inset 0 -.25rem var(--signal)}
-.bindTabs .btn:last-child {margin-left:auto}
-.bindGrid {display:grid;grid-template-columns:repeat(3,1fr);gap:.4rem}
-.bindMessage {padding:1rem 0;color:var(--gold)}
-.bindGrid .bindKey {justify-content:space-between;padding:0 1rem;height:3.15rem;font-size:1rem}
-.bindKey.waiting {box-shadow:inset 0 0 0 .24rem var(--gold)}
 .main .tiles {grid-template-columns:1.7fr repeat(6,1fr) 1.1fr}
 .main .tile:not(.tile--s) {padding-inline:.82rem}
 .main .tile:not(.tile--gp) .tile__k {font-size:1.37rem}

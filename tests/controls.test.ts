@@ -54,13 +54,14 @@ describe('DRS', () => {
   });
 });
 
-it('shares remaps with hints, blocks duel collisions and restores aliases', async () => {
-  const { rebind,resetKeys } = await import('../src/input/bindings');
-  expect(rebind('p2','up','KeyW')).toContain('P1');
-  expect(rebind('p2','up','KeyU')).toBe('');
-  expect(rebind('solo','down','KeyU')).toBe('');
-  expect(keysOf(true,1).thr).toEqual(['U']);
-  key('keydown','KeyU'); expect(poll()[1].gas).toBe(1); key('keyup','KeyU');
-  resetKeys('p2'); resetKeys('solo');
-  expect(keysOf(true,1).thr).toEqual(['↑']);
+it('moves a job to another key, swaps when that one is taken, and finds its way back', async () => {
+  const { moveKey, resetKeys } = await import('../src/input/bindings');
+  expect(moveKey('p2', 'ArrowUp', 'KeyU')).toBe(true); expect(keysOf(true, 1).thr).toEqual(['U']);
+  key('keydown', 'KeyU'); expect(poll()[1].gas).toBe(1); key('keyup', 'KeyU');
+  // the other player's key: the two change places
+  expect(moveKey('p2', 'KeyU', 'KeyW')).toBe(true); expect(keysOf(true, 1).thr).toEqual(['W']); expect(keysOf(true, 0).thr).toEqual(['U']);
+  key('keydown', 'KeyU'); expect(poll().map((q) => q.gas)).toEqual([1, 0]); key('keyup', 'KeyU');
+  // both keys of one job, a key that may not be used, and one without a job
+  expect(moveKey('solo', 'KeyW', 'ArrowUp')).toBe(true); expect(keysOf(false, 0).thr).toEqual(['↑']); expect(moveKey('solo', 'ArrowUp', 'Escape')).toBe(false); expect(moveKey('solo', 'KeyT', 'KeyY')).toBe(false);
+  resetKeys('p2'); resetKeys('solo'); expect(keysOf(true, 1).thr).toEqual(['↑']); expect(keysOf(true, 0).thr).toEqual(['W']); expect(keysOf(false, 0).thr).toEqual(['W']);
 });

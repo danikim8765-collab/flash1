@@ -127,16 +127,18 @@ export const bindings = read();
 export let keyRevision = 0;
 export const keyName = (action: Binding, l: Layout = 'solo') => label(bindings[l][action][0]);
 export const actionFor = (l: Layout, code: string) => actionsFor(l).find((a) => bindings[l][a].includes(code));
-export function rebind(l: Layout, a: Binding, code: string) {
-  if (!valid(code)) return '다른 문자, 숫자 또는 방향키를 눌러 주세요';
-  for (const other of group(l)) {
-    const used = actionFor(other, code);
-    if (used && (other !== l || a !== used)) return label(code) + ' · ' + layouts[other] + ' ' + actions[used] + '에서 사용 중';
-  }
-  bindings[l][a] = [code];
+/** can this key be given something to do */
+export const bindable = valid;
+/** a job moves from one key to another; whatever lay there comes back to the first. false: nothing may lie on that key */
+export function moveKey(l: Layout, from: string, to: string): boolean {
+  const a = actionFor(l, from);
+  if (!a || !valid(to)) return false;
+  const other = group(l).find((m) => actionFor(m, to)), b = other && actionFor(other, to)!;
+  const put = (m: Layout, q: Binding, was: string, now: string) => { bindings[m][q][bindings[m][q].indexOf(was)] = now; };
+  if (from !== to) { const i = bindings[l][a].indexOf(from); if (other && b) put(other, b, to, from); bindings[l][a][i] = to; }
   keyRevision++;
   save('keys', bindings);
-  return '';
+  return true;
 }
 export function resetKeys(l: Layout) {
   for (const other of group(l)) bindings[other] = structuredClone(defaults[other]);

@@ -1,12 +1,13 @@
-import { actions, actionsFor, bindings, type Layout } from '../input/bindings';
-import { keyEditor } from './keyEditor';
 /** Settings and controls pages. The right side of the settings page stays open so changes show live on the picture. */
+import { actions, actionsFor, bindable, bindings, moveKey, resetKeys, type Layout } from '../input/bindings';
+import { codeOf } from '../input/input';
 import type { Assists, Settings } from '../core/types';
 import { DEFAULT_SETTINGS } from '../game/store';
 import type { Ctx } from './ctx';
-import { Txt, div, lamps, raw, setLamps, span } from './dom';
+import { Txt, div, lamps, raw, reducedMotion, setLamps, span } from './dom';
+import { SNAP, nudge, pop } from './motion';
 import type { Focusable, Page } from './nav';
-import { H_BACK, button, choice, hands, page, slider, toggle, type Row } from './parts';
+import { H_BACK, button, choice, hands, page, slider, toggle, type Hint, type Row } from './parts';
 import { difficultyName } from './text';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -106,7 +107,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
     }
   };
   raf = requestAnimationFrame(loop);
-  const e = page('set' + (inRace ? ' set--race' : ''), '설정', [H_BACK], div('set__tabs', ...tabs, button('조작키 변경', () => c.open(keyEditor(c, () => c.settings(back))), 'btn--sub')), body, perf);
+  const e = page('set' + (inRace ? ' set--race' : ''), '설정', [H_BACK], div('set__tabs', ...tabs, button('조작키 변경', () => c.controls(() => c.settings(back)), 'btn--sub')), body, perf);
   show(0); host.stage('settings');
   return {
     id: 'settings', el: e, pane: [55, 0], depth: 2, first: () => tabs[tab],
@@ -130,35 +131,56 @@ function usage(l:Layout) {
   return map;
 }
 type View = 'solo' | 'duel' | 'mouse' | 'pad';
+/** The keyboard as it lies on the table. A key with a job is picked up with Enter or a click, and the next key pressed gets the job. */
 export function controlsPage(c: Ctx, back: () => void, start: View = c.host.settings.steerBy === 'mouse' ? 'mouse' : 'solo'): Page {
-  const { host } = c, view = div('ctl__view');
-  const SOLO_USE=usage('solo'), P1_USE=usage('p1'), P2_USE=usage('p2');
-  let mode: View = start; const keyEls = new Map<string, HTMLElement>();
-  const key = ([code, label, w = 1]: K) => {
-    const use = mode === 'solo' ? SOLO_USE[code] : P1_USE[code] ?? P2_USE[code];
-    const k = div('key' + (use ? ' use' : '') + (mode === 'duel' && P1_USE[code] ? ' p1' : mode === 'duel' && P2_USE[code] ? ' p2' : ''), span('key__l', label), use ? span('key__u', use) : null);
-    k.style.setProperty('--w', String(w)); keyEls.set(code, k); return k;
+  const { host } = c, view = div('ctl__view'), foot = div('ctl__foot'), say = div('ctl__say'); let mode: View = start, held = ''; const keyEls = new Map<string, Focusable>();
+  const layoutOfKey = (code: string): Layout => (mode === 'solo' ? 'solo' : usage('p1')[code] && code !== 'Escape' ? 'p1' : 'p2');
+  const key = (use: Record<string, string>, p1: Record<string, string> | null) => ([code, label, w = 1]: K) => {
+    const job = use[code], k: Focusable = div('key' + (job ? ' use' : '') + (p1 && job && code !== 'Escape' ? (p1[code] ? ' p1' : ' p2') : ''), span('key__l', label), job ? span('key__u', job) : null);
+    k.style.setProperty('--w', String(w)); keyEls.set(code, k); k.dataset.code = code;
+    if (job && code !== 'Escape') { k.classList.add('f'); k.tabIndex = 0; k.setAttribute('role', 'button'); k.setAttribute('aria-label', `${job} ${label}`); }
+    k.addEventListener('click', () => { if (held) drop(code); else if (job && code !== 'Escape') lift(code); }); return k;
   };
   const draw = () => {
-    keyEls.clear();
+    keyEls.clear(); held = ''; view.classList.remove('lifted'); foot.classList.toggle('off', mode === 'pad' || mode === 'mouse'); say.replaceChildren();
     if (mode === 'pad') view.replaceChildren(padDrawing()); else if (mode === 'mouse') view.replaceChildren(mouseDrawing());
-    else view.replaceChildren(div('kb', ...BOARD.map((r) => div('kb__r', ...r.map(key)))), div('kb kb--arrows', div('kb__r', key(['ArrowUp', '↑'])), div('kb__r', key(['ArrowLeft', '←']), key(['ArrowDown', '↓']), key(['ArrowRight', '→']))));
+    else {
+      const p1 = mode === 'duel' ? usage('p1') : null, k = key(p1 ? { ...usage('p2'), ...p1 } : usage('solo'), p1);
+      view.replaceChildren(div('kb', ...BOARD.map((r) => div('kb__r', ...r.map(k)))), div('kb kb--arrows', div('kb__r', k(['ArrowUp', '↑'])), div('kb__r', k(['ArrowLeft', '←']), k(['ArrowDown', '↓']), k(['ArrowRight', '→']))));
+    }
     tabs.forEach((t) => { const on = t.dataset.m === mode; t.classList.toggle('sel', on); t.setAttribute('aria-selected', String(on)); });
+  };
+  /** the key is in the hand: the board waits for the place to put it */
+  const lift = (code: string) => {
+    held = code; host.uiSound('toggle'); const k = keyEls.get(code)!; view.classList.add('lifted'); k.classList.add('lift'); say.replaceChildren(span('ctl__job', k.querySelector('.key__u')!.textContent!), span('ctl__new', '새 키')); pop(say, 1.15, 240);
+  };
+  const putBack = () => { const k = keyEls.get(held); held = ''; view.classList.remove('lifted'); k?.classList.remove('lift'); say.replaceChildren(); host.uiSound('back'); };
+  const drop = (code: string) => {
+    if (code === held) { putBack(); return; }
+    const from = held, was = keyEls.get(from)!.getBoundingClientRect(), to = keyEls.get(code), l = layoutOfKey(from);
+    if (!to || !bindable(code)) { host.uiSound('error'); if (to) nudge(to, 4); return; }
+    const there = to.getBoundingClientRect(), swap = to.classList.contains('use'); moveKey(l, from, code); host.uiSound('slam'); draw();
+    // the job flies to its new key, and the other one back to where this came from
+    const fly = (e: HTMLElement | undefined, a: DOMRect, b: DOMRect) => { if (!e || reducedMotion()) return; e.style.zIndex = '2'; e.animate([{ translate: `${a.left - b.left}px ${a.top - b.top}px`, scale: '1.12' }, { translate: '0 0', scale: '1' }], { duration: 420, easing: SNAP }).onfinish = () => { e.style.zIndex = ''; }; };
+    fly(keyEls.get(code), was, there); if (swap) fly(keyEls.get(from), there, was); keyEls.get(code)!.focus({ preventScroll: true });
   };
   const tabs = ([['solo', '키보드'], ['duel', '2인'], ['mouse', '마우스'], ['pad', '게임패드']] as const).map(([m, t]) => {
     const b: Focusable = div('tab f', span('tab__lamp'), t); b.dataset.m = m; b.tabIndex = 0; b.setAttribute('role', 'tab');
     b.addEventListener('focus', () => { if (mode !== m) { mode = m; draw(); } }); b.addEventListener('click', () => { mode = m; draw(); host.uiSound('select'); });
     return b;
   });
-  draw();
+  const reset = button('초기화', () => { resetKeys(mode === 'duel' ? 'p1' : 'solo'); host.uiSound('toggle'); draw(); }, 'btn--sub'); foot.append(say, reset); draw();
   const flash = (e: KeyboardEvent, on: boolean) => keyEls.get(e.code)?.classList.toggle('down', on);
   const dn = (e: KeyboardEvent) => flash(e, true), up = (e: KeyboardEvent) => { flash(e, false); if (e.code.startsWith('Shift')) { keyEls.get('ShiftLeft')?.classList.remove('down'); keyEls.get('ShiftRight')?.classList.remove('down'); } };
   window.addEventListener('keydown', dn); window.addEventListener('keyup', up);
-  const e = page('ctl', '조작', [H_BACK], div('ctl__tabs', ...tabs), view);
-  // letters only light up here instead of moving the cursor
-  const swallow = (k: KeyboardEvent) => /^(Key|Digit|Space|Shift|Backspace|Enter|Comma|Period|Slash)/.test(k.code);
+  const e = page('ctl', '조작', [[['Enter'], 'A', '키 변경'] as Hint, H_BACK], div('ctl__tabs', ...tabs), view, foot);
+  const onKey = (k: KeyboardEvent) => {
+    if (held) { if (!k.repeat) { if (k.code === 'Escape') putBack(); else drop(codeOf(k)); } return true; }
+    // letters only light up here instead of moving the cursor
+    return /^(Key|Digit|Space|Shift|Backspace|Comma|Period|Slash)/.test(k.code);
+  };
   host.stage('controls');
-  return { id: 'controls', el: e, pane: [104, 0, 0.82], depth: 2, first: () => tabs.find((t) => t.dataset.m === mode), back, key: swallow, leave: () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); } };
+  return { id: 'controls', el: e, pane: [104, 0, 0.82], depth: 2, first: () => tabs.find((t) => t.dataset.m === mode), back: () => (held ? putBack() : back()), key: onKey, leave: () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); } };
 }
 function mouseDrawing(): HTMLElement {
   let s = `<svg viewBox="0 0 800 340" class="pad" aria-label="마우스 배치"><rect class="pad__b" x="322" y="70" width="156" height="236" rx="78"/><path class="pad__p" d="M330 158v-10a70 70 0 0 1 56-68v78zM470 158v-10a70 70 0 0 0-56-68v78z"/><rect class="pad__p" x="390" y="100" width="20" height="40" rx="10"/><path class="pad__p" d="M224 232l22-20v12h44v16h-44v12zM576 232l-22-20v12h-44v16h44v12z"/>`;

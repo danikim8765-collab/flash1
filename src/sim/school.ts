@@ -205,14 +205,17 @@ export class LessonRun implements Tutor {
   demo() { this.show = true; this.reset(this.lesson.kind === 'shift' ? 0.6 : 1.4); this.s.events.emit('lesson', { phase: 'roll' }); }
   /** what he is doing right now, and how close it is to the moment that matters (0..1): there the picture slows down */
   get act(): { kind: Cue | 'turn' | 'up'; peak: number } {
-    const c = this.v.st, p = this.p, id = this.lesson.id, near = (at: number, a: number, b: number) => (at < 0 ? 0 : clamp(Math.min((p - at + a) / 6, (at + b - p) / 8), 0, 1));
-    if (this.phase === 'done') return { kind: '', peak: 0 };
-    if (this.lesson.kind === 'shift') { const g = this.t - this.shiftAt; return { kind: g < 0.42 ? 'up' : '', peak: this.shifts.length < 4 && g < 0.2 ? 0.8 : 0 }; }
-    if (id === 'pass' && c.boosting) return { kind: 'boost', peak: this.boosted < 0.4 ? 0.8 : 0 };
-    if (id === 'line') { let k = 0; for (const g of this.gates) k = Math.max(k, near(g.p, 7, 7)); return { kind: c.brake > 0.2 ? 'brake' : k ? 'turn' : '', peak: k * 0.8 }; }
-    if (id === 'exit') return { kind: p >= this.gasP && this.gasP > 0 ? 'gas' : c.brake > 0.2 ? 'brake' : '', peak: near(this.gasP, 7, 12) };
-    const down = id === 'down' && this.t - this.shiftAt < 0.3 && c.gear < 8; return { kind: down ? 'down' : c.brake > 0.2 ? 'brake' : '', peak: near(this.brakeP, 8, 14) };
+    const c = this.v.st, p = this.p, id = this.lesson.id, o = this.doing; o.kind = ''; o.peak = 0; if (this.phase === 'done') return o;
+    if (this.lesson.kind === 'shift') { const g = this.t - this.shiftAt; if (g < 0.42) o.kind = 'up'; if (this.shifts.length < 4 && g < 0.2) o.peak = 0.8; return o; }
+    if (id === 'pass' && c.boosting) { o.kind = 'boost'; if (this.boosted < 0.4) o.peak = 0.8; return o; }
+    if (c.brake > 0.2) o.kind = 'brake';
+    if (id === 'line') { for (const g of this.gates) o.peak = Math.max(o.peak, this.close(g.p, 7, 7)); if (o.peak && !o.kind) o.kind = 'turn'; o.peak *= 0.8; return o; }
+    if (id === 'exit') { if (p >= this.gasP && this.gasP > 0) o.kind = 'gas'; o.peak = this.close(this.gasP, 7, 12); return o; }
+    if (id === 'down' && this.t - this.shiftAt < 0.3 && c.gear < 8) o.kind = 'down'; o.peak = this.close(this.brakeP, 8, 14); return o;
   }
+  private doing: { kind: Cue | 'turn' | 'up'; peak: number } = { kind: '', peak: 0 };
+  /** 1 at that place on the road, falling to 0 `a` metres before and `b` metres after it */
+  private close(at: number, a: number, b: number) { return at < 0 ? 0 : clamp(Math.min((this.p - at + a) / 6, (at + b - this.p) / 8), 0, 1); }
   private shiftAt = -9;
 
   /** try again (or for the first time): instant, nothing is loaded */

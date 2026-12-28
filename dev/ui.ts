@@ -110,7 +110,7 @@ switch (screen) {
   case 'ttres': { const r = race('timetrial', 99); r.run(200); ui.showResults(r.session, { points: [], season: null, newRecord: true, medal: 'silver', canReplay: false, gained: [] }); break; }
   case 'results': case 'duelres': case 'seasonres': {
     const mode = screen === 'duelres' ? 'duel' : screen === 'seasonres' ? 'season' : 'gp', r = race(mode, 3); r.run(20); r.session.requestPit(r.session.cars[4].id, true, 'H'); r.run(+(qs.get('t') ?? 260)); r.session.penalise(r.session.standings[6].car, 5, 'x'); r.session.classify();
-    const x: ResultsExtra = { points: mode === 'duel' ? [] : POINTS, season: mode === 'season' ? season() : null, newRecord: false, medal: null, canReplay: true, gained: [] };
+    const x: ResultsExtra = { points: mode === 'duel' ? [] : POINTS, season: mode === 'season' ? season() : null, newRecord: false, medal: null, canReplay: true, gained: [], earned: mode === 'season' ? 120 : 0 };
     ui.showResults(r.session, x); break;
   }
   case 'pause': { const r = race(); r.run(T); ui.startHud(r.session, null); for (let i = 0; i < 60; i++) ui.updateHud(1 / 60); ui.showPause(); break; }

@@ -677,20 +677,19 @@ export class Game implements UIHost {
     // the tables come in over one side: the car moves over to the other
     this.tvCar = 0; this.orbits[0].to(isRace(s.config.mode) ? { az: 0.82, el: 0.09, r: 11.8, fov: 40, ty: 0.6, x: -0.57, y: 0.23 } : { az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.52 }, 3.6);
     if (!this.resultsShown) {
-      this.resultsShown = true; s.classify();
+      this.resultsShown = true; s.classify(); let earned = 0;
       const points = pointsFor(s);
       if (this.seasonRace && this.seasonState && !this.seasonState.done) {
         applyRace(this.seasonState, s, points);
         save('season', this.seasonState);
-        const earned = seasonCredits(s, points);
+        earned = seasonCredits(s, points);
         if (earned) {
           this.career.credits += earned;
           save('career', this.career);
-          this.ui.toast('시즌 완주 +' + earned + ' CR');
         }
       }
       this.lastExtra = {
-        points, season: this.seasonRace ? this.seasonState : null, newRecord: this.ttRecord, medal: s.config.mode === 'timetrial' && s.laps[0].best > 0 ? medalFor(s.laps[0].best, this.medalTimes(s.track.def.id)) : null, canReplay: !!this.replay && this.replay.highlights.length > 0,
+        earned, points, season: this.seasonRace ? this.seasonState : null, newRecord: this.ttRecord, medal: s.config.mode === 'timetrial' && s.laps[0].best > 0 ? medalFor(s.laps[0].best, this.medalTimes(s.track.def.id)) : null, canReplay: !!this.replay && this.replay.highlights.length > 0,
         gained: s.config.players.map((_, slot) => { const v = s.playerCar(slot)!, st = s.standings.find((q) => q.car === v.st.id)!; return { slot, from: st.startPos, to: st.pos }; }),
       };
     }

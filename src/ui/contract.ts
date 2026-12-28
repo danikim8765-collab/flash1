@@ -12,6 +12,8 @@ export interface SeasonState {
 export interface ResultsExtra {
   points: number[]; season: SeasonState | null; newRecord: boolean; medal: 'gold' | 'silver' | 'bronze' | null; canReplay: boolean;
   gained: { slot: number; from: number; to: number }[];
+  /** what a season race paid */
+  earned?: number;
 }
 export interface StartRequest { mission?:string; mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
 /** best result per lesson; only lessons with a medal are in here */
