@@ -1,6 +1,6 @@
 # FLASH ONE: architecture and module contracts
 
-A 3D open-wheel racing game in the browser. TypeScript + three.js (r188, `WebGLRenderer`, WebGL2) + plain DOM UI, bundled by Vite, hosted as static files (Cloudflare, also GitHub Pages).
+A 3D open-wheel racing game in the browser. TypeScript + three.js (r188, `WebGLRenderer`, WebGL2) + plain DOM UI, bundled by Vite, hosted as static files (Cloudflare).
 **Priorities, in order: 1. driving feel, 2. smooth on a student laptop (integrated GPU), 3. looks/sound like a console game.** Everything is original or procedural: no real teams, logos, drivers, circuits, no downloaded models/textures/sounds. UI language is Korean with Latin broadcast codes.
 
 ## Conventions (do not deviate)
