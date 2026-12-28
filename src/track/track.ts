@@ -37,6 +37,8 @@ export interface Corner {
 
 export interface PitLane {
   side: 1 | -1;
+  /** distance before the fork to start aligning for entry */
+  approach: number;
   /** leaves the track */
   s0: number;
   /** speed-limit line, lane fully separated */
@@ -149,7 +151,7 @@ export class Track {
   // terrain height field
   readonly terrain: { x0: number; z0: number; cell: number; w: number; h: number; height: Float32Array };
 
-  constructor(def: CircuitDef) {
+  constructor(def: CircuitDef, readonly lightRace = false) {
     this.def = def;
     const sv = (this.survey = def.survey ? surveyOf(def.survey) : null);
     const raw = sv ? measured(sv) : buildCentreLine(def);
@@ -234,7 +236,7 @@ export class Track {
     const L = this.length, hw = def.halfWidth;
     const wallD = hw + (def.street ? 2.2 : 3.2);
     const pit: PitLane = {
-      side: def.pitSide,
+      side: def.pitSide, approach: sv ? (sv.id === 'monza' ? 240 : 40) : 70,
       s0: L - def.pitEntry, s1: L - def.pitEntry + 85, s2: def.pitExit - 105, s3: def.pitExit,
       wallD, laneD: wallD + 3.2, boxD: wallD + 7.2, garageD: wallD + 10.4,
       boxS: [], wall0: L - def.pitEntry + 62, wall1: def.pitExit - 72, speedLimit: 80 / 3.6,
@@ -421,13 +423,15 @@ export class Track {
     const L = this.length;
     return mod(s - a, L) <= mod(b - a, L);
   }
+  get pitLimitKmh() { return Math.round(3.6 * (this.lightRace ? LIGHT_PIT_SPEED : this.pit.speedLimit)); }
   /** |d| of the pit path centre at s (merging in and out of the road edge). */
   pitPathD(s: number): number {
     if (this.survey) { const i = this.idx(s); return this.pitD[i] || this.hw[i] - 1.6; }
     const p = this.pit, L = this.length, hw = this.def.halfWidth;
     const edge = hw - 1.6;
     const into = mod(s - p.s0, L), len0 = mod(p.s1 - p.s0, L);
-    const total = mod(p.s3 - p.s0, L), out = total - into, len1 = mod(p.s3 - p.s2, L);
+    // Stay parallel for the first 14 m past the limit line to clear the divider.
+    const total = mod(p.s3 - p.s0, L), out = total - into, len1 = mod(p.s3 - p.s2, L) - 14;
     if (into <= len0) return lerp(edge, p.laneD, smoothstep(0, 1, into / len0));
     if (out <= len1) return lerp(edge, p.laneD, smoothstep(0, 1, out / len1));
     return p.laneD;
@@ -449,9 +453,9 @@ export class Track {
   /** the way through the pits of a measured circuit as points in the world, 2 m apart, with the speed each can be driven at: its exit leaves the road's side for a while, so a distance along the road does not say where on it a car is */
   pitRoad: { x: Float32Array; z: Float32Array; v: Float32Array; light: Float32Array; s1: number; s2: number; n: number } | null = null;
   private buildPitRoad(sv: Survey) {
-    const X: number[] = [], Z: number[] = [], P = this.pit, L = this.length, p = blankSample(), a = P.s0 - 60, end = L + 100;
+    const X: number[] = [], Z: number[] = [], P = this.pit, L = this.length, p = blankSample(), a = P.s0 - P.approach - 20, end = L + (sv.exit.x.length ? 100 : P.s3);
     const put = (x: number, z: number) => { const n = X.length; if (n && Math.hypot(x - X[n - 1], z - Z[n - 1]) < 1.2) return; X.push(x); Z.push(z); };
-    for (let s = a; s < end; s += this.ds) { const i = this.idx(s), to = P.side * this.pitPathD(s); this.at(s, lerp(this.line[i], to, smoothstep(P.s0 - 45, P.s0, s)), p); put(p.x, p.z); }
+    for (let s = a; s < end; s += this.ds) { const i = this.idx(s), to = P.side * this.pitPathD(s); this.at(s, lerp(this.line[i], to, smoothstep(P.s0 - Math.min(P.approach, 110) - 5, P.s0, s)), p); put(p.x, p.z); }
     for (let q = 0; q < sv.exit.x.length; q++) if (q > 4 || Math.hypot(sv.exit.x[q] - X[X.length - 1], sv.exit.z[q] - Z[Z.length - 1]) < 2) put(sv.exit.x[q], sv.exit.z[q]);
     for (let s = P.s3; s < P.s3 + 160; s += this.ds) { this.at(s, lerp(P.side * this.pitPathD(s), this.line[this.idx(s)], smoothstep(P.s3, P.s3 + 140, s)), p); put(p.x, p.z); }
     // even steps, then how fast: 0.7 g round its bends, brakes used gently, the limit between the lines
@@ -482,6 +486,11 @@ export class Track {
       const p = this.pit, w = this.pitWallD(s), inPit = d * p.side > w;
       if (p.side > 0) { if (inPit) { out[0] = w + 0.3; } else out[1] = w - 0.3; }
       else { if (inPit) { out[1] = -w - 0.3; } else out[0] = -w + 0.3; }
+      // At a detached exit the main road barrier turns in before the pit wall ends.
+      if (inPit && this.survey?.exit.x.length && this.inPitRange(s, p.s2, p.wall1)) {
+        const outer = Math.max(this.wallAt(i, p.side), this.pitD[i] + 3.7);
+        if (p.side > 0) out[1] = outer; else out[0] = -outer;
+      }
     } else if (this.survey && this.pitD[i] > 0 && d * this.pit.side > this.wallAt(i, this.pit.side)) {
       // the exit lane on its own, behind the barrier of the road
       const a = this.pitD[i] * this.pit.side, w = 3.7 + 2.5 * Math.abs(this.pitD[i] - (this.pitD[i - 2] || this.pitD[i])); out[0] = a - w; out[1] = a + w;

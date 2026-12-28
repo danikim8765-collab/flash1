@@ -38,7 +38,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   const step = () => pause();
 
   const atlas = new Atlas(spec.atlas);
-  addCommonTiles(atlas, track.corners, track.def); addThemeTiles(atlas, theme);
+  addCommonTiles(atlas, track.corners, track.def, track.pitLimitKmh); addThemeTiles(atlas, theme);
   await atlas.finish(step);
   await pause(0.15);
   const mats = new Mats(spec, atlas, world, track.def.night ? 1 : theme === 'desert' ? 0.5 : 0, { river: '#a9b8b4', coast: '#aeb6ba', city: '#8f98a8', forest: '#9aa39f', desert: '#b5a694', ardennes: '#a4ada9' }[theme]);

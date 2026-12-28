@@ -26,6 +26,7 @@ import { RaceSession } from '../sim/session';
 
 import { missionConfig, tyresFor } from '../sim/setup';
 import { circuitById } from '../track/circuits';
+import { isLightRace } from '../data/lengths';
 import { Track } from '../track/track';
 import { UI, type UIHost } from '../ui/index';
 import { MEDAL_NAME } from '../ui/text';
@@ -310,8 +311,11 @@ export class Game implements UIHost {
     if ((req.mode === 'mission' || req.mode === 'season' || req.mode === 'gp') && req.players.length === 1 && !back) { const p = req.players[0]; p.crew = this.career.levels.crew; p.tyres = this.career.levels.tyres; p.kit = { ...this.career.kit }; }
     for (const p of req.players) p.assists = this.assistsFor(req.mode, p.assists, req.lesson);
     const stale = () => token !== this.token, garage = this.state === 'menu' && !!this.showroom?.shot, again = !garage && !!this.session && req.circuitId === this.session.config.circuitId && req.mode === this.session.config.mode && req.mode !== 'school';
+    // Both the road paint and the signs are baked into the cached world.
+    const lightRace = isLightRace(back?.cfg ?? req);
+    const worldKey = () => req.circuitId + this.engine.tier + (lightRace ? '-light' : '');
     // the car on its way round the chosen circuit, unless the same race just starts over: that is ready before a film could say anything
-    const film = !again && Film.ok() && (garage || this.worldKey !== req.circuitId + this.engine.tier) ? this.film : null; if (film) film.want(req.circuitId, req.players.map((p,i) => ({ team: p.teamId, seat: p.seat,look:i?this.career.second:this.career.look }))); else this.film.drop();
+    const film = !again && Film.ok() && (garage || this.worldKey !== worldKey()) ? this.film : null; if (film) film.want(req.circuitId, req.players.map((p,i) => ({ team: p.teamId, seat: p.seat,look:i?this.career.second:this.career.look }))); else this.film.drop();
     const stage = (p: number, label: string) => { this.ui.setLoading(p, label); film?.set(p); };
     this.request = req; let from: Shot | null = null; this.input.expect(req.players.length === 1);
     if (garage) {
@@ -325,15 +329,15 @@ export class Game implements UIHost {
       this.hold({ drift: 1.06, ms: 9000 }); this.endRace(); this.state = 'loading'; this.audio.music('none'); this.input.driving = false;
       this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name }, film);
     }
-    film?.play(req.weather === 'rain' || req.weather === 'storm' ? 1 : 0, from, this.worldKey === req.circuitId + this.engine.tier);
+    film?.play(req.weather === 'rain' || req.weather === 'storm' ? 1 : 0, from, this.worldKey === worldKey());
     await nextFrame(); await nextFrame();
     try {
       this.engine.settle();
-      const key = req.circuitId + this.engine.tier;
+      const key = worldKey();
       if (this.worldKey !== key) {
         this.scenery?.dispose(); this.scenery = null; this.world = null; this.worldKey = '';
         stage(0.04, '노면을 까는 중'); await nextFrame();
-        this.track = new Track(circuitById(req.circuitId)); this.refTimes.set(req.circuitId, this.track.refLap);
+        this.track = new Track(circuitById(req.circuitId), lightRace); this.refTimes.set(req.circuitId, this.track.refLap);
         const world = await this.engine.loadWorld(this.track, (p, label) => stage(0.06 + p * 0.44, label));
         this.world = world;
         const sc = await buildScenery(this.track, this.engine.tier, world, (p) => stage(0.5 + p * 0.3, '관중 입장'));
