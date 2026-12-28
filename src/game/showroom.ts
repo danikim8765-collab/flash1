@@ -6,6 +6,8 @@ import { blankShot, mixShot, type Shot } from '../render/shot';
 import { circuitById } from '../track/circuits';
 import type { Stage } from '../ui/contract';
 import { mapOf } from '../ui/maps';
+import { kitCode, SLOTS, stockKit, type Kit } from '../data/parts';
+import { Bench } from './bench';
 import type { ShopLevels, ShopPart, StopWatch } from '../render/workshop/workshop';
 
 const shot = (o: Partial<Shot>): Shot => ({ ...blankShot(), fov: 26, ty: .8, ...o });
@@ -13,6 +15,8 @@ const STAGES: Record<Stage, Shot> = {
   title: shot({ az: 1.02, el: .02, r: 10.4, ty: .95, x: .34, y: -.24 }),
   first: shot({ az: .5, el: .05, r: 14.6, x: .02, y: .46 }),
   main: shot({ az: .857, el: .055, r: 12.2, x: .06, y: .34 }),
+  home: shot({ az: .72, el: .05, r: 12.2, ty: .6, x: .4, y: .24 }),
+  sign: shot({ az: .6, el: .05, r: 11.8, ty: .6, x: .38, y: .12 }),
   gp: shot({ az: .62, el: .05, r: 16.4, ty: .55, x: .42, y: -.09 }),
   timetrial: shot({ az: 1.42, el: .04, r: 16.4, ty: .55, x: .42, y: -.09 }),
   season: shot({ az: 2.42, el: .2, r: 12.4, ty: .6, x: .43, y: .24 }),
@@ -25,6 +29,11 @@ const STAGES: Record<Stage, Shot> = {
   settings: shot({ az: 2.5, el: .46, r: 6.1, fov: 34, ty: .72, tz: -.1, x: .7, y: .12 }),
   controls: shot({ az: 3.05, el: .72, r: 3.3, fov: 38, ty: .78, tz: .35, y: .1 }),
   garage: shot({ az: .72, el: .09, r: 8.8, fov: 36, ty: .6, y: .2 }),
+  front: shot({ az: .52, el: .30, r: 4.7, fov: 36, ty: .28, tz: 2.45, x: .36, y: .30 }),
+  rear: shot({ az: 2.42, el: .22, r: 4.9, fov: 36, ty: .66, tz: -2.05, x: .36, y: .30 }),
+  brake: shot({ az: 1.16, el: .16, r: 2.7, fov: 34, tx: .8, ty: .40, tz: 1.9, x: .36, y: .28 }),
+  susp: shot({ az: .62, el: .52, r: 3.3, fov: 34, tx: .35, ty: .40, tz: 1.85, x: .36, y: .30 }),
+  battery: shot({ az: 1.70, el: .46, r: 2.9, fov: 36, ty: .40, tz: -.45, x: .36, y: .28 }),
   engine: shot({ az: 1.86, el: .74, r: 2.15, fov: 36, ty: .48, tz: -.80, x: .36, y: .10 }),
   tyres: shot({ az: 1.12, el: .12, r: 3.6, fov: 34, tx: .8, ty: .36, tz: 1.9, x: .4, y: .1 }),
   crew: shot({ az: .60, el: .34, r: 9.2, fov: 38, ty: .5, x: .28, y: .1 }),
@@ -36,7 +45,10 @@ const STAGES: Record<Stage, Shot> = {
 };
 
 /** which screens stand in the workshop, and what they came to see there */
-const SHOP: Partial<Record<Stage, ShopPart | null>> = { garage: null, engine: 'engine', tyres: 'tyres', crew: 'crew', paint: 'paint', wheel: 'wheel', helmet: 'helmet' };
+const SHOP: Partial<Record<Stage, ShopPart | null>> = { garage: null, front: 'front', rear: 'rear', brake: 'brake', susp: 'susp', battery: 'battery', engine: 'engine', tyres: 'tyres', crew: 'crew', paint: 'paint', wheel: 'wheel', helmet: 'helmet' };
+
+/** screens of races with equal cars, or with somebody else's */
+const EQUAL = new Set<Stage>(['duel', 'duel1', 'duel2', 'timetrial', 'school', 'champion']);
 
 export class Showroom {
   private room: ShowroomScene | null = null;
@@ -49,9 +61,14 @@ export class Showroom {
   private whip = { x: 0, y: 0, hold: 1, cx: .5 };
   private place: Stage = 'title'; private ahead = 0;
   /** how good the parts are by now */
-  levels: () => ShopLevels = () => ({ power: 0, tyres: 0, crew: 0, stop: 2.35 });
+  levels: () => ShopLevels = () => ({ tyres: 0, crew: 0, stop: 2.35 });
+  /** the parts that are bolted on, and the ones held up for a look */
+  kit: () => Kit = stockKit; private trying: Kit | null = null;
+  tryOn(kit: Kit | null): void { this.trying = kit; this.enter(); }
 
-  constructor(private engine: Engine) {}
+  /** the parts in the cells */
+  readonly bench: Bench;
+  constructor(private engine: Engine) { this.bench = new Bench(engine, () => this.room?.car ?? null); }
 
   show(team: string, seat: 0 | 1, look?: Look): void { const same = team === this.team && this.place in SHOP; this.look = look; this.team = team; this.seat = seat; this.room?.setTeam(team, seat, look, same); }
   /** swing over to a screen's place. `toward` leans part of the way to another one: what the cursor is pointing at */
@@ -62,7 +79,7 @@ export class Showroom {
     if (o.toward === 'garage' && !this.room?.shop) this.ahead = .35; else if (!(at in SHOP)) this.ahead = 0;
     this.circuit = o.circuit ?? null; this.hang();
   }
-  private enter(): void { this.room?.setShop(this.place in SHOP, SHOP[this.place] ?? null, this.levels()); }
+  private enter(): void { this.room?.setShop(this.place in SHOP, SHOP[this.place] ?? null, this.levels(), this.trying ?? this.kit()); this.room?.setKit(EQUAL.has(this.place) ? 0 : kitCode(this.trying ?? this.kit()), this.place in SHOP); }
   /** something new was bought: it goes on while we look */
   fit(at: Stage): void { this.enter(); const p = SHOP[at]; if (p) this.room?.shop?.fit(p); }
   watch(): StopWatch | null { return this.room?.shop?.watch ?? null; }
@@ -89,7 +106,7 @@ export class Showroom {
     if (!this.room || this.tier !== this.engine.tier) this.build();
     const r = this.room!, el = this.engine.renderer.domElement;
     r.camera.aspect = Math.max(0.5, el.clientWidth / Math.max(1, el.clientHeight));
-    if (this.ahead > 0 && (this.ahead -= dt) <= 0) r.prepareShop();
+    if (this.ahead > 0 && (this.ahead -= dt) <= 0) { r.prepareShop(); const k = this.kit(); this.bench.prepare(SLOTS.map((s) => k[s])); }
     r.update(dt);
     // the room smears past a quick swing, the car in the middle of it does not
     this.whip.x = Math.max(-.12, Math.min(.12, r.sweep * .02)); this.whip.cx = .5 + r.shot.x / 2;

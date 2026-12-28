@@ -1,10 +1,11 @@
+import { downOf, noBuild, type Build } from '../data/parts';
 import { approach, clamp, clamp01, damp, lerp, loopDelta, smoothstep, wrapAngle } from '../core/math';
 import { emptyControls, type Assists, type CarState, type Compound, type Controls, type DriverDef, type TeamDef } from '../core/types';
 import { Surface, blankSample, type Track } from '../track/track';
 import { makeDamage } from './damage';
 import { tyreState, type Ground } from './ground';
-import { CAR, EXIT_POWER_PERCENT, G } from './spec';
-import { TYRES, compoundGrip, tempGrip, wearCondition, wearGrip } from './tyres';
+import { CAR, G } from './spec';
+import { TYRES, compoundGrip, gapGrip, gapWear, tempGrip, wearCondition, wearGrip } from './tyres';
 
 /** slip angle (rad) at which each axle peaks */
 export const PEAK_F = 0.118;
@@ -28,6 +29,8 @@ export const SHIFT = {
   /** extra power right after a clean shift, and how fast it fades (1/s) */
   bonus: 0.12, fade: 0.8,
 };
+/** an engine is strong below the one speed or above the other, m/s: between 200 and 290 km/h it goes over */
+export const LOW = 55, HIGH = 80;
 const GEAR_TOP = [0, 98, 138, 176, 212, 247, 281, 314, 352].map((v) => v / 3.6);
 
 /** automatic DRS: seconds off the brake before it opens again, and how many seconds of zone must be left to make it worth it */
@@ -100,14 +103,16 @@ export class Vehicle {
   assists: Assists;
   /** performance multipliers: engine power, downforce, tyre friction */
   wearRate = 1;
-  exitLevel = 0;
-  enginePowerAt(speed: number) {
-    if (!this.exitLevel) return this.perf.power;
-    const kmh = speed * 3.6;
-    const band = smoothstep(150, 190, kmh) * (1 - smoothstep(230, 260, kmh));
-    return this.perf.power * (1 + band * this.exitLevel * EXIT_POWER_PERCENT / 100);
-  }
+  /** how far apart the slicks are in grip (RaceConfig.tyreGap) */
+  tyreGap = 1;
+  enginePowerAt(speed: number) { const b = this.build; return b.low === 0 && b.high === 0 ? this.perf.power : this.perf.power * (1 + lerp(b.low, b.high, smoothstep(LOW, HIGH, speed))); }
   perf = { power: 1, aero: 1, grip: 1 };
+  /** the parts on this car: shares added to the standard one. All nought where everybody drives the same car */
+  build: Build = noBuild();
+  /** what they do to the tyres' grip at a speed */
+  springs(u: number) { const b = this.build; return b.slow === 0 && b.fast === 0 ? 1 : 1 + lerp(b.slow, b.fast, smoothstep(34, 60, u)); }
+  /** how much more grip this car has in a corner taken at speed u than the standard one: team, wings and springs */
+  cornering(u: number) { const k = (CAR.kDown * u * u) / CAR.mass; return this.springs(u) * (1 + ((this.perf.aero * (1 + downOf(this.build)) - 1) * k) / (G + k)); }
   /** multiplies rear traction during the launch phase, set by the session */
   launch = 1;
   /** hard speed cap (pit limiter), m/s; Infinity = off */
@@ -168,7 +173,7 @@ export class Vehicle {
     const t = (tempGrip(c.temp[a]) + tempGrip(c.temp[a + 1])) / 2;
     // the dirtier of the two decides less than the one that carries the load, and nobody knows which that will be: the middle
     const q = this.bite * (1 - (tyreState(c.dirt[a], c.pick[a], c.flat[a]) + tyreState(c.dirt[a + 1], c.pick[a + 1], c.flat[a + 1])) / 2);
-    return CAR.mu * this.perf.grip * compoundGrip(c.compound, wetHere) * wearGrip(w) * t * (1 - q);
+    return CAR.mu * this.perf.grip * this.springs(c.u) * compoundGrip(c.compound, wetHere) * gapGrip(c.compound, this.tyreGap) * wearGrip(w) * t * (1 - q);
   }
   wetHere(env: StepEnv): number {
     if (env.ground && this.film >= 0) return this.film;
@@ -179,7 +184,7 @@ export class Vehicle {
   maxLat(u: number, wetHere: number): number {
     const mu = Math.min(this.axleMu(true, wetHere), this.axleMu(false, wetHere) * 1.05);
     const hill = this.rides ? clamp(Math.min(this.st.press[0], this.st.press[1]), 0.25, 1.5) : 1;
-    return mu * (G + (CAR.kDown * this.perf.aero * (1 - 0.22 * this.st.wingDamage) * u * u) / CAR.mass) * hill;
+    return mu * (G + (CAR.kDown * this.perf.aero * (1 + downOf(this.build)) * (1 - 0.22 * this.st.wingDamage) * u * u) / CAR.mass) * hill;
   }
 
   /** revs this speed would mean in a gear, 1 = redline */
@@ -294,11 +299,12 @@ export class Vehicle {
 
     // ── loads
     const q = u * u;
-    const down = CAR.kDown * this.perf.aero * q * (1 - 0.13 * c.dirty) * (c.drsOpen ? 0.84 : 1);
-    const af = CAR.aeroFront * (1 - 0.42 * c.wingDamage);
+    const b = this.build, down = CAR.kDown * this.perf.aero * (1 + downOf(b)) * q * (1 - 0.13 * c.dirty) * (c.drsOpen ? 0.84 : 1);
+    // a stronger wing at one end moves the balance there: felt in the hands, too little to throw the car off
+    const mid = CAR.aeroFront + 0.11 * (b.front - b.rear), af = mid * (1 - 0.42 * c.wingDamage);
     const trans = clamp((m * c.ax * CAR.cgH) / CAR.wheelbase, -5200, 4200);
     let Fzf = Math.max(300, (m * G * CAR.b) / CAR.wheelbase + down * af - trans);
-    let Fzr = Math.max(300, (m * G * CAR.a) / CAR.wheelbase + down * (1 - CAR.aeroFront) + trans);
+    let Fzr = Math.max(300, (m * G * CAR.a) / CAR.wheelbase + down * (1 - mid) + trans);
     if (track.relief) { this.rides = true; this.ride(dt, track, u, Fzf, Fzr); Fzf = Math.max(120, Fzf + this.dyn[0]); Fzr = Math.max(120, Fzr + this.dyn[1]); }
 
     // ── surface under each axle
@@ -336,21 +342,22 @@ export class Vehicle {
 
     // ── longitudinal
     const hand = as.autoGear ? 1 : lug(c.rpm) * (1 + SHIFT.bonus * this.song);
-    const power = CAR.power * this.enginePowerAt(u) * powerCurve(c.rpm) * hand + (c.boosting ? CAR.boostPower : 0);
+    const power = CAR.power * this.enginePowerAt(u) * powerCurve(c.rpm) * hand + (c.boosting ? CAR.boostPower * (1 + b.push) : 0);
     const cut = c.shiftT < 0.045 && c.shiftDir > 0 && c.shiftGrade !== 'clean' ? 0.25 : 1;
     let drive = u >= this.limiter ? 0 : (c.throttle * power * cut) / Math.max(u, 9);
     if (u > this.limiter - 1.5 && this.limiter < 1e3) drive *= clamp01((this.limiter - u) / 1.5);
     const engBrake = u > 1 ? (1 - c.throttle) * m * (1.4 + 1.6 * (c.rpm / CAR.redline)) : 0;
-    const brakeMax = m * CAR.maxBrakeDecel;
+    // better brakes: more of the tyre goes into stopping
+    const stop = 1 + b.stop, brakeMax = m * CAR.maxBrakeDecel * stop;
     let brF = c.brake * brakeMax * 0.56, brR = c.brake * brakeMax * 0.44 + engBrake;
     if (u > this.limiter + 0.5) { brF += m * 16; brR += m * 12; }
 
     let fxF: number, fxR: number;
     let lockF = 0, lockR = 0, spin = 0;
     if (as.abs) {
-      const lim = capF * 0.955 * Math.sqrt(1 - sqr(0.76 * Math.min(1, Math.abs(yf))));
+      const lim = capF * stop * 0.955 * Math.sqrt(1 - sqr(0.76 * Math.min(1, Math.abs(yf))));
       if (brF > lim) { lockF = clamp01((brF / lim - 1) * 0.1) * 0.35; brF = lim; }
-      const limR = capR * 0.9 * Math.sqrt(1 - sqr(0.95 * Math.min(1, Math.max(Math.abs(yr), Math.abs(yf) * 0.92))));
+      const limR = capR * stop * 0.9 * Math.sqrt(1 - sqr(0.95 * Math.min(1, Math.max(Math.abs(yr), Math.abs(yf) * 0.92))));
       brR = Math.min(brR, limR);
     } else {
       if (brF > capF) { lockF = clamp01((brF / capF - 1) * 1.6 + 0.25); brF = capF * lerp(1, 0.8, lockF); }
@@ -378,13 +385,13 @@ export class Vehicle {
     }
 
     // ── friction ellipse on what is left for cornering
-    const lf = Math.sqrt(Math.max(0.03, 1 - sqr(Math.min(1, fxF / capF)))) * (1 - 0.72 * c.lock[0]);
-    const lr = Math.sqrt(Math.max(0.03, 1 - sqr(Math.min(1, fxR / capR)))) * (1 - 0.6 * c.lock[1]) * (1 - 0.42 * c.spin);
+    const lf = Math.sqrt(Math.max(0.03, 1 - sqr(Math.min(1, fxF / (capF * (fxF < 0 ? stop : 1)))))) * (1 - 0.72 * c.lock[0]);
+    const lr = Math.sqrt(Math.max(0.03, 1 - sqr(Math.min(1, fxR / (capR * (fxR < 0 ? stop : 1)))))) * (1 - 0.6 * c.lock[1]) * (1 - 0.42 * c.spin);
     this.keepF = damp(this.keepF, lf, 30, dt); this.keepR = damp(this.keepR, lr, 30, dt);
     const fyF = capF * yf * lf, fyR = capR * yr * lr;
 
     // ── resistances
-    const drag = CAR.kDrag * q * (1 - 0.3 * c.tow) * (c.drsOpen ? 0.8 : 1) * (1 + 0.08 * c.wingDamage);
+    const drag = CAR.kDrag * (1 + b.drag) * q * (1 - 0.3 * c.tow) * (c.drsOpen ? 0.8 - b.drs : 1) * (1 + 0.08 * c.wingDamage);
     const sd = (SURF_DRAG[c.surf[0]] + SURF_DRAG[c.surf[1]] + SURF_DRAG[c.surf[2]] + SURF_DRAG[c.surf[3]]) / 4;
     const roll = m * G * (0.011 + sd + 0.02 * wet * Math.min(1, u / 50));
     const res = drag * Math.sign(u) + roll * dir;
@@ -420,16 +427,16 @@ export class Vehicle {
     c.ax = damp(c.ax, ax, 26, dt); c.ay = damp(c.ay, ay, 26, dt);
 
     // battery
-    if (c.boosting) c.battery = Math.max(0, c.battery - (CAR.boostPower * dt) / CAR.boostEnergy);
+    if (c.boosting) c.battery = Math.max(0, c.battery - (CAR.boostPower * (1 + b.push) * dt) / (CAR.boostEnergy * (1 + b.hold)));
     else if (c.u > 14) {
       // high revs under braking feed the battery: the reason to bring the gears down in time
       const revs = as.autoGear ? 1 : lerp(0.8, 1.35, smoothstep(0.55, 0.92, c.rpm / CAR.redline));
       const harvest = c.brake > 0.1 ? 150e3 * c.brake * revs : c.throttle < 0.2 ? 45e3 : 9e3;
-      c.battery = Math.min(1, c.battery + (harvest * dt) / CAR.boostEnergy);
+      c.battery = Math.min(1, c.battery + (harvest * (1 + b.fill) * dt) / (CAR.boostEnergy * (1 + b.hold)));
     }
 
     // tyre work bookkeeping
-    const useF = Math.hypot(fxF / capF, yf * lf), useR = Math.hypot(fxR / capR, yr * lr);
+    const useF = Math.hypot(fxF / (capF * (fxF < 0 ? stop : 1)), yf * lf), useR = Math.hypot(fxR / (capR * (fxR < 0 ? stop : 1)), yr * lr);
     this.tyreFx[0] = damp(this.tyreFx[0], useF, 12, dt); this.tyreFx[1] = damp(this.tyreFx[1], useR, 12, dt);
     const moving = smoothstep(3, 12, c.speed);
     const slF = (clamp01((Math.abs(xf) - 1.04) * 0.9) + c.lock[0] * 1.2) * moving;
@@ -546,7 +553,7 @@ export class Vehicle {
       const rate = (eq > c.temp[i] ? 0.17 * sp.warm : 0.075) * (0.35 + Math.min(1, v * 1.4));
       c.temp[i] = damp(c.temp[i], eq, rate, dt);
       const hot = 1 + 1.6 * smoothstep(112, 145, c.temp[i]);
-      c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * this.wearRate * sp.wear * cond * hot * work * 0.0021);
+      c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * this.wearRate * (1 + this.build.wear) * gapWear(c.compound, this.tyreGap) * cond * hot * work * 0.0021);
       // a locked wheel grinds one spot flat, on a dry road within a second
       const stuck = c.lock[ax] - 0.35; if (stuck > 0 && c.surf[i] < Surface.Grass) c.flat[i] = Math.min(1, c.flat[i] + dt * stuck * Math.min(1.2, v) * 0.85 * (1 - 0.85 * smoothstep(0.05, 0.35, wet)));
     }

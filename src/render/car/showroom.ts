@@ -1,5 +1,7 @@
 import { dress, rim } from '../../data/look';
+import { brakesOf } from '../../data/parts';
 import type { Look } from '../../game/career';
+import { stockKit, type Kit } from '../../data/parts';
 /** Menu hero: one car at full detail, a polished studio floor, softboxes, and five light tubes that come on like the start lights. */
 import * as THREE from 'three';
 import { clamp01, damp, smoothstep } from '../../core/math';
@@ -21,10 +23,11 @@ const one = (v: number[]) => { const a = new THREE.InstancedBufferAttribute(new 
 
 /** which triangles come off with the engine cover: airbox, spine, fin and the camera on top */
 function coverSplit(g: THREE.BufferGeometry): { rest: THREE.BufferAttribute; cover: THREE.BufferAttribute } {
-  const p = g.attributes.position, t = g.attributes.aUv, ix = g.index!, a: number[] = [], b: number[] = [], isl = [ISL.coverL, ISL.coverR, ISL.finL0, ISL.finL1, ISL.finR0, ISL.finR1];
+  const p = g.attributes.position, t = g.attributes.aUv, q = g.attributes.aPart, ix = g.index!, a: number[] = [], b: number[] = [], isl = [ISL.coverL, ISL.coverR, ISL.finL0, ISL.finL1, ISL.finR0, ISL.finR1];
   for (let i = 0; i < ix.count; i += 3) {
-    let x = 0, y = 0, z = 0, u = 0, v = 0; for (let k = 0; k < 3; k++) { const q = ix.getX(i + k); x += p.getX(q) / 3; y += p.getY(q) / 3; z += p.getZ(q) / 3; u += (t.getX(q) * ATLAS) / 3; v += (t.getY(q) * ATLAS) / 3; }
-    const off = z < .04 && z > -2.02 && (isl.some((r) => u >= r.x && u <= r.x + r.w && v >= r.y && v <= r.y + r.h) || (y > .79 && Math.abs(x) < .13)); (off ? b : a).push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
+    let x = 0, y = 0, z = 0, u = 0, v = 0; for (let k = 0; k < 3; k++) { const e = ix.getX(i + k); x += p.getX(e) / 3; y += p.getY(e) / 3; z += p.getZ(e) / 3; u += (t.getX(e) * ATLAS) / 3; v += (t.getY(e) * ATLAS) / 3; }
+    const s = q.getY(ix.getX(i)) * 255, mine = q.getZ(ix.getX(i)) + q.getW(ix.getX(i)) > 0; // charge lights and ears go with it, the exhaust stays
+    const off = mine ? Math.round(s) === 6 || (Math.round(s) === 1 && z > -1) : z < .04 && z > -2.02 && (isl.some((r) => u >= r.x && u <= r.x + r.w && v >= r.y && v <= r.y + r.h) || (y > .79 && Math.abs(x) < .13)); (off ? b : a).push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
   }
   const A = p.count > 65535 ? Uint32Array : Uint16Array; return { rest: new THREE.BufferAttribute(new A(a), 1), cover: new THREE.BufferAttribute(new A(b), 1) };
 }
@@ -45,7 +48,7 @@ export class ShowroomCar {
   readonly group = new THREE.Group();
   /** livery colour used for accents in the set */
   readonly color = new THREE.Color('#ffffff');
-  private all: THREE.BufferGeometry; private body: THREE.InstancedMesh; private lid: THREE.InstancedMesh; private wheels: THREE.InstancedMesh; private a: THREE.InstancedBufferAttribute; private c: THREE.InstancedBufferAttribute; private wa: THREE.InstancedBufferAttribute; private wb: THREE.InstancedBufferAttribute; private wc: THREE.InstancedBufferAttribute;
+  private all: THREE.BufferGeometry; private body: THREE.InstancedMesh; private lid: THREE.InstancedMesh; private wheels: THREE.InstancedMesh; private a: THREE.InstancedBufferAttribute; private b: THREE.InstancedBufferAttribute; private c: THREE.InstancedBufferAttribute; private wa: THREE.InstancedBufferAttribute; private wb: THREE.InstancedBufferAttribute; private wc: THREE.InstancedBufferAttribute;
   private array: THREE.DataArrayTexture; private u: CarUniforms; private disposables: { dispose(): void }[] = []; private team = ''; private t = 0; private size: number;
   /** the brush: where along the car it is, how bright, which of the two coats is the new one */
   private wipe = { value: new THREE.Vector3(-9, 0, 0) }; private coats = [{ value: new THREE.Vector4() }, { value: new THREE.Vector4() }]; private brush = { value: new THREE.Color() }; private rims = [new THREE.Color(), new THREE.Color()]; private rimT = 9;
@@ -60,7 +63,7 @@ export class ShowroomCar {
     this.u = { uLivery: { value: t }, uFinish: { value: Array.from({ length: 12 }, () => new THREE.Vector4(.26, 0, 1, 0)) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 }, ...streetUniforms() };
     const bm = this.brushed(bodyMaterial(tier === 'low' ? 'medium' : 'ultra', this.u, { coat: tier !== 'low' })), wt = wheelTextures(tier === 'low' ? 'medium' : 'high'), wm = this.scanned(wheelMaterial({ uWheel: { value: wt.map }, uWheelAvg: { value: wt.avg } }));
     const all = (this.all = toGeometry(bodyData(0))), wg = toGeometry(wheelData(0));
-    all.setAttribute('iA', (this.a = one([0, 0, 0, 0]))); all.setAttribute('iB', one([0, 0, 0, 0])); all.setAttribute('iC', (this.c = one([.55, .8, 1, .86])));
+    all.setAttribute('iA', (this.a = one([0, 0, 0, 0]))); all.setAttribute('iB', (this.b = one([0, 0, 0, 0]))); all.setAttribute('iC', (this.c = one([.55, .8, 1, .86])));
     const { rest, cover } = coverSplit(all), bg = share(all, rest), cg = share(all, cover);
     const cc = new THREE.Color('#ff3b30'), w4 = (v: number[]) => [...v, ...v, ...v, ...v];
     wg.setAttribute('iA', (this.wa = one([.35, 0, 0, .05, -.9, 0, 0, .05, 1.2, 0, 0, .05, -.2, 0, 0, .05]))); wg.setAttribute('iB', (this.wb = one(w4([cc.r, cc.g, cc.b, 0])))); wg.setAttribute('iC', (this.wc = one(w4([1, 1, 1, 0]))));
@@ -68,18 +71,31 @@ export class ShowroomCar {
     for (const m of [this.body, this.lid, this.wheels]) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); this.disposables.push(m); }
     this.disposables.push(all, bg, cg, wg, bm, wm, t); this.pose(0, null);
   }
+  /** what is bolted on (data/parts.ts, kitCode). A piece that changes while one looks slides into place and lights up */
+  private code = 0; private snap = { value: new THREE.Vector2(0, 0) };
+  setKit(code: number, live = true) {
+    const was = this.code; if (code === was) return; this.code = code; this.b.setY(0, 2 * code); this.b.needsUpdate = true;
+    for (let w = 0; w < 4; w++) this.wb.setW(w, 2 * brakesOf(code)); this.wb.needsUpdate = true;
+    const slots = [0, 1, 2, 3, 4, 5].filter((i) => ((code ^ was) >> (3 * i)) & 7); this.snap.value.set(live && slots.length === 1 ? slots[0] + 1 : 0, 1);
+  }
   /** a spare nose in the same paint, for the stand in the workshop */
   spare(): THREE.Object3D { return this.only(noseOnly(this.all)); }
+  /** the paint that is on right now, for the parts on the bench */
+  paint() { const n = this.size * this.size * 4, k = this.wipe.value.z; return { data: (this.array.image as { data: Uint8Array }).data.subarray(k * n, (k + 1) * n), size: this.size, finish: this.coats[k].value, primary: this.two[0], accent: this.two[1] }; }
+  /** changes with the paint, empty while there is none */
+  get coat(): string { return this.team; } private two: [string, string] = ['#fff', '#fff'];
   driver(): THREE.Object3D { return this.only(driverOnly(this.all)); }
   private only(ix: THREE.BufferAttribute): THREE.Object3D { const g = share(this.all, ix), m = new THREE.InstancedMesh(g, this.body.material, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.frustumCulled = false; this.disposables.push(g, m); return m; }
   /** new paint runs over the car from the nose to the tail, with a wet edge of light */
   private brushed(m: THREE.MeshStandardMaterial) {
     const base = m.onBeforeCompile, key = m.customProgramCacheKey();
     m.onBeforeCompile = (s, r) => {
-      base.call(m, s, r); Object.assign(s.uniforms, { uWipe: this.wipe, uCoatA: this.coats[0], uCoatB: this.coats[1], uBrush: this.brush });
-      s.fragmentShader = s.fragmentShader.replace(/\bvF\.([xyz])/g, 'wF.$1').replace('#include <common>', '#include <common>\nuniform vec3 uWipe, uBrush; uniform vec4 uCoatA, uCoatB; vec4 wF;')
+      base.call(m, s, r); Object.assign(s.uniforms, { uSnap: this.snap, uWipe: this.wipe, uCoatA: this.coats[0], uCoatB: this.coats[1], uBrush: this.brush });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uSnap; varying float vSnap;')
+        .replace('vec3 transformed = kP;', 'vSnap = aPart.z + aPart.w > 0.0 && floor(aPart.y * 255.0 + 0.5) == uSnap.x ? uSnap.y : 0.0; vec3 transformed = kP; if (vSnap > 0.0) { float e = vSnap * vSnap * vSnap; if (uSnap.x == 2.0) transformed.z += 0.16 * e; else if (uSnap.x == 3.0) transformed.y += 0.14 * e; else if (uSnap.x == 1.0) transformed.z -= 0.12 * e; }');
+      s.fragmentShader = s.fragmentShader.replace(/\bvF\.([xyz])/g, 'wF.$1').replace('#include <common>', '#include <common>\nuniform vec3 uWipe, uBrush; varying float vSnap; uniform vec4 uCoatA, uCoatB; vec4 wF;')
         .replace('diffuseColor.rgb = texture(uLivery, vL).rgb;', 'float wd = vO.z + vO.y * 0.21 - uWipe.x, wn = step(0.0, wd); float wl = mix(1.0 - uWipe.z, uWipe.z, wn); wF = wl < 0.5 ? uCoatA : uCoatB; diffuseColor.rgb = texture(uLivery, vec3(vL.xy, wl)).rgb;')
-        .replace('totalEmissiveRadiance = cGlow;', 'totalEmissiveRadiance = cGlow + uBrush * uWipe.y * (exp(-max(wd, 0.0) * 9.0) * wn * 0.55 + exp(-abs(wd) * 55.0) * 2.2);').replace('vec4 wF;', 'vec4 wF; float wd = 9.0, wn = 1.0;').replace('float wd = vO.z', 'wd = vO.z').replace('- uWipe.x, wn = step', '- uWipe.x; wn = step');
+        .replace('totalEmissiveRadiance = cGlow;', 'totalEmissiveRadiance = cGlow + vec3(0.9, 0.95, 1.0) * vSnap * vSnap * 0.9 + uBrush * uWipe.y * (exp(-max(wd, 0.0) * 9.0) * wn * 0.55 + exp(-abs(wd) * 55.0) * 2.2);').replace('vec4 wF;', 'vec4 wF; float wd = 9.0, wn = 1.0;').replace('float wd = vO.z', 'wd = vO.z').replace('- uWipe.x, wn = step', '- uWipe.x; wn = step');
     };
     m.customProgramCacheKey = () => key + '-room'; return m;
   }
@@ -118,7 +134,7 @@ if (wet > 0.01 && kind != 4.0)`);
   setTeam(teamId: string, seat: 0 | 1, look?: Look, brush = false): void {
     const t = dress(teamById(teamId), look), key = teamId + JSON.stringify(look);
     if (key !== this.team) {
-      const n = brush && this.team ? 1 - this.wipe.value.z : this.wipe.value.z; this.team = key; (this.array.image as { data: Uint8Array }).data.set(livery({ team: t, drivers: [t.drivers[0], t.drivers[1]] }, this.size, false), n * this.size * this.size * 4); this.array.addLayerUpdate(n); this.array.needsUpdate = true;
+      const n = brush && this.team ? 1 - this.wipe.value.z : this.wipe.value.z; this.team = key; this.two = [t.primary, t.accent]; (this.array.image as { data: Uint8Array }).data.set(livery({ team: t, drivers: [t.drivers[0], t.drivers[1]] }, this.size, false), n * this.size * this.size * 4); this.array.addLayerUpdate(n); this.array.needsUpdate = true;
       this.coats[n].value.copy(finishOf(t)); this.color.set(t.ui); this.rims[0].setRGB(this.wc.getX(0), this.wc.getY(0), this.wc.getZ(0)); this.rims[1].set(rim(t, look)); this.wipe.value.z = n;
       if (brush) { this.wipe.value.set(3.3, 1, n); this.brush.value.set(look?.paint || t.primary).lerp(new THREE.Color('#fff'), .35); this.rimT = 0; } else { this.wipe.value.set(-9, 0, n); this.rimT = 9; this.setRims(1); }
     }
@@ -127,6 +143,7 @@ if (wet > 0.01 && kind != 4.0)`);
   private setRims(k: number) { const [a, b] = this.rims; for (let i = 0; i < 4; i++) this.wc.setXYZ(i, a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k); this.wc.needsUpdate = true; }
   update(dt: number): void {
     this.t += dt; this.u.uTime.value = this.t; this.c.setX(0, .12 + .10 * Math.sin(this.t * 1.6)); this.c.needsUpdate = true;
+    this.snap.value.y = Math.max(0, this.snap.value.y - dt * 2.6);
     const w = this.wipe.value; if (w.y) { w.x -= dt * 13; if (w.x < -3) { w.y = 0; w.x = -9; } } if (this.rimT < 1) { this.rimT = Math.min(1, this.rimT + dt * 4.5); this.setRims(this.rimT); }
     // the cover: up first, then over to the far side
     const k = clamp01(this.cover), up = smoothstep(0, .55, k), out = smoothstep(.3, 1, k), e = new THREE.Euler(-.10 * out, .22 * out, .34 * out, 'YXZ'); this.lid.setMatrixAt(0, this.body2.m.compose(new THREE.Vector3(-1.45 * out, this.lift + .62 * up + .28 * out, .15 * out), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(1, 1, 1))); this.lid.instanceMatrix.needsUpdate = true;
@@ -137,7 +154,7 @@ if (wet > 0.01 && kind != 4.0)`);
 const TUBES = [-5.6, -2.8, 0, 2.8, 5.6];
 
 /** softbox set rendered once into the scene's environment */
-function studioEnv(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+export function studioEnv(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const s = new THREE.Scene(), geos: THREE.BufferGeometry[] = [], mats: THREE.Material[] = [];
   const box = (w: number, h: number, p: [number, number, number], look: [number, number, number], c: [number, number, number]) => { const g = new THREE.PlaneGeometry(w, h), m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); m.color.setRGB(...c); const q = new THREE.Mesh(g, m); q.position.set(...p); q.lookAt(...look); s.add(q); geos.push(g); mats.push(m); };
   const room = new THREE.SphereGeometry(40, 24, 16), rm = new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec3 d; void main(){ vec3 n = normalize(d); float up = clamp(n.y, 0.0, 1.0), dn = clamp(-n.y, 0.0, 1.0); gl_FragColor = vec4(mix(vec3(0.050, 0.056, 0.068), vec3(0.018), up) * (1.0 - 0.6 * dn), 1.0); }' });
@@ -157,7 +174,9 @@ export interface ShowroomScene {
   /** `brush`: painted on while you watch */
   setTeam(teamId: string, seat: 0 | 1, look?: Look, brush?: boolean): void;
   /** into the workshop and out again: the tubes go off, the ceiling lamps come on. `part` is what we came to see */
-  setShop(on: boolean, part?: ShopPart | null, lv?: ShopLevels): void;
+  setShop(on: boolean, part?: ShopPart | null, lv?: ShopLevels, kit?: Kit): void;
+  /** parts on the car, `live`: while one looks at them */
+  setKit(code: number, live: boolean): void;
   /** build it while nobody is waiting */
   prepareShop(): void;
   readonly shop: Workshop | null;
@@ -244,8 +263,8 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     const old = r.getRenderTarget(), au = r.shadowMap.autoUpdate, tone = r.toneMapping; floor.visible = false; shop?.mirror(true); r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(rt); r.state.buffers.depth.setMask(true); r.clear(); r.render(scene, vcam); r.setRenderTarget(old); r.shadowMap.autoUpdate = au; r.toneMapping = tone; floor.visible = true; shop?.mirror(false);
   }; else floor.onBeforeRender = (_r, _s, cam) => { floorU.uCam.value.setFromMatrixPosition(cam.matrixWorld); };
 
-  let t = 0, since = 0, dim = 0, pend: [string, 0 | 1, Look?] | null = null, cur = '', surge = 0, want = false, inside = false, turn = 1, part: ShopPart | null = null, lv: ShopLevels = { power: 0, tyres: 0, crew: 0, stop: 2.35 }, look: Look | undefined;
-  const build = () => { if (shop) return shop; shop = new Workshop(renderer, tier, car, env.texture); pivot.add(shop.group); if (cur) shop.setTeam(dress(teamById(cur), look)); shop.show(part, lv); return shop; };
+  let t = 0, since = 0, dim = 0, pend: [string, 0 | 1, Look?] | null = null, cur = '', surge = 0, want = false, inside = false, turn = 1, part: ShopPart | null = null, lv: ShopLevels = { tyres: 0, crew: 0, stop: 2.35 }, kit: Kit = stockKit(), look: Look | undefined;
+  const build = () => { if (shop) return shop; shop = new Workshop(renderer, tier, car, env.texture); pivot.add(shop.group); if (cur) shop.setTeam(dress(teamById(cur), look)); shop.show(part, lv, kit); return shop; };
   const rig = new ShotRig(), eye = blankShot(); rig.cut(HOME);
   const pose = () => {
     // the camera stays on its axis and the room turns under it: the soft lights keep following the camera, so the paint is always lit at its best
@@ -286,8 +305,8 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     studio.wall.needsUpdate = true; studio.camera.aspect = camera.aspect; studio.camera.updateProjectionMatrix(); return studio;
   };
   return {
-    scene, camera, car, setTeam, update,
-    setShop(on, p = null, l) { want = on; part = p; if (l) lv = l; if (shop) shop.show(part, lv); else if (on && inside) build(); }, prepareShop() { build(); }, get shop() { return shop; }, setShot: (s, cut, w) => { if (cut) rig.cut(s); else rig.to(s, w ?? 6.4); }, shot: rig.now,
+    scene, camera, car, setTeam, update, setKit: (code, live) => car.setKit(code, live),
+    setShop(on, p = null, l, k) { want = on; part = p; if (l) lv = l; if (k) kit = k; if (shop) shop.show(part, lv, kit); else if (on && inside) build(); }, prepareShop() { build(); }, get shop() { return shop; }, setShot: (s, cut, w) => { if (cut) rig.cut(s); else rig.to(s, w ?? 6.4); }, shot: rig.now,
     get sweep() { return rig.spin / (2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)); },
     portrait, setCircuit: (c) => light.show(c), surge: (k) => { surge = Math.max(surge, k); },
     dispose() { studio?.wall.dispose(); shop?.dispose(); car.dispose(); env.dispose(); rt.dispose(); wallG.dispose(); wallM.dispose(); floorG.dispose(); floorM.dispose(); light.dispose(); key.shadow.map?.dispose(); },

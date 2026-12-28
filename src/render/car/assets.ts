@@ -4,12 +4,32 @@ import type { DriverDef, QualityTier, TeamDef } from '../../core/types';
 import { bakedAO } from './ao';
 import { buildBody, type Lod } from './body';
 import { LATIN, FINISH, dashCanvas, paintTeam } from './livery';
-import type { MeshData } from './mesh';
+import { MORPH, SHAPES, type MeshData } from './mesh';
 import { buildWheel, wheelTexture } from './wheel';
 
 const bodies: (MeshData | undefined)[] = [], wheels: (MeshData | undefined)[] = [];
-export function bodyData(l: Lod): MeshData { return (bodies[l] ??= bakedAO('body' + l, buildBody(l))); }
+export function bodyData(l: Lod): MeshData {
+  if (bodies[l]) return bodies[l]; const d = (bodies[l] = bakedAO('body' + l, buildBody(l))), q = d.part, base = l ? shapeBase(l) : 0;
+  // from its place in the model to its place in the table of all models
+  if (base) for (let i = 2; i < q.length; i += 4) { const k = q[i] + 256 * q[i + 1]; if (k) { q[i] = (k + base) & 255; q[i + 1] = (k + base) >> 8; } }
+  return d;
+}
 export function wheelData(l: Lod): MeshData { return (wheels[l] ??= bakedAO('wheel' + l, buildWheel(l))); }
+
+/**
+ * The shapes of the parts of the garage, for the vertices of all three models: where each of them is, its shade, its normal and its surface.
+ * A car says in iB.y which parts it has on; everything is still one mesh and one draw call for the whole field.
+ */
+let shapes: THREE.DataTexture | null = null;
+export const SHAPE_W = 512;
+export function shapeTexture(): THREE.DataTexture {
+  if (shapes) return shapes;
+  const all = ([0, 1, 2] as Lod[]).map(bodyData), n = all.reduce((s, d) => s + d.morph!.length, 0), h = Math.ceil(n / 4 / SHAPE_W), data = new Float32Array(SHAPE_W * h * 4); let at = 0;
+  for (const d of all) { data.set(d.morph!, at * SHAPES * MORPH); at += d.morph!.length / (SHAPES * MORPH); }
+  shapes = new THREE.DataTexture(data, SHAPE_W, h, THREE.RGBAFormat, THREE.FloatType); shapes.needsUpdate = true; return shapes;
+}
+/** how many vertices of the finer models come before this one in the table */
+export const shapeBase = (l: Lod): number => ([0, 1, 2] as Lod[]).slice(0, l).reduce<number>((s, q) => s + bodyData(q).morph!.length / (SHAPES * MORPH), 0);
 
 export const atlasSize = (tier: QualityTier) => (tier === 'low' ? 512 : tier === 'medium' ? 768 : 1024);
 

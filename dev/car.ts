@@ -1,4 +1,4 @@
-/** Car lab: ?view=front|side|top|rear|chase|cockpit|tcam|nose|wheel|pit|grid|atlas|ghost  &team=mirae &seat=0 &tier=high &lod=0 … */
+/** Car lab: ?view=front|side|top|rear|chase|cockpit|tcam|nose|wheel|pit|grid|atlas|ghost  &team=mirae &seat=0 &tier=high &lod=0 &fit=000000 (parts of the garage) … */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { TEAMS, type Compound } from '../src/data/teams';
@@ -25,7 +25,8 @@ const add = (t: string, seat: 0 | 1, x: number, z: number, yaw: number, cmp: Com
 if (view === 'grid') TEAMS.forEach((t, i) => { add(t.id, (i % 2) as 0 | 1, (i % 5) * 3.1 - 6.2, i < 5 ? 0 : -7.4, 0); });
 else if (view === 'field') for (let i = 0; i < 20; i++) add(TEAMS[i % 10].id, (i / 10) | 0 ? 1 : 0, i % 2 ? 2.2 : -2.2, -i * num('gap', 8), 0, (['S', 'M', 'H', 'I', 'W'] as const)[i % 5]);
 else add(team, num('seat', 0) as 0 | 1, 0, 0, 0, (q.get('c') ?? 'S') as Compound);
-const c = cars[0]; c.steerAngle = num('steer', 0); c.drsOpen = q.has('drs'); { const d = num('dmg', 0), P = c.dmg.part; P[0] = Math.min(1, d / HURT.end); P[2] = Math.min(1, d / HURT.wing); c.dmg.rev++; } c.pitch = num('pitch', 0); c.roll = num('roll', 0); c.u = c.speed = num('speed', 0); c.brake = num('brake', 0); c.rpm = 11600; c.gear = num('gear', 6); c.battery = .7; c.wheelAngle.fill(num('wa', .3)); c.wear.fill(num('wear', 0)); c.lap = 10;
+const c = cars[0]; c.steerAngle = num('steer', 0); if (q.has('fit')) c.fit = [...q.get('fit')!].reduce((s, d, i) => s | (+d << (3 * i)), 0); // number of the engine, front wing, rear wing, brakes, suspension, battery
+ c.drsOpen = q.has('drs'); { const d = num('dmg', 0), P = c.dmg.part; P[0] = Math.min(1, d / HURT.end); P[2] = Math.min(1, d / HURT.wing); c.dmg.rev++; } c.pitch = num('pitch', 0); c.roll = num('roll', 0); c.u = c.speed = num('speed', 0); c.brake = num('brake', 0); c.rpm = 11600; c.gear = num('gear', 6); c.battery = .7; c.wheelAngle.fill(num('wa', .3)); c.wear.fill(num('wear', 0)); c.lap = 10;
 if (q.has('pit')) { c.pit.phase = 'box'; c.pit.total = 2.4; c.pit.t = num('pit', .5) * 2.4; c.pit.next = 'M'; }
 
 const cam = new THREE.PerspectiveCamera(num('fov', 30), innerWidth / innerHeight, .05, 800); let mode: CameraMode = 'tv', focus = 0;

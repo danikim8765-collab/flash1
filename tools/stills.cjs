@@ -2,6 +2,7 @@
  * The pictures on the cards of the missions and the licences, taken in the game itself: puts the cars in place, lets the world run for a moment and photographs it.
  *   npx vite --port 5200 &   node tools/stills.cjs [id,id] [--out public/stills] [--draft] [--q ultra]
  * A scene is a place on the road, the cars round it (metres ahead, metres to the left of the line, speed in km/h) and a camera seen from one of them.
+ * `gp` names the circuit of an ordinary race (the pictures of the calendar, at-<circuit>, and of the start screen).
  * A lesson (`lesson`, `p`) is the instructor's own run, stopped p metres in; `practice` puts the car alone on a circuit.
  */
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
@@ -17,6 +18,7 @@ const SCENES = require('./stills.scenes.cjs');
     const q = SCENES[id], t0 = Date.now();
     await p.evaluate(async ([id, q]) => {
       const g = __game, { missionById } = await import('/src/sim/mission.ts'), m = missionById(q.mission ?? id), me = { name: 'YOU', code: 'YOU', teamId: 'mirae', seat: 0, compound: 'M', assists: { ...g.settings.assists } }; if (g.loop0) { delete g.loop0; delete g.frame; }
+      if (q.gp) { g.startRace({ mode: 'gp', circuitId: q.gp, laps: 5, weather: q.weather ?? 'dry', difficulty: 1, grid: q.from ?? 1, cars: q.cars?.length ?? 20, players: [me] }); return; }
       if (q.lesson || q.practice) { g.startRace({ mode: q.lesson ? 'school' : 'practice', lesson: q.lesson, circuitId: q.practice ?? 'hanbit', laps: 99, weather: q.weather ?? 'dry', difficulty: 1, grid: 1, cars: 1, players: [me] }); return; }
       g.startRace({ mode: 'mission', mission: m.id, circuitId: m.circuitId, laps: m.laps, weather: m.weather, difficulty: m.difficulty, grid: m.grid, cars: m.cars, players: [{ name: 'YOU', code: 'YOU', teamId: 'mirae', seat: 0, compound: m.compound, assists: { ...g.settings.assists } }] });
     }, [id, q]);

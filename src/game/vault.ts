@@ -1,0 +1,38 @@
+/**
+ * A second drawer for the documents, in IndexedDB. Browsers keep what is written to localStorage in memory for a while, and the more is
+ * written the longer it takes to reach the disk: a race that is saved every few seconds would be minutes old after a crash or an empty
+ * battery. What goes in here is on the disk at once. It cannot be read at once, though, so the game reads it one time, when it opens.
+ */
+export interface Copy { text: string | null; rev: number; at: number }
+export interface Vault { all(): Promise<[key: string, copy: Copy][]>; /** `failed` is told when there was no room after all */ put(key: string, copy: Copy, failed?: () => void): void }
+
+const NAME = 'flash-one', STORE = 'docs';
+/** null when the browser has none, does not allow it or does not answer */
+export function openVault(patience = 1500): Promise<Vault | null> {
+  return new Promise((done) => {
+    const late = setTimeout(() => done(null), patience), end = (v: Vault | null) => { clearTimeout(late); done(v); };
+    try {
+      const ask = indexedDB.open(NAME, 1);
+      ask.onupgradeneeded = () => { ask.result.createObjectStore(STORE); };
+      ask.onerror = ask.onblocked = () => end(null);
+      ask.onsuccess = () => {
+        const db = ask.result; db.onversionchange = () => db.close();
+        // on a busy machine a write can take longer than the time to the next one: then only the newest is worth writing
+        type Job = [copy: Copy, failed?: () => void]; const busy = new Map<string, Job | null>();
+        const put = (key: string, ...job: Job) => {
+          if (busy.has(key)) { busy.set(key, job); return; } busy.set(key, null);
+          const over = (ok: boolean) => { const next = busy.get(key); busy.delete(key); if (next) put(key, ...next); else if (!ok) job[1]?.(); };
+          try { const t = db.transaction(STORE, 'readwrite'); t.oncomplete = () => over(true); t.onabort = () => over(false); t.objectStore(STORE).put(job[0], key); } catch { over(false); }
+        };
+        end({
+          all: () => new Promise((ok, no) => {
+            const s = db.transaction(STORE).objectStore(STORE), keys = s.getAllKeys(), vals = s.getAll();
+            vals.onsuccess = () => ok((keys.result as string[]).map((k, i) => [k, vals.result[i] as Copy])); vals.onerror = () => no(vals.error);
+          }),
+          put,
+        });
+      };
+    } catch { end(null); }
+  });
+}
+export const memoryVault = (m = new Map<string, Copy>()): Vault => ({ all: async () => [...m], put: (k, c) => void m.set(k, c) });

@@ -1,7 +1,7 @@
 /** Loading, fly-by graphics, pause, results, replay bug. */
 import { isRace, type GameMode, type SessionLike, type Standing, type WeatherMode } from '../core/types';
 import { formatTime } from '../core/math';
-import { COMPOUNDS } from '../data/teams';
+import { COMPOUNDS, teamById } from '../data/teams';
 import { circuitById } from '../track/circuits';
 import type { ResultsExtra } from './contract';
 import type { Ctx } from './ctx';
@@ -10,9 +10,10 @@ import { ICON, skyIcon } from './icons';
 import { GLIDE, SNAP, pop, roll } from './motion';
 import { mapSvg } from './maps';
 import type { Page } from './nav';
-import { H_OK, bigMedal, button, emblem, fit, goButton, hints, page, teamLogo, teamVar, tyreDot, type Hint } from './parts';
+import { H_OK, bigMedal, button, emblem, fit, goButton, hints, page, purse, teamLogo, teamVar, tyreDot, type Hint } from './parts';
 import { slab } from './finale';
-import { seasonTyre, standingsTable } from './menus';
+import { standingsTable } from './season';
+import { newsLine } from './story';
 import { crewRow } from './crew';
 import { lessonById } from '../sim/school';
 import { WEATHER, difficultyName, gapText, signed, skyName, rainOdds } from './text';
@@ -96,7 +97,7 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
     ['도움말', () => { if (s) lastRow.set(s, 3); c.help(again); }],
     // alone on the road there is nothing to lose, so nothing to ask
     ['재시작', () => host.restart(), alone ? undefined : '정말 재시작?'],
-    ['나가기', () => host.quitToMenu(), alone ? undefined : '정말 나가기?'],
+    host.keeps() ? ['저장하고 나가기', () => host.quitToMenu()] : ['나가기', () => host.quitToMenu(), alone ? undefined : '정말 나가기?'],
   ];
   const list = div('main__list', ...rows.map(([k, f, ask]) => {
     const kEl = span('mrow__k', k), r = div('mrow f', span('mrow__s'), span('mrow__lamp'), kEl); r.tabIndex = 0; r.setAttribute('role', 'button');
@@ -160,13 +161,13 @@ function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
     const next = button('다음', () => { host.uiSound('select'); step2(); }, 'btn--main'); first = next;
     acts.append(next, ...(rep ? [rep] : []));
     const step2 = () => {
-      const last = season.done, nx = last ? null : circuitById(season.rounds[season.round]);
-      const tyre = last ? null : seasonTyre(c, season.round);
-      const go = last ? goButton('시상식', () => { host.uiSound('start'); host.quitToMenu(); c.season(); }) : goButton('다음 레이스', () => { host.uiSound('start'); host.nextSeasonRace(tyre!.get()); });
-      const menu = button('메뉴', () => { host.uiSound('back'); host.quitToMenu(); });
+      const tale = host.story(), done = season.done;
+      const go = goButton(done ? '시상식' : '계속', () => { host.uiSound('start'); host.quitToMenu(); });
       const before = new Map(st.map((q, i) => [s.cars[q.car].driver.id, x.points[i] ?? 0]));
       const drv = standingsTable(season, 'drivers');
-      const e2 = page('res res--season', null, HINT, div('res__l', div('res__head', div('res__where', `${season.round}/${season.rounds.length}`), el('h1', 'res__h', '시즌')), nx ? div('res__next', el('strong', '', nx.nameKo), raw(mapSvg(nx.id, { corners: false, drs: false, pad: 40 }), 'res__nmap')) : null, crewRow(host), tyre?.el ?? null, div('res__acts', go, menu)),
+      // what the race has changed in the story, one line after the other
+      const news = (tale?.news ?? []).map(newsLine).slice(0, 5).map((q, i) => { const r = div('nws' + (q.good ? ' good' : ''), q.team ? teamLogo(teamById(q.team), undefined, 'nws__l') : span('nws__d'), div('nws__t', span('nws__h', q.head), q.text ? span('nws__s', q.text) : null), q.pay ? purse(q.pay, 'nws__p') : null); if (q.team) teamVar(r, q.team); r.dataset.in = 'l'; r.dataset.at = String(260 + i * 130); return r; });
+      const e2 = page('res res--season', null, HINT, div('res__l', div('res__head', div('res__where', `${season.round}/${season.rounds.length}`), el('h1', 'res__h', `${tale?.year ?? ''} 시즌`)), div('nwss', ...news), div('res__acts', go)),
         div('hub__m', el('h2', 'hub__h', '드라이버'), drv), div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(season, 'teams')));
       [...season.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins).slice(0, 20).forEach((q, i) => { const g = before.get(q.id); if (g) drv.children[i].querySelector('.stand__w')!.textContent = `+${g}`; });
       c.open({ id: 'results', el: e2, pane: PANE, depth: 2, first: () => go }); reorder(drv, season, before);
@@ -198,11 +199,11 @@ function soloHead(host: Ctx['host'], s: SessionLike, me: Standing, x: ResultsExt
   const car = s.cars[me.car], g = x.gained.find((q) => q.slot === car.player), diff = g ? g.from - g.to : me.startPos - me.pos;
   const h = el('h1', 'res__h' + (me.pos === 1 ? ' win' : '')), end = car.retired ? '리타이어' : me.pos === 1 ? '우승' : `${me.pos}위`; h.dataset.in = 'l';
   if (car.retired) h.textContent = end; else climb(host, h, me.startPos, me.pos, end);
-  return div('res__hd', h, car.retired || !diff ? null : div('res__line ' + (diff > 0 ? 'up' : 'dn'), diff > 0 ? '▲' : '▼', String(Math.abs(diff))), x.earned ? prizeMoney(host, x.earned) : null);
+  return div('res__hd', h, car.retired || !diff ? null : div('res__line ' + (diff > 0 ? 'up' : 'dn'), diff > 0 ? '▲' : '▼', String(Math.abs(diff))), x.earned ? prizeMoney(host, x.earned, x.bonus) : null);
 }
 /** what the race paid, counted up into the purse */
-function prizeMoney(host: Ctx['host'], n: number): HTMLElement {
-  const won = span('', '+0'), sum = span('trp__sum', ''), all = host.career.credits; roll(won, n, (v) => '+' + Math.round(v), { ms: 420, delay: 900 }); roll(sum, all, (v) => Math.round(v).toLocaleString('en-US'), { from: all - n, ms: 620, delay: 980 });
+function prizeMoney(host: Ctx['host'], n: number, later = 0): HTMLElement {
+  const won = span('', '+0'), sum = span('trp__sum', ''), all = host.career.credits - later; roll(won, n, (v) => '+' + Math.round(v), { ms: 420, delay: 900 }); roll(sum, all, (v) => Math.round(v).toLocaleString('en-US'), { from: all - n, ms: 620, delay: 980 });
   const e = slab(span('trp__pay', raw(ICON.coin), won), sum, 'slab--pay'); if (!reducedMotion()) e.animate([{ translate: '-9rem 0', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 420, delay: 820, easing: SNAP, fill: 'backwards' }); return e;
 }
 function duelHead(s: SessionLike, m: Standing[]): HTMLElement {

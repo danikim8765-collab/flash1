@@ -7,7 +7,7 @@ export type V3 = [number, number, number];
 export type UV = [number, number];
 
 /** what the uber-shader does with a surface */
-export const Kind = { Paint: 0, Carbon: 1, Plain: 2, Glass: 3, RainLight: 4, Display: 5, Led: 6, Hole: 7, Halo: 8 } as const;
+export const Kind = { Paint: 0, Carbon: 1, Plain: 2, Glass: 3, RainLight: 4, Display: 5, Led: 6, Hole: 7, Halo: 8, /** 9 … 12: charge lights of the four batteries of the garage */ Charge: 9 } as const;
 /** movable / hideable pieces, animated in the vertex shader */
 export const Part = {
   Body: 0, Flap: 1, Steer: 2, Head: 3, EndplateL: 4, EndplateR: 5, WingL: 6, WingR: 7, Torso: 8, Rear: 9, MirrorL: 10, MirrorR: 11,
@@ -19,9 +19,15 @@ export interface MeshData {
   position: Float32Array; normal: Int16Array; // xyz_ snorm16
   uv: Uint16Array; // uv, uv for the second driver, unorm16
   mat: Uint8Array; // rough, metal, kind, ao
-  part: Uint8Array; // part, weight, 0, 0
+  part: Uint8Array; // part, weight (or slot of the garage / 255), place in `morph` + 1 (low, high byte)
   index: Uint16Array | Uint32Array;
+  /** other shapes of the pieces one can buy: for every such vertex and each of the SHAPES a place, its shade, a normal and a surface (0 = as it is) */
+  morph?: Float32Array;
 }
+/** parts to choose from per slot, besides the one the car comes with; numbers per vertex and shape */
+export const SHAPES = 4, MORPH = 8;
+/** a flat colour, roughness, metalness and kind in one number */
+const packSurf = (swatch: number, rough: number, metal: number, kind: number) => 1 + swatch + 32 * Math.round(rough * 31) + 1024 * Math.round(metal * 31) + 32768 * kind;
 
 export interface GridOpt {
   /** interior point: faces are oriented away from it */
@@ -44,12 +50,18 @@ export class MeshBuilder {
   private groups = new Map<string, number>(); private nGroup = 0;
   surf: Surf = { rough: 0.4, metal: 0, kind: Kind.Plain };
   part = 0; swatch: UV = [0, 0];
+  /** slot of the garage this piece belongs to (1 …), 0 = none; and where a piece is hidden while it is not fitted */
+  slot = 0; warp: V3 | null = null; private slots: number[] = [];
+  /** number of the flat colour in use, and of every vertex (-1 = it has a place in the painting) */
+  tint = 0; private flat: number[] = [];
   /** mirror everything to the other side */
   side: 1 | -1 = 1;
 
   get triangles() { return this.tri.length / 3; }
 
   private v(p: V3, uv: UV, uv1: UV, w: number): number {
+    if (this.warp) p = this.warp;
+    this.slots.push(this.slot); this.flat.push(uv === this.swatch ? this.tint : -1); if (this.slot) w = this.slot / 255;
     this.pos.push(p[0] * this.side, p[1], p[2]); this.uvs.push(uv[0], uv[1], uv1[0], uv1[1]);
     this.mats.push(this.surf.rough, this.surf.metal, this.surf.kind); this.parts.push(this.part, w);
     return this.pos.length / 3 - 1;
@@ -175,7 +187,12 @@ export class MeshBuilder {
     }, { crease: 80, ...o, from: c });
   }
 
-  build(): MeshData {
+  get count() { return this.pos.length / 3; }
+  /**
+   * `alts`: the pieces that come in several shapes, built once more in each of them ([0] = as the car comes), from vertex `from` on.
+   * This builder holds them with everything fitted, which decides how the vertices hang together.
+   */
+  build(alts?: MeshBuilder[], from = 0): MeshData {
     const nt = this.tri.length / 3, nvS = this.pos.length / 3, P = this.pos, T = this.tri;
     const fn = new Float32Array(nt * 3), n = [0, 0, 0], ok = new Uint8Array(nt), len = new Float32Array(nt);
     for (let t = 0; t < nt; t++) {
@@ -192,17 +209,17 @@ export class MeshBuilder {
       const k = vId[T[t * 3 + c]] * 4096 + this.sg[t]; const l = lists.get(k);
       if (l) l.push(t); else lists.set(k, [t]);
     }
-    const oP: number[] = [], oN: number[] = [], src: number[] = [], idx: number[] = [], variants: number[][] = [];
+    const oP: number[] = [], oN: number[] = [], src: number[] = [], idx: number[] = [], variants: number[][] = [], faces: number[][] = [];
     for (let t = 0; t < nt; t++) {
       if (!ok[t]) continue;
       for (let c = 0; c < 3; c++) {
         const vi = T[t * 3 + c], l = lists.get(vId[vi] * 4096 + this.sg[t])!;
-        let x = 0, y = 0, z = 0; const cs = this.cr[t] * len[t], ax = fn[t * 3], ay = fn[t * 3 + 1], az = fn[t * 3 + 2];
-        for (let q = 0; q < l.length; q++) { const u = l[q] * 3; if (ax * fn[u] + ay * fn[u + 1] + az * fn[u + 2] >= cs * len[l[q]] - 1e-12) { x += fn[u]; y += fn[u + 1]; z += fn[u + 2]; } }
+        let x = 0, y = 0, z = 0; const mine: number[] | null = alts && this.slots[vi] ? [] : null, cs = this.cr[t] * len[t], ax = fn[t * 3], ay = fn[t * 3 + 1], az = fn[t * 3 + 2];
+        for (let q = 0; q < l.length; q++) { const u = l[q] * 3; if (ax * fn[u] + ay * fn[u + 1] + az * fn[u + 2] >= cs * len[l[q]] - 1e-12) { x += fn[u]; y += fn[u + 1]; z += fn[u + 2]; mine?.push(l[q]); } }
         const L = Math.hypot(x, y, z) || 1; x /= L; y /= L; z /= L;
         let out = -1; const vs = variants[vi] ?? (variants[vi] = []);
         for (const o of vs) if (oN[o * 3] * x + oN[o * 3 + 1] * y + oN[o * 3 + 2] * z > 0.9998) { out = o; break; }
-        if (out < 0) { out = src.length; src.push(vi); oN.push(x, y, z); oP.push(P[vi * 3], P[vi * 3 + 1], P[vi * 3 + 2]); vs.push(out); }
+        if (out < 0) { out = src.length; src.push(vi); oN.push(x, y, z); oP.push(P[vi * 3], P[vi * 3 + 1], P[vi * 3 + 2]); vs.push(out); if (mine) faces[out] = mine; }
         idx.push(out);
       }
     }
@@ -215,7 +232,33 @@ export class MeshBuilder {
       d.mat[i * 4] = Math.round(this.mats[s * 3] * 255); d.mat[i * 4 + 1] = Math.round(this.mats[s * 3 + 1] * 255); d.mat[i * 4 + 2] = this.mats[s * 3 + 2]; d.mat[i * 4 + 3] = 255;
       d.part[i * 4] = this.parts[s * 2]; d.part[i * 4 + 1] = Math.round(this.parts[s * 2 + 1] * 255);
     }
+    if (alts) this.shapes(d, alts, from, src, faces);
     return d;
+  }
+
+  /** what every vertex of a piece one can buy looks like in each shape */
+  private shapes(d: MeshData, alts: MeshBuilder[], from: number, src: number[], faces: number[][]) {
+    const own = src.map((_, i) => i).filter((i) => faces[i]), out = new Float32Array(own.length * SHAPES * MORPH), T = this.tri, n = [0, 0, 0];
+    alts.forEach((q, k) => {
+      if (q.count !== this.count - from) throw new Error(`car: shape ${k} has ${q.count} vertices, not ${this.count - from}`);
+      const P = q.pos, face = (t: number) => {
+        const a = (T[t * 3] - from) * 3, b = (T[t * 3 + 1] - from) * 3, c = (T[t * 3 + 2] - from) * 3, ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+        n[0] = uy * vz - uz * vy; n[1] = uz * vx - ux * vz; n[2] = ux * vy - uy * vx;
+      };
+      own.forEach((i, j) => {
+        const v = src[i] - from; let x = 0, y = 0, z = 0; for (const t of faces[i]) { face(t); x += n[0]; y += n[1]; z += n[2]; }
+        const L = Math.hypot(x, y, z); if (L > 1e-9) { x /= L; y /= L; z /= L; } else { x = d.normal[i * 4] / 32767; y = d.normal[i * 4 + 1] / 32767; z = d.normal[i * 4 + 2] / 32767; }
+        const uv = [0, 1, 2, 3].map((c) => q.uvs[v * 4 + c]), m = [q.mats[v * 3], q.mats[v * 3 + 1], q.mats[v * 3 + 2]];
+        if (k === 0) {
+          d.position.set([P[v * 3], P[v * 3 + 1], P[v * 3 + 2]], i * 3); d.normal.set([x, y, z].map((c) => Math.round(c * 32767)), i * 4); d.uv.set(uv.map((c) => Math.round(Math.max(0, Math.min(1, c)) * 65535)), i * 4);
+          d.mat.set([Math.round(m[0] * 255), Math.round(m[1] * 255), m[2]], i * 4); d.part[i * 4 + 2] = (j + 1) & 255; d.part[i * 4 + 3] = (j + 1) >> 8;
+        } else {
+          const o = (j * SHAPES + k - 1) * MORPH, w = alts[0], same = uv.every((c, e) => Math.abs(c - w.uvs[v * 4 + e]) < 1e-9) && m.every((c, e) => c === w.mats[v * 3 + e]);
+          out.set([P[v * 3], P[v * 3 + 1], P[v * 3 + 2], 1, x, y, z, same || q.flat[v] < 0 ? 0 : packSurf(q.flat[v], m[0], m[1], m[2])], o);
+        }
+      });
+    });
+    d.morph = out;
   }
 }
 

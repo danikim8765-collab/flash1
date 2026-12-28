@@ -18,14 +18,17 @@ export function humanHooks(kinds: string): Hooks {
 
 export class KeyBot {
   private ks = new KeySteer(); private ctl = emptyControls();
-  private l = false; private r = false; private t = false; private b = false; private acc = 0; private lost = 0;
+  private l = false; private r = false; private t = false; private b = false; private acc = 0; private lost = 0; private asked = -1;
   constructor(private slot: number, private kind: string) {}
   step(s: RaceSession, dt: number) {
     const v = s.playerCar(this.slot);
     if (!v) return;
     const c = v.st, track = s.track, ctl = this.ctl;
-    if (s.phase !== 'race') { ctl.throttle = s.phase === 'lights' ? 0 : 1; ctl.brake = 0; ctl.steer = 0; s.setControls(this.slot, ctl); return; }
+    // the leader's flag is not theirs: they drive on to their own
+    if (s.phase !== 'race' && !(s.phase === 'finished' && !c.finished)) { ctl.throttle = s.phase === 'lights' ? 0 : 1; ctl.brake = 0; ctl.steer = 0; s.setControls(this.slot, ctl); return; }
     // a human who is stuck presses R
+    // does what the crew says
+    if (s.long && c.lap !== this.asked && c.pit.phase === 'none' && loopDelta(track.pit.s0, c.s, track.length) > 0 && loopDelta(track.pit.s0, c.s, track.length) < 500) { this.asked = c.lap; const o = s.pitPlan(c.id); if (o.plan === 0) s.requestPit(c.id, true); }
     this.lost = c.speed < 4 && s.time > 8 && !(this.kind === 'p' && s.time < 165) ? this.lost + dt : 0;
     if (this.lost > 2.5) { this.lost = 0; s.resetCar(c.id); }
     const L = raceLines(track), pace = this.kind === 'f' ? 0.96 : this.kind === 's' ? 0.8 : 0.88;

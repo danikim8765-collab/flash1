@@ -6,6 +6,7 @@ import type { FinaleView } from './finale';
 import '../styles/finale.css';
 import '../styles/garage.css';
 import '../styles/missions.css';
+import '../styles/season.css';
 import '../styles/license.css';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
 import type { Film } from '../film/index';
@@ -20,7 +21,9 @@ import type { Ctx } from './ctx';
 import { div, reducedMotion, span } from './dom';
 import { HudView, type HudSession, type Split } from './hud';
 import { Loading, ReplayBar, introPage, pausePage, resultsPage } from './flow';
-import { mainPage, seasonPage, titlePage } from './menus';
+import { mainPage } from './home';
+import { titlePage } from './menus';
+import { seasonPage } from './season';
 import { demoPage, type DemoPage } from './demo';
 import { lessonFinale, schoolPage } from './lessons';
 import type { LessonRun } from '../sim/school';
@@ -177,6 +180,12 @@ export class UI {
      
     }
     this.replay_.set(label);
+  }
+  /** 3, 2, 1 before a race that was left goes on; 0 = away with it */
+  private count_: HTMLElement | null = null; private countN = 0;
+  countdown(n: number): void {
+    if (n === this.countN) return; this.countN = n; this.count_?.remove(); this.count_ = null; if (!n) return;
+    this.count_ = div('countdown', span('', String(n))); this.layer.rep.append(this.count_); this.host.uiSound('lamp');
   }
   toast(text: string): void {
     const t = span('toast', text); this.layer.toast.replaceChildren(t);

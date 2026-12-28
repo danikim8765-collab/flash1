@@ -1,0 +1,49 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { forget, load, memoryShelf, onWrite, pack, recover, save, saveOften, unpack, useShelf } from '../src/game/docs';
+import { memoryVault } from '../src/game/vault';
+
+beforeEach(() => useShelf(memoryShelf()));
+
+describe('documents', () => {
+  it('reads what an older version of the game has left behind', () => {
+    useShelf(memoryShelf(new Map([['career', '{"credits":120}'], ['tt/hanbit', '{"best":80.1}'], ['camera', '"tcam"'], ['season', '{broken']])));
+    expect(load<{ credits: number }>('career')?.credits).toBe(120); expect(load('season')).toBeNull();
+    // it can be handed over, too, as something nobody knows the age of
+    expect(pack().map((d) => [d.key, d.at]).sort()).toEqual([['career', 0], ['tt/hanbit', 0]]);
+  });
+  it('stamps what belongs to the driver and leaves out what belongs to the machine', () => {
+    const seen: string[] = [], off = onWrite((k, s) => seen.push(k + s.rev));
+    save('career', { credits: 1 }); save('career', { credits: 2 }); save('settings', { quality: 'low' }); off(); save('career', { credits: 3 });
+    expect(seen).toEqual(['career1', 'career2']); expect(pack().map((d) => [d.key, d.rev])).toEqual([['career', 3]]);
+  });
+  it('two devices end up with the newer copy of each document, deleted ones included', () => {
+    const a = memoryShelf(), b = memoryShelf(), at = Date.now() + 5000;
+    useShelf(a); save('career', { credits: 10 }); save('race/gp', { lap: 3 });
+    const first = pack(); useShelf(b); expect(unpack(first).sort()).toEqual(['career', 'race/gp']); expect(unpack(first)).toEqual([]);
+    expect(unpack([{ key: 'career', rev: 2, at, data: { credits: 50 } }, { key: 'race/gp', rev: 2, at, data: null }])).toEqual(['career', 'race/gp']);
+    const second = pack(at - 1); expect(second.find((d) => d.key === 'race/gp')?.data).toBeNull();
+    useShelf(a); unpack(second); expect(load('career')).toEqual({ credits: 50 }); expect(load('race/gp')).toBeNull();
+    // an old copy changes nothing, and nobody can push settings onto another machine
+    expect(unpack(first)).toEqual([]); expect(unpack([{ key: 'settings', rev: 9, at: at * 2, data: {} }])).toEqual([]);
+  });
+  it('plays on when the storage is full', () => {
+    useShelf({ ...memoryShelf(), set() { throw new Error('QuotaExceededError'); } });
+    expect(save('career', { credits: 1 })).toBe(false); forget('career'); expect(load('career')).toBeNull();
+  });
+
+  it('brings back after a crash what never reached the first store', async () => {
+    const disk = new Map<string, string>(), safe = memoryVault(); useShelf(memoryShelf(disk)); await recover(safe);
+    save('career', { credits: 100 }); saveOften('race/gp', { lap: 3 }); const onDisk = new Map(disk), older = new Map([...disk, ['race/gp', '{"lap":3}']]);
+    save('career', { credits: 900 }); saveOften('race/gp', { lap: 41 }); expect(load('race/gp')).toEqual({ lap: 41 }); expect(disk.has('race/gp')).toBe(false);
+    // the power goes: the first store is as old as its last trip to the disk
+    useShelf(memoryShelf(onDisk)); expect(load('career')).toEqual({ credits: 100 });
+    expect((await recover(safe)).sort()).toEqual(['career', 'race/gp']); expect(load('career')).toEqual({ credits: 900 }); expect(load('race/gp')).toEqual({ lap: 41 });
+    expect(pack().map((d) => d.key).sort()).toEqual(['career', 'race/gp']);
+    // a finished race stays finished
+    forget('race/gp'); useShelf(memoryShelf(older)); await recover(safe); expect(load('race/gp')).toBeNull();
+  });
+  it('takes the saves from the time before the vault along, and lives without one', async () => {
+    const safe = memoryVault(); useShelf(memoryShelf(new Map([['career', '{"credits":7}'], ['season', '{"round":2}']]))); expect(await recover(safe)).toEqual([]); expect((await safe.all()).map(([k, c]) => [k, c.text])).toEqual([['career', '{"credits":7}']]);
+    useShelf(memoryShelf()); expect(await recover(null)).toEqual([]); saveOften('race/gp', { lap: 2 }); expect(load('race/gp')).toEqual({ lap: 2 });
+  });
+});

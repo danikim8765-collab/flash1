@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import type { QualityTier } from '../../core/types';
 import type { MeshData } from './mesh';
-import { FLAP_PIVOT, HEAD, STEER_AXIS, STEER_PIVOT } from './body';
+import { SHAPE_W, shapeTexture } from './assets';
+import { CHARGE, CHARGE_Z, FLAP_TURN, HEAD, STEER_AXIS, STEER_PIVOT } from './body';
+import { SW } from './layout';
 import { WRECK_FRAG_HEAD, WRECK_MAP, WRECK_NORMAL, WRECK_VERT } from './wreck';
 
 export type Shader = { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string };
@@ -27,46 +29,65 @@ export interface CarUniforms { uLivery: { value: THREE.DataArrayTexture | null }
   /** light of the street (engine/lightmaps.ts): walls of signs, pools under the lamps, (lap length, distance of the walls, strength of the walls, of the pools) */
   uNeon: THREE.IUniform; uPool: THREE.IUniform; uStreet: { value: THREE.Vector4 };
   /** marks of the crashes (wreck.ts) */
-  uDmg: { value: THREE.Texture | null } }
+  uDmg: { value: THREE.Texture | null };
+  /** shapes of the parts of the garage (assets.ts) */
+  uShape: { value: THREE.Texture | null } }
 let dark: { neon: THREE.DataArrayTexture; pool: THREE.DataTexture } | null = null;
 /** no street around the car: black textures of the right kind, strength 0 */
-export function streetUniforms(): Pick<CarUniforms, 'uNeon' | 'uPool' | 'uStreet' | 'uDmg'> {
+export function streetUniforms(): Pick<CarUniforms, 'uNeon' | 'uPool' | 'uStreet' | 'uDmg' | 'uShape'> {
   if (!dark) { dark = { neon: new THREE.DataArrayTexture(new Uint8Array(8), 1, 1, 2), pool: new THREE.DataTexture(new Uint8Array(4), 1, 1) }; dark.neon.needsUpdate = dark.pool.needsUpdate = true; }
-  return { uNeon: { value: dark.neon }, uPool: { value: dark.pool }, uStreet: { value: new THREE.Vector4(1, 13, 0, 0) }, uDmg: { value: null } };
+  return { uNeon: { value: dark.neon }, uPool: { value: dark.pool }, uStreet: { value: new THREE.Vector4(1, 13, 0, 0) }, uDmg: { value: null }, uShape: { value: shapeTexture() } };
 }
 
+/**
+ * The parts of the garage: moves a vertex to its place on the part this car has on. iB.y = 1 if the head is hidden, then three bits
+ * per slot with the number of the part (data/parts.ts, kitCode).
+ */
+const SHAPE_VERT = /* glsl */ `
+uniform highp sampler2D uShape;
+int fitted(int slot){ return (int(iB.y + 0.5) >> (3 * slot - 2)) & 7; }
+bool shape(inout vec3 p, inout vec3 n, out float shade, out float surf){
+  int k = int(aPart.z * 255.0 + 0.5) + 256 * int(aPart.w * 255.0 + 0.5); if (k == 0) return false;
+  int v = fitted(int(aPart.y * 255.0 + 0.5)); if (v == 0) return false;
+  int i = (k - 1) * 8 + (v - 1) * 2; ivec2 at = ivec2(i % ${SHAPE_W}, i / ${SHAPE_W}); vec4 a = texelFetch(uShape, at, 0), b = texelFetch(uShape, at + ivec2(1, 0), 0);
+  p = a.xyz; n = b.xyz; shade = a.w; surf = b.w; return true;
+}
+`;
 const BODY_VERT_HEAD = /* glsl */ `
 attribute vec4 aUv; attribute vec4 aMat; attribute vec4 aPart;
 attribute vec4 iA; // livery layer, seat, drs 0..1, steering wheel angle
-attribute vec4 iB; // row in the table of damage + 1 (0 = in one piece), hide mask (1 = head), wet, dirt
+attribute vec4 iB; // row in the table of damage + 1 (0 = in one piece), hide mask (1 = head) + parts of the garage, wet, dirt
 attribute vec4 iC; // rain light, rpm 0..1, gear + 16 * km/h + 8192 * lap, battery
 attribute vec4 iD; // lap distance, offset from the centre line, direction of the road (x, z)
 varying vec4 vD; varying float vH;
 uniform vec4 uFinish[12];
 varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON; varying vec3 vWing;
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.0-c); }
+/** hinge of the flap (y, z) and how far it opens */
+const vec3 HINGE[5] = vec3[5](${FLAP_TURN.map(v3).join(', ')});
 `;
 /** moves DRS flap, steering wheel + arms; hides the head */
 const PART_FN = /* glsl */ `
 {
   float part = floor(aPart.x * 255.0 + 0.5);
-  if (part == 1.0) { float a = iA.z * 0.62; vec2 q = PV.yz - vec2(${f(FLAP_PIVOT[0])}, ${f(FLAP_PIVOT[1])}); float c = cos(a), s = sin(a); PT(c, s) }
+  if (part == 1.0) { vec3 hg = HINGE[fitted(3)]; float a = iA.z * hg.z; vec2 q = PV.yz - hg.xy; float c = cos(a), s = sin(a); PT(c, s) }
   else if (part == 2.0) { STEER }
   GONE
 }`;
-const bodyPos = PART_FN.replace('PV', 'transformed').replace('PT(c, s)', `transformed.yz = vec2(${f(FLAP_PIVOT[0])}, ${f(FLAP_PIVOT[1])}) + vec2(c*q.x + s*q.y, -s*q.x + c*q.y);`)
+const bodyPos = PART_FN.replace('PV', 'transformed').replace('PT(c, s)', `transformed.yz = hg.xy + vec2(c*q.x + s*q.y, -s*q.x + c*q.y);`)
   .replace('STEER', `transformed = ${v3(STEER_PIVOT)} + rotAx(transformed - ${v3(STEER_PIVOT)}, ${v3(STEER_AXIS)}, iA.w * aPart.y);`)
-  .replace('GONE', `if (part == 3.0 && iB.y > 0.5) transformed = ${v3(HEAD)};`);
+  .replace('GONE', `if (part == 3.0 && mod(iB.y, 2.0) > 0.5) transformed = ${v3(HEAD)};`);
 const bodyNor = /* glsl */ `
 {
   float part = floor(aPart.x * 255.0 + 0.5);
-  if (part == 1.0) { float a = iA.z * 0.62, c = cos(a), s = sin(a); objectNormal.yz = vec2(c*objectNormal.y + s*objectNormal.z, -s*objectNormal.y + c*objectNormal.z); }
+  if (part == 1.0) { float a = iA.z * HINGE[fitted(3)].z, c = cos(a), s = sin(a); objectNormal.yz = vec2(c*objectNormal.y + s*objectNormal.z, -s*objectNormal.y + c*objectNormal.z); }
   else if (part == 2.0) objectNormal = rotAx(objectNormal, ${v3(STEER_AXIS)}, iA.w * aPart.y);
 }`;
 
 const BODY_FRAG_HEAD = /* glsl */ `
 precision highp sampler2DArray;
 uniform sampler2DArray uNeon; uniform sampler2D uPool; uniform vec4 uStreet; varying vec4 vD; varying float vH;
+const vec2 CHARGE[4] = vec2[4](${CHARGE.slice(1, 5).map((c) => `vec2(${c.map(f).join(',')})`).join(', ')});
 uniform sampler2DArray uLivery; uniform sampler2D uDash; uniform float uTime; uniform float uDrops;
 varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON; varying vec3 vWing;
 float cAO; vec3 cGlow; float cCoat;
@@ -118,6 +139,11 @@ if (kind == 5.0) { // steering wheel display: iC.z packs gear + 16 * km/h + 8192
   float i = floor(vL.x * 15.0), on = step((i + 0.5) / 15.0, (vC.y - 0.62) / 0.36), d = length((fract(vec2(vL.x * 15.0, vL.y)) - 0.5) * vec2(1.0, 0.9));
   vec3 c = i < 5.0 ? vec3(0.05, 1.0, 0.25) : i < 10.0 ? vec3(1.0, 0.08, 0.05) : vec3(0.15, 0.25, 1.0);
   diffuseColor.rgb = vec3(0.02); cGlow = c * on * (1.0 - smoothstep(0.36, 0.5, d)) * 1.7;
+} else if (kind > 8.5) { // charge of the battery: a row of cells that empties from the back
+  int b = int(kind - 8.5); float len = CHARGE[b].x, u = (CHZ - vO.z) / len, cells = floor(len / 0.04 + 0.5), q = fract(u * cells), w = fwidth(u * cells);
+  vec3 c = b == 0 ? vec3(0.45, 1.0, 0.06) : b == 1 ? vec3(0.04, 0.30, 1.0) : b == 2 ? vec3(1.0, 0.10, 0.75) : vec3(0.12, 0.85, 1.0);
+  float cell = mix(smoothstep(0.08, 0.08 + w, q) * (1.0 - smoothstep(0.80, 0.80 + w, q)), 0.72, smoothstep(0.3, 1.0, w));
+  diffuseColor.rgb = vec3(0.006); cGlow = c * cell * (vC.w >= floor(u * cells) / cells + 0.02 ? 1.15 : 0.03);
 } else {
   diffuseColor.rgb = texture(uLivery, vL).rgb;
   if (kind == 8.0) { // halo: painted outside, matte black where it faces the driver
@@ -142,13 +168,13 @@ if (kind == 5.0) { // steering wheel display: iC.z packs gear + 16 * km/h + 8192
   if (vS.z > 0.5) { cAO = max(cAO, 0.6); vec3 dv = vO - STEERP; cGlow += (diffuseColor.rgb + 0.012) * vec3(0.55, 0.8, 1.0) * 0.5 * exp(-dot(dv, dv) * 55.0); }
   WRECK
   // a strip of light along the trailing edge of the flap, for as long as the wing is open
-  if (vWing.z > 0.02) cGlow += vec3(0.10, 1.0, 0.36) * vWing.z * 6.0 * smoothstep(0.045, 0.02, distance(vWing.xy, vec2(0.952, -2.303)));
+  if (vWing.z > 0.02) cGlow += vec3(0.10, 1.0, 0.36) * vWing.z * 6.0 * smoothstep(0.045, 0.02, distance(vWing.xy, vec2(0.006, -0.001)));
   // road film: collects low and towards the rear
   float low = (1.0 - smoothstep(0.05, 0.62, vO.y)) * (1.0 - 0.35 * smoothstep(-2.0, 1.5, vO.z));
   if (dirt > 0.01 && kind != 4.0) { float n = 0.55 + 0.45 * hash21(floor(carPlane() * 90.0)); float k = dirt * low * n * 0.55; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.040, 0.034), k); cRough = mix(cRough, 0.75, k); cCoat *= 1.0 - k; }
   if (wet > 0.01) { float porous = smoothstep(0.35, 0.8, cRough); diffuseColor.rgb *= 1.0 - wet * mix(0.12, 0.45, porous); cRough = mix(cRough, mix(0.12, 0.32, porous), wet * 0.8); }
 }
-`).replace('STEERP', v3(STEER_PIVOT)).replace('WRECK', () => WRECK_MAP);
+`).replace('STEERP', v3(STEER_PIVOT)).replace('CHZ', f(CHARGE_Z)).replace('WRECK', () => WRECK_MAP);
 const DROPS = /* glsl */ `
 #ifdef CAR_DROPS
 if (uDrops > 0.02 && kind < 4.0) {
@@ -167,9 +193,9 @@ export function bodyMaterial(tier: QualityTier, u: CarUniforms, opts: { coat?: b
   if (tier !== 'low') m.defines = { ...m.defines, CAR_DROPS: '' };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + BODY_VERT_HEAD + WRECK_VERT)
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal;' + bodyNor + '\nvON = objectNormal; vec3 transformed = position;' + bodyPos + '\nvO = transformed; float dentK = 0.0; if (iB.x > 0.5) crash(transformed, objectNormal, dentK);')
-      .replace('#include <begin_vertex>', `vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : -dentK, iB.x); vC = iC; vWing = vec3(position.yz, floor(aPart.x * 255.0 + 0.5) == 1.0 ? iA.z : 0.0); vD = iD; vH = transformed.y; { vec2 fw = normalize(vec2(instanceMatrix[2].x, instanceMatrix[2].z + 1e-4)); vec2 o = fw * transformed.z + vec2(fw.y, -fw.x) * transformed.x; vD.x += dot(o, iD.zw); vD.y += dot(o, vec2(iD.w, -iD.z)); }`);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + BODY_VERT_HEAD + SHAPE_VERT + WRECK_VERT)
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal, kP = position; float kShade = 1.0, kSurf = 0.0; bool kOn = shape(kP, objectNormal, kShade, kSurf);' + bodyNor + '\nvON = objectNormal; vec3 transformed = kP;' + bodyPos + '\nvO = transformed; float dentK = 0.0; if (iB.x > 0.5) crash(transformed, objectNormal, dentK);')
+      .replace('#include <begin_vertex>', `vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; if (kOn) { vM.w = kShade; if (kSurf > 0.5) { int q = int(kSurf + 0.5) - 1; vM = vec4(float((q >> 5) & 31) / 31.0, float((q >> 10) & 31) / 31.0, float(q >> 15) / 255.0, kShade); q &= 31; vL.xy = (vec2(${f(SW.x)}, ${f(SW.y)}) + (vec2(float(q % ${SW.cols}), float(q / ${SW.cols})) + 0.5) * ${f(SW.size)}) / 1024.0; } } vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : -dentK, iB.x); vC = iC; vWing = vec3(kP.yz - HINGE[fitted(3)].xy, floor(aPart.x * 255.0 + 0.5) == 1.0 ? iA.z : 0.0); vD = iD; vH = transformed.y; { vec2 fw = normalize(vec2(instanceMatrix[2].x, instanceMatrix[2].z + 1e-4)); vec2 o = fw * transformed.z + vec2(fw.y, -fw.x) * transformed.x; vD.x += dot(o, iD.zw); vD.y += dot(o, vec2(iD.w, -iD.z)); }`);
     s.fragmentShader = patchFrag(s.fragmentShader, BODY_FRAG_HEAD + WRECK_FRAG_HEAD, BODY_MAP, WRECK_NORMAL + DROPS)
       .replace('totalEmissiveRadiance = cGlow;', 'totalEmissiveRadiance = cGlow;\nif (uStreet.z + uStreet.w > 0.01) totalEmissiveRadiance += street(inverseTransformDirection(normal, viewMatrix), inverseTransformDirection(normalize(vViewPosition), viewMatrix), clamp(cRough, 0.05, 1.0), cMetal, cCoat, diffuseColor.rgb) * mix(0.25, 1.0, cAO);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = cCoat;\n#endif');
@@ -179,12 +205,12 @@ export function bodyMaterial(tier: QualityTier, u: CarUniforms, opts: { coat?: b
 }
 
 /** shadows of bent cars are bent, and a wing that is gone throws none */
-export function bodyDepth(u: Pick<CarUniforms, 'uDmg'>): THREE.MeshDepthMaterial {
+export function bodyDepth(u: Pick<CarUniforms, 'uDmg' | 'uShape'>): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial(); m.name = 'car-depth';
   m.onBeforeCompile = (s) => {
-    s.uniforms.uDmg = u.uDmg;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat; attribute vec4 aPart; attribute vec4 iB;' + WRECK_VERT)
-      .replace('#include <begin_vertex>', 'vec3 transformed = position, wn = vec3(0.0, 1.0, 0.0); float wk; if (iB.x > 0.5) crash(transformed, wn, wk);');
+    s.uniforms.uDmg = u.uDmg; s.uniforms.uShape = u.uShape;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat; attribute vec4 aPart; attribute vec4 iB;' + SHAPE_VERT + WRECK_VERT)
+      .replace('#include <begin_vertex>', 'vec3 transformed = position, wn = vec3(0.0, 1.0, 0.0); float wk, kSurf; shape(transformed, wn, wk, kSurf); if (iB.x > 0.5) crash(transformed, wn, wk);');
   };
   m.customProgramCacheKey = () => 'flash-car-depth'; return m;
 }
@@ -209,7 +235,7 @@ function patchFrag(src: string, head: string, map: string, afterNormal: string) 
 const WHEEL_VERT_HEAD = /* glsl */ `
 attribute vec4 aUv; attribute vec4 aMat; attribute vec4 aPart;
 attribute vec4 iA; // spin angle, blur 0..1, disc glow, wear
-attribute vec4 iB; // compound rgb, tread type 0 slick .5 inter 1 wet
+attribute vec4 iB; // compound rgb, tread type 0 slick .5 inter 1 wet + 2 * number of the brakes
 attribute vec4 iC; // accent rgb, wet
 varying vec4 vM; varying vec2 vT; varying vec3 vO; varying vec4 vA; varying vec4 vB; varying vec4 vC;
 `;
@@ -220,13 +246,14 @@ float cAO; vec3 cGlow; float cCoat;
 `;
 const WHEEL_MAP = /* glsl */ `
 float kind = floor(vM.z * 255.0 + 0.5), cRough = vM.x, cMetal = vM.y; cAO = vM.w; cGlow = vec3(0.0); cCoat = 0.0;
-float wet = vC.w, rad = length(vO.yz);
+float wet = vC.w, rad = length(vO.yz), bk = floor(vB.w * 0.5 + 0.05), tread = vB.w - 2.0 * bk;
 float hh = clamp(vA.z, 0.0, 1.25); vec3 hot = vec3(1.0, 0.11, 0.010) * hh * hh * 0.36 + vec3(1.0, 0.34, 0.05) * hh * hh * hh * hh * 0.20;
+if (bk == 3.0) hot = mix(hot, vec3(0.03, 0.95, 0.62) * hh * 0.42, 0.85); else if (bk == 4.0) hot *= 0.55;
 if (kind <= 2.0) {
   vec4 t = mix(texture2D(uWheel, vec2(vT.x * 2.0, vT.y)), texture2D(uWheelAvg, vec2(0.5, vT.y)), vA.y);
   vec3 base = pow(max(vec3(t.r), vec3(1e-4)), vec3(2.2));
   if (kind == 0.0) {
-    float groove = t.b * step(0.25, vB.w) * mix(0.75, 1.0, vB.w);
+    float groove = t.b * step(0.25, tread) * mix(0.75, 1.0, tread);
     // scrubbed surface turns grey-brown and dull, fresh rubber keeps a sheen
     base = mix(base, vec3(0.030, 0.028, 0.026), 0.35 + 0.65 * vA.w); cRough = mix(0.62, 0.95, vA.w);
     base *= 1.0 - 0.85 * groove; cAO *= 1.0 - 0.6 * groove;
@@ -236,6 +263,15 @@ if (kind <= 2.0) {
     base = mix(base, vC.rgb, t.a); cMetal = mix(cMetal, 0.1, t.a);
     float gap = t.b; base *= 1.0 - 0.93 * gap; cMetal *= 1.0 - gap; cRough = mix(cRough, 0.9, gap); cAO *= 1.0 - 0.7 * gap;
     cGlow = hot * gap * gap * smoothstep(0.06, 0.10, rad) * (1.0 - smoothstep(0.12, 0.20, rad)) * mix(0.75, 1.5, vA.y);
+    if (bk > 0.5 && gap > 0.0) { // discs and calipers from the garage, seen between the spokes
+      float an = atan(vO.z, vO.y), px = fwidth(rad), ring = smoothstep(0.088, 0.088 + px, rad) * (1.0 - smoothstep(0.198 - px, 0.198, rad)), up = cos(an + vA.x);
+      vec3 dc = bk == 1.0 ? vec3(0.30, 0.31, 0.33) : bk == 2.0 ? vec3(0.075) : bk == 3.0 ? vec3(0.10, 0.105, 0.11) : vec3(0.50, 0.47, 0.41);
+      vec2 hq = vec2(an * 30.0 / 6.28318 + rad * 26.0, (rad - 0.09) / 0.027); float hw = max(fwidth(hq.x), fwidth(hq.y)), hole = (1.0 - smoothstep(0.24, 0.30, length(fract(hq) - 0.5))) * (1.0 - smoothstep(0.3, 0.8, hw)) * (1.0 - vA.y);
+      if (bk == 1.0 || bk == 4.0) dc *= 1.0 - 0.92 * hole;
+      vec3 cal = bk == 1.0 ? vec3(0.03, 0.20, 0.85) : bk == 2.0 ? vec3(0.80, 0.012, 0.012) : bk == 3.0 ? vec3(0.02, 0.62, 0.36) : vec3(0.90, 0.55, 0.05);
+      float grip = smoothstep(0.60, 0.62, up) * smoothstep(0.098, 0.101, rad) * (1.0 - smoothstep(0.212, 0.215, rad)); dc = mix(dc, cal, grip);
+      float k = gap * max(ring, grip); base = mix(base, dc, k); cAO = mix(cAO, 0.85, k); cRough = mix(cRough, grip > 0.5 ? 0.35 : 0.5, k); cMetal = mix(cMetal, grip > 0.5 ? 0.0 : 0.35, k); cGlow *= 1.0 - 0.8 * grip;
+    }
   }
   diffuseColor.rgb = base;
 } else if (kind == 3.0) diffuseColor.rgb = vec3(0.011);
@@ -255,7 +291,9 @@ export function wheelMaterial(u: WheelUniforms): THREE.MeshStandardMaterial {
       .replace('#include <beginnormal_vertex>', `vec3 objectNormal = normal; ${rot} float isSpin = step(0.5, aPart.x);
 if (isSpin > 0.5) objectNormal.yz = vec2(wc*objectNormal.y - ws*objectNormal.z, ws*objectNormal.y + wc*objectNormal.z);`)
       .replace('#include <begin_vertex>', `vec3 transformed = position;
-{ float pt = floor(aPart.x * 255.0 + 0.5); if (pt == 254.0) transformed.x -= 0.028 * smoothstep(0.35, 0.9, iA.y); }
+{ float pt = floor(aPart.x * 255.0 + 0.5); if (pt == 254.0) transformed.x -= 0.028 * smoothstep(0.35, 0.9, iA.y);
+  // the scoop that feeds air to the discs
+  if (pt == 1.0) { float bk = floor(iB.w * 0.5 + 0.05), k = bk == 1.0 ? 1.55 : bk == 4.0 ? 1.3 : 1.0; transformed.yz = vec2(0.02, 0.05) + (transformed.yz - vec2(0.02, 0.05)) * k; transformed.x = -0.159 + (transformed.x + 0.159) * k; } }
 vO = transformed;
 if (isSpin > 0.5) transformed.yz = vec2(wc*transformed.y - ws*transformed.z, ws*transformed.y + wc*transformed.z);
 vM = aMat; vT = aUv.xy; vA = iA; vB = iB; vC = iC;`);

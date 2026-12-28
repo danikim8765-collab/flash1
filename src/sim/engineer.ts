@@ -34,6 +34,8 @@ export class RaceEngineer {
   private metA = -1; private metB = -1; private stuckT = 0;
   private tyreStage = 0; private lapAdvised = -9; private rainCall = 0; private wing = 0;
   private batT = 0; private batLow = false; private corner: string | null = null;
+  /** the lap on which the tyres went on that the plan was last explained for; how much of the race has been announced */
+  private planLap = -99; private told = 0;
   private asked = false; private finalSaid = false; private greeted = false; private lastLapT = 0; private yellowT = -99;
 
   constructor(private readonly session: RaceSession, private readonly slot: number) {
@@ -68,7 +70,12 @@ export class RaceEngineer {
       this.drop('window', 'windowClose', 'undercut', 'boxInter', 'boxWet', 'boxSlick', 'crossMaybe');
       if (e.on) this.say(this.recent('boxConfirm', 12) ? 'boxChange' : 'boxConfirm', 'box', 9, { t: e.compound }, 5, 0); else this.say('boxCancel', 'info', 8, {}, 4, 0);
     });
-    ev.on('pitEntry', (e) => { if (e.car === me) this.say('pitIn', 'box', 8, {}, 4); });
+    ev.on('pitEntry', (e) => {
+      if (e.car === me) { this.say('pitIn', 'box', 8, {}, 4); return; }
+      // the fight goes on in the pit lane: whoever we are racing has just gone in
+      const o = this.session.cars[e.car]; if (!this.session.long || this.asked || this.c.pit.phase !== 'none') return;
+      if (e.car === this.aheadId && this.gapA < 12) this.say('rivalInA', 'info', 6, { a: o }, 9, 40); else if (e.car === this.behindId && this.gapB < 12) this.say('rivalInB', 'warn', 6, { b: o }, 9, 40);
+    });
     ev.on('pitStop', (e) => { if (e.car === me) this.say(e.time < 2.35 ? 'pitFast' : e.time > 3.6 && this.wing < 0.12 ? 'pitSlow' : 'pitOk', 'box', 9, { n: e.time.toFixed(1) }, 4); });
     ev.on('pitExit', (e) => {
       if (e.car !== me) return;
@@ -106,6 +113,10 @@ export class RaceEngineer {
     const s = this.session, me = this.c, p = s.posOf(me.id), left = s.config.laps - lap;
     if (left <= 0) return;
     if (left === 1) { this.finalLap(p); this.lastLapT = time; return; }
+    if (s.long) {
+      const k = left <= 5 ? 3 : left <= 10 ? 2 : lap * 2 >= s.config.laps ? 1 : 0;
+      if (k > this.told) { this.told = k; this.say(k === 1 ? 'halfway' : 'lapsLeft', 'info', 5, { n: left, p }, 14); }
+    }
     if (lap === 1 && s.cars.length > 2) {
       const start = this.standing().startPos, d = start - p;
       this.say(d > 0 ? 'lap1Up' : d < 0 ? 'lap1Down' : 'lap1Same', d > 0 ? 'good' : 'info', 5, { n: Math.abs(d), p }, 14);
@@ -259,7 +270,8 @@ export class RaceEngineer {
     const near = to > 350 && to < (wetNow ? t.length * 0.45 : 1500);
     if (!near || this.lapAdvised === c.lap) return;
     this.lapAdvised = c.lap;
-    const o = this.math.options(this.veh, 0.85), win = o.stay - o.now, cmp = o.nowCmp, wrong = idealCompound(wx.wetLine, 'M');
+    // what a stop is worth at all, and what is lost by making it now and not on its best lap
+    const o = s.pitPlan(c.id, 0.85), win = o.never - o.now, soon = o.now - o.stay, cmp = o.nowCmp, wrong = idealCompound(wx.wetLine, 'M');
     const slick = c.compound !== 'I' && c.compound !== 'W', toSlick = cmp !== 'I' && cmp !== 'W';
     if (wetNow && slick !== toSlick) {
       const perLap = clamp(this.math.lapLoss(c.compound, 0.3, wx.wetLine) - this.math.lapLoss(wrong, 0, wx.wetLine), 0, 60);
@@ -270,8 +282,9 @@ export class RaceEngineer {
       return;
     }
     if (wetNow && compoundGrip(c.compound, wx.wetLine) < compoundGrip(wrong, wx.wetLine) * 0.96 && win > 3) { this.say(wrong === 'W' ? 'boxWet' : 'boxInter', 'box', 8, { n: 2, t: wrong }, 8); return; }
-    if (win > 2.5) this.say('window', 'box', 7, { t: cmp, n: Math.round(win) }, 9);
-    else if (win > -2.5 && o.endWear > 0.7) this.say(a && ga < 1.6 ? 'undercut' : 'windowClose', 'info', 5, { a: a ?? undefined, t: cmp }, 9);
+    if (s.long && o.plan > 2 && c.tyreLaps >= 2 && this.planLap !== c.lap - c.tyreLaps) { this.planLap = c.lap - c.tyreLaps; this.say(o.stops > 1 ? 'planMore' : 'planOne', 'info', 4, { n: o.plan, t: o.planCmp, g: o.stops }, 14); return; }
+    if (win > 2.5 && soon < 1) this.say('window', 'box', 7, { t: cmp, n: Math.round(win) }, 9);
+    else if (win > -2.5 && soon < 1.5 && o.endWear > 0.7) this.say(a && ga < 1.6 ? 'undercut' : 'windowClose', 'info', 5, { a: a ?? undefined, t: cmp }, 9);
     else if (o.endWear > 0.72 && o.endWear < 1 && c.lap >= 1) this.say('tyreEnough', 'info', 3, {}, 9, 200);
   }
 
