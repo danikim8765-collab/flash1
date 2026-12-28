@@ -114,6 +114,8 @@ const yearOf = (seed: number, year: number, p: PlayerConfig, difficulty: Difficu
   for (const t of TEAMS) for (const d of t.drivers) form[d.id] = clamp(r.gauss() * 0.022, -0.045, 0.045);
   return { field, form, season: { ...createSeason(p, difficulty, LIGHT[1]), rounds }, tours: [...old.tours, rounds].slice(-6) };
 };
+/** the calendar of the year that begins with the next contract: the very first one, or the one after this */
+export const nextTour = (st: Story | null, seed: number): string[] => (st ? calendar(ids(), st.year + 1, st.seed, st.tours) : calendar(ids(), FIRST_YEAR, seed));
 export function newStory(p: PlayerConfig, difficulty: Difficulty, seed = (Math.random() * 2 ** 31) | 0): Story {
   return { v: 1, seed, year: FIRST_YEAR, phase: 'race', length: 'light', light: LIGHT[1], log: [], chase: 0, name: 12, goal: null, courted: [], rival: null, offers: [], news: [], history: [], ...yearOf(seed, FIRST_YEAR, p, difficulty, { field: null, tours: [] }) };
 }

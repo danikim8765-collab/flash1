@@ -4,13 +4,12 @@ import { CIRCUITS, circuitById } from '../track/circuits';
 import type { UIHost } from './contract';
 import type { Ctx } from './ctx';
 import { div, el, span } from './dom';
-import { box } from './home';
 import { mapOf } from './maps';
 import { gpPage } from './menus';
 import { nudge, pop } from './motion';
 import type { Focusable, Page } from './nav';
 import { H_BACK, H_OK, button, page, purse } from './parts';
-import { Scene, brief, still } from './scenes';
+import { Scene, box, brief, still } from './scenes';
 import { LENGTH_NAME, lasts } from './story';
 
 const TEXT: Record<RaceLength, { time: string; goal: string; pic: string; boxes: [string, string][] }> = {
@@ -41,13 +40,13 @@ export function lengthsPage(c: Ctx): Page {
   return { id: 'lengths', el: e, first: () => (on ? on.querySelector<HTMLElement>('.f') : cards[from]), back: () => c.main(), depth: 1.5, full: true };
 }
 
-const ago = (t: number) => { const m = Math.max(0, (Date.now() - t) / 60000); return m < 2 ? '방금' : m < 60 ? `${Math.round(m)}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
-/** the race that was left: back into it, or away with it */
-export function resumeSlab(host: UIHost, slot: 'gp' | 'season', gone: () => void): HTMLElement {
+export const ago = (t: number) => { const m = Math.max(0, (Date.now() - t) / 60000); return m < 2 ? '방금' : m < 60 ? `${Math.round(m)}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
+/** the race that was left: back into it, or away with it. `lead`: what stands in front of the two buttons, otherwise the race in one line */
+export function resumeSlab(host: UIHost, slot: 'gp' | 'season', gone: () => void, lead?: HTMLElement): HTMLElement {
   const w = host.waiting(slot)!; let armed = false;
   const go = button('이어서 하기', () => { host.uiSound('start'); host.resumeRace(slot); }, 'btn--go'), drop = button('버리기', () => { if (!armed) { armed = true; drop.querySelector('.btn__t')!.textContent = '정말?'; host.uiSound('error'); return; } host.dropWaiting(slot); host.uiSound('back'); gone(); }, 'rsm__x');
   drop.addEventListener('blur', () => { armed = false; drop.querySelector('.btn__t')!.textContent = '버리기'; });
-  const e = div('rsm', div('rsm__f', span('rsm__l', `${w.lap}`, el('small', '', `/${w.laps}랩`)), span('', `P${w.pos}`), span('rsm__k', circuitById(w.circuitId).nameKo), span('rsm__k', ago(w.at))), go, drop); e.dataset.in = 'l'; return e;
+  const e = div('rsm', lead ?? div('rsm__f', span('rsm__l', `${w.lap}`, el('small', '', `/${w.laps}랩`)), span('', `P${w.pos}`), span('rsm__k', circuitById(w.circuitId).nameKo), span('rsm__k', ago(w.at))), go, drop); e.dataset.in = 'l'; return e;
 }
 
 /** four slabs next to each other: how long the next race of the season is */
