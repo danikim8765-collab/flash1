@@ -135,6 +135,24 @@ function sweep(name: string, len: number, f0: number, f1: number, rise: number, 
   });
   return { name, rate: SR, data: peakTo(ch, peak) };
 }
+/** a heavy piece of metal set down hard: the blow, then the ring of a thick plate. Partials of a disc, not of a string */
+function strike(): Sample {
+  const parts = [[1, 0.5, 2.6], [1.594, 0.42, 3.2], [2.136, 0.36, 3.6], [2.653, 0.3, 4.4], [3.155, 0.26, 5.2], [4.06, 0.2, 7], [5.41, 0.16, 9.5], [7.13, 0.12, 14]], ch = [0, 1].map((c) => {
+    const x = buf(1.7), nz = new White(680 + c), bp = new Biquad('bp', 3400, 0.8);
+    for (let i = 0; i < x.length; i++) {
+      const t = i / SR; let y = 1.15 * sinT(46 * t + 2.6 * (1 - Math.exp(-t * 34))) * Math.exp(-t * 11) + bp.run(nz.next()) * 1.9 * Math.exp(-t * 120);
+      for (const [r, a, d] of parts) y += a * 0.42 * sinT(523 * r * (1 + (c ? 0.0011 : -0.0011)) * t) * Math.exp(-t * d) * Math.min(1, t / 0.0007);
+      x[i] = softClip(y * 1.25);
+    }
+    return edges(x, 0.0003, 0.3);
+  });
+  return { name: 'ui:medal', rate: SR, data: peakTo(ch, 0.88) };
+}
+/** a coin landing on coins */
+function coin(): Sample {
+  const x = buf(0.16); [0, 0.021].forEach((at, k) => { const s = secs(at); for (let i = s; i < x.length; i++) { const t = (i - s) / SR; x[i] += Math.min(1, t / 0.0005) * (0.5 * sinT(2960 * (1 + k * 0.12) * t) * Math.exp(-t * 46) + 0.34 * sinT(4710 * (1 + k * 0.12) * t) * Math.exp(-t * 60) + 0.2 * sinT(7350 * t) * Math.exp(-t * 90)); } });
+  return { name: 'ui:coin', rate: SR, data: [edges(peakTo([x], 0.3)[0], 0.0003, 0.03)] };
+}
 /** peaks set one by one so the whole family sits at one perceived loudness, 'move' clearly the smallest */
 export function uiSounds(): Sample[] {
   const set: [string, number, UiSpec][] = [
@@ -147,7 +165,7 @@ export function uiSounds(): Sample[] {
     ['ui:start', 0.8, { len: 1.3, air: 0.22, hits: [{ at: 0, body: 1.3, click: 0.5, note: 0, glass: 0.24 }, { at: 0.07, body: 0.4, click: 0.1, note: 7, glass: 0.24, soft: 0.003 }, { at: 0.14, body: 0.2, click: 0.1, note: 12, glass: 0.26, soft: 0.003 }, { at: 0.21, body: 0, click: 0.05, note: 19, glass: 0.24, soft: 0.004 }] }],
   ];
   const out = set.map(([name, pk, spec]) => { const s = uiSound(name, spec); peakTo(s.data, pk); return s; });
-  out.push(sweep('ui:sweep', 0.36, 700, 3000, 0.12, 0.26), sweep('ui:slam', 0.42, 2600, 500, 0.02, 0.8, 1), sweep('ui:gain', 0.5, 700, 4200, 0.09, 0.62, 0.75, [7, 14]), sweep('ui:loss', 0.42, 1500, 420, 0.02, 0.5, 0.6, [3]));
+  out.push(sweep('ui:sweep', 0.36, 700, 3000, 0.12, 0.26), sweep('ui:slam', 0.42, 2600, 500, 0.02, 0.8, 1), sweep('ui:gain', 0.5, 700, 4200, 0.09, 0.62, 0.75, [7, 14]), sweep('ui:loss', 0.42, 1500, 420, 0.02, 0.5, 0.6, [3]), strike(), coin());
   return out;
 }
 

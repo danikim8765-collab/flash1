@@ -7,7 +7,10 @@ import { stats, Shots } from './nodes';
 import { RaceAudio, type RaceSessionLike } from './race';
 
 export type { Listener } from './listener';
-export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss';
+export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss' | 'medal' | 'lamp' | 'out' | 'best' | 'coin';
+
+/** interface sounds that the race already has: the start lamps, the drop when they go out, the chime of a record */
+const SHARED: Partial<Record<UiSound, string>> = { lamp: 'light', out: 'lightsOut', best: 'purple' };
 
 /**
  * Front door of the sound system. Works in three stages that may happen in any order: samples are synthesised in a
@@ -114,7 +117,7 @@ export class AudioEngine {
     this.guard(() => { if (p) { this.mix?.silenceRace(0.06); this.aliveT = -1; this.race?.silence(); } else this.aliveT = 0; });
   }
   applySettings(s: Settings): void { this.settings = s; this.guard(() => { this.mix?.apply(s); this.race?.applySettings(s); }); }
-  ui(kind: UiSound): void { this.guard(() => { if (this.mix) this.shots?.play(`ui:${kind}`, this.mix.ui, { gain: 1, rate: kind === 'move' || kind === 'count' ? 0.97 + Math.random() * 0.06 : 1, keep: true }); }); }
+  ui(kind: UiSound, rate = 1): void { this.guard(() => { if (this.mix) this.shots?.play(SHARED[kind] ?? `ui:${kind}`, this.mix.ui, { gain: 1, rate: rate * (kind === 'move' || kind === 'count' || kind === 'coin' ? 0.97 + Math.random() * 0.06 : 1), keep: true }); }); }
   music(which: 'none' | 'menu' | 'results'): void { this.wanted = which; if (this.score) this.playWanted(); if (this.aliveT > 0) this.aliveT = 0; }
 
   private visibility(hidden: boolean) {

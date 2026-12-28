@@ -8,6 +8,7 @@ import { div, el, raw, span } from './dom';
 import { mapSvg } from './maps';
 import { player } from './menus';
 import type { Page } from './nav';
+import { finalePage, type FinaleView } from './finale';
 import { button, goButton, H_BACK, H_OK, page } from './parts';
 import { MEDAL_NAME, WEATHER } from './text';
 
@@ -67,33 +68,14 @@ export function missionsPage(c: Ctx): Page {
   };
 }
 
-export function missionResults(c: Ctx, run: MissionRun, earned: number): Page {
-  const { host } = c,
-    r = run.result!,
-    m = run.mission;
-  const retry = goButton('다시 도전', () => host.restart()),
-    list = button('미션 목록', () => host.quitToMenu());
-  const e = page(
-    'jobs',
-    '미션',
-    [H_OK, H_BACK],
-    div(
-      'briefText',
-      div('careerTag', m.name + '   /   ' + formatTime(r.time)),
-      el('h2', 'lsn__name', r.medal ? MEDAL_NAME[r.medal] + '  +' + earned + ' CR' : '미션 실패'),
-      div('briefHow', r.reason || r.summary),
-      div('briefWhy', m.hint),
-      div('jobHint', m.goal + ' · ' + formatTime(m.times[2]) + ' 이내'),
-      div(
-        'res__acts',
-        retry,
-        list,
-        button('차고', () => {
-          host.quitToMenu();
-          c.open(garagePage(c));
-        }),
-      ),
-    ),
-  );
-  return { id: 'results', el: e, pane: [39, 0, 0.94], depth: 1, first: () => (r.medal ? list : retry), back: () => host.quitToMenu() };
+export function missionFinale(c: Ctx, run: MissionRun, won: { earned: number; best: boolean; before: number } | null): FinaleView {
+  const { host } = c, r = run.result!, m = run.mission, last = m.times[2], again = () => { host.uiSound('start'); host.restart(); };
+  const list = () => { host.uiSound('back'); host.quitToMenu(); }, shop = button('차고', () => { host.uiSound('select'); host.quitToMenu(); c.open(garagePage(c)); });
+  return finalePage(c, {
+    tier: r.medal, what: m.name, best: !!won?.best && won.before > 0, earned: won?.earned ?? 0, reason: r.reason || undefined,
+    figure: r.medal ? { label: '기록', value: r.time, show: formatTime, from: r.time + 2.4 } : null,
+    near: !r.medal && r.time > last ? ['+' + (r.time - last).toFixed(2), '브론즈까지'] : undefined,
+    acts: r.medal ? [button('미션', list, 'btn--main'), button('다시', again), shop] : [button('다시 도전', again, 'btn--main'), button('미션', list)],
+    back: list, again,
+  });
 }

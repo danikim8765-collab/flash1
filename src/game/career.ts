@@ -1,6 +1,7 @@
 import { CREW, crewLevel, toolsOf } from '../data/crew';
 import type { Lesson, LessonResult } from '../sim/school';
 import { beats } from '../sim/school';
+import { payout, ranks, type Mission, type MissionMedal } from '../sim/mission';
 import type { SchoolRecords, SeasonState } from '../ui/contract';
 import { load, save, type Medal } from './store';
 
@@ -29,6 +30,8 @@ export interface Career {
   licenses: SchoolRecords;
   lastMissionWin?: string;
   missions: Record<string, NonNullable<Medal>>;
+  /** best time per mission, s */
+  times: Record<string, number>;
 }
 export function newCareer(season: SeasonState | null, licenses: SchoolRecords): Career {
   const tools = toolsOf(season?.results ?? []),
@@ -39,12 +42,12 @@ export function newCareer(season: SeasonState | null, licenses: SchoolRecords): 
     crew === CREW.steps.length
       ? 0
       : Math.floor((prices.crew[crew] * (tools - thresholds[crew])) / (thresholds[crew + 1] - thresholds[crew]));
-  return { credits, levels: { crew, power: 0, tyres: 0 }, look: stock(), second: stock(), owned: [], licenses, missions: {} };
+  return { credits, levels: { crew, power: 0, tyres: 0 }, look: stock(), second: stock(), owned: [], licenses, missions: {}, times: {} };
 }
 export function loadCareer(season: SeasonState | null) {
   const saved = load<Career>('career');
   if (saved?.levels && saved.look && saved.licenses && saved.missions && Array.isArray(saved.owned))
-    return { ...saved, second: saved.second ?? stock() };
+    return { ...saved, second: saved.second ?? stock(), times: saved.times ?? {} };
   const initial = newCareer(season, load<SchoolRecords>('school') ?? {});
   save('career', initial);
   return initial;
@@ -60,6 +63,15 @@ export function licenseResult(c: Career, l: Lesson, r: LessonResult) {
     save('school', c.licenses);
   }
   return { before, best, earned };
+}
+/** books a mission that was won. The first medal always counts, later ones only when they are better */
+export function missionResult(c: Career, m: Mission, medal: MissionMedal, time: number) {
+  const old = c.missions[m.id], was = c.times[m.id], best = !(was <= time);
+  if (!old || ranks.indexOf(medal) < ranks.indexOf(old)) c.missions[m.id] = medal;
+  if (best) c.times[m.id] = time;
+  const earned = payout(m, medal, c.lastMissionWin);
+  c.lastMissionWin = m.id; c.credits += earned; save('career', c);
+  return { earned, best, before: was ?? 0 };
 }
 export function upgrade(c: Career, k: Upgrade) {
   const price = prices[k][c.levels[k]];

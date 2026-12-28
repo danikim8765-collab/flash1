@@ -1,8 +1,9 @@
-import { missionsPage,missionResults } from './missions';
+import { missionsPage, missionFinale } from './missions';
 import type { MissionRun } from '../sim/mission';
 import { keyRevision } from '../input/bindings';
-import '../styles/award.css';
-import { award } from './award';
+import type { Beat } from '../game/finale';
+import type { FinaleView } from './finale';
+import '../styles/finale.css';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
 import type { Film } from '../film/index';
 import '../styles/fonts.css';
@@ -17,7 +18,7 @@ import { div, reducedMotion, span } from './dom';
 import { HudView, type HudSession, type Split } from './hud';
 import { Loading, ReplayBar, introPage, pausePage, resultsPage } from './flow';
 import { mainPage, seasonPage, titlePage } from './menus';
-import { lessonResults, schoolPage } from './lessons';
+import { lessonFinale, schoolPage } from './lessons';
 import { Nav, type NavDir, type Page } from './nav';
 import { Veil, enter, leave, motionVars, recall, type Way } from './motion';
 import { loadProfile, saveProfile } from './profile';
@@ -61,9 +62,8 @@ export class UI {
   // ───────────────────────── screens
   private open(p: Page | null) {
     const old = this.nav_.page, way: Way = old && p && (p.depth ?? 9) < (old.depth ?? 9) ? -1 : 1;
-    if (old?.id==='award') old.el.remove();
-    else if (old && old.el !== p?.el) leave(old.el,way);
-    if (old && p && old !== p && old.id !== 'replay' && old.id !== 'award' && p.depth !== undefined && p.depth !== old.depth) this.host.uiSound('sweep');
+    if (old && old.el !== p?.el) leave(old.el,way);
+    if (old && p && old !== p && old.id !== 'replay' && p.depth !== undefined && p.depth !== old.depth) this.host.uiSound('sweep');
     if (p) { recall(p.el); this.layer.scr.append(p.el); enter(p.el, way, { delay: old ? 70 : 0 }); }
     this.pane(p?.pane);
     this.layer.scr.dataset.id = p?.id ?? '';
@@ -153,16 +153,11 @@ export class UI {
     }
     this.dropHud(); this.dropReplay(); this.session = session; this.open(resultsPage(this.ctx, session, extra)); }
 
-  /** the verdict on a lesson; the car drives on behind it */
-  showLesson(session: SessionLike, report: LessonReport): void { this.dropHud(); this.dropReplay(); this.session = session; const m=report.run.result!.medal, verdict=()=>this.open(lessonResults(this.ctx,session,report));
-    if (m) this.open(award(this.ctx,m,report.run.lesson.name+(report.earned?' 라이센스 취득':' · 기록 도전'),report.earned,verdict));
-    else verdict(); }
-  showMission(run:MissionRun,earned:number) {
-    this.dropHud(); this.dropReplay();
-    const m=run.result!.medal, verdict=()=>this.open(missionResults(this.ctx,run,earned));
-    if (m) this.open(award(this.ctx,m,run.mission.name+' · 미션 성공',earned,verdict));
-    else verdict();
-  }
+  /** across the line of a lesson or a mission: the car drives on, the figures come in one by one when the game calls `finaleBeat` */
+  private fin: FinaleView | null = null;
+  showLesson(session: SessionLike, report: LessonReport): void { this.dropHud(); this.dropReplay(); this.session = session; this.fin = lessonFinale(this.ctx, session, report); this.open(this.fin.page); }
+  showMission(run: MissionRun, won: Parameters<typeof missionFinale>[2]): void { this.dropHud(); this.dropReplay(); this.fin = missionFinale(this.ctx, run, won); this.open(this.fin.page); }
+  finaleBeat(b: Beat, quick = false): void { this.fin?.beat(b, quick); }
   showReplayBar(label: string | null): void {
     if (label === null) { if (this.replay_) { this.dropReplay(); if (this.nav_.page?.id === 'replay') this.open(null); } return; }
     if (!this.replay_) {
@@ -182,7 +177,7 @@ export class UI {
   /** gamepad buttons, forwarded by the host */
   nav(dir: NavDir): void {
     const id = this.nav_.page?.id;
-    if (dir === 'ok' && (id === 'award' || id === 'title' || id === 'intro' || id === 'replay')) { this.nav_.pad('start'); return; }
+    if (dir === 'ok' && (id === 'title' || id === 'intro' || id === 'replay')) { this.nav_.pad('start'); return; }
     this.nav_.pad(dir);
   }
   /** current screen id, '' when only the HUD (or nothing) is up */

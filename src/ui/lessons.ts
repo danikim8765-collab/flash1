@@ -1,6 +1,6 @@
 import { missionsPage } from './missions';
 import { licensePay } from '../game/career';
-import { keyName, bindings } from '../input/bindings';
+import { keyName } from '../input/bindings';
 /** Driving school: the page with the lessons, the verdict after each run, free practice, and what the HUD shows while a lesson is driven. */
 import type { CarState, SessionLike } from '../core/types';
 import { clamp, formatTime } from '../core/math';
@@ -16,6 +16,7 @@ import { PIC } from './icons';
 import { Venue, circuitRow, optionList, player, skyRow2 } from './menus';
 import type { Page } from './nav';
 import { bigMedal, H_BACK, H_OK, button, cap, goButton, page, teamVar, type Hint } from './parts';
+import { finalePage, type FinaleView } from './finale';
 import { gearRow, modeRow, steerRow } from './settings';
 import { MEDAL_NAME } from './text';
 
@@ -163,21 +164,24 @@ export function practicePage(c: Ctx): Page {
 
 // ───────────────────────── verdict
 
-export function lessonResults(c: Ctx, s: SessionLike, x: LessonReport): Page {
-  const { host } = c, run = x.run, l = run.lesson, r = run.result!, all = host.lessons(), next = nextLesson(all, l.id);
-  const retry = () => { host.uiSound('start'); host.restart(); };
-  const again = button('다시', retry, r.medal ? '' : 'btn--main');
-  const on = next ? button(next.name, () => { at = next.id; host.quitToMenu(); c.open(briefing(c,next)); }, r.medal ? 'btn--main' : '') : button('미션', () => { host.uiSound('select'); host.quitToMenu(); c.open(missionsPage(c)); }, 'btn--main');
-  // Menu navigation takes priority when a driver uses one of its keys for recovery.
-  const shortcut = bindings.solo.reset.filter(k => !/^(Arrow|Key[WASD]$|Enter$|Space$|Backspace$)/.test(k));
-  const hints: Hint[] = [H_OK];
-  if (shortcut.length) hints.push([[keyName('reset')], 'Y', '다시']);
-  const e = teamVar(page('res ttres lres', null, hints, div('res__l', div('res__head', div('res__where', l.name, x.best ? span('res__new', '신기록') : null), el('h1', 'res__h', r.title)),
-    div('lres__adv', ...r.advice.map((a) => div('lres__a' + (a.good ? ' good' : ''), span('lres__lamp'), el('p', '', a.text)))),
-    l.kind === 'pass' ? null : chart(run), div('res__acts', ...(r.medal ? [on, again] : [again, on]), button('라이센스', () => { host.uiSound('back'); at = l.id; host.quitToMenu(); }))),
-    div('ttres__r',r.medal?div('passCard '+r.medal,div('passTop','FLASH ONE',span('','LICENSE   /   0'+(LESSONS.indexOf(l)+1))),
-      div('passName',l.name,span('',MEDAL_NAME[r.medal])),div('passFoot',s.cars[0].driver.code,span('',x.earned?'최초 취득  +'+x.earned+' CR':'취득 완료'))):null)), s.cars[0].team.id);
-  return { id: 'results', el: e, pane: [44, 0, 0.93], depth: 1, first: () => (r.medal ? on : again), back: () => { at = l.id; host.quitToMenu(); }, key: (k) => { if (shortcut.includes(k.code) && !k.repeat) { retry(); return true; } return false; } };
+export function lessonFinale(c: Ctx, s: SessionLike, x: LessonReport): FinaleView {
+  const { host } = c, run = x.run, l = run.lesson, r = run.result!, next = nextLesson(host.lessons(), l.id), won = !!r.medal;
+  const again = () => { host.uiSound('start'); host.restart(); }, list = () => { host.uiSound('back'); at = l.id; host.quitToMenu(); };
+  const on = next ? button(next.name, () => { at = next.id; host.quitToMenu(); c.open(briefing(c, next)); }, 'btn--main') : button('미션', () => { host.uiSound('select'); host.quitToMenu(); c.open(missionsPage(c)); }, 'btn--main');
+  const study = l.kind === 'pass' ? null : button('분석', () => { host.uiSound('select'); c.open(analysis(c, s, x, () => c.open(view.page))); });
+  const view: FinaleView = finalePage(c, {
+    tier: r.medal, what: l.name + ' 라이센스', best: won && x.best && !!x.before, earned: x.earned, reason: won ? undefined : r.title,
+    figure: won ? (l.kind === 'time' || l.kind === 'gates' ? { label: '교관과 차이', value: r.score, show: secs, from: r.score + 1.6 } : { label: l.kind === 'shift' ? '퍼펙트 시프트' : '추월', text: scoreText(l, r.score) }) : null,
+    tips: won ? undefined : r.advice, acts: [...(won ? [on, button('다시', again)] : [button('다시', again, 'btn--main')]), ...(study ? [study] : []), button('목록', list)], back: list, again,
+  });
+  return view;
+}
+/** where the time went: my speed over the instructor's, and what he says about it */
+function analysis(c: Ctx, s: SessionLike, x: LessonReport, back: () => void): Page {
+  const run = x.run, r = run.result!, close = button('닫기', () => { c.host.uiSound('back'); back(); });
+  const e = teamVar(page('res ttres lres', null, [H_BACK], div('res__l', div('res__head', div('res__where', run.lesson.name), el('h1', 'res__h', r.title)),
+    div('lres__adv', ...r.advice.map((a) => div('lres__a' + (a.good ? ' good' : ''), span('lres__lamp'), el('p', '', a.text)))), chart(run), div('res__acts', close))), s.cars[0].team.id);
+  return { id: 'results', el: e, pane: [44, 0, 0.93], depth: 2, first: () => close, back };
 }
 /** speed along the road, mine over the instructor's: where the two part is where the time went */
 function chart(run: LessonRun): HTMLElement {

@@ -17,7 +17,7 @@ export interface StartRequest { mission?:string; mode: GameMode; circuitId: stri
 /** best result per lesson; only lessons with a medal are in here */
 export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score: number }>>;
 export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null }
-export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss';
+export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss' | 'medal' | 'lamp' | 'out' | 'best' | 'coin';
 /** places in the garage to look at the car from, one per screen */
 export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'helmet' | 'wheel' | 'launch';
 export interface UIHost {
@@ -33,7 +33,9 @@ export interface UIHost {
   stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void;
   /** something the player should feel: a camera punch in time with the graphics */
   punch?(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost'): void;
-  uiSound(kind: UiSound): void;
+  uiSound(kind: UiSound, rate?: number): void;
+  /** the finale is running and a key was pressed: show everything at once */
+  skipFinale(): void;
   requestPit(slot: number, on: boolean, compound?: Compound): void;
   season(): SeasonState | null;
   newSeason(p: PlayerConfig, difficulty: Difficulty, laps: number): void;

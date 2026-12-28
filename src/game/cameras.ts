@@ -237,13 +237,20 @@ export class OrbitView {
   private yaw = 0; private t = 0; private y = 0; private side = 1; private tmp = blankShot();
   constructor(private track: Track) {}
   /** take over from another camera without moving the picture */
-  take(from: THREE.PerspectiveCamera, c: CarState) { this.yaw = c.yaw; this.y = c.y; this.rig.cut(readShot(from, c.x, c.y, c.z, c.yaw, this.tmp)); this.side = this.track.at(c.s, 0, smp) && c.d > 0 ? -1 : 1; }
+  take(from: THREE.PerspectiveCamera, c: CarState, right = false) {
+    this.yaw = c.yaw; this.y = c.y; this.rig.cut(readShot(from, c.x, c.y, c.z, c.yaw, this.tmp));
+    // `right`: stand on that side of the car, so that it runs from left to right through the picture; not inside a wall though
+    this.side = right ? (this.track.wallR[this.track.idx(c.s)] + c.d > 3.4 ? -1 : 1) : c.d > 0 ? -1 : 1;
+  }
+  jolt = 0;
   /** az is given for the side with more room */
   to(s: Partial<Shot>, w: number) { const g = { ...blankShot(), ...s }; g.az *= this.side; this.rig.to(g, w); }
   update(c: CarState, dt: number) {
     this.t += dt; this.yaw = wrapAngle(this.yaw + wrapAngle(c.yaw - this.yaw) * (1 - Math.exp(-7 * dt))); this.y = damp(this.y, c.y, 20, dt);
     this.rig.step(dt, Math.sin(this.t * 0.21) * 0.34);
-    const cam = this.cam, t = this.track; placeShot(cam, this.rig.now, c.x, this.y, c.z, this.yaw);
+    const cam = this.cam, t = this.track, n = this.rig.now, x = n.x, y = n.y; this.jolt *= Math.exp(-dt * 9);
+    if (this.jolt > 0.004) { n.x += Math.sin(this.t * 71) * this.jolt * 0.022; n.y += Math.sin(this.t * 97 + 1) * this.jolt * 0.034; }
+    placeShot(cam, n, c.x, this.y, c.z, this.yaw); n.x = x; n.y = y;
     // stay inside the walls and above the road; keep the car where it was on the screen
     const q = t.project(cam.position.x, cam.position.z, c.ti, smp), lim = clamp(q.d, -t.wallR[q.i] + 0.9, t.wallL[q.i] - 0.9), low = q.y + 0.45;
     if ((lim !== q.d && !t.inPitLane(q.s, q.d)) || cam.position.y < low) {

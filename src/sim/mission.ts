@@ -1,7 +1,9 @@
 import type { Compound, Difficulty, WeatherMode } from '../core/types';
+import { pedalToward, steerToward } from './follow';
 import type { RaceSession } from './session';
+import type { Vehicle } from './vehicle';
 
-interface Mission {
+export interface Mission {
   id: 'clean' | 'battery' | 'rain' | 'tyres' | 'pit' | 'podium';
   name: string;
   goal: string;
@@ -153,10 +155,16 @@ export class MissionRun {
       });
     session.tutor = this;
   }
-  drives() {
-    return false;
+  /** over before the line: somebody has to take the car home while the verdict is on the screen */
+  drives(v: Vehicle) {
+    return !!this.result && v.st === this.car && !this.car.finished;
   }
-  drive() {}
+  drive(v: Vehicle) {
+    const t = this.session.track, wet = this.session.weather.wetLine;
+    v.ctl.steer = steerToward(v, t, (i) => t.line[i], wet);
+    const pedal = pedalToward(v, Math.min(48, t.vRef[t.idx(v.st.s + v.st.u * 0.1)] * 0.62));
+    v.ctl.throttle = Math.max(0, Math.min(1, pedal)); v.ctl.brake = Math.max(0, Math.min(1, -pedal)); v.ctl.boost = false;
+  }
   private get rubber() {
     return Math.floor(100 * (1 - Math.max(...this.car.wear)));
   }
