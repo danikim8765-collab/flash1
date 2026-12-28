@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Mesh, Raycaster, Vector3 } from 'three';
+import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { buildTerrain } from '../src/render/engine/landscape';
 import { TIER_PARAMS } from '../src/render/engine/quality';
 import { buildRibbon, prepareRibbon } from '../src/render/engine/ribbon';
@@ -34,7 +34,7 @@ it('runs anticlockwise through the S and climbs out of the last slow turn', () =
 
 it.each(['low', 'medium'] as const)('anchors the banks to the actual %s terrain triangles', tier => {
   const params = TIER_PARAMS[tier], tiles = buildTerrain(t, params.terrainNear, params.terrainFar);
-  const meshes = tiles.map(tile => new Mesh(tile.geometry));
+  const material = new MeshBasicMaterial(), meshes = tiles.map(tile => new Mesh(tile.geometry, material));
   const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0), 0, 200);
   const ground = (x: number, z: number) => {
     ray.ray.origin.set(x, 120, z);
@@ -48,7 +48,8 @@ it.each(['low', 'medium'] as const)('anchors the banks to the actual %s terrain 
     expect(ground(x, z)).toBeGreaterThan(floor + 14);
   expect(ground(823, -151)).toBeLessThan(0);
   for (const [x, z] of [[648, -151], [998, -151], [823, -491], [823, 189]]) expect(ground(x, z)).toBeGreaterThan(0);
-  for (const mesh of meshes) { mesh.geometry.dispose(); mesh.material.dispose(); }
+  for (const mesh of meshes) mesh.geometry.dispose();
+  material.dispose();
 });
 
 it('keeps both wheels on paving on the left through the S to the back straight', () => {

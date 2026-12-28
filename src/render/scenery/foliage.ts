@@ -224,6 +224,14 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
   const add = (name: string, halfW: number, w: number, fn: (g: Geo, low: boolean) => number) => {
     const g = new Geo(400), full = low ? new Geo(400) : g, wr = rect(TILES.white); g.white = { u0: (wr.u0 + wr.u1) / 2, u1: (wr.u0 + wr.u1) / 2, v0: (wr.v0 + wr.v1) / 2, v1: (wr.v0 + wr.v1) / 2 };
     full.white = g.white; g.frame(0, 0, 0); full.frame(0, 0, 0); const H = fn(g, low), b: Box = [x, CARD_Y, w, CARD_H]; if (low) fn(full, false); // cards always show the full model
+    if (theme === 'paulista' && name === 'gum') {
+      // The exposed trunk is less than one pixel across on the opposite bank.
+      // Give just its distance card a wider tapered base to survive alpha testing.
+      const m = x + w / 2, foot = CARD_Y + CARD_H;
+      c.fillStyle = '#685c49'; c.beginPath();
+      c.moveTo(m - w * 0.065, foot); c.lineTo(m + w * 0.065, foot);
+      c.lineTo(m + w * 0.035, foot - CARD_H * 0.6); c.lineTo(m - w * 0.035, foot - CARD_H * 0.6); c.fill();
+    }
     paintCard(c, src, full, b, H, halfW); x += w + 6; regions.push(b);
     kinds[name] = { name, geo: g.build({ aux: false }), card: rect(b), height: H, aspect: (halfW * 2) / H };
   };
