@@ -14,6 +14,7 @@ interface Look { post: string; band: string[]; h: number; w: number; glow: numbe
 const LOOK: Record<ThemeId, Look | null> = {
   river: { post: '#f7f5ee', band: ['#1f8a70', '#e8694a'], h: 0.74, w: 0.15, glow: 0.05, bars: ['#f3eee0', '#1f8a70'], stones: ['#b9b4a6', '#a29e92'], tuft: [[0.74, 0.92, 0.56], [0.6, 0.8, 0.5], [0.92, 1, 0.6]], dense: 1.1 },
   coast: { post: '#f7f5ee', band: ['#d4552f', '#17678a'], h: 0.74, w: 0.15, glow: 0.05, bars: ['#f3eee0', '#d9643c'], stones: ['#cbb894', '#b9a684'], tuft: [[0.92, 0.9, 0.7], [0.78, 0.84, 0.6], [1.12, 1, 0.72]], dense: 1 },
+  airfield: { post: '#f4f5f5', band: ['#1f4fa3', '#c5302c'], h: 0.8, w: 0.12, glow: 0.04, bars: ['#eef1f2', '#1f4fa3'], stones: ['#a39d8f', '#8e897c'], tuft: [[0.78, 0.9, 0.54], [0.64, 0.8, 0.46], [1.0, 0.98, 0.64]], dense: 0.8 },
   forest: { post: '#f4f4f2', band: ['#d1291f'], h: 0.92, w: 0.11, glow: 0.04, bars: ['#eef1ee', '#2f8a5b'], stones: ['#8d9089', '#74786f'], tuft: [[0.68, 0.78, 0.62], [0.55, 0.68, 0.52], [0.86, 0.9, 0.66]], dense: 1.25 },
   desert: { post: '#e9d7b4', band: ['#ff9a3c'], h: 0.5, w: 0.17, glow: 1.6, bars: ['#f4ead6', '#e0a63c'], stones: ['#a57f5d', '#8f6b4d', '#b89472'], tuft: [[1.05, 0.95, 0.75], [0.8, 0.75, 0.55]], dense: 0.55 },
   ardennes: { post: '#f2f2ee', band: ['#c5281f'], h: 0.86, w: 0.12, glow: 0.04, bars: ['#eef1ee', '#c5281f'], stones: ['#8d8c84', '#77766e'], tuft: [[0.7, 0.86, 0.56], [0.58, 0.74, 0.48], [0.9, 0.96, 0.62]], dense: 1.3 },

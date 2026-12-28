@@ -38,6 +38,8 @@ export function prepareRibbon(track: Track): RibbonData {
       }
       // the verge stops at the quay, and on a bridge right behind the barrier
       if (track.def.water && track.waterAt(cx + nx * wall[i], cz + nz * wall[i]) < 60) for (let q = 0; q < e; q += 1.5) if (track.waterAt(cx + nx * (wall[i] + q), cz + nz * (wall[i] + q)) < track.def.water.half + 9) { e = q; break; }
+      // … and short of a pit entry that runs outside the lap on its own strip
+      if (track.cut && sg === track.pit.side && i * ds > track.cut.s0 - 60 && i * ds < track.cut.s1 + 60) { const c = track.cut; for (let q = 0; q < e; q++) { const px = cx + nx * (wall[i] + q), pz = cz + nz * (wall[i] + q); let near = 1e9; for (let k = 0; k < c.n; k++) near = Math.min(near, Math.hypot(c.x[k] - px, c.z[k] - pz)); if (near < 6) { e = q; break; } } }
       out[i] = track.inner === sg ? 0 : Math.max(0.4, e); out[(i + 1) % n] = out[i];
     }
     // keep neighbours close so the edge does not zigzag (minimum wins)
@@ -97,17 +99,17 @@ export class RibbonBuffers {
 export function pushAttribs(b: RibbonBuffers, track: Track, data: RibbonData, i: number, s: number, d: number, natural: number): void {
   const left = d > 0, k = left ? track.kerbL[i] : track.kerbR[i], run = (left ? track.runL[i] : track.runR[i]) as Surface;
   const sv = track.survey, pd = sv ? track.pitD[i] : 0, ad = Math.abs(d);
-  const pit = sv ? pd > 0 && d * track.pit.side > 0 && ad < Math.max(pd + 4.2, track.pitW[i] ? track.pitW[i] + 14 : 0) : track.inPitRange(s, track.pit.s0 - 20, track.pit.s3 + 20) && d * track.pit.side > 0;
+  const pit = sv ? pd > 0 && d * track.pit.side > 0 && ad < Math.max(pd + (track.isle(i) ? 9 : 4.2), track.pitW[i] ? track.pitW[i] + 14 : 0) : track.inPitRange(s, track.pit.s0 - 20, track.pit.s3 + 20) && d * track.pit.side > 0;
   if (sv) b.wide.push(track.hw[i], left ? track.apronL[i] : track.apronR[i], left ? track.paintL[i] : track.paintR[i], left ? track.laneL[i] : track.laneR[i]);
   b.sd.push(s, d, track.line[i], k);
   // grass · gravel · painted band · pit apron (plain asphalt)
   const open = track.inner !== 0 && d * track.inner > 0, bank = open && track.knoll(i) && Math.abs(d) < track.hw[i] + BERM * 0.79 && Math.abs(d) > track.hw[i] + 0.2;
-  b.surf.push(run === Surface.Grass || bank ? 1 : 0, run === Surface.Gravel ? 1 : 0, run === Surface.Runoff && !pit ? 1 : 0, pit || (open && !bank) ? 1 : 0);
+  b.surf.push(run === Surface.Grass || bank ? 1 : 0, run === Surface.Gravel ? 1 : 0, run === Surface.Runoff && !pit ? 1 : 0, pit && track.isle(i) ? 0.5 : pit || (open && !bank) ? 1 : 0);
   b.misc.push(data.brake[i], data.drive[i], natural, data.skirt[left ? 0 : 1][i] / 3);
   // direction of the lap, interpolated between samples: reflections must turn smoothly through a bend
   // (its length carries the curvature: 1 + 8 κ, left bends longer)
   const j = (i + 1) % track.n, f = clamp01(s / track.ds - i), kl = 1 + 8 * clamp(lerp(track.kappa[i], track.kappa[j], f), -0.06, 0.06);
-  b.ref.push(sv ? pd * track.pit.side : pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, open ? 1e3 : left ? track.wallL[i] : track.wallR[i], lerp(track.tx[i], track.tx[j], f) * kl, lerp(track.tz[i], track.tz[j], f) * kl);
+  b.ref.push(sv ? (pd || lane(track, i)) * track.pit.side : pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, open ? 1e3 : left ? track.wallL[i] : track.wallR[i], lerp(track.tx[i], track.tx[j], f) * kl, lerp(track.tz[i], track.tz[j], f) * kl);
 }
 
 export interface RoadChunk { geometry: THREE.BufferGeometry; s0: number; s1: number }
@@ -203,6 +205,18 @@ export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, st
     chunks.push({ geometry: b.toGeometry(false), s0: i0 * ds, s1: i1 * ds });
   }
   return chunks;
+}
+/** where a pit lane that ends beside the lap (track.cut) was last, for the rows just past its end: the shader's lane must stop there, not swing across the grass */
+const lane = (t: Track, i: number) => { if (t.cut) for (let q = 1; q < 6; q++) { const v = t.pitD[(i + t.n - q) % t.n] || t.pitD[(i + q) % t.n]; if (v) return v; } return 0; };
+/** the pit entry that leaves the lap altogether (track.cut), as a ribbon of its own in the same tarmac */
+export function buildCut(track: Track): THREE.BufferGeometry | null {
+  const c = track.cut; if (!c) return null; const b = new RibbonBuffers(), V = [-4.4, -2.2, 0, 2.2, 4.4], D = 25, cols = V.length;
+  for (let k = 0; k < c.n; k++) for (const v of V) {
+    b.pos.push(c.x[k] + c.tz[k] * v, c.y[k] + 0.02, c.z[k] - c.tx[k] * v); b.nor.push(0, 1, 0);
+    b.sd.push(lerp(c.s0, c.s1, k / (c.n - 1)), track.pit.side * D + v, 0, 0); b.surf.push(0, 0, 0, 1); b.misc.push(0, 0, 0, 0); b.ref.push(track.pit.side * D, D + 10, c.tx[k], c.tz[k]); b.wide.push(track.def.halfWidth, D + 20, 0, 99);
+  }
+  for (let r = 0; r + 1 < c.n; r++) for (let q = 0; q + 1 < cols; q++) { const a = r * cols + q, d1 = a + cols; b.idx.push(a, d1, d1 + 1, a, d1 + 1, a + 1); }
+  return b.toGeometry(false);
 }
 function dist2(P: number[], a: number, b: number): number {
   a *= 3; b *= 3;

@@ -23,6 +23,7 @@ interface Palette { dust: number[]; gravel: number[]; blade: number[]; soil: num
 const PALETTE: Record<string, Palette> = {
   coast: { dust: [0.5, 0.44, 0.33], gravel: [0.62, 0.55, 0.44], blade: [0.14, 0.2, 0.05], soil: [0.2, 0.15, 0.095] },
   city: { dust: [0.4, 0.39, 0.37], gravel: [0.5, 0.48, 0.45], blade: [0.12, 0.18, 0.06], soil: [0.16, 0.14, 0.12] },
+  airfield: { dust: [0.46, 0.41, 0.31], gravel: [0.66, 0.58, 0.44], blade: [0.12, 0.2, 0.05], soil: [0.19, 0.14, 0.085] },
   forest: { dust: [0.38, 0.33, 0.25], gravel: [0.52, 0.49, 0.44], blade: [0.09, 0.17, 0.04], soil: [0.14, 0.1, 0.065] },
   ardennes: { dust: [0.40, 0.35, 0.26], gravel: [0.64, 0.58, 0.47], blade: [0.10, 0.19, 0.045], soil: [0.16, 0.115, 0.07] },
   desert: { dust: [0.68, 0.5, 0.32], gravel: [0.7, 0.53, 0.35], blade: [0.3, 0.28, 0.12], soil: [0.42, 0.29, 0.17] },

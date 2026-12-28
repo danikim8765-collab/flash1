@@ -11,6 +11,7 @@ interface PitLook { wall: string; trim: string; dark: string; roof: string; glas
 const LOOK: Record<ThemeId, PitLook> = {
   river: { wall: '#f6f2e7', trim: '#7a4f33', dark: '#5b4636', roof: '#49525a', glassGlow: 0, upperH: 3.6 },
   coast: { wall: '#f3eee3', trim: '#c9693f', dark: '#8d8474', roof: '#c0603a', glassGlow: 0, upperH: 3.6 },
+  airfield: { wall: '#e6eaec', trim: '#c3cad0', dark: '#2c3640', roof: '#dfe4e7', glassGlow: 0.08, upperH: 5.2 },
   city: { wall: '#2b2e38', trim: '#e8ecf6', dark: '#15171d', roof: '#1d2028', glassGlow: 0.9, upperH: 4.2 },
   forest: { wall: '#8a6a4a', trim: '#e9e3d4', dark: '#4b3827', roof: '#39423c', glassGlow: 0.12, upperH: 3.6 },
   desert: { wall: '#d6b68a', trim: '#f0e2c6', dark: '#8c6c48', roof: '#c79f6e', glassGlow: 0.55, upperH: 3.8 },
@@ -146,7 +147,7 @@ export function buildPit(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId)
   const xl = track.at(p.s2 + 4, side * p.wallD); st.halo(xl.x, xl.y + 2.85, xl.z, '#23ff7a', 0.9, 1.2);
 
   // ── control tower at the exit end of the building ──
-  for (const s of [to + 14, from - 14, to + 26]) {
+  for (const s of theme === 'airfield' ? [] : [to + 14, from - 14, to + 26]) {
     const q = track.at(s, side * (p.garageD + 9)), yaw = yawOut(s);
     if (!site.freeBox(q.x, q.z, yaw, 6, 6, Occ.Road | Occ.Built)) continue;
     site.claimBox(q.x, q.z, yaw, 8, 8);
@@ -181,6 +182,8 @@ function roofs(g: Geo, theme: ThemeId, look: PitLook, cx: number, w: number, y: 
     for (let X = cx - w / 2 + 1; X < cx + w / 2 - 0.5; X += low ? 5 : 2.5) { g.box(X, y + 0.9, uz - 0.2, 1.1, 0.5, 0.4); g.box(X, y + 1.4, uz - 0.2, 0.5, 0.4, 0.4); }
     for (let k = 0; k < 2; k++) { const X = cx - w / 4 + (k * w) / 2, hw = w / 4 - 0.4; g.paint(k ? '#f1e3c6' : tcol, 0.85, 0, 0, 0.3).ao(0.9, 1); g.quad(X - hw, y - 0.3, 2.6, X + hw, y + 0.2, 2.6, X + hw, y + 0.9, uz, X - hw, y + 0.9, uz); g.ao(0.55, 0.5); g.quad(X + hw, y + 0.16, 2.6, X - hw, y - 0.34, 2.6, X - hw, y + 0.86, uz, X + hw, y + 0.86, uz); }
     g.paint('#b08a5c', 0.7).ao(1, 1); for (let X = cx - w / 2; X <= cx + w / 2; X += w / 2) g.box(X, y - 3.5, 2.5, 0.14, 3.7, 0.14);
+  } else if (theme === 'airfield') { // a flat deck: the wing above it is one piece (silverstone.ts)
+    g.paint(look.roof, 0.6, 0.1, 0, 0.6).ao(1, 1); g.box(cx, y, -DEP / 2 + 0.6, w, 0.4, DEP + 2.4, Face.All);
   } else if (theme === 'ardennes') { // long light metal roof, a thin red edge
     g.paint(look.roof, 0.5, 0.3, 0, 0.6).ao(1, 1); g.box(cx, y + 0.35, -DEP / 2 + 1.6, w, 0.4, DEP + 4.2, Face.All); g.paint('#b8362b', 0.5, 0, 0, 0.3); g.box(cx, y + 0.33, 3.74, w, 0.44, 0.08, Face.F | Face.T | Face.D);
     g.paint('#c3c9cd', 0.4, 0.5).ao(1, 1); for (let X = cx - w / 2 + 1; X < cx + w / 2; X += low ? 15 : 7.5) g.beam(X, y - 3.6, 0.8, X, y + 0.35, 3.0, 0.14);
@@ -194,14 +197,14 @@ function roofs(g: Geo, theme: ThemeId, look: PitLook, cx: number, w: number, y: 
 
 /** Finish structure over s = 0 and the light beam a few metres behind it, one portal frame. */
 export function buildGantry(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId) {
-  const { track, atlas, spec } = st, p = track.pit, low = spec.tier === 'low', main = -p.side as 1 | -1, night = track.def.night || theme === 'desert', accent = { river: '#1f7a63', coast: '#1f7f95', city: '#ff2f7d', forest: '#d8351f', desert: '#177a7d', ardennes: '#b8302a' }[theme];
+  const { track, atlas, spec } = st, p = track.pit, low = spec.tier === 'low', main = -p.side as 1 | -1, night = track.def.night || theme === 'desert', accent = { river: '#1f7a63', coast: '#1f7f95', airfield: '#1f4fa3', city: '#ff2f7d', forest: '#d8351f', desert: '#177a7d', ardennes: '#b8302a' }[theme];
   const DEPTH = 9, q0 = track.at(0, 0), yaw = Math.atan2(-q0.tx, -q0.tz); // faces the oncoming cars
   const wMain = Math.min(st.site.wall(0, main), st.site.wall(DEPTH, main)) + 0.9 + (edges[main].fence[0] ? 0.6 : 0);
   // local X = left of the facing direction = right-hand side of the track
   const X = (d: number) => -d, xa = X(main * wMain), xb = X(p.side * p.wallD), x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), cx = (x0 + x1) / 2, w = x1 - x0;
   const g = st.geo(4000), y = q0.y;
   g.frame(q0.x, y, q0.z, yaw);
-  const steel = theme === 'city' ? '#23262f' : theme === 'coast' || theme === 'river' ? '#f4f0e6' : theme === 'ardennes' ? '#d3d8db' : theme === 'forest' ? '#2f3a35' : '#e6d3ae';
+  const steel = theme === 'city' ? '#23262f' : theme === 'coast' || theme === 'river' ? '#f4f0e6' : theme === 'ardennes' || theme === 'airfield' ? '#d3d8db' : theme === 'forest' ? '#2f3a35' : '#e6d3ae';
   const truss = (z: number, y0: number, h: number, d: number, hex: string) => {
     g.paint(hex, 0.45, 0.35, 0, 0.3).ao(0.9, 1);
     for (const [yy, zz] of [[y0, z - d / 2], [y0, z + d / 2], [y0 + h, z - d / 2], [y0 + h, z + d / 2]]) g.box(cx, yy - 0.08, zz, w, 0.16, 0.16, Face.All);

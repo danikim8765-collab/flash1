@@ -107,6 +107,7 @@
 .venue::before { content: ''; position: absolute; z-index: -1; left: -14rem; right: -4rem; bottom: -2.6rem; height: 11.5rem; background: linear-gradient(transparent, rgba(11, 13, 17, .9) 45%); }
 .poster--river { --field: #17614f; --acc: #ffc3cf; }
 .poster--coast { --field: #0c5a6b; --acc: #ffc27a; }
+.poster--airfield { --field: #1d3f73; --acc: #f3d9a4; }
 .poster--city { --field: #2c2170; --acc: #ff9ec4; }
 .poster--forest { --field: #1f5138; --acc: #d6e58a; }
 .poster--ardennes { --field: #22433a; --acc: #f2c53d; }

@@ -74,6 +74,12 @@ uniform vec3 uGrassA, uGrassB, uSoil, uRock, uGravelC, uBandA, uBandB, uKerbA, u
 		c = mix( c, mix( uSoil * 0.9, uSoil * vec3( 0.52, 0.55, 0.5 ), smoothstep( 0.6, 0.9, m.b ) ) * ( 0.55 + 0.75 * mi.g ), wood * 0.86 );
 		float worn = smoothstep( 0.30, 0.62, m.r + n * 0.5 + ( lo.r - 0.5 ) * 0.3 ) * keep, hard = smoothstep( -0.55, 0.55, ( m.g - 0.5 ) * 12.0 + n * 1.5 ) * keep;
 		vec3 pave = mix( vec3( 0.200, 0.190, 0.172 ), mix( uGravelC * 0.78, uSoil * 1.7, 0.4 ), m.a ) * ( 0.84 + 0.32 * mi.g ) * ( 0.92 + 0.16 * lo.b );
+		#ifdef THEME_AIRFIELD
+			// ripe corn and hay: straw in long rows, not bare ground
+			float straw = smoothstep( 0.35, 0.8, m.a ) * smoothstep( 0.12, 0.30, m.r ) * ( 1.0 - max( worn, hard ) ) * ( 1.0 - wood ) * keep; c = mix( c, vec3( 0.300, 0.235, 0.098 ) * ( 0.72 + 0.56 * mi.g ) * ( 0.90 + 0.20 * lo.b ), straw * 0.8 );
+			// where a summer of visitors walks, the lawn is thin and brown, not sand
+			pave = mix( pave, vec3( 0.196, 0.178, 0.096 ) * ( 0.66 + 0.68 * mi.g ), smoothstep( 0.3, 0.7, m.a ) * ( 1.0 - hard ) ); worn *= 0.82;
+		#endif
 		float g = max( worn, hard ); c = mix( c, pave, g * 0.94 ); if ( g > 0.5 ) { layer = 0.0; bump = 0.5; }
 		return c;
 	}
@@ -260,6 +266,12 @@ void main() {
 		float past = min( min( edge, beyond - vWide.y ), vWide.w - ad );      // the tarmac goes on beyond the white line for as far as it really does
 		float grass = smoothstep( 0.42, 0.58, vSurf.r + jag * 0.7 ) * smoothstep( 0.02, 0.10, past + jag * 0.30 );
 		float gravel = smoothstep( 0.42, 0.58, vSurf.g + jag * 0.7 ) * smoothstep( 0.02, 0.10, past + jag * 0.24 );
+		#ifdef ISLE
+			// where the pit lane runs through the grass beside the lap, only the lane itself is tarmac
+			float isle = step( 0.25, isPit ) * step( isPit, 0.75 ), strip = line( ad, abs( vRef.x ), 3.9, fd ) * step( 0.5, abs( vRef.x ) ) * step( 0.0, beyond );
+			isPit = mix( isPit, strip, isle ); grass *= 1.0 - strip * isle; gravel *= 1.0 - strip * isle;
+			if ( isle * strip > 0.5 ) past = abs( ad - abs( vRef.x ) ) - 3.9; else if ( vSurf.a > 0.75 && beyond > 0.0 ) { grass = 0.0; past = - 5.0; }
+		#endif
 	#else
 		float grass = smoothstep( 0.42, 0.58, vSurf.r + jag * 0.7 ) * smoothstep( 0.10, 0.16, edge + jag * 0.22 );
 		float gravel = smoothstep( 0.42, 0.58, vSurf.g + jag * 0.7 ) * smoothstep( 0.9, 1.0, edge + jag * 0.5 );
@@ -443,7 +455,7 @@ void main() {
 		#ifdef SURVEY
 			gc = surveyed( gc, vWP.xz, lw4, texture2D( uNoise, vWP.zx * 0.043 ), 1.0 - mown, cLayer, cBump );
 		#endif
-		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES )
+		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES ) || defined( THEME_AIRFIELD )
 			#ifdef SURVEY
 				#define EDGE past
 			#else
@@ -463,6 +475,10 @@ void main() {
 		// ploughed stones: the damp ones from below are darker
 		rc *= 1.0 - 0.34 * smoothstep( 0.2, 0.7, rd.a + ( st.b - 0.5 ) * 0.8 ) * step( 0.004, rd.a );
 		vec3 oc = mix( gc, rc, gravel * ( 1.0 - smoothstep( 0.3, 0.7, vMisc.z ) ) );
+		#ifdef THEME_AIRFIELD
+			// the beds are raked: furrows stand up and take the light on one side
+			nAdd += T * side * cos( ( edge + ( st.r - 0.5 ) * 0.5 ) / 0.62 * 6.2832 ) * 0.62 * gravel * ( 1.0 - rd.a ) * ( 1.0 - smoothstep( 0.05, 0.3, fd ) ) * ( 1.0 - smoothstep( 0.3, 0.7, vMisc.z ) );
+		#endif
 		if ( gravel > 0.5 && vMisc.z < 0.5 ) { cLayer = 2.0; cBump = 1.1; }
 		alb = mix( alb, oc, offroad ); rough = mix( rough, 0.95, offroad );
 		bump = mix( 0.45, cBump, offroad );
@@ -595,7 +611,7 @@ void main() {
 		#endif
 		vec3 R = reflect( - V, Nw ); R.y = abs( R.y ) + 0.004;
 		if ( uWet < 0.01 ) refl = envDry; else refl = textureLod( uEnv, normalize( R ), envLod( max( wr, 0.42 * uNight ) ) ).rgb;   // lamps come from uNeon, the env only adds their glow
-		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES )
+		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES ) || defined( THEME_AIRFIELD )
 		{
 			// what stands around the circuit is mirrored too: a dark, uneven treeline under the sky
 			#if defined( THEME_FOREST ) || defined( THEME_ARDENNES )

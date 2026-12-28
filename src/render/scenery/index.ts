@@ -10,6 +10,7 @@ import { buildBridge, buildMarshals, buildService, buildSignage, Flyer, planBrid
 import { buildRoadside } from './roadside';
 import { Site } from './site';
 import { Stage } from './stage';
+import { planSilverstone } from './silverstone';
 import { planValfagne } from './valfagne';
 import { TIERS, type Scenery, type WorldLike } from './types';
 import { dressTheme, foliageFor } from './themes';
@@ -41,7 +42,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   addCommonTiles(atlas, track.corners, track.def); addThemeTiles(atlas, theme);
   await atlas.finish(step);
   await pause(0.15);
-  const mats = new Mats(spec, atlas, world, track.def.night ? 1 : theme === 'desert' ? 0.5 : 0, { river: '#a9b8b4', coast: '#aeb6ba', city: '#8f98a8', forest: '#9aa39f', desert: '#b5a694', ardennes: '#a4ada9' }[theme]);
+  const mats = new Mats(spec, atlas, world, track.def.night ? 1 : theme === 'desert' ? 0.5 : 0, { river: '#a9b8b4', coast: '#aeb6ba', airfield: '#aab2b2', city: '#8f98a8', forest: '#9aa39f', desert: '#b5a694', ardennes: '#a4ada9' }[theme]);
   const site = new Site(track, 1000 + track.def.id.length * 77 + track.def.name.charCodeAt(0));
   const st = new Stage(track, spec, atlas, mats, site);
   const edges = { 1: new Edge(track, 1), [-1]: new Edge(track, -1) } as Record<1 | -1, Edge>;
@@ -55,7 +56,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   await pause(0.3);
   // a practice ground has no spectators and nobody who watches the clock
   const open = track.def.open;
-  if (track.survey) planValfagne(st, edges); else if (!open) placeStands(st, edges, theme, bridges);
+  if (track.survey?.id === 'silverstone') planSilverstone(st, edges); else if (track.survey) planValfagne(st, edges); else if (!open) placeStands(st, edges, theme, bridges);
   await pause(0.4);
   if (!open) { buildGantry(st, edges, theme); buildMarshals(st, edges); }
   buildSignage(st, edges);

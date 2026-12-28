@@ -12,7 +12,7 @@ import { TrackLights, type ReflectedLight } from './lightmaps';
 import { cloneLook, LOOKS, mixLook, type Look, type ThemeLook } from './looks';
 import { mirrorUniforms, type MirrorUniforms } from './mirror';
 import type { TierParams } from './quality';
-import { buildRibbon, prepareRibbon } from './ribbon';
+import { buildCut, buildRibbon, prepareRibbon } from './ribbon';
 import { RoadState } from './roadState';
 import { createWorldUniforms, FOG, fogUniforms, type WorldUniforms } from './shared';
 import { Sky, type SkyState } from './sky';
@@ -132,7 +132,7 @@ export class World {
       const m = new THREE.ShaderMaterial({
         name, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, lights: true, fog: true,
         uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...fogUniforms(), ...shared },
-        defines: { ...(track.survey ? { SURVEY: '' } : {}), ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), DAMP: (params.tier === 'low' ? 0 : pal.damp ?? 0).toFixed(3), GROOVE: (pal.groove ?? 1).toFixed(3), SHEEN: (pal.sheen ?? 1).toFixed(3), PUDDLE: (pal.puddle ?? 0.12).toFixed(3), TURF: (pal.turf ?? 1).toFixed(3), ...(pal.streak ? { STREAK: pal.streak.toFixed(3) } : {}), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...(params.mirror ? { MIRROR: '' } : {}), ...defines },
+        defines: { ...(track.survey ? { SURVEY: '' } : {}), ...(track.cut ? { ISLE: '' } : {}), ['THEME_' + theme.toUpperCase()]: '', PATCHY: pal.patchy.toFixed(3), CRACKS: pal.cracks.toFixed(3), DUST: pal.dust.toFixed(3), DAMP: (params.tier === 'low' ? 0 : pal.damp ?? 0).toFixed(3), GROOVE: (pal.groove ?? 1).toFixed(3), SHEEN: (pal.sheen ?? 1).toFixed(3), PUDDLE: (pal.puddle ?? 0.12).toFixed(3), TURF: (pal.turf ?? 1).toFixed(3), ...(pal.streak ? { STREAK: pal.streak.toFixed(3) } : {}), ...(params.rich ? { RICH: '' } : {}), ...(params.tier === 'low' ? { CHEAP: '' } : {}), ...(params.mirror ? { MIRROR: '' } : {}), ...defines },
         ...extra,
       });
       w.trash.push(m);
@@ -150,6 +150,7 @@ export class World {
       return mesh;
     };
     chunks.forEach((c, i) => add(c.geometry, road, 'road-' + i, 1));
+    const cut = buildCut(track); if (cut) add(cut, road, 'road-cut', 1);
     decals.forEach((g, i) => add(g, paint, 'paint-' + i, -5));
     (mask ? joinTiles(tiles.map((t) => t.geometry), 560) : tiles.map((t) => t.geometry)).forEach((g, i) => add(g, land, 'land-' + i, 2));
     if (mask) { const roof = material('flash-canopy', { TERRAIN: '', CANOPY: '' }); buildRoof(track, params.tier === 'low' ? 0 : params.tier === 'medium' ? 200 : 330).forEach((g, i) => add(g, roof, 'canopy-' + i, 3)); }
@@ -159,7 +160,7 @@ export class World {
 
     const horizon = new THREE.ShaderMaterial({
       name: 'flash-horizon', vertexShader: HORIZON_VERT, fragmentShader: HORIZON_FRAG, fog: true, side: THREE.DoubleSide,
-      uniforms: { ...fogUniforms(), uNoise: { value: tex.noise }, uSunDir: u.uSunDir, uSunColor: u.uSunColor, uAmbSky: u.uAmbSky, uAmbGround: u.uAmbGround, uNight: { value: def01(track.def.night) }, uTime: u.uTime, uFade: { value: theme === 'city' ? 0.5 : theme === 'forest' ? 0.3 : theme === 'ardennes' ? 0.62 : 0.42 } },
+      uniforms: { ...fogUniforms(), uNoise: { value: tex.noise }, uSunDir: u.uSunDir, uSunColor: u.uSunColor, uAmbSky: u.uAmbSky, uAmbGround: u.uAmbGround, uNight: { value: def01(track.def.night) }, uTime: u.uTime, uFade: { value: theme === 'city' ? 0.5 : theme === 'forest' ? 0.3 : theme === 'ardennes' ? 0.62 : theme === 'airfield' ? 0.5 : 0.42 } },
     });
     w.trash.push(horizon);
     add(buildHorizon(track, theme, params.rich), horizon, 'horizon', 20, false).frustumCulled = false;

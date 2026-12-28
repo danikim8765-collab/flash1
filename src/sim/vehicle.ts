@@ -515,6 +515,7 @@ export class Vehicle {
     const arr = side > 0 ? t.wallL : t.wallR, j = (i + 2) % t.n, h = (i + t.n - 2) % t.n;
     const flare = t.pitWallAt(c.s) ? 0 : clamp((arr[j] - arr[h]) / (4 * t.ds), -0.6, 0.6);
     let nx = -t.lx[i] * side + t.tx[i] * flare, nz = -t.lz[i] * side + t.tz[i] * flare;
+    if (t.cut && t.onCut(c.s, c.d)) { nx = -this.smp.lx * side; nz = -this.smp.lz * side; }
     const nl = Math.hypot(nx, nz); nx /= nl; nz /= nl;
     pen = Math.min(pen, 3);
     c.x += nx * pen; c.z += nz * pen;

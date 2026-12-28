@@ -51,7 +51,7 @@ function paintTiles(c: CanvasRenderingContext2D, r: Rng, theme: ThemeId) {
   if (theme === 'river') leaves('birch', 360, 8, (g) => `rgb(${Math.min(255, 150 + g * 0.72)},${96 + g * 0.72},${118 + g * 0.74})`); else leaves('birch', 230, 7, (g) => `rgb(${g * 0.86},${g * 1.04},${g * 0.38})`);
   leaves('olive', 300, 8, (g) => `rgb(${g * 0.72},${g * 0.86},${g * 0.56})`);
   at('tuft', (w, h) => { // stalks leaning out from the root line
-    const c0 = theme === 'desert' ? [168, 138, 84] : theme === 'forest' || theme === 'river' || theme === 'ardennes' ? [98, 130, 54] : [126, 130, 66];
+    const c0 = theme === 'desert' ? [168, 138, 84] : theme === 'forest' || theme === 'river' || theme === 'ardennes' || theme === 'airfield' ? [98, 130, 54] : [126, 130, 66];
     for (let k = 0; k < 150; k++) { const x = w * 0.5 + r.range(-1, 1) * w * 0.3, lean = (x / w - 0.5) * 1.1 + r.range(-0.22, 0.22), l = h * r.range(0.45, 0.98) * (1 - Math.abs(x / w - 0.5) * 0.7), q = r.range(0.55, 1.2); c.strokeStyle = `rgb(${c0[0] * q},${c0[1] * q},${c0[2] * q})`; c.lineWidth = 5.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, h + 2); c.quadraticCurveTo(x + lean * l * 0.25, h - l * 0.6, x + lean * l * 0.9, h - l); c.stroke(); }
   });
   at('dense', (w, h) => { c.fillStyle = `rgb(${34 * lift},${52 * lift},${29 * lift})`; c.fillRect(-2, 20, w + 4, h); for (let k = 0; k < 900; k++) { const x = r.range(8, w - 8), y = 4 + (h - 4) * r.next() ** 0.8, g = (40 + r.next() * 44) * lift; c.strokeStyle = `rgb(${g * 0.6},${g},${g * 0.5})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x + r.range(-3, 3), y - r.range(9, 20)); c.stroke(); } });
@@ -169,6 +169,12 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
     add('conifer', 4.1, 250, (g, lo) => conifer(g, r, lo)); add('conifer2', 3.9, 230, (g, lo) => conifer(g, r, lo));
     add('birch', 2.9, 220, (g, lo) => leafy(g, r, lo, 'birch', { H: 11.5, trunk: '#e4e2da', tr: 0.17, crownR: 2.3, crownH: 7.2, cy: 7.6, cards: 26, size: 2.5, bare: 4.5 }));
     add('leafy', 4.2, 280, (g, lo) => leafy(g, r, lo, 'leaf', { H: 10.5, trunk: '#5a4734', tr: 0.3, crownR: 3.7, crownH: 7, cy: 6.7, cards: 32, size: 3.4, bare: 3 }));
+  } else if (theme === 'airfield') { // English field trees: broad oaks, taller ashes, hawthorn in hedges
+    add('oak', 5.6, 300, (g, lo) => leafy(g, r, lo, 'leaf', { H: 12, trunk: '#5b4c3c', tr: 0.42, crownR: 5.0, crownH: 8.6, cy: 7.3, cards: 40, size: 4.1, bare: 2.6 }));
+    add('ash', 4.2, 220, (g, lo) => leafy(g, r, lo, 'olive', { H: 14, trunk: '#7a7264', tr: 0.32, crownR: 3.7, crownH: 9.8, cy: 8.7, cards: 36, size: 3.6, bare: 3.6 }));
+    add('bush', 2.3, 170, (g, lo) => leafy(g, r, lo, 'leaf', { H: 3.6, trunk: '#5b4c3c', tr: 0.12, crownR: 2.0, crownH: 3.2, cy: 1.75, cards: 18, size: 1.9, bare: 0.4 }));
+    add('conifer', 4.1, 200, (g, lo) => conifer(g, r, lo));
+    add('hedge', 2.3, 100, (g, lo) => { for (let k = 0; k < (lo ? 1 : 3); k++) g.sub(lo ? 0 : (k - 1) * 1.25, 0, 0, k * 1.3, () => leafy(g, r, lo, 'leaf', { H: 2.5, trunk: '#5b4c3c', tr: 0.05, crownR: lo ? 1.7 : 1.15, crownH: 2.5, cy: 1.15, cards: lo ? 16 : 11, size: 1.5, bare: 0.2 })); return 2.5; });
   } else if (theme === 'river') {
     add('willow', 4.3, 300, (g, lo) => willow(g, r, lo));
     add('cherry', 3.5, 250, (g, lo) => leafy(g, r, lo, 'birch', { H: 6.8, trunk: '#4d3a33', tr: 0.24, crownR: 3.1, crownH: 4.2, cy: 4.5, cards: 28, size: 2.7, bare: 1.8 }));

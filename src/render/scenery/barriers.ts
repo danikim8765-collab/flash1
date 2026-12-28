@@ -14,6 +14,8 @@ export class Edge {
   /** outward unit normal */
   readonly ox: Float32Array; readonly oz: Float32Array;
   readonly kind: Uint8Array; readonly pad: Uint8Array; readonly fence: Uint8Array;
+  /** sponsor boards here: 1 none, 2 on both faces, because another piece of road sees the back */
+  bare: Uint8Array | null = null;
   readonly n: number;
   constructor(readonly track: Track, readonly side: 1 | -1) {
     const n = (this.n = track.n), w = side > 0 ? track.wallL : track.wallR;
@@ -52,6 +54,7 @@ export interface BarrierStyle { concrete: string; stripe: string; belt: string; 
 export const STYLE: Record<ThemeId, BarrierStyle> = {
   river: { concrete: '#ddd8cb', stripe: '#1f7a63', belt: '#e8694a', belt2: '#f7f4ea', armco: '#c0c8c4' },
   coast: { concrete: '#e9e4d8', stripe: '#1f7f95', belt: '#e2572b', belt2: '#f7f3ea', armco: '#c3c8cb' },
+  airfield: { concrete: '#d3d5d2', stripe: '#1f4fa3', belt: '#1f4fa3', belt2: '#f2f4f5', armco: '#b6bcc0' },
   city: { concrete: '#b9bcc4', stripe: '#c93a30', belt: '#1d54ff', belt2: '#f4f6ff', armco: '#b7bcc4' },
   forest: { concrete: '#c9cac4', stripe: '#d8351f', belt: '#d8351f', belt2: '#f3f3ee', armco: '#aeb4b2' },
   desert: { concrete: '#d9c3a0', stripe: '#177a7d', belt: '#177a7d', belt2: '#f1e3c6', armco: '#c4b8a6' },
@@ -184,7 +187,7 @@ export function buildBoards(st: Stage, edges: Record<1 | -1, Edge>, theme: Theme
       const i0 = track.idx(s), bend = Math.abs(track.kappa[i0]), group = rng.int(2, bend > 0.004 ? 6 : 4), ad = rng.int(0, AD_COUNT - 1), alt = (ad + rng.int(1, 12)) % AD_COUNT, len = bend > 0.012 ? 5.6 : 8;
       for (let q = 0; q < group; q++) {
         const i = track.idx(s), j = track.idx(s + len);
-        if (e.kind[i] && e.kind[j] && !e.fence[i] && j > i) {
+        if (e.kind[i] && e.kind[j] && !e.fence[i] && j > i && !(e.bare && (e.bare[i] === 1 || e.bare[j] === 1))) {
           const o = (e.pad[i] ? 1.35 : 0) + 0.75, a = side > 0 ? i : j, b = side > 0 ? j : i, g = st.nearAt(s), y0 = e.pad[i] ? 1.25 : 1.02, h = 0.96;
           const ax = e.x[a] + e.ox[a] * o, az = e.z[a] + e.oz[a] * o, bx = e.x[b] + e.ox[b] * o, bz = e.z[b] + e.oz[b] * o, ay = e.y[a], by = e.y[b];
           g.frame(0, 0, 0).paint('#ffffff', 0.5, 0, 0, 0.35).ao(0.92, 1);
@@ -192,6 +195,7 @@ export function buildBoards(st: Stage, edges: Record<1 | -1, Edge>, theme: Theme
           g.paint('#8f9598', 0.8).ao(0.5, 0.9);
           const k = 0.1, ox = e.ox[a] * k, oz = e.oz[a] * k;
           g.quad(bx + ox, by - 0.4, bz + oz, ax + ox, ay - 0.4, az + oz, ax + ox, ay + y0 + h, az + oz, bx + ox, by + y0 + h, bz + oz);
+          if (e.bare?.[i]) { g.paint('#ffffff', 0.5, 0, 0, 0.35).ao(0.92, 1); g.quad(bx + ox * 1.2, by + y0, bz + oz * 1.2, ax + ox * 1.2, ay + y0, az + oz * 1.2, ax + ox * 1.2, ay + y0 + h, az + oz * 1.2, bx + ox * 1.2, by + y0 + h, bz + oz * 1.2, atlas.get(`ad${q % 2 ? alt : ad}`)); }
           if (!low) { g.paint('#e9ecee', 0.6).ao(1, 1); g.quad(ax, ay + y0 + h, az, bx, by + y0 + h, bz, bx + ox, by + y0 + h, bz + oz, ax + ox, ay + y0 + h, az + oz); }
           g.paint('#8f9598', 0.8).ao(0.4, 0.6); g.quad(ax, ay - 0.3, az, bx, by - 0.3, bz, bx, by + y0, bz, ax, ay + y0, az);
         }

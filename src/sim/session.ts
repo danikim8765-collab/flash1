@@ -558,7 +558,13 @@ export class RaceSession implements SessionLike {
     // out of the fast lane to the box and back
     const rel = toBox - La, off = (pl.boxD - pl.laneD) * pl.side * (boxing ? 1 - smoothstep(4, 17, rel) : 1 - smoothstep(5, 20, -rel)) * (Math.abs(toBox) < 200 ? 1 : 0);
     v.ctl.steer = steerAt(v, R.x[q] + (tz / l) * off, R.z[q] - (tx / l) * off, this.weather.wet);
-    const grip = lerp(1, 0.72, this.weather.wet); return (this.light ? R.light : R.v)[Math.min(R.n - 1, k + 2)] * Math.sqrt(grip);
+    const V = this.light ? R.light : R.v;
+    if (t.cut) { // a long road of its own with tight bends between walls: in the wet the brakes need far more room, on slicks most of all
+      const wet = Math.min(1, this.weather.wet * 1.7), slick = c.compound !== 'I' && c.compound !== 'W', hold = lerp(1, slick ? 0.4 : 0.6, wet), stop = 22 * lerp(1, slick ? 0.28 : 0.5, wet); let want = 1e9;
+      for (let j = k + 2; j < Math.min(R.n, k + 140); j++) want = Math.min(want, V[j] ** 2 * hold + 2 * stop * 2 * (j - k - 2)); want = Math.sqrt(want);
+      return !boxing && toBox < 0 && toBox > -60 ? Math.min(want, lerp(40, 8.5 + Math.max(0, -toBox - 14) * 0.3, wet)) : want; // … and cold rain tyres swing wide out of the box
+    }
+    const grip = lerp(1, 0.72, this.weather.wet); return V[Math.min(R.n - 1, k + 2)] * Math.sqrt(grip);
   }
 
   /** drives cars in the pit lane and after the flag */
@@ -775,12 +781,12 @@ export class RaceSession implements SessionLike {
   private limits(i: number, dt: number) {
     const c = this.cars[i];
     if (c.player < 0 || c.finished || this.config.mode === 'school' || this.track.inner) return;
-    const off = c.offTrack && (c.pit.phase === 'none' || c.pit.phase === 'requested');
+    const off = (c.offTrack || (!!this.track.cut && Math.abs(c.d) > 48 && this.track.onCut(c.s, c.d))) && (c.pit.phase === 'none' || c.pit.phase === 'requested');
     // A short straight across a chicane can be over before the usual grace period.
     // Count it once per excursion. Riding the kerb is still legal.
     if (off && this.offT[i] < 0) return;
-    if (off && c.speed > 10 && this.track.survey?.plan.cuts?.some(([side, a, b]) =>
-      c.s >= a && c.s <= b && c.d * side > this.track.hw[c.ti] + (side > 0 ? this.track.kerbL : this.track.kerbR)[c.ti])) {
+    if (off && c.speed > 10 && this.track.survey?.plan.cuts?.some(([side, a, b, beyond = 0]) =>
+      c.s >= a && c.s <= b && c.d * side > beyond && c.d * side > this.track.hw[c.ti] + (side > 0 ? this.track.kerbL : this.track.kerbR)[c.ti])) {
       this.offT[i] = -1;
       this.laps[i].valid = false;
       if (this.racing) this.penalise(i, 5, '시케인 지름길');

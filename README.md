@@ -9,7 +9,7 @@
 - **끝없는 시즌**: 2027년에 데뷔해 해마다 챔피언을 가리고 다음 해로 넘어갑니다. 팀 실력이 바뀌고, 성적에 따라 제안이 오고, 라이벌이 생기고, 기록이 쌓입니다
 - **그랑프리 세 가지 길이**: 실제 F1 거리의 그랑프리, 그 절반인 하프, 3랩이나 5랩의 라이트. 긴 경기는 끄고 나가도 그 자리에서 이어집니다
 - **[차고, 라이센스, 미션](docs/CAREER.md)**: 엔진, 날개, 브레이크, 서스펜션, 배터리를 서킷에 맞춰 갈아 끼웁니다. 산 부품은 차에 그대로 보이고 팀을 옮겨도 따라옵니다
-- **서킷 여섯 곳**: 처음 달리기 좋은 넓은 물가 마을 버들내, 해안 푼타 마레아, 밤의 한빛 시티, 산악 아이젠탈, 사막 사라브, 그리고 실제 스파 프랑코르샹을 재서 옮긴 발파뉴
+- **서킷 여덟 곳**: 처음 달리기 좋은 넓은 물가 마을 버들내, 해안 푼타 마레아, 밤의 한빛 시티, 산악 아이젠탈, 사막 사라브, 그리고 실제 서킷을 재서 옮긴 세 곳: 스파 프랑코르샹의 발파뉴, 몬차의 퀘르체토, 실버스톤의 라크스톤
 - **진짜 언덕**: 바닥에서는 눌리고 꼭대기에서는 가벼워집니다. 화면, 소리, 접지력이 함께 바뀝니다
 - **타임 어택과 2인 대결**: 고스트와 겨루거나 한 화면에서 둘이. 팀과 부품에 상관없이 모두 같은 성능입니다
 - **라이센스와 훈련장**: 교관의 시범을 보고 도전하는 시험, 서킷 자유 연습, 벽 걱정 없이 마음껏 도는 넓은 훈련장
@@ -68,3 +68,5 @@ npm run dev
 글꼴: [Archivo](https://github.com/Omnibus-Type/Archivo)(SIL OFL 1.1), [Pretendard](https://github.com/orioncactus/pretendard)(SIL OFL 1.1). 렌더링: [three.js](https://threejs.org)(MIT).
 
 발파뉴 서킷은 공개 자료로 만들었습니다: TUMFTM racetrack-database(LGPL-3.0), bacinger/f1-circuits(MIT), Relief de la Wallonie MNT 2021-2022 / SPW / © Mapterhorn(CC BY 4.0), Meta·WRI 수관 높이(CC BY 4.0), © OpenStreetMap contributors / Overture Maps(ODbL 1.0), Copernicus Sentinel 2024-2025, Terrain Tiles. 전체 목록과 만드는 법은 [tools/spa/README.md](tools/spa/README.md), 게임 안에서는 [credits.html](public/credits.html).
+
+라크스톤 서킷도 공개 자료로 만들었습니다: TUMFTM racetrack-database(LGPL-3.0), bacinger/f1-circuits(MIT), Terrain Tiles / Environment Agency LIDAR(OGL v3.0), Meta·WRI 수관 높이(CC BY 4.0), © OpenStreetMap contributors / Overture Maps(ODbL 1.0), Copernicus Sentinel 2024-2025. 전체 목록, 만드는 법, 실제 랩과 비교한 표는 [tools/silverstone/README.md](tools/silverstone/README.md).

@@ -67,6 +67,22 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
       exposure: 1.32, shadowTint: [0.95, 1.0, 1.06], lightTint: [0.98, 1.0, 1.02], saturation: 0.9, contrast: 1.16, bloom: 0.055, bloomTint: [1.0, 0.95, 0.9], vignette: 0.34, grain: 0.016, shade: 0.8, mist: 0, shafts: 0, flood: 0,
     },
   },
+  // an English summer Sunday: a big sky with heavy-bottomed clouds and the sun coming and going between them
+  airfield: {
+    minCover: 0.8, stars: 0, night: 0,
+    clear: {
+      zenith: [0.105, 0.182, 0.318], haze: [0.43, 0.495, 0.555], hazeSun: [1.02, 0.98, 0.88],
+      sun: [4.3, 4.0, 3.45], cloudLit: [1.10, 1.09, 1.07], cloudShade: [0.205, 0.235, 0.285],
+      ground: [0.135, 0.155, 0.088], fogDensity: 0.00030, fogFalloff: 0.010, fogBase: 0,
+      exposure: 0.99, shadowTint: [0.94, 1.0, 1.06], lightTint: [1.03, 1.0, 0.95], saturation: 0.98, contrast: 1.12, bloom: 0.045, bloomTint: [1.0, 0.96, 0.9], vignette: 0.24, grain: 0.012, shade: 0.78, mist: 0, shafts: 0.38, flood: 0,
+    },
+    rain: {
+      zenith: [0.185, 0.212, 0.238], haze: [0.34, 0.385, 0.415], hazeSun: [0.39, 0.425, 0.445],
+      sun: [0.45, 0.46, 0.46], cloudLit: [0.45, 0.485, 0.515], cloudShade: [0.172, 0.197, 0.222],
+      ground: [0.065, 0.078, 0.058], fogDensity: 0.0019, fogFalloff: 0.006, fogBase: 0,
+      exposure: 1.37, shadowTint: [0.93, 1.0, 1.05], lightTint: [0.98, 1.0, 1.02], saturation: 0.88, contrast: 1.17, bloom: 0.055, bloomTint: [1.0, 0.95, 0.9], vignette: 0.35, grain: 0.017, shade: 0.82, mist: 0, shafts: 0, flood: 0,
+    },
+  },
   // crisp alpine morning after the clouds broke, mist left only on the valley floor
   forest: {
     minCover: 0.35, stars: 0, night: 0,

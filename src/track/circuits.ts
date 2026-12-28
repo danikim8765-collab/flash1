@@ -1,6 +1,6 @@
 import type { SurveyId } from './survey';
 
-export type ThemeId = 'river' | 'coast' | 'city' | 'forest' | 'desert' | 'ardennes';
+export type ThemeId = 'river' | 'coast' | 'airfield' | 'city' | 'forest' | 'desert' | 'ardennes';
 
 /**
  * Circuits are drawn as closed polygons whose vertices are rounded with a fillet radius,
@@ -254,6 +254,27 @@ export const CIRCUITS: CircuitDef[] = [
     terrain: { amp: 0, scale: 300 },
     rainChance: 0.7,
     sun: { azimuth: 214, elevation: 33 },
+    night: false,
+    laps: 5,
+    medals: [0, 0, 0],
+  },
+  {
+    // the real lap of Silverstone out of open survey data, under a name of our own (tools/silverstone/README.md)
+    id: 'silverstone',
+    name: 'LARKSTONE',
+    nameKo: '라크스톤',
+    theme: 'airfield',
+    survey: 'silverstone',
+    verts: [], startEdge: 0, startFrac: 0,
+    halfWidth: 6.5,
+    elevation: [[0, 3]],
+    relief: 3,
+    pitSide: -1, pitEntry: 715, pitExit: 468,
+    street: false,
+    cornerNames: [],
+    terrain: { amp: 0, scale: 300 },
+    rainChance: 0.6,
+    sun: { azimuth: 226, elevation: 41 },
     night: false,
     laps: 5,
     medals: [0, 0, 0],

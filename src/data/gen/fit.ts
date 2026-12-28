@@ -7,4 +7,5 @@ export const CIRCUIT_FIT: Record<string, Record<string, number>> = {
   sarab: { low: -6.11, high: -9.83, front: -7.88, rear: -9.64, drag: 9.53, drs: -4.69, stop: -2.22, slow: -20.62, fast: -22.63, wear: 0, push: 0, hold: 0, fill: -0.44, worn: 0.1596, lap: 100.8 },
   spa: { low: -4.35, high: -13.67, front: -6.82, rear: -8.36, drag: 13.21, drs: -2.9, stop: -2.46, slow: -24.33, fast: -16.05, wear: 0, push: 0, hold: 0, fill: -0.5, worn: 0.1812, lap: 108.7 },
   monza: { low: -3.88, high: -12.52, front: -4.9, rear: -5.99, drag: 11.43, drs: -4.1, stop: -1.5, slow: -11.04, fast: -16.02, wear: 0, push: 0, hold: 0, fill: -0.32, worn: 0.1251, lap: 82.1 },
+  silverstone: { low: -3.8, high: -10.35, front: -6.82, rear: -8.24, drag: 9.74, drs: -2.91, stop: -1.54, slow: -20.8, fast: -16.66, wear: 0, push: 0, hold: 0, fill: -0.43, worn: 0.1393, lap: 90.6 },
 };
