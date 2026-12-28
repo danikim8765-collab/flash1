@@ -1,40 +1,237 @@
-.award {--metal:#ffcb48;--deep:#85410a;--shine:#fff5b2;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(ellipse at 50% 45%,#2b3037e6,#07090cf7 72%);cursor:pointer}
-.award.silver {--metal:#becbdb;--deep:#424e63;--shine:white}
-.award.bronze {--metal:#df8a54;--deep:#69331c;--shine:#ffdbac}
-.awardTitle {font-size:1.5rem;font-weight:800}
-.prize {position:relative;width:18rem;height:18rem;perspective:62rem;margin:2.5rem 0}
-.coin {position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(8deg) rotateY(-14deg)}
-.stamp,.coin>i {position:absolute;background:linear-gradient(130deg,var(--deep),var(--metal) 28%,var(--shine) 43%,var(--metal) 57%,var(--deep));color:var(--deep)}
-.coin>i {width:1rem;height:1.5rem;top:calc(50% - .75rem);left:calc(50% - .5rem);background:repeating-linear-gradient(90deg,var(--deep),var(--metal) .125rem)}
-.stamp {inset:0;display:grid;place-items:center;border-radius:50%;transform:translateZ(.75rem);box-shadow:inset 0 .15rem .15rem white,inset 0 -.22rem .15rem var(--deep);overflow:hidden}
-.stamp:last-child {transform:rotateY(180deg) translateZ(.75rem)}
-.stamp::before {content:'';position:absolute;inset:.72rem;border:.16rem solid var(--deep);border-radius:50%;box-shadow:0 .14rem var(--shine),inset 0 .16rem .3rem var(--deep)}
-.stamp>span:first-child {width:100%;fill:var(--deep);filter:drop-shadow(0 .09rem var(--shine))}
-.stampNo,.stampName {position:absolute;font:900 italic 8rem/.95 var(--lat);text-shadow:0 .12rem var(--shine)}
-.stampName {font-size:.8rem;letter-spacing:.12rem;bottom:4.55rem}
-.awardMetal {font:900 3.6rem/1.2 var(--kor);color:var(--metal);letter-spacing:-.06em}
-.awardPay {font:800 1.55rem var(--lat);margin-top:.85rem}
-.awardTotal {color:var(--mute);margin-left:1.2rem;font-size:1.12rem}
-.awardSkip {position:absolute;bottom:2rem;color:var(--mute)}
-.sparks,.sparks i,.prize::before {position:absolute;top:50%;left:50%}
-.sparks i {background:var(--shine);width:.15rem;height:.65rem;box-shadow:0 0 .6rem var(--metal)}
-.prize::before {content:'';transform:translate(-50%,-50%);width:36rem;height:36rem;background:radial-gradient(closest-side,var(--metal),transparent);opacity:.42}
-@media(prefers-reduced-motion:no-preference) {
- .coin {animation:strike .78s both}
- .stamp::after {content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,#fff9,transparent 70%);animation:polish .7s .45s both}
- .prize::before {animation:ignite .68s .36s both}
- .gold .prize::before {width:78rem;height:49rem}
- .awardMetal,.awardPay {animation:awardRise .26s .4s both}
+.award {
+  --metal: #ffcb48;
+  --deep: #85410a;
+  --shine: #fff5b2;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: radial-gradient(ellipse at 50% 45%, #2b3037e6, #07090cf7 72%);
+  cursor: pointer;
 }
-@keyframes awardRise {from{opacity:0;transform:translateY(.75rem)}}
-@keyframes strike {0%{transform:translateZ(39rem) rotateY(278deg) rotateX(-28deg);opacity:0}22%{opacity:1}49%{transform:translateZ(-5rem) rotateY(-24deg) rotateX(2deg)}66%{transform:translateZ(2rem) rotateY(-7deg) rotateX(14deg)}}
-@keyframes polish {from{transform:translateX(-110%)}to{transform:translateX(110%)}}
-@keyframes ignite {0%{opacity:0}10%{opacity:1;filter:brightness(2.2)}}
-.stamp {backface-visibility:hidden}
-.passCard {position:absolute;right:4rem;top:3rem;width:21rem;padding:1rem 1.25rem;background:linear-gradient(135deg,#2a313c,#0b0d11 80%);box-shadow:0 .3rem 2rem #0006;border-left:.35rem solid currentColor;color:var(--gold);border-radius:.45rem}
-.passCard.silver {color:var(--silver)}
-.passCard.bronze {color:var(--bronze)}
-.passTop,.passFoot,.passName {display:flex;justify-content:space-between;align-items:center;font:900 .82rem var(--lat);letter-spacing:.04em}
-.passName {color:var(--flash);font-size:1.8rem;margin:1.3rem 0;letter-spacing:-.04em}
-.passName span {font-size:1.1rem}
-.passFoot {border-top:1px solid #ffffff36;padding-top:.6rem}
+.award.silver {
+  --metal: #becbdb;
+  --deep: #424e63;
+  --shine: white;
+}
+.award.bronze {
+  --metal: #df8a54;
+  --deep: #69331c;
+  --shine: #ffdbac;
+}
+.awardTitle {
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+.prize {
+  position: relative;
+  width: 18rem;
+  height: 18rem;
+  perspective: 62rem;
+  margin: 2.5rem 0;
+}
+.coin {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: rotateX(8deg) rotateY(-14deg);
+}
+.stamp,
+.coin > i {
+  position: absolute;
+  background: linear-gradient(130deg, var(--deep), var(--metal) 28%, var(--shine) 43%, var(--metal) 57%, var(--deep));
+  color: var(--deep);
+}
+.coin > i {
+  width: 1rem;
+  height: 1.5rem;
+  top: calc(50% - 0.75rem);
+  left: calc(50% - 0.5rem);
+  background: repeating-linear-gradient(90deg, var(--deep), var(--metal) 0.125rem);
+}
+.stamp {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  transform: translateZ(0.75rem);
+  box-shadow:
+    inset 0 0.15rem 0.15rem white,
+    inset 0 -0.22rem 0.15rem var(--deep);
+  overflow: hidden;
+}
+.stamp:last-child {
+  transform: rotateY(180deg) translateZ(0.75rem);
+}
+.stamp::before {
+  content: '';
+  position: absolute;
+  inset: 0.72rem;
+  border: 0.16rem solid var(--deep);
+  border-radius: 50%;
+  box-shadow:
+    0 0.14rem var(--shine),
+    inset 0 0.16rem 0.3rem var(--deep);
+}
+.stamp > span:first-child {
+  width: 100%;
+  fill: var(--deep);
+  filter: drop-shadow(0 0.09rem var(--shine));
+}
+.stampNo,
+.stampName {
+  position: absolute;
+  font: 900 italic 8rem/0.95 var(--lat);
+  text-shadow: 0 0.12rem var(--shine);
+}
+.stampName {
+  font-size: 0.8rem;
+  letter-spacing: 0.12rem;
+  bottom: 4.55rem;
+}
+.awardMetal {
+  font: 900 3.6rem/1.2 var(--kor);
+  color: var(--metal);
+  letter-spacing: -0.06em;
+}
+.awardPay {
+  font: 800 1.55rem var(--lat);
+  margin-top: 0.85rem;
+}
+.awardTotal {
+  color: var(--mute);
+  margin-left: 1.2rem;
+  font-size: 1.12rem;
+}
+.awardSkip {
+  position: absolute;
+  bottom: 2rem;
+  color: var(--mute);
+}
+.sparks,
+.sparks i,
+.prize::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+.sparks i {
+  background: var(--shine);
+  width: 0.15rem;
+  height: 0.65rem;
+  box-shadow: 0 0 0.6rem var(--metal);
+}
+.prize::before {
+  content: '';
+  transform: translate(-50%, -50%);
+  width: 36rem;
+  height: 36rem;
+  background: radial-gradient(closest-side, var(--metal), transparent);
+  opacity: 0.42;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .coin {
+    animation: strike 0.78s both;
+  }
+  .stamp::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 30%, #fff9, transparent 70%);
+    animation: polish 0.7s 0.45s both;
+  }
+  .prize::before {
+    animation: ignite 0.68s 0.36s both;
+  }
+  .gold .prize::before {
+    width: 78rem;
+    height: 49rem;
+  }
+  .awardMetal,
+  .awardPay {
+    animation: awardRise 0.26s 0.4s both;
+  }
+}
+@keyframes awardRise {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+@keyframes strike {
+  0% {
+    transform: translateZ(39rem) rotateY(278deg) rotateX(-28deg);
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  49% {
+    transform: translateZ(-5rem) rotateY(-24deg) rotateX(2deg);
+  }
+  66% {
+    transform: translateZ(2rem) rotateY(-7deg) rotateX(14deg);
+  }
+}
+@keyframes polish {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(110%);
+  }
+}
+@keyframes ignite {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+    filter: brightness(2.2);
+  }
+}
+.stamp {
+  backface-visibility: hidden;
+}
+.passCard {
+  position: absolute;
+  right: 4rem;
+  top: 3rem;
+  width: 21rem;
+  padding: 1rem 1.25rem;
+  background: linear-gradient(135deg, #2a313c, #0b0d11 80%);
+  box-shadow: 0 0.3rem 2rem #0006;
+  border-left: 0.35rem solid currentColor;
+  color: var(--gold);
+  border-radius: 0.45rem;
+}
+.passCard.silver {
+  color: var(--silver);
+}
+.passCard.bronze {
+  color: var(--bronze);
+}
+.passTop,
+.passFoot,
+.passName {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font: 900 0.82rem var(--lat);
+  letter-spacing: 0.04em;
+}
+.passName {
+  color: var(--flash);
+  font-size: 1.8rem;
+  margin: 1.3rem 0;
+  letter-spacing: -0.04em;
+}
+.passName span {
+  font-size: 1.1rem;
+}
+.passFoot {
+  border-top: 1px solid #ffffff36;
+  padding-top: 0.6rem;
+}
