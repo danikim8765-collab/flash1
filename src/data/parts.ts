@@ -115,6 +115,10 @@ export function raceGain(circuit: string, b: Build, stintLaps: number): number {
   const f = CIRCUIT_FIT[circuit]; if (!f) return 0;
   return lapGain(circuit, b) + f.worn * b.wear * Math.max(0, stintLaps);
 }
+/** how far a kit is developed on the scale of `teamBuild`: 0 = the free parts, 1 = what a computer team has when it is finished */
+export function kitLevel(kit: Partial<Kit> | null | undefined): number {
+  const all = Object.keys(CIRCUIT_FIT), mean = (b: Build) => all.reduce((s, c) => s + lapGain(c, b) / CIRCUIT_FIT[c].lap, 0); return Math.max(0, mean(buildOf(kit)) / mean(teamBuild(1)));
+}
 /** the kit out of these parts that is quickest here */
 export function bestKit(circuit: string, owned: readonly string[], stintLaps = 5): Kit {
   const kit = stockKit();

@@ -241,6 +241,8 @@ export interface RaceConfig {
   tyreGap?: number;
   /** how strong the teams are in the year this race belongs to; without it as they are in src/data/teams.ts */
   teams?: Record<string, { power: number; aero: number; level: number }>;
+  /** how well a driver is going this year, on top of the pace they were born with */
+  form?: Record<string, number>;
   damage: boolean;
   /** who else is there: driver ids in the order of the grid. Otherwise a mix of quick and slow */
   field?: string[];

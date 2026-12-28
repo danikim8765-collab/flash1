@@ -3,13 +3,16 @@ import { newCareer } from "../src/game/career";
  * UI test page.  ?screen=title|main|gp|team|season|newseason|champion|tt|duel|settings|controls|loading|intro|pause|results|ttres|duelres|seasonres|replay|hud|first|school|practice|lesson (&l=brake&at=done|roll|drive)
  *  hud: &t=seconds &split=horizontal|vertical &w=dry|dynamic|rain|storm &bg=day|night|studio &hud=minimal &fx=radio|battle|start|pit|yellow|call|finish|wrong|limits … &live=1
  */
-import { UI, type ResultsExtra, type SeasonState, type UIHost } from '../src/ui';
+import { Rng } from '../src/core/math';
+import { stockKit } from '../src/data/parts';
+import * as saga from '../src/game/saga';
+import { UI, type ResultsExtra, type UIHost } from '../src/ui';
 import { practicePage, schoolPage } from '../src/ui/lessons';
 import { attend, lessonSession } from '../tools/school';
 import { gpPage, teamPage, duelPage, timeTrialPage } from '../src/ui/menus';
 import { DEFAULT_SETTINGS, medalFor, medalTimes, POINTS } from '../src/game/store';
 import { TEAMS } from '../src/data/teams';
-import { CIRCUITS, circuitById } from '../src/track/circuits';
+import { circuitById } from '../src/track/circuits';
 import { mapOf } from '../src/ui/maps';
 import { defaultPlayer } from '../src/sim/setup';
 import type { Settings, PlayerConfig } from '../src/core/types';
@@ -22,22 +25,27 @@ if (!qs.has('keep')) localStorage.clear();
 const settings: Settings = { ...DEFAULT_SETTINGS, assists: { ...DEFAULT_SETTINGS.assists }, hud: (qs.get('hud') as Settings['hud']) ?? 'full', splitDir: split ?? 'horizontal' };
 const me: PlayerConfig = { ...defaultPlayer(0), name: '민준', code: 'MIN' };
 
-function season(round = 2, done = false): SeasonState {
-  const ds = TEAMS.flatMap((t, ti) => t.drivers.map((d, i) => ({ id: d.id, code: d.code, name: d.nameKo, teamId: t.id, points: Math.max(0, 43 - ti * 5 - i * 7), wins: ti < 2 && i === 0 ? 1 : 0 })));
-  const mine = ds.find((d) => d.id === 'kang')!; mine.id = 'player0'; mine.code = 'MIN'; mine.name = '민준'; mine.points = done ? 71 : 33; mine.wins = done ? 3 : 0;
-  const order = ds.map((d) => d.id);
-  return { round, rounds: CIRCUITS.map((c) => c.id), difficulty: 1, laps: 5, player: me, drivers: ds, teams: TEAMS.map((t, i) => ({ teamId: t.id, points: Math.max(0, 79 - i * 9) })), results: CIRCUITS.slice(0, round).map((c) => ({ circuitId: c.id, order })), done };
+/** a career with some past: `years` complete ones and `round` races of the next */
+function story(years = 2, round = 3): saga.Story {
+  const r = new Rng(11), st = saga.newStory({ ...me, teamId: 'kestrel', seat: 1 }, 1, 5);
+  const one = () => {
+    const c = st.season.rounds[st.season.round], all = st.season.drivers.map((d) => ({ id: d.id, teamId: d.teamId, out: r.next() < 0.04, points: 0, k: saga.isMe(d.id) ? 0.16 - st.year * 0 + r.next() * 0.5 : TEAMS.flatMap((t) => t.drivers).findIndex((q) => q.id === d.id) / 22 + r.next() * 0.55 })).sort((a, b) => +a.out - +b.out || a.k - b.k);
+    all.forEach((q, i) => (q.points = q.out ? 0 : POINTS[i] ?? 0)); saga.raceDone(st, { circuitId: c, laps: 5, refLap: mapOf(c).ref, order: all, fast: all[0].id }, stockKit());
+  };
+  for (let y = 0; y < years; y++) { while (st.phase === 'race') one(); saga.closeYear(st); saga.sign(st, st.offers[st.offers.length - 1]); }
+  for (let i = 0; i < round && st.phase === 'race'; i++) one(); return st;
 }
-let ses: SeasonState | null = ['season', 'seasonres', 'main'].includes(screen) ? season() : screen === 'champion' ? season(4, true) : null;
+let tale: saga.Story | null = ['season', 'seasonres', 'main', 'book'].includes(screen) ? story(+(qs.get('years') ?? 2), +(qs.get('round') ?? 3)) : screen === 'champion' ? story(1, 99) : screen === 'offers' ? (() => { const t = story(1, 99); saga.closeYear(t); return t; })() : null;
 const L = (k: string) => (...a: unknown[]) => { log.push(k + ' ' + JSON.stringify(a)); };
 let ui: UI;
 const host: UIHost = { career:newCareer(null,{}),
   settings,
   updateSettings: (p) => { Object.assign(settings, p); L('settings')(p); },
-  startRace: L('startRace'), showDemo: L('demo'), takeWheel: L('wheel'), portrait: () => null, resume: () => { L('resume')(); ui.hidePause(); }, restart: L('restart'), quitToMenu: () => { L('quit')(); ui.showMenu(); }, fitPart: () => {}, tryKit: () => {}, teamNow: () => ({ power: 1, aero: 1 }), stopWatch: () => null, skipFinale: () => {}, skip: L('skip'), watchReplay: L('replay'), nextSeasonRace: L('nextSeasonRace'),
+  startRace: L('startRace'), showDemo: L('demo'), takeWheel: L('wheel'), portrait: () => null, resume: () => { L('resume')(); ui.hidePause(); }, restart: L('restart'), quitToMenu: () => { L('quit')(); ui.showMenu(); }, fitPart: () => {}, tryKit: () => {}, teamNow: () => ({ power: 1, aero: 1, level: 0 }), stopWatch: () => null, skipFinale: () => {}, skip: L('skip'), watchReplay: L('replay'), nextSeasonRace: L('nextSeasonRace'),
   showCar: (t, s) => { L('showCar')(t, s); paint(t); }, stage: L('stage'), punch: L('punch'), uiSound: L('snd'), requestPit: L('pit'),
   lessons: () => (qs.has('norec') ? {} : { brake: { medal: 'gold', score: 0.21 }, line: { medal: 'silver', score: 0.74 }, up: { medal: 'bronze', score: 4 } }),
-  season: () => ses, newSeason: (p) => { ses = { ...season(0), results: [] }; ses.drivers.forEach((d) => { d.points = 0; d.wins = 0; }); ses.teams.forEach((d) => (d.points = 0)); L('newSeason')(p); },
+  season: () => tale?.season ?? null, story: () => tale, newStory: (p, d) => { tale = saga.newStory(p, d, 5); L('newStory')(p); }, seasonRace: (o) => { if (tale) { if (o.length) tale.length = o.length; if (o.light) tale.light = o.light; if (o.difficulty !== undefined) tale.season.difficulty = o.difficulty; } L('seasonRace')(o); },
+  outlook: () => (tale?.phase === 'race' ? { aim: saga.aimOf(tale, stockKit()).pos, pay: 80, grid: saga.gridOf(tale, stockKit()) } : null), closeYear: () => (tale?.phase === 'gala' ? saga.closeYear(tale) : 0), sign: (o) => { if (tale) saga.sign(tale, o); },
   records: (id, w = 'dry') => (qs.has('norec') ? null : { best: mapOf(id).ref * (w === 'dry' ? 1.07 : 1.21), medal: medalFor(mapOf(id).ref * 1.07, medalTimes(circuitById(id), mapOf(id).ref)), team: 'mirae' }),
   medalTimes: (id) => medalTimes(circuitById(id), mapOf(id).ref), waiting: () => null, resumeRace: L('resumeRace'), dropWaiting: L('dropWaiting'), keeps: () => screen === 'pause',
   perf: () => ({ fps: 58.7, tier: 'medium', scale: 0.85 }),
@@ -110,7 +118,7 @@ switch (screen) {
   case 'ttres': { const r = race('timetrial', 99); r.run(200); ui.showResults(r.session, { points: [], season: null, newRecord: true, medal: 'silver', canReplay: false, gained: [] }); break; }
   case 'results': case 'duelres': case 'seasonres': {
     const mode = screen === 'duelres' ? 'duel' : screen === 'seasonres' ? 'season' : 'gp', r = race(mode, 3); r.run(20); r.session.requestPit(r.session.cars[4].id, true, 'H'); r.run(+(qs.get('t') ?? 260)); r.session.penalise(r.session.standings[6].car, 5, 'x'); r.session.classify();
-    const x: ResultsExtra = { points: mode === 'duel' ? [] : POINTS, season: mode === 'season' ? season() : null, newRecord: false, medal: null, canReplay: true, gained: [], earned: mode === 'season' ? 120 : 0 };
+    const x: ResultsExtra = { points: mode === 'duel' ? [] : POINTS, season: mode === 'season' ? tale!.season : null, newRecord: false, medal: null, canReplay: true, gained: [], earned: mode === 'season' ? 120 : 0 };
     ui.showResults(r.session, x); break;
   }
   case 'pause': { const r = race(); r.run(T); ui.startHud(r.session, null); for (let i = 0; i < 60; i++) ui.updateHud(1 / 60); ui.showPause(); break; }

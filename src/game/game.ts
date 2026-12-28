@@ -37,7 +37,8 @@ import { easeOut } from '../core/spring';
 import { GhostRecorder } from './ghost';
 import { Replay, type Highlight } from './replay';
 import { Keeper, drop, fits, kept, revive, slotOf, waiting, type KeptRace, type Slot } from './keep';
-import { applyRace, createSeason, pointsFor, raceCredits } from './season';
+import * as saga from './saga';
+import { pointsFor, raceCredits, resultOf } from './season';
 import { Showroom } from './showroom';
 import { meanStop } from '../data/crew';
 import type { Kit } from '../data/parts';
@@ -78,9 +79,9 @@ export class Game implements UIHost {
   private request: StartRequest | null = null;
   /** writes the running race down; seconds until a race that was picked up again starts to move */
   private keeper: Keeper | null = null; private wait = 0;
-  private seasonState: SeasonState | null = loadSeason();
-  readonly career = loadCareer(this.seasonState);
-  private seasonRace = false;
+  private tale: saga.Story | null = saga.loadStory();
+  readonly career = loadCareer(loadSeason());
+  private inSeason = false;
   /** what happens after the line of a mission or a lesson */
   readonly finale = new Finale(new Trophy(), { beat: (b, quick) => { if (b === 'name') this.audio.music('results'); this.ui.finaleBeat(b, quick); }, sound: (k, rate) => this.audio.ui(k, rate), shot: (q, w) => this.orbits[0]?.to(q, w), jolt: (k) => { const o = this.orbits[0]; if (o) o.jolt = Math.max(o.jolt, k); } });
   private showroom: Showroom | null = null;
@@ -168,22 +169,29 @@ export class Game implements UIHost {
   showCar(teamId: string, seat: 0 | 1,look=this.career.look) { this.showroom?.show(teamId, seat,look); const f = this.filmFor; f.team = teamId; f.seat = seat; f.t = 0; }
   stage(...a: Parameters<UIHost['stage']>) {
     if (this.state !== 'menu') return; this.showroom?.stage(...a);
-    const f = this.filmFor, s = this.seasonState; f.t = 0; f.circuit = a[1]?.circuit ?? (a[0] === 'hub' && s ? s.rounds[s.round] ?? '' : a[0] === 'school' ? SCHOOL : f.circuit);
+    const f = this.filmFor, s = this.season(); f.t = 0; f.circuit = a[1]?.circuit ?? (a[0] === 'hub' && s ? s.rounds[s.round] ?? '' : a[0] === 'school' ? SCHOOL : f.circuit);
   }
   fitPart(at: Parameters<UIHost['stage']>[0]) { this.showroom?.fit(at); }
   tryKit(kit: Kit | null) { this.showroom?.tryOn(kit); }
-  teamNow(id: string) { const t = teamById(id); return { power: t.power, aero: t.aero }; }
+  teamNow(id: string, next = false): saga.Strength { const st = this.tale, t = teamById(id); return (st && (next || st.phase === 'sign' ? saga.nextField(st) : saga.fieldNow(st))[id]) || { power: t.power, aero: t.aero, level: 0 }; }
   portrait() { return (this.state === 'menu' ? this.showroom?.portrait() : this.showroom?.photo?.c) ?? null; }
   stopWatch() { return this.showroom?.watch() ?? null; }
   private steering() { const i = this.input, s = this.settings; i.quick = s.keySteer; i.mouse = s.steerBy === 'mouse'; i.mouseQuick = s.mouseSteer; }
   wheel() { return this.input.hands; }
   boostKey(slot: number) { return this.input.boost[slot]; }
   requestPit(slot: number, on: boolean, compound?: Compound) { const v = this.session?.playerCar(slot); if (v) this.session!.requestPit(v.st.id, on, compound); }
-  season() { return this.seasonState; }
-  newSeason(p: StartRequest['players'][0], difficulty: Settings['difficulty'], laps: number) { this.seasonState = createSeason(p, difficulty, laps); save('season', this.seasonState); }
+  season(): SeasonState | null { return this.tale?.season ?? null; }
+  story() { return this.tale; }
+  private keepTale() { if (this.tale) saga.keepStory(this.tale); }
+  private earn(n: number) { if (n) { this.career.credits += n; save('career', this.career); } return n; }
+  newStory(p: StartRequest['players'][0], difficulty: Settings['difficulty']) { drop('season'); this.tale = saga.newStory(p, difficulty); this.keepTale(); }
+  seasonRace(o: Parameters<UIHost['seasonRace']>[0]) { const st = this.tale; if (!st) return; if (o.length) st.length = o.length; if (o.light) st.light = o.light; if (o.difficulty !== undefined) st.season.difficulty = o.difficulty; this.keepTale(); }
+  outlook() { const st = this.tale; if (!st || st.phase !== 'race') return null; const c = st.season.rounds[st.season.round], kit = this.career.kit; return { aim: saga.aimOf(st, kit).pos, pay: saga.aimPay(saga.seasonLaps(st), mapOf(c).ref), grid: saga.gridOf(st, kit) }; }
+  closeYear() { const st = this.tale; if (!st || st.phase !== 'gala') return 0; const n = saga.closeYear(st); this.keepTale(); return this.earn(n); }
+  sign(o: saga.Offer) { const st = this.tale; if (!st) return; const fee = saga.sign(st, o); this.keepTale(); this.earn(fee); }
   nextSeasonRace(compound?: Compound) {
-    const s = this.seasonState; if (!s || s.done) return;
-    this.startRace({ mode: 'season', circuitId: s.rounds[s.round], laps: s.laps, difficulty: s.difficulty, weather: 'dynamic', grid: 0, cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
+    const st = this.tale; if (!st || st.phase !== 'race') return; const s = st.season; drop('season');
+    this.startRace({ mode: 'season', tag: saga.tagOf(st), circuitId: s.rounds[s.round], laps: saga.seasonLaps(st), difficulty: s.difficulty, weather: 'dynamic', grid: saga.gridOf(st, this.career.kit), cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
   }
   records(id: string, weather: StartRequest['weather'] = 'dry') {
     const r = load<TimeRecord>(ttKey(id, weather)); if (!r) return null;
@@ -198,10 +206,13 @@ export class Game implements UIHost {
   pause() { if (this.paused || !['race', 'intro'].includes(this.state)) return; this.paused = true; this.input.driving = false; this.audio.setPaused(true); this.keeper?.rest(); this.ui.showPause(); }
   /** will this race still be there after leaving it? */
   keeps() { return !!this.keeper?.ok && this.session?.phase === 'race'; }
-  waiting(slot: Slot) { return waiting(slot); }
+  waiting(slot: Slot) {
+    // a season race only goes on in the season it belongs to
+    const w = waiting(slot); if (w && slot === 'season' && (!this.tale || this.tale.phase !== 'race' || w.tag !== saga.tagOf(this.tale))) { drop(slot); return null; } return w;
+  }
   dropWaiting(slot: Slot) { drop(slot); }
   /** back into the race that was left */
-  resumeRace(slot: Slot) { const k = kept(slot); if (!k) { drop(slot); this.ui.toast('저장된 경기를 열 수 없음'); return; } this.seasonRace = slot === 'season'; void this.begin(k.req, k); }
+  resumeRace(slot: Slot) { const k = kept(slot); if (!k) { drop(slot); this.ui.toast('저장된 경기를 열 수 없음'); return; } this.inSeason = slot === 'season'; void this.begin(k.req, k); }
   resume() { if (!this.paused) return; this.paused = false; this.input.clear(); this.input.driving = this.state === 'race' || this.state === 'intro'; this.audio.setPaused(false); this.ui.hidePause(); }
   restart() {
     if (!this.request) return;
@@ -224,7 +235,7 @@ export class Game implements UIHost {
     if (seen && !this.leaving) this.hold(); else this.ui.veil.drop(); this.film.drop();
     this.keeper?.now();
     this.leaving = 0; this.token++; this.paused = false; this.audio.setPaused(false); this.endRace(); this.state = 'menu'; this.input.driving = false; this.input.expect(false); this.engine.setSplit(1);
-    this.audio.music('menu'); this.ui.showMenu(mode==='mission'?'missions':this.seasonRace ? 'season' : mode === 'school' || mode === 'practice' ? 'school' : 'main');
+    this.audio.music('menu'); this.ui.showMenu(mode==='mission'?'missions':this.inSeason ? 'season' : mode === 'school' || mode === 'practice' ? 'school' : 'main');
     if (at) { at.r = clamp(at.r, 5, 9.4); at.el = clamp(at.el, 0.03, 0.5); this.showroom?.from(at); this.reveal = () => this.ui.veil.melt(420); }
     else if (seen) { this.showroom?.from({ ...blankShot(), az: 2.3, el: 0.12, r: 8.6 }); this.reveal = () => this.ui.veil.slash(-1, 400); }
   }
@@ -274,13 +285,18 @@ export class Game implements UIHost {
     this.clipT = h.t0; this.tv?.cut(); this.tv!.style = h.cam === 'heli' ? 'heli' : 'auto'; this.fx?.clear(); if (this.clip === 0) this.ui.hideAll(); this.ui.showReplayBar(h.label);
   }
   startRace(cfg: StartRequest) {
-    this.seasonRace = cfg.mode === 'season';
+    this.inSeason = cfg.mode === 'season';
     save('player', cfg.players[0]);
     if (cfg.mode === 'duel') this.updateSettings({ difficulty: cfg.difficulty }); 
     void this.begin(cfg);
   }
 
   // ───────────────────────── race set-up
+  /** the other teams as good as they are this year. Two on one screen always meet equal cars */
+  private fieldFor(req: StartRequest): Partial<RaceConfig> {
+    const st = this.tale, kit = this.career.kit; if (req.players.length !== 1) return {};
+    return req.mode === 'season' && st ? { teams: saga.fieldNow(st), form: { ...st.form } } : req.mode === 'gp' ? { teams: saga.guests(st, kit), ...(st ? { form: { ...st.form } } : {}) } : {};
+  }
   private async begin(req: StartRequest, back: KeptRace | null = null) {
     const token = ++this.token;
     const lesson = req.mode === 'school' ? lessonById(req.lesson) : null, tt = req.mode === 'timetrial', solo = !isRace(req.mode);
@@ -329,7 +345,7 @@ export class Game implements UIHost {
       const cfg: RaceConfig = back ? back.cfg : mission ? missionConfig(mission, req.players[0]) : {
         mode: req.mode as GameMode, circuitId: req.circuitId, laps: solo ? 999 : req.laps, difficulty: req.difficulty, weather: req.weather,
         cars: tt || req.mode === 'practice' ? 1 : Math.max(req.cars, req.players.length), grid: req.grid, players: req.players, seed: (Math.random() * 2 ** 31) | 0,
-        ...(solo ? { tyreWear: 0 } : tyresFor(req.laps, track)), damage: !solo, lesson: lesson?.id,
+        ...(solo ? { tyreWear: 0 } : tyresFor(req.laps, track)), damage: !solo, lesson: lesson?.id, ...this.fieldFor(req),
         // the one to be passed never wears the pupil's own colours
         field: lesson ? [teamById(req.players[0].teamId === 'aurelio' ? 'solveig' : 'aurelio').drivers[0].id] : undefined,
       };
@@ -707,14 +723,11 @@ export class Game implements UIHost {
     if (!this.resultsShown) {
       this.resultsShown = true; s.classify(); this.keeper?.done(); let earned = 0;
       const points = pointsFor(s);
-      if (this.seasonRace && this.seasonState && !this.seasonState.done) {
-        applyRace(this.seasonState, s, points);
-        save('season', this.seasonState);
-      }
-      earned = raceCredits(s, points);
-      if (earned) { this.career.credits += earned; save('career', this.career); }
+      earned = raceCredits(s, points); let bonus = 0;
+      if (this.inSeason && this.tale?.phase === 'race' && this.request?.tag === saga.tagOf(this.tale)) { bonus = saga.raceDone(this.tale, resultOf(s, points), this.career.kit); this.keepTale(); }
+      this.earn(earned + bonus);
       this.lastExtra = {
-        earned, points, season: this.seasonRace ? this.seasonState : null, newRecord: this.ttRecord, medal: s.config.mode === 'timetrial' && s.laps[0].best > 0 ? medalFor(s.laps[0].best, this.medalTimes(s.track.def.id)) : null, canReplay: !!this.replay && this.replay.highlights.length > 0,
+        earned, bonus, points, season: this.inSeason ? this.season() : null, newRecord: this.ttRecord, medal: s.config.mode === 'timetrial' && s.laps[0].best > 0 ? medalFor(s.laps[0].best, this.medalTimes(s.track.def.id)) : null, canReplay: !!this.replay && this.replay.highlights.length > 0,
         gained: s.config.players.map((_, slot) => { const v = s.playerCar(slot)!, st = s.standings.find((q) => q.car === v.st.id)!; return { slot, from: st.startPos, to: st.pos }; }),
       };
     }

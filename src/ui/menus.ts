@@ -307,7 +307,7 @@ function newSeasonPage(c: Ctx, focusTeam = false): Page {
   const { host, profile: p } = c;
   const again = () => { c.save(); list.sync(); };
   const team = teamRow(c, 0, () => c.open(newSeasonPage(c, true)));
-  const start = goButton('시즌 개막', () => { host.uiSound('start'); host.newSeason(player(c, 0), host.settings.difficulty, p.seasonLaps); c.season(); });
+  const start = goButton('시즌 개막', () => { host.uiSound('start'); host.newStory(player(c, 0), host.settings.difficulty); c.season(); });
   const list = optionList([team, levelRow(c, again), lapRow(c, () => p.seasonLaps, (v) => { p.seasonLaps = v; again(); }), modeRow(c, again), gearRow(c, again), steerRow(c, again)]);
   host.showCar(p.players[0].teamId, p.players[0].seat); host.stage('season');
   const tour = div('tour', ...CIRCUITS.map((q) => div('tour__c poster--' + q.theme, raw(mapSvg(q.id, { corners: false, drs: false, pad: 40 }), 'tour__m'), span('tour__n', q.nameKo)))); for (const q of tour.children) (q as HTMLElement).dataset.in = 'u';
@@ -347,7 +347,7 @@ function hubPage(c: Ctx, s: SeasonState): Page {
 function championPage(c: Ctx, s: SeasonState): Page {
   const { host } = c, sorted = [...s.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins), w = sorted[0], t = teamById(w.teamId);
   const mine = sorted.findIndex((d) => d.id.startsWith('player')) + 1;
-  const again = goButton('새 시즌', () => { host.uiSound('select'); c.open(newSeasonPage(c)); });
+  const again = goButton('다음 시즌', () => { host.uiSound('select'); host.closeYear(); const o = host.story()?.offers[0]; if (o) host.sign(o); c.season(); });
   const human = w.id.startsWith('player');
   host.showCar(w.teamId, human ? s.player.seat : t.drivers[1].id === w.id ? 1 : 0, human ? host.career.look : stock()); host.stage('champion');
   const e = teamVar(page('champ', null, [H_OK, H_BACK],

@@ -131,8 +131,8 @@ export class RaceSession implements SessionLike {
     });
     // qualifying order: pace with a little luck
     const score = (e: (typeof entries)[0]) => {
-      const t = TEAMS[e.team], d = t.drivers[e.seat];
-      return d.traits.pace * 1.0 + (t.power + t.aero - 2) * 6 + this.rng.gauss() * 0.2; // enough luck that quick cars start behind slow ones
+      const t = TEAMS[e.team], d = t.drivers[e.seat], now = cfg.teams?.[t.id] ?? t;
+      return d.traits.pace + (cfg.form?.[d.id] ?? 0) + (now.power + now.aero - 2) * 6 + this.rng.gauss() * 0.2; // enough luck that quick cars start behind slow ones
     };
     const ai = entries.filter((e) => e.player < 0).map((e) => ({ e, q: score(e) })).sort((a, b) => b.q - a.q).map((x) => x.e);
     const humans = entries.filter((e) => e.player >= 0).sort((a, b) => a.player - b.player);
@@ -148,6 +148,7 @@ export class RaceSession implements SessionLike {
       let driver = team.drivers[e.seat];
       const p = e.player >= 0 ? cfg.players[e.player] : null;
       if (p) driver = { ...driver, id: `player${e.player}`, code: p.code.toUpperCase().slice(0, 3), first: '', last: p.name, nameKo: p.name };
+      else if (cfg.form?.[driver.id]) driver = { ...driver, traits: { ...driver.traits, pace: driver.traits.pace + cfg.form[driver.id] } };
       const st = makeCarState(i, driver, team, e.player, p ? p.compound : 'M');
       const v = new Vehicle(st, p ? { ...p.assists } : { ...AI_ASSISTS });
       const now = cfg.teams?.[team.id], power = now?.power ?? team.power, aero = now?.aero ?? team.aero;

@@ -1,5 +1,7 @@
 import type { Career, Look } from '../game/career';
+import type { RaceLength } from '../data/lengths';
 import type { Kit } from '../data/parts';
+import type { Offer, Story, Strength } from '../game/saga';
 import type { Waiting } from '../game/keep';
 import type { Compound, Difficulty, GameMode, PlayerConfig, Settings, WeatherMode } from '../core/types';
 import type { LessonId, LessonMedal, LessonRun } from '../sim/school';
@@ -16,8 +18,10 @@ export interface ResultsExtra {
   gained: { slot: number; from: number; to: number }[];
   /** what a season race paid */
   earned?: number;
+  /** on top of that: my own team is happy */
+  bonus?: number;
 }
-export interface StartRequest { mission?:string; mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
+export interface StartRequest { /** which round of which story this race belongs to */ tag?: string; mission?:string; mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
 /** best result per lesson; only lessons with a medal are in here */
 export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score: number }>>;
 export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null; /** the medal is new on the licence, and perhaps the class as well */ card: '' | 'card' | 'up' }
@@ -43,8 +47,8 @@ export interface UIHost {
   stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void;
   /** these parts on the car in the garage, for a look; null = the ones that are bolted on */
   tryKit(kit: Kit | null): void;
-  /** how good a team's car is this year */
-  teamNow(id: string): { power: number; aero: number };
+  /** how good a team's car is this year, or will be next year */
+  teamNow(id: string, next?: boolean): Strength;
   /** the part that was just bought goes on the car */
   fitPart(at: Stage): void;
   /** the driver, photographed for the licence; null while there is no garage to take it in */
@@ -57,8 +61,20 @@ export interface UIHost {
   /** the finale is running and a key was pressed: show everything at once */
   skipFinale(): void;
   requestPit(slot: number, on: boolean, compound?: Compound): void;
+  /** the season that is on, inside the story */
   season(): SeasonState | null;
-  newSeason(p: PlayerConfig, difficulty: Difficulty, laps: number): void;
+  /** my career from 2027 on (src/game/saga.ts); null = it has not begun */
+  story(): Story | null;
+  /** the first contract is signed */
+  newStory(p: PlayerConfig, difficulty: Difficulty): void;
+  /** how the next season race is driven; remembered for the ones after it */
+  seasonRace(o: { length?: RaceLength; light?: number; difficulty?: Difficulty }): void;
+  /** what my team hopes for in the next race and where I start */
+  outlook(): { aim: number; pay: number; grid: number } | null;
+  /** the title has been celebrated: the year goes into the book, the prize is paid and the offers are on the table */
+  closeYear(): number;
+  /** next year's contract */
+  sign(o: Offer): void;
   /** wet laps are separate records; weather defaults to 'dry' */
   records(circuitId: string, weather?: WeatherMode): { best: number; medal: 'gold' | 'silver' | 'bronze' | null; team?: string } | null;
   medalTimes(circuitId: string): [number, number, number];

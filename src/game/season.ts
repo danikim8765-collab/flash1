@@ -31,15 +31,18 @@ export function raceCredits(session: RaceSession, points: number[]): number {
   return payFor(cfg.laps, session.track.refLap, car.finished && !car.retired ? points[index] ?? 0 : 0, laps);
 }
 
-export function applyRace(season: SeasonState, session: RaceSession, points: number[]) {
-  const order: string[] = [];
-  session.standings.forEach((s, i) => {
-    const c = session.cars[s.car], id = c.driver.id;
-    order.push(id);
-    const d = season.drivers.find((q) => q.id === id); if (d) { d.points += points[i]; if (i === 0) d.wins++; }
-    const t = season.teams.find((q) => q.teamId === c.team.id); if (t) t.points += points[i];
+/** a race as the books see it, first to last */
+export interface Result { circuitId: string; laps: number; refLap: number; order: { id: string; teamId: string; points: number; out: boolean }[]; /** who drove the fastest lap */ fast: string }
+export function resultOf(session: RaceSession, points: number[]): Result {
+  const id = (car: number) => session.cars[car]?.driver.id ?? '';
+  return { circuitId: session.config.circuitId, laps: session.config.laps, refLap: session.track.refLap, fast: id(session.fastest.car), order: session.standings.map((q, i) => ({ id: id(q.car), teamId: session.cars[q.car].team.id, points: points[i], out: session.cars[q.car].retired })) };
+}
+export function applyRace(season: SeasonState, race: Result) {
+  race.order.forEach((q, i) => {
+    const d = season.drivers.find((x) => x.id === q.id); if (d) { d.points += q.points; if (i === 0) d.wins++; }
+    const t = season.teams.find((x) => x.teamId === q.teamId); if (t) t.points += q.points;
   });
-  season.results.push({ circuitId: session.config.circuitId, order });
+  season.results.push({ circuitId: race.circuitId, order: race.order.map((q) => q.id) });
   season.round++;
   season.drivers.sort((a, b) => b.points - a.points || b.wins - a.wins);
   season.teams.sort((a, b) => b.points - a.points);
