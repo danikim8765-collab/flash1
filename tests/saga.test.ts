@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/math';
-import { calendar } from '../src/data/calendar';
+import { calendar, MIN } from '../src/data/calendar';
 import { stockKit, type Kit } from '../src/data/parts';
 import { TEAMS } from '../src/data/teams';
 import { load, memoryShelf, save, useShelf } from '../src/game/docs';
@@ -23,7 +23,7 @@ beforeEach(() => useShelf(memoryShelf(new Map())));
 describe('the calendar', () => {
   const twelve = Array.from({ length: 12 }, (_, i) => 'c' + i);
   it('goes everywhere while there are few circuits, never twice, and never in quite the same order', () => {
-    const all = CIRCUITS.map((c) => c.id), past: string[][] = [];
+    const all = CIRCUITS.slice(0, MIN).map((c) => c.id), past: string[][] = [];
     for (let y = 2027; y < 2035; y++) { const c = calendar(all, y, 7, past); expect([...c].sort()).toEqual([...all].sort()); if (past.length) expect(c).not.toEqual(past[past.length - 1]); past.push(c); }
   });
   it.each([1, 2, 3, 99])('takes eight to ten of twelve and changes one or two a year (seed %i)', (seed) => {
@@ -40,7 +40,9 @@ describe('the calendar', () => {
 describe('the story', () => {
   it('begins in 2027 with a small team and goes on year after year, without an end', () => {
     const st = start(); expect(st.season.rounds).toEqual(S.nextTour(null, st.seed)); expect(st.year).toBe(2027); expect(S.ranking(st.field).indexOf(st.season.player.teamId)).toBeGreaterThanOrEqual(6);
+    let races = 0;
     for (let y = 0; y < 60; y++) {
+      races += st.season.rounds.length;
       expect(st.year).toBe(2027 + y); expect(st.season.done).toBe(false); expect(st.season.drivers).toHaveLength(20); expect(st.season.drivers.every((d) => d.points === 0)).toBe(true);
       const prize = play(st, (r) => ((r * 7 + y * 3) % 19) + 1); expect(prize).toBeGreaterThan(0); expect(st.phase).toBe('sign'); expect(st.offers.length).toBeGreaterThanOrEqual(2);
       const own = st.offers[0]; expect(own).toMatchObject({ team: st.season.player.teamId, why: 'renew' });
@@ -49,7 +51,7 @@ describe('the story', () => {
       for (const t of TEAMS) { const q = st.field[t.id]; expect(q.power).toBeGreaterThanOrEqual(0.984); expect(q.power).toBeLessThanOrEqual(1.02); expect(q.level).toBeLessThan(1.4); }
     }
     expect(st.history).toHaveLength(60); expect(st.history[0].year).toBe(2027); expect(JSON.stringify(st).length).toBeLessThan(120e3);
-    expect(S.totals(st).races).toBe(60 * CIRCUITS.length);
+    expect(S.totals(st).races).toBe(races);
   });
   it('lets the teams change places over the years, and all of them get better', () => {
     const st = start(), best = new Set<string>(); let level = 0;

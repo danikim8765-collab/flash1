@@ -104,9 +104,13 @@ def pack(a, delta=True):
     return base64.b64encode(bytes(b)).decode()
 
 
+# Intermediate columns keep the lane markings and grade well sampled
+# even where the T2 exit is almost forty metres from the centre.
+offs = [3, 7, 11, 15, 20, 25, 29, 80]
+verge = pack(np.zeros(len(offs) * n))
 flat = pack(np.zeros(n))
 road = dict(n=n, length=L, x=pack(x*1000), z=pack(z*1000), y=pack(y*1000),
-            hw=pack(hw*100), cross=flat, offs=[80], tabL=flat, tabR=flat,
+            hw=pack(hw*100), cross=flat, offs=offs, tabL=verge, tabR=verge,
             wallL=pack((wall_l-hw)*10), wallR=pack((wall_r-hw)*10),
             apronL=pack(np.where(pit_d > 0, wall_l-hw, 3)*10),
             apronR=pack(np.full(n, 35)), runL=pack((pit_d == 0)*1), runR=flat,

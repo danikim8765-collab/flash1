@@ -1,0 +1,92 @@
+import { expect, it } from 'vitest';
+import { Mesh, Raycaster, Vector3 } from 'three';
+import { buildRibbon, prepareRibbon } from '../src/render/engine/ribbon';
+import { calendar } from '../src/data/calendar';
+import { fullLaps } from '../src/data/lengths';
+import { RaceSession } from '../src/sim/session';
+import { makeRaceConfig, tyresFor } from '../src/sim/setup';
+import { CIRCUITS, circuitById } from '../src/track/circuits';
+import { Surface, Track } from '../src/track/track';
+import { mapOf } from '../src/ui/maps';
+import { humanHooks, humanPlayers } from '../tools/ai-humans';
+
+const circuitId = 'interlagos', t = new Track(circuitById(circuitId));
+
+it('runs anticlockwise through the S and climbs out of the last slow turn', () => {
+  expect(t.length).toBe(4309);
+  expect(mapOf(circuitId).length).toBe(t.length);
+  expect(t.survey!.line.length).toBe(t.n);
+  expect(t.drs).toHaveLength(2);
+  expect(t.corners.map(c => c.dir)).toEqual([1,-1,1,1,1,-1,-1,-1,1,-1,1,1,1,1,1]);
+  expect(t.kappa.reduce((a, k) => a + k * t.ds, 0)).toBeCloseTo(2 * Math.PI, 1);
+  expect(Math.max(...t.hw) - Math.min(...t.hw)).toBeGreaterThan(3);
+  expect(Math.max(...t.y) - Math.min(...t.y)).toBeCloseTo(42.8, 0);
+  expect(t.at(220, 0).y - t.at(520, 0).y).toBeGreaterThan(17);
+  expect(Math.min(...t.slope.slice(t.idx(250), t.idx(450)))).toBeLessThan(-0.10);
+  expect(t.at(3680, 0).y - t.at(3210, 0).y).toBeGreaterThan(26);
+  for (const { apex, dir } of t.survey!.plan.corners.slice(0, 14)) {
+    expect(t.kappa[t.idx(apex)] * dir, String(apex)).toBeGreaterThan(0);
+    expect(t.surfaceAt(apex, dir * (t.hw[t.idx(apex)] + 0.6)), String(apex)).toBe(Surface.Kerb);
+  }
+});
+
+it('keeps both wheels on paving on the left through the S to the back straight', () => {
+  expect(t.pit.side).toBe(1);
+  expect(t.pit.s3).toBeGreaterThan(t.corners[2].s1);
+  const road = t.pitRoad!;
+  let hint = -1, last = -1;
+  for (let q = 15; q < road.n - 80; q++) {
+    const { s, i, d } = t.project(road.x[q], road.z[q], hint);
+    hint = i;
+    if (last >= 0) expect((s - last + t.length) % t.length).toBeLessThan(9);
+    last = s;
+    if (t.pitWallAt(s)) expect(d).toBeGreaterThan(t.pitWallD(s) + 2);
+    const [lo, hi] = t.corridor(s, d, [0, 0]);
+    expect(Math.min(d - lo, hi - d), String(s)).toBeGreaterThan(2);
+    for (const w of [-0.9, 0.9]) expect(t.surfaceAt(s, d + w), String(s)).not.toBeOneOf([Surface.Grass, Surface.Gravel]);
+  }
+});
+
+it('renders continuous asphalt at the driving height across the entry and exit', () => {
+  const meshes = buildRibbon(t, prepareRibbon(t), 100, 4).map(chunk => new Mesh(chunk.geometry));
+  const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0), 0, 3);
+  for (let s = t.pit.s0; s < t.length + t.pit.s3; s += 2) {
+    const p = t.at(s, t.pitPathD(s));
+    ray.ray.origin.set(p.x, p.y + 1, p.z);
+    const hit = ray.intersectObjects(meshes, false)[0];
+    expect(hit, String(s)).toBeDefined();
+    expect(Math.abs(hit.point.y - p.y), String(s)).toBeLessThan(0.08);
+  }
+});
+
+it('enters the rotating championship calendar', () => {
+  const ids = CIRCUITS.map(c => c.id), tours: string[][] = [];
+  for (let year = 2027; year <= 2032; year++) tours.push(calendar(ids, year, 7, tours));
+  expect(tours.flat()).toContain(circuitId);
+});
+
+it.each([3, fullLaps(t.length)])('services all 20 cars called together in a %i-lap GP', laps => {
+  const race = new RaceSession(t, makeRaceConfig({ circuitId, cars: 20, laps, seed: 3, weather: 'dry',
+    difficulty: 1, players: humanPlayers('m'), ...tyresFor(laps, t) }));
+  expect(race.light).toBe(laps === 3);
+  expect(race.long).toBe(laps === 71);
+  const hands = humanHooks('m'), walls: number[] = [], returned = new Set<number>();
+  race.events.on('wall', e => { if (!returned.has(e.car)) walls.push(e.car); });
+  race.events.on('pitExit', e => returned.add(e.car));
+  race.roll(race.cars.map((c, i) => ({ id: c.id, s: 3580 - i * 12, d: 0, speed: 48, dist: 3580 - i * 12 })));
+  race.beginStart();
+  const want = race.cars.map(c => c.compound === 'M' ? 'S' : 'M');
+  for (const c of race.cars) race.requestPit(c.id, true, want[c.id]);
+  for (let k = 0; k < 150 * 120 && returned.size < 20; k++) {
+    hands.before?.(race, 1 / 120);
+    race.step(1 / 120);
+  }
+  expect(walls).toEqual([]);
+  expect(returned.size).toBe(20);
+  for (const c of race.cars) {
+    expect(c.pit.stops).toBe(1);
+    expect(c.compound).toBe(want[c.id]);
+    expect(c.pit.phase).toBe('none');
+    expect(c.retired).toBe(false);
+  }
+}, 120000);
