@@ -22,6 +22,14 @@ export function pointsFor(session: RaceSession): number[] {
   });
 }
 
+/** Only the player's completed, classified drive pays. Points include fastest lap. */
+export function seasonCredits(session: RaceSession, points: number[]): number {
+  const car = session.playerCar(0)?.st;
+  if (session.config.mode !== 'season' || !car?.finished || car.retired) return 0;
+  const index = session.standings.findIndex(s => s.car === car.id);
+  return 35 * Math.min(car.lap, session.config.laps) + 3 * (points[index] ?? 0);
+}
+
 export function applyRace(season: SeasonState, session: RaceSession, points: number[]) {
   const order: string[] = [];
   session.standings.forEach((s, i) => {

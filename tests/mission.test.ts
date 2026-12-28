@@ -5,7 +5,7 @@ import { defaultPlayer, makeRaceConfig } from '../src/sim/setup';
 import { circuitById } from '../src/track/circuits';
 import { Track } from '../src/track/track';
 import { newCareer, upgrade } from '../src/game/career';
-import { createSeason } from '../src/game/season';
+import { createSeason, seasonCredits } from '../src/game/season';
 import { dress } from '../src/data/look';
 import { TEAMS } from '../src/data/teams';
 
@@ -147,4 +147,18 @@ it('pays for target duration and restores full rewards after a different win', (
     expect(gold / m.times[0]).toBeLessThan(3.2);
   }
   expect(payout(MISSIONS[1], 'bronze')).toBeGreaterThan(payout(MISSIONS[0], 'bronze'));
+});
+
+it('rewards completed season laps and the player’s classified points only', () => {
+  const race = new RaceSession(track, makeRaceConfig({ mode: 'season', circuitId: 'beodeul', laps: 5, grid: 2, cars: 2 }));
+  const car = race.playerCar(0)!.st;
+  const points = [25, 18];
+  car.lap = 5;
+  expect(seasonCredits(race, points)).toBe(0);
+  car.finished = true;
+  expect(seasonCredits(race, points)).toBe(229);
+  race.standings.reverse();
+  expect(seasonCredits(race, points)).toBe(250);
+  car.retired = true;
+  expect(seasonCredits(race, points)).toBe(0);
 });
