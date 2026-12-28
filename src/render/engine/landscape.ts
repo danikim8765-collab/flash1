@@ -11,12 +11,12 @@ export function buildTerrain(track: Track, near: number, far: number): TerrainTi
   const t = track.terrain, W = (t.w - 1) * t.cell, H = (t.h - 1) * t.cell, tile = 288;
   const nx = Math.max(1, Math.round(W / tile)), nz = Math.max(1, Math.round(H / tile)), tw = W / nx, th = H / nz;
   // distance to the lap and its barrier, on the terrain's own lattice
-  const dist = new Float32Array(t.w * t.h), rim = new Float32Array(t.w * t.h);
+  const dist = new Float32Array(t.w * t.h), rim = new Float32Array(t.w * t.h), snug = track.deck ? new Float32Array(t.w * t.h) : null;
   for (let z = 0; z < t.h; z++) for (let x = 0; x < t.w; x++) {
     const p = track.project(t.x0 + x * t.cell, t.z0 + z * t.cell), k = z * t.w + x;
     const ad = Math.hypot(p.x - (track.x[p.i]), p.z - track.z[p.i]);
     const wall = p.d > 0 ? track.wallL[p.i] : track.wallR[p.i];
-    dist[k] = Math.max(Math.abs(p.d), ad - 3); rim[k] = dist[k] - wall;
+    dist[k] = Math.max(Math.abs(p.d), ad - 3); rim[k] = dist[k] - wall; if (snug) snug[k] = track.snug(p.i);
   }
   const bil = (a: Float32Array, x: number, z: number) => {
     const fx = clamp((x - t.x0) / t.cell, 0, t.w - 1.001), fz = clamp((z - t.z0) / t.cell, 0, t.h - 1.001), ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, w = fz - iz, k = iz * t.w + ix;
@@ -35,8 +35,10 @@ export function buildTerrain(track: Track, near: number, far: number): TerrainTi
       const x = x0 + (gi / cx) * tw, z = z0 + (gj / cz) * th, r = bil(rim, x, z);
       let y = track.groundHeight(x, z);
       // duck under the ribbon: fully near the barrier, not at all beyond its outer row
-      y -= 1.6 * (1 - smoothstep(6, 19, r)) + 1.2 * (1 - smoothstep(-6, 4, r));
-      sunk[k] = r < -14 ? 1 : 0;
+      const deep = snug ? track.patchDepth(x, z) : -1, duck = 1.6 * (1 - smoothstep(6, 19, r)) + 1.2 * (1 - smoothstep(-6, 4, r));
+      y -= snug ? duck * (1 - bil(snug, x, z)) + 0.4 * smoothstep(0, 10, deep) : duck;
+      // round the crossing lies a finer piece of land
+      sunk[k] = r < -14 || deep > 10 ? 1 : 0;
       if (skirt) y -= 3;
       pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
       ad[k] = Math.max(0, r);
@@ -56,7 +58,23 @@ export function buildTerrain(track: Track, near: number, far: number): TerrainTi
     g.setIndex(idx); g.computeBoundingSphere();
     out.push({ geometry: g });
   }
+  if (track.crossingLand) out.push({ geometry: crossing(track, track.crossingLand) });
   return out;
+}
+/** the land round the place where the lap runs over itself, in the mesh it was measured in: banks and cuttings right up to the barriers */
+function crossing(track: Track, p: { x0: number; z0: number; cell: number; w: number; h: number }): THREE.BufferGeometry {
+  const w = p.w, h = p.h, n = w * h, pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), ad = new Float32Array(n), idx: number[] = [], q = { ...track.at(0, 0) };
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const k = j * w + i, x = p.x0 + i * p.cell, z = p.z0 + j * p.cell, e = 3; track.project(x, z, -1, q);
+    const r = Math.hypot(x - track.x[q.i], z - track.z[q.i]) - (q.d > 0 ? track.wallL[q.i] : track.wallR[q.i]), away = 1 - track.snug(q.i), rim = i === 0 || j === 0 || i === w - 1 || j === h - 1;
+    pos[k * 3] = x; pos[k * 3 + 2] = z; ad[k] = Math.max(0, r);
+    pos[k * 3 + 1] = track.groundHeight(x, z) - away * (1.6 * (1 - smoothstep(6, 19, r)) + 1.2 * (1 - smoothstep(-6, 4, r))) - (rim ? 2.5 : 0);
+    const gx = track.groundHeight(x + e, z) - track.groundHeight(x - e, z), gz = track.groundHeight(x, z + e) - track.groundHeight(x, z - e), l = 1 / Math.hypot(gx / (2 * e), 1, gz / (2 * e));
+    nor[k * 4] = Math.round((-gx / (2 * e)) * l * 127); nor[k * 4 + 1] = Math.round(l * 127); nor[k * 4 + 2] = Math.round((-gz / (2 * e)) * l * 127);
+  }
+  for (let j = 0; j + 1 < h; j++) for (let i = 0; i + 1 < w; i++) { const a = j * w + i, b = a + 1, c = a + w, d = c + 1; if ((i + j) & 1) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('aDist', new THREE.BufferAttribute(ad, 1)); g.setIndex(idx); g.computeBoundingSphere();
+  return g;
 }
 
 /** terrain heights as a texture: the sea reads its depth from it */

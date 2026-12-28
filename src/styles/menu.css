@@ -111,6 +111,7 @@
 .poster--city { --field: #2c2170; --acc: #ff9ec4; }
 .poster--forest { --field: #1f5138; --acc: #d6e58a; }
 .poster--ardennes { --field: #22433a; --acc: #f2c53d; }
+.poster--satoyama { --field: #7d2430; --acc: #bfe0c4; }
 .poster--desert { --field: #a03c16; --acc: #ffd38a; }
 .map { width: 100%; height: 100%; overflow: visible; }
 .map path { fill: none; stroke-linejoin: round; }

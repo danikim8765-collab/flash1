@@ -289,7 +289,7 @@ export class DamageModel {
   }
   /** one step of a part on the road: gravity, air, and an impulse at every point that digs in */
   private tumble(p: Piece, dt: number) {
-    const g = this.track.project(p.x, p.z, p.ti, this.smp), h = p.h, q = p.q; p.ti = g.i; p.s = g.s; p.d = g.d;
+    const g = this.track.project(p.x, p.z, p.ti, this.smp, p.y), h = p.h, q = p.q; p.ti = g.i; p.s = g.s; p.d = g.d;
     const sb = Math.sin(g.bank), gx = g.tx * g.slope - g.lx * sb, gz = g.tz * g.slope - g.lz * sb, nl = 1 / Math.sqrt(1 + gx * gx + gz * gz), nx = -gx * nl, ny = nl, nz = -gz * nl;
     p.vy -= 9.81 * dt; const air = 1 - Math.min(0.5, (0.12 + 0.012 * Math.hypot(p.vx, p.vy, p.vz)) * dt); p.vx *= air; p.vy *= air; p.vz *= air; const spin = 1 - 0.5 * dt; p.wx *= spin; p.wy *= spin; p.wz *= spin;
     // axes of the box in the world

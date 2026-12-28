@@ -115,6 +115,22 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
       exposure: 1.42, shadowTint: [0.93, 1.0, 1.05], lightTint: [0.98, 1.0, 1.01], saturation: 0.86, contrast: 1.18, bloom: 0.055, bloomTint: [1.0, 0.95, 0.9], vignette: 0.38, grain: 0.018, shade: 0.85, mist: 0, shafts: 0, flood: 0,
     },
   },
+  // an April afternoon on the Pacific side of Japan: a high white sun, thin cloud, and a spring haze that turns every further ridge a paler blue
+  satoyama: {
+    minCover: 0.2, stars: 0, night: 0,
+    clear: {
+      zenith: [0.118, 0.232, 0.432], haze: [0.56, 0.64, 0.70], hazeSun: [1.16, 1.10, 0.98],
+      sun: [5.25, 4.75, 3.95], cloudLit: [1.50, 1.47, 1.42], cloudShade: [0.66, 0.70, 0.77],
+      ground: [0.17, 0.17, 0.095], fogDensity: 0.00052, fogFalloff: 0.0075, fogBase: 4,
+      exposure: 0.94, shadowTint: [0.95, 1.0, 1.05], lightTint: [1.03, 1.0, 0.96], saturation: 1.0, contrast: 1.1, bloom: 0.045, bloomTint: [1.0, 0.98, 0.95], vignette: 0.22, grain: 0.011, shade: 0.74, mist: 0, shafts: 0.26, flood: 0,
+    },
+    rain: {
+      zenith: [0.196, 0.222, 0.246], haze: [0.352, 0.402, 0.424], hazeSun: [0.405, 0.442, 0.458],
+      sun: [0.47, 0.48, 0.47], cloudLit: [0.465, 0.50, 0.525], cloudShade: [0.185, 0.21, 0.235],
+      ground: [0.072, 0.082, 0.058], fogDensity: 0.0024, fogFalloff: 0.0085, fogBase: 6,
+      exposure: 1.36, shadowTint: [0.93, 1.0, 1.04], lightTint: [0.99, 1.0, 1.01], saturation: 0.9, contrast: 1.16, bloom: 0.055, bloomTint: [1.0, 0.96, 0.92], vignette: 0.34, grain: 0.016, shade: 0.82, mist: 0, shafts: 0, flood: 0,
+    },
+  },
   // the last minutes of a desert sunset, floodlights already on
   desert: {
     minCover: 0.3, stars: 0.8, night: 0.5, lightElevation: 13,

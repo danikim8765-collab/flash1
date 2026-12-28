@@ -1,6 +1,6 @@
 import type { SurveyId } from './survey';
 
-export type ThemeId = 'river' | 'coast' | 'airfield' | 'city' | 'forest' | 'desert' | 'ardennes';
+export type ThemeId = 'river' | 'coast' | 'airfield' | 'city' | 'forest' | 'desert' | 'ardennes' | 'satoyama';
 
 /**
  * Circuits are drawn as closed polygons whose vertices are rounded with a fillet radius,
@@ -296,6 +296,27 @@ export const CIRCUITS: CircuitDef[] = [
     terrain: { amp: 0, scale: 300 },
     rainChance: 0.24,
     sun: { azimuth: 214, elevation: 33 },
+    night: false,
+    laps: 5,
+    medals: [0, 0, 0],
+  },
+  {
+    // the real lap of Suzuka out of open survey data, under a name of our own (tools/suzuka/README.md): the one that runs over itself on a bridge
+    id: 'suzuka',
+    name: 'SUZUNE',
+    nameKo: '스즈네',
+    theme: 'satoyama',
+    survey: 'suzuka',
+    verts: [], startEdge: 0, startFrac: 0,
+    halfWidth: 5.6,
+    elevation: [[0, 15]],
+    relief: 3,
+    pitSide: -1, pitEntry: 570, pitExit: 185,
+    street: false,
+    cornerNames: [],
+    terrain: { amp: 0, scale: 300 },
+    rainChance: 0.45,
+    sun: { azimuth: 238, elevation: 47 },
     night: false,
     laps: 5,
     medals: [0, 0, 0],

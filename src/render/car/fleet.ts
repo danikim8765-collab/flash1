@@ -210,7 +210,7 @@ export class CarFleet {
       if (this.shBits && d2 < 60 * 60) this.shBits.push(this.pM, k * 16, this.pA, this.pB, this.pC, k * 4);
       sphere.center.set(p.x, p.y, p.z); if (!frustum.intersectsSphere(sphere)) continue; this.bits.push(this.pM, k * 16, this.pA, this.pB, this.pC, k * 4, this.pD);
       // a dark patch under it that shrinks as it flies up
-      const h = Math.max(0, p.y - (this.track ? this.track.project(p.x, p.z, p.ti).y : 0) - p.h[1]), z = Math.max(0, 1 - h / 1.2); if (z <= 0 || d2 > 70 * 70) continue;
+      const h = Math.max(0, p.y - (this.track ? this.track.project(p.x, p.z, p.ti, undefined, p.y).y : 0) - p.h[1]), z = Math.max(0, 1 - h / 1.2); if (z <= 0 || d2 > 70 * 70) continue;
       ROAD_E.set(0, Math.atan2(2 * (p.q[0] * p.q[2] + p.q[1] * p.q[3]), 1 - 2 * (p.q[0] * p.q[0] + p.q[1] * p.q[1])), 0); tmpQ.setFromEuler(ROAD_E); tmpS.set((p.h[0] + .06) / 1.05 * z, 1, (p.h[2] + .06) / 2.6 * z); tmpP.set(p.x, p.y - h - p.h[1] + .01, p.z); tmpM.compose(tmpP, tmpQ, tmpS).toArray(bm, nb * 16); nb++;
     }
     this.bits.commit(); if (this.shBits) { this.shBits.commit(); this.shBits.mesh.count = 0; }

@@ -17,13 +17,13 @@ import type { Stage } from './stage';
 import { ROOF_FROM } from '../engine/landmask';
 
 type Edges = Record<1 | -1, Edge>;
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 /** Northamptonshire brick, honey stone and white render */
 const VILLAGE: HouseStyle = { kind: 'villa', walls: ['#9c5f45', '#a86c50', '#c3ae88', '#e9e4d8', '#8f553e'], roofs: ['#5a4a42', '#4b4f55', '#6d4b3d', '#54504a'], wins: ['winA', 'winB'], doors: ['doorA', 'doorB'], glow: 0.35, plinth: '#7f7a70' };
 
-interface Block { x: number; z: number; yaw: number; w: number; d: number; y: number; kind: number; h: number; fill: number }
+export interface Block { x: number; z: number; yaw: number; w: number; d: number; y: number; kind: number; h: number; fill: number }
 /** a surveyed outline as the smallest rectangle round it, its front (+Z) turned to the road */
-function blockOf(st: Stage, b: readonly number[]): Block {
+export function blockOf(st: Stage, b: readonly number[]): Block {
   const P: [number, number][] = []; let area = 0; for (let i = 3; i < b.length; i += 2) P.push([b[i] / 10, b[i + 1] / 10]); P.forEach(([x, z], i) => { const q = P[(i + 1) % P.length]; area += (x * q[1] - q[0] * z) / 2; });
   let best = { A: 1e12, x: 0, z: 0, a: 0, w: 0, d: 0 };
   for (let q = 0; q < 180; q++) {
@@ -36,7 +36,7 @@ function blockOf(st: Stage, b: readonly number[]): Block {
   return { x: best.x, z: best.z, yaw, w, d, y: b[2] / 10, kind: b[0], h: b[1] / 10, fill: Math.abs(area) / best.A };
 }
 /** a flat face given in world metres, turned so that it looks along n */
-function face(g: Geo, a: V3, b: V3, c: V3, d: V3, n: V3, t?: Rect) {
+export function face(g: Geo, a: V3, b: V3, c: V3, d: V3, n: V3, t?: Rect) {
   const e = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], f = [d[0] - b[0], d[1] - b[1], d[2] - b[2]], k = (e[1] * f[2] - e[2] * f[1]) * n[0] + (e[2] * f[0] - e[0] * f[2]) * n[1] + (e[0] * f[1] - e[1] * f[0]) * n[2];
   if (k >= 0) g.quad(...a, ...b, ...c, ...d, t); else g.quad(...b, ...a, ...d, ...c, t);
 }

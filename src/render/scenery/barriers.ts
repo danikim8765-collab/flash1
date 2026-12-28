@@ -6,7 +6,7 @@ import type { Geo, Rect } from './geo';
 import type { Stage } from './stage';
 
 export const enum Wall { None = 0, Armco = 1, Concrete = 2 }
-export const enum Pad { None = 0, TecPro = 1, Tyres = 2 }
+export const enum Pad { None = 0, TecPro = 1, Tyres = 2, /** tyres wrapped in tarpaulin: `wrap` paints the blocks, Sheet leaves them white */ Wrap = 3, Sheet = 4 }
 
 /** Barrier line of one side, sampled like the track. Everything that hangs on or stands behind the barrier uses it. */
 export class Edge {
@@ -50,7 +50,7 @@ const back = (g: Geo, e: Edge, i: number, j: number, o: number, y0: number, y1: 
     e.x[b] + e.ox[b] * o1, e.y[b] + y1, e.z[b] + e.oz[b] * o1, e.x[a] + e.ox[a] * o1, e.y[a] + y1, e.z[a] + e.oz[a] * o1);
 };
 
-export interface BarrierStyle { concrete: string; stripe: string; belt: string; belt2: string; armco: string }
+export interface BarrierStyle { concrete: string; stripe: string; belt: string; belt2: string; armco: string; /** painted rail instead of bare zinc */ painted?: boolean; /** posts of the catch fence */ post?: string; /** colours of wrapped tyre walls, block by block */ wrap?: string[] }
 export const STYLE: Record<ThemeId, BarrierStyle> = {
   river: { concrete: '#ddd8cb', stripe: '#1f7a63', belt: '#e8694a', belt2: '#f7f4ea', armco: '#c0c8c4' },
   coast: { concrete: '#e9e4d8', stripe: '#1f7f95', belt: '#e2572b', belt2: '#f7f3ea', armco: '#c3c8cb' },
@@ -59,6 +59,7 @@ export const STYLE: Record<ThemeId, BarrierStyle> = {
   forest: { concrete: '#c9cac4', stripe: '#d8351f', belt: '#d8351f', belt2: '#f3f3ee', armco: '#aeb4b2' },
   desert: { concrete: '#d9c3a0', stripe: '#177a7d', belt: '#177a7d', belt2: '#f1e3c6', armco: '#c4b8a6' },
   ardennes: { concrete: '#cfd0cb', stripe: '#c5281f', belt: '#c5281f', belt2: '#e8b41e', armco: '#b3b8b8' },
+  satoyama: { concrete: '#d6d5ce', stripe: '#eeeee9', belt: '#f4f4f0', belt2: '#ece9df', armco: '#e6e9e8', painted: true, post: '#26332f', wrap: ['#c2352c', '#f1f1ec', '#1f7a4c', '#f1f1ec'] },
 };
 
 /** which stretches get which protection: tyres / TecPro where cars arrive fast */
@@ -93,9 +94,9 @@ export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, them
         const beams = low ? 2 : 3, h = low ? 0.42 : 0.29;
         for (let b = 0; b < beams; b++) {
           const y = 0.16 + b * (h + 0.015);
-          if (low) { g.paint(sty.armco, 0.5, 0.55, 0, 0.5).ao(0.55, 1); seg(g, e, i, j, off + 0.03, y, off + 0.03, y + h); }
+          if (low) { g.paint(sty.armco, 0.5, sty.painted ? 0.08 : 0.55, 0, 0.5).ao(0.55, 1); seg(g, e, i, j, off + 0.03, y, off + 0.03, y + h); }
           else {
-            g.paint(sty.armco, 0.42, 0.6, 0, 0.6).ao(0.6, 0.95); seg(g, e, i, j, off + 0.09, y, off + 0.02, y + h * 0.36);
+            g.paint(sty.armco, 0.42, sty.painted ? 0.08 : 0.6, 0, 0.6).ao(0.6, 0.95); seg(g, e, i, j, off + 0.09, y, off + 0.02, y + h * 0.36);
             g.ao(1, 0.72); seg(g, e, i, j, off + 0.02, y + h * 0.36, off + 0.06, y + h * 0.55);
             g.ao(0.8, 1.05); seg(g, e, i, j, off + 0.06, y + h * 0.55, off + 0.04, y + h);
           }
@@ -154,6 +155,15 @@ export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, them
         g.frame(0, 0, 0); g.paint((i >> 2) % 2 ? sty.belt : sty.belt2, 0.6, 0, 0, 0.8).ao(0.8, 1); seg(g, e, i, j, 0.05, 0.25, 0.05, 1.05);
         g.tint(0.7); seg(g, e, i, j, 0.05, 1.05, 0.12, 1.07);
       }
+      if (pad >= Pad.Wrap && kind) { // stacks of tyres under tarpaulin: one soft block after the other, a little uneven, tied down at the foot
+        const blk = 2.4, q0 = Math.floor((i * track.ds) / blk), cnt = Math.max(1, Math.round(len / blk));
+        for (let k = 0; k < cnt; k++) {
+          const c = q0 + k, f = (k + 0.5) / cnt, sag = ((c * 7919) % 5) * 0.03, x = e.x[i] + (e.x[j] - e.x[i]) * f, y = e.y[i] + (e.y[j] - e.y[i]) * f, z = e.z[i] + (e.z[j] - e.z[i]) * f, h = 1.24 - sag, wd = (len / cnt) * 0.5 - 0.02;
+          g.frame(x, y, z, e.yaw(i)); g.paint(pad === Pad.Wrap && sty.wrap ? sty.wrap[(c >> 1) % sty.wrap.length] : (c * 31) % 4 ? '#e9e8e2' : '#d5d5cf', 0.66, 0, 0, 0.9).ao(0.66, 1);
+          g.quad(-wd, -0.25, 0.02, wd, -0.25, 0.02, wd - 0.05, h - 0.22, -0.02 - sag, -wd + 0.05, h - 0.22, -0.02 - sag); g.ao(1, 1.04); g.quad(-wd + 0.05, h - 0.22, -0.02 - sag, wd - 0.05, h - 0.22, -0.02 - sag, wd - 0.12, h, -0.3, -wd + 0.12, h, -0.3); g.quad(-wd + 0.12, h, -0.3, wd - 0.12, h, -0.3, wd - 0.1, h - 0.06, -1.2, -wd + 0.1, h - 0.06, -1.2);
+        }
+        g.frame(0, 0, 0);
+      }
       if (e.fence[i] && kind) {
         const o = off + 0.2, top = 3.9, y0 = kind === Wall.Concrete ? 1.05 : 1.0, u1 = uFence + len, X = (q: number) => e.x[q] + e.ox[q] * o, Z = (q: number) => e.z[q] + e.oz[q] * o;
         st.fence(i * track.ds, X(i), e.y[i], Z(i), X(j), e.y[j], Z(j), top, uFence, u1, y0);
@@ -162,11 +172,11 @@ export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, them
         const posts = Math.max(1, Math.round(len / 5));
         for (let k = 0; k < posts; k++) {
           const f = k / posts, x = X(i) + (X(j) - X(i)) * f, y = e.y[i] + (e.y[j] - e.y[i]) * f, z = Z(i) + (Z(j) - Z(i)) * f;
-          g.frame(x, y, z, e.yaw(i)); g.paint('#5f666e', 0.6, 0.5, 0, 0.4).ao(0.8, 1);
+          g.frame(x, y, z, e.yaw(i)); g.paint(sty.post ?? '#5f666e', 0.6, sty.post ? 0.15 : 0.5, 0, 0.4).ao(0.8, 1);
           g.box(0, 0.2, -0.08, 0.1, top - 0.1, 0.12, 15);
           if (!low) g.quad(0.04, top + 0.05, -0.05, -0.04, top + 0.05, -0.05, -0.04, top + 0.55, -0.42, 0.04, top + 0.55, -0.42).quad(-0.04, top + 0.05, -0.05, 0.04, top + 0.05, -0.05, 0.04, top + 0.55, -0.42, -0.04, top + 0.55, -0.42);
         }
-        g.frame(0, 0, 0); g.paint('#8b929a', 0.5, 0.5, 0, 0.3).ao(1, 1);
+        g.frame(0, 0, 0); g.paint(sty.post ?? '#8b929a', 0.5, sty.post ? 0.15 : 0.5, 0, 0.3).ao(1, 1);
         const lo = side > 0 ? i : j, hi = side > 0 ? j : i;
         g.quad(X(lo), e.y[lo] + top, Z(lo), X(hi), e.y[hi] + top, Z(hi), X(hi), e.y[hi] + top + 0.07, Z(hi), X(lo), e.y[lo] + top + 0.07, Z(lo));
       }

@@ -145,6 +145,12 @@ export class Track {
   /** which side the yard is on, 0 when there is none, and the outline of its barrier: every point `r` away from the segment a-b */
   readonly inner: 1 | -1 | 0 = 0;
   readonly yard: { ax: number; az: number; bx: number; bz: number; r: number } | null = null;
+  /** a lap that runs over itself: the bridge between its abutments (metres and samples), where the two roads cross, and the middle of it in the world */
+  readonly deck: { s0: number; s1: number; i0: number; i1: number; below: number; above: number; x: number; z: number } | null = null;
+  /** measured circuits: metres past the white line where the gravel begins behind a strip of lawn, 0 = no such strip */
+  readonly stripL: Float32Array; readonly stripR: Float32Array;
+  /** the land round the crossing in a finer mesh */
+  private patch: Heights | null = null;
   /** centre lines of the canals, smooth, in pieces of about 10 m */
   readonly canals: [x: number, z: number][][] = [];
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -154,6 +160,8 @@ export class Track {
   private readonly gw: number; private readonly gh: number;
   private readonly gx0: number; private readonly gz0: number;
   private readonly grid: Int32Array;
+  /** a lap that folds back on itself: the nearest places on two further parts of it, per cell of the grid (-1 = none near) */
+  private readonly folds: Int32Array | null = null;
   // terrain height field
   readonly terrain: { x0: number; z0: number; cell: number; w: number; h: number; height: Float32Array };
 
@@ -172,7 +180,7 @@ export class Track {
     this.runL = new Uint8Array(n); this.runR = new Uint8Array(n);
     this.line = f(); this.lineK = f(); this.vRef = f(); this.vMid = f(); this.rise = f(); this.trust = f(); this.relief = !!def.relief;
     const g = () => new Float32Array(sv ? n : 0), K = sv ? sv.offs.length : 0;
-    this.apronL = g(); this.apronR = g(); this.laneL = g(); this.laneR = g(); this.paintL = g(); this.paintR = g(); this.rideL = g(); this.rideR = g(); this.pitD = g(); this.pitW = g(); this.sideL = new Float32Array(n * K); this.sideR = new Float32Array(n * K);
+    this.apronL = g(); this.apronR = g(); this.laneL = g(); this.laneR = g(); this.paintL = g(); this.paintR = g(); this.rideL = g(); this.rideR = g(); this.pitD = g(); this.pitW = g(); this.sideL = new Float32Array(n * K); this.sideR = new Float32Array(n * K); this.stripL = g(); this.stripR = g();
     if (sv) for (const [a, v] of [[this.apronL, sv.apron[0]], [this.apronR, sv.apron[1]], [this.pitW, sv.pitWall], [this.pitD, sv.pitD]] as const) {
       const at = loopLinear(v, sv.n), whole = v === sv.pitWall || v === sv.pitD;
       // where the pit lane or its wall ends it ends: no sloping down to nothing
@@ -222,6 +230,7 @@ export class Track {
       minZ = Math.min(minZ, this.z[i]); maxZ = Math.max(maxZ, this.z[i]);
     }
     this.bounds = { minX, maxX, minZ, maxZ };
+    if (sv?.over) { const o = sv.over, b = this.idx(o.below); this.deck = { s0: o.from, s1: o.to, i0: Math.ceil(o.from / ds), i1: Math.floor(o.to / ds), below: o.below, above: o.above, x: this.x[b], z: this.z[b] }; }
     this.cut = sv?.entry ? this.shortcut(sv, sv.entry) : null;
     const pad = 480;
     this.gx0 = minX - pad; this.gz0 = minZ - pad;
@@ -233,11 +242,13 @@ export class Track {
         const cx = this.gx0 + (gx + 0.5) * this.cell, cz = this.gz0 + (gz + 0.5) * this.cell;
         let best = 0, bd = 1e18;
         for (let i = 0; i < n; i += 4) {
+          if (this.onDeck(i)) continue;
           const dx = this.x[i] - cx, dz = this.z[i] - cz, q = dx * dx + dz * dz;
           if (q < bd) { bd = q; best = i; }
         }
         this.grid[gz * this.gw + gx] = best;
       }
+    if (this.deck) this.folds = this.foldGrid();
 
     // pit lane geometry
     const L = this.length, hw = def.halfWidth;
@@ -249,7 +260,8 @@ export class Track {
       boxS: [], wall0: L - def.pitEntry + 62, wall1: def.pitExit - 72, speedLimit: 80 / 3.6,
     };
     const boxStart = -(def.pitEntry - 85) + 34, boxEnd = def.pitExit - 105 - 22;
-    for (let t = 0; t < 10; t++) pit.boxS.push(mod(sv ? lerp(loopDelta(sv.pit.box0, 0, L), sv.pit.box1, t / 9) : lerp(boxStart, boxEnd, t / 9), L));
+    const lastBox = sv ? (sv.pit.box1 > L / 2 ? sv.pit.box1 - L : sv.pit.box1) : 0; // the garages may end before the line
+    for (let t = 0; t < 10; t++) pit.boxS.push(mod(sv ? lerp(loopDelta(sv.pit.box0, 0, L), lastBox, t / 9) : lerp(boxStart, boxEnd, t / 9), L));
     if (sv) { const { s0, s1, s2, s3, wall0, wall1, wallD, laneD, boxD, garageD } = sv.pit; Object.assign(pit, { s0, s1, s2, s3, wall0, wall1, wallD, laneD, boxD, garageD }); }
     this.pit = pit;
     const boxes = pit.boxS, halfBay = mod(boxes[1] - boxes[0], L) / 2;
@@ -301,6 +313,40 @@ export class Track {
   }
 
   idx(s: number) { return Math.floor(mod(s, this.length) / this.ds) % this.n; }
+  /** does sample i lie on the bridge that carries the lap over itself? */
+  onDeck(i: number) { const k = this.deck; return k !== null && i >= k.i0 && i <= k.i1; }
+  /** 1 where the two roads of the crossing lie close to each other, 0 from 100 m away: there the verge ends right behind the barrier */
+  snug(i: number) { const k = this.deck; if (!k) return 0; const s = i * this.ds; return 1 - smoothstep(55, 100, Math.min(Math.abs(loopDelta(s, k.below, this.length)), Math.abs(loopDelta(s, k.above, this.length)))); }
+  private foldGrid(): Int32Array {
+    const { n, ds, length: L } = this, out = new Int32Array(this.gw * this.gh * 2).fill(-1);
+    for (let gz = 0; gz < this.gh; gz++) for (let gx = 0; gx < this.gw; gx++) {
+      const cx = this.gx0 + (gx + 0.5) * this.cell, cz = this.gz0 + (gz + 0.5) * this.cell, c = gz * this.gw + gx, taken = [this.grid[c]], reach = Math.sqrt(sq(this.x[taken[0]] - cx) + sq(this.z[taken[0]] - cz)) + this.cell * 1.45;
+      if (reach > 420) continue;
+      for (let f = 0; f < 2; f++) {
+        let best = -1, bd = reach * reach;
+        for (let i = 0; i < n; i += 4) { const q = sq(this.x[i] - cx) + sq(this.z[i] - cz); if (q < bd && !this.onDeck(i) && taken.every((t) => Math.abs(loopDelta(t * ds, i * ds, L)) > 100)) { bd = q; best = i; } }
+        if (best < 0) break; out[c * 2 + f] = best; taken.push(best);
+      }
+    }
+    return out;
+  }
+  /** samples i and j lie on the two roads of the crossing: next to each other on the map, but one above the other */
+  apart(i: number, j: number) {
+    const k = this.deck; if (!k) return false; const L = this.length, near = (q: number, s: number) => Math.abs(loopDelta(q * this.ds, s, L)) < 110;
+    return (near(i, k.below) && near(j, k.above)) || (near(i, k.above) && near(j, k.below));
+  }
+  /**
+   * The sample a point near the crossing belongs to. What stands on the ground belongs to the road on the ground:
+   * the bridge only counts for a point at its height (`y`).
+   */
+  private level(x: number, z: number, y: number, seed: number): number {
+    const k = this.deck!, { n, ds } = this, m = Math.round(150 / ds); let best = seed, bd = this.onDeck(seed) ? 1e18 : sq(this.x[seed] - x) + sq(this.z[seed] - z), up = -1, ud = 1e18;
+    for (const c of [this.idx(k.below), this.idx(k.above)]) for (let q = -m; q <= m; q++) {
+      const j = (c + q + n) % n, e = sq(this.x[j] - x) + sq(this.z[j] - z);
+      if (this.onDeck(j)) { if (e < ud) { ud = e; up = j; } } else if (e < bd) { bd = e; best = j; }
+    }
+    return up >= 0 && y > this.y[up] - 1.8 && ud < sq(Math.max(this.wallL[up], this.wallR[up]) + 4) && ud < bd ? up : best;
+  }
 
   /** Interpolated frame at track-space (s,d). y includes banking. */
   at(s: number, d: number, out: TrackSample = blankSample()): TrackSample {
@@ -400,9 +446,9 @@ export class Track {
 
   /**
    * World → track space. Pass the previous index as `hint` for moving objects (fast local search);
-   * pass -1 for a global lookup.
+   * pass -1 for a global lookup. Where the lap crosses over itself that finds the road on the ground, unless `y` says that the point is up on the bridge.
    */
-  project(x: number, z: number, hint = -1, out: TrackSample = blankSample()): TrackSample {
+  project(x: number, z: number, hint = -1, out: TrackSample = blankSample(), y = -1e9): TrackSample {
     const n = this.n;
     // the middle of a yard belongs to both straights: the last place says nothing about the nearest road
     let i = this.inner ? -1 : hint;
@@ -416,7 +462,8 @@ export class Track {
         const j = mod(i + k, n), dx = this.x[j] - x, dz = this.z[j] - z, q = dx * dx + dz * dz;
         if (q < bd) { bd = q; bi = j; }
       }
-      i = bi;
+      if (this.folds) for (let f = 0; f < 2; f++) { const g = this.folds[(gz * this.gw + gx) * 2 + f]; if (g >= 0) for (let k = -30; k <= 30; k++) { const j = mod(g + k, n), q = sq(this.x[j] - x) + sq(this.z[j] - z); if (q < bd && !this.onDeck(j)) { bd = q; bi = j; } } }
+      i = this.deck && sq(this.deck.x - x) + sq(this.deck.z - z) < 130 * 130 ? this.level(x, z, y, bi) : bi;
     } else i = ((i % n) + n) % n;
     const lp = this.survey?.loop, c = this.cut, home = i * this.ds;
     if (hint >= 0 || this.inner) {
@@ -461,7 +508,8 @@ export class Track {
     if (this.inner && this.relief && d * this.inner > 0) return ad < hw + BERM * 0.8 && this.knoll(i) ? Surface.Grass : Surface.Asphalt;
     if (ad <= hw + (left ? this.kerbL[i] : this.kerbR[i])) return Surface.Kerb;
     if (this.survey && (ad <= hw + (left ? this.apronL[i] : this.apronR[i]) || ad >= (left ? this.laneL[i] : this.laneR[i]))) return Surface.Runoff;
-    return (left ? this.runL[i] : this.runR[i]) as Surface;
+    const run = (left ? this.runL[i] : this.runR[i]) as Surface;
+    return run === Surface.Gravel && this.survey && ad < hw + (left ? this.stripL[i] : this.stripR[i]) ? Surface.Grass : run;
   }
 
   /** signed s relative to the start line in [-L/2, L/2) */
@@ -609,12 +657,16 @@ export class Track {
 
   /** World height of the ground anywhere (road surface near the track, hills beyond). */
   groundHeight(x: number, z: number): number {
-    const t = this.terrain;
-    const fx = clamp((x - t.x0) / t.cell, 0, t.w - 1.001), fz = clamp((z - t.z0) / t.cell, 0, t.h - 1.001);
-    const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, w = fz - iz, H = t.height, W = t.w;
-    const a = H[iz * W + ix], b = H[iz * W + ix + 1], c = H[(iz + 1) * W + ix], d = H[(iz + 1) * W + ix + 1];
-    return lerp(lerp(a, b, u), lerp(c, d, u), w);
+    const e = this.patchDepth(x, z); if (e <= 0) return heightAt(this.terrain, x, z);
+    const h = heightAt(this.patch!, x, z); return e < 14 ? lerp(heightAt(this.terrain, x, z), h, smoothstep(0, 14, e)) : h;
   }
+  /** metres inside the fine mesh round the crossing (negative = outside) */
+  patchDepth(x: number, z: number): number {
+    const p = this.patch; if (!p) return -1e9;
+    return Math.min(x - p.x0, z - p.z0, p.x0 + (p.w - 1) * p.cell - x, p.z0 + (p.h - 1) * p.cell - z);
+  }
+  /** its extent, for whoever draws it */
+  get crossingLand(): { x0: number; z0: number; cell: number; w: number; h: number } | null { return this.patch; }
 
   // ---------------------------------------------------------------- internals
 
@@ -757,7 +809,7 @@ export class Track {
         const u = (i / n) * sv.n; run[i] = S[sv.run[q][Math.round(u) % sv.n]]; let free = 1e9;
         const nx = this.lx[i] * side, nz = this.lz[i] * side, k = this.kappa[i] * side;
         for (let j = 0; j < n; j += 2) {
-          if (Math.abs(loopDelta(j * ds, i * ds, L)) < 90) continue;
+          if (Math.abs(loopDelta(j * ds, i * ds, L)) < 90 || this.apart(i, j)) continue;
           const rx = this.x[j] - this.x[i], rz = this.z[j] - this.z[i], lat = rx * nx + rz * nz; if (lat <= 0 || lat > 130 || Math.abs(rx * this.tx[i] + rz * this.tz[i]) > 14) continue;
           free = Math.min(free, lat / 2 - 1.2);
         }
@@ -769,6 +821,12 @@ export class Track {
         for (let q = n * 2; q > 0; q--) { const i = q % n, j = (i + n - 1) % n; if (w[j] > w[i] + 0.9 * ds) w[j] = w[i] + 0.9 * ds; }
       }
       gaussLoop(w, 1.2);
+    });
+    if (sv.strip) [this.stripL, this.stripR].forEach((a, q) => {
+      const v = sv.strip![q], run = q ? this.runR : this.runL, apron = q ? this.apronR : this.apronL;
+      for (let i = 0; i < n; i++) if (run[i] === Surface.Gravel) a[i] = Math.max(v[Math.round((i / n) * sv.n) % sv.n], apron[i]);
+      // the edge runs on straight for a few metres past the ends of the bed, so that it does not taper off there
+      for (let q = 0; q < 6; q++) { const o = a.slice(); for (let i = 0; i < n; i++) if (!o[i]) a[i] = o[(i + 1) % n] || o[(i + n - 1) % n]; }
     });
     this.laneL.set(this.wallL); this.laneR.set(this.wallR);
     for (const [side, a, b, w] of sv.plan.lanes ?? []) { const lane = side > 0 ? this.laneL : this.laneR; for (let s = a; s <= b; s += ds) { const i = this.idx(s); if (lane[i] - w > this.hw[i] + 1.5) lane[i] -= w; } }
@@ -840,7 +898,24 @@ export class Track {
       const out = ad - wall, steep = Math.abs(smp.slope) + Math.abs(Math.tan(smp.bank));
       height[k] = lerp(Math.min(height[k], smp.y) - 0.35 - cell * 0.35 * steep, height[k], smoothstep(2, 22, out));
     }
+    if (sv.patch && this.deck) this.layPatch(sv.patch, this.deck);
     return { x0, z0, cell, w, h, height };
+  }
+
+  /** the land round the crossing: under each of the two roads it keeps to the level of that road */
+  private layPatch(p: NonNullable<Survey['patch']>, k: NonNullable<Track['deck']>) {
+    const { x0, z0, cell, w, h } = p, height = Float32Array.from(p.y), { n, ds } = this, m = Math.round(130 / ds);
+    for (let iz = 0; iz < h; iz++) for (let ix = 0; ix < w; ix++) {
+      const x = x0 + ix * cell, z = z0 + iz * cell, q = iz * w + ix;
+      for (const c of [this.idx(k.above), this.idx(k.below)]) {
+        let i = -1, bd = 1e18; for (let g = -m; g <= m; g++) { const j = (c + g + n) % n, e = sq(this.x[j] - x) + sq(this.z[j] - z); if (!this.onDeck(j) && e < bd) { bd = e; i = j; } }
+        // beside the abutment, under the bridge: not this road's ground
+        if (Math.abs((x - this.x[i]) * this.tx[i] + (z - this.z[i]) * this.tz[i]) > ds * 1.6) continue;
+        const d = (x - this.x[i]) * this.lx[i] + (z - this.z[i]) * this.lz[i], out = Math.abs(d) - (d > 0 ? this.wallL[i] : this.wallR[i]), top = this.topAt(i, d) - 0.22 - Math.abs(this.slope[i]) * cell * 0.5;
+        height[q] = lerp(Math.min(height[q], top), height[q], smoothstep(1.2, 6, out));
+      }
+    }
+    this.patch = { x0, z0, cell, w, h, height };
   }
 
   private buildTerrain() {
@@ -884,6 +959,14 @@ export class Track {
     }
     return { x0, z0, cell, w, h, height };
   }
+}
+
+interface Heights { x0: number; z0: number; cell: number; w: number; h: number; height: Float32Array }
+function heightAt(t: Heights, x: number, z: number): number {
+  const fx = clamp((x - t.x0) / t.cell, 0, t.w - 1.001), fz = clamp((z - t.z0) / t.cell, 0, t.h - 1.001);
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, w = fz - iz, H = t.height, W = t.w;
+  const a = H[iz * W + ix], b = H[iz * W + ix + 1], c = H[(iz + 1) * W + ix], d = H[(iz + 1) * W + ix + 1];
+  return lerp(lerp(a, b, u), lerp(c, d, u), w);
 }
 
 export function blankSample(): TrackSample {
