@@ -25,6 +25,8 @@ const ART = {
   tyre: null as unknown as HTMLElement,
   // out of the road, new tyres, back again
   pit: svg('pit', `<path class="hroad" d="M0 14h360v44H0z"/><path class="hline" d="M0 15.500h360M0 56.500h360"/><path class="hlane" d="M8 36C70 36 70 100 128 100h104c58 0 58-64 120-64"/><path class="hbox" d="M150 82h64v36h-64z"/><g class="hme hme--pit">${top('')}</g>`),
+  // up through the gears by hand, down by themselves while the brakes are on
+  gear: svg('gear', `${road('<path class="hbrake" d="M212 43h148v54H212z"/>')}<g transform="translate(60 70)"><g class="hme hme--gear">${top('')}</g></g><path class="hup" d="M130 27l10-14 10 14z"/><path class="hdn" d="M210 13l10 14 10-14z"/>${[5, 6, 7, 8, 7, 6, 5, 4].map((g, i) => `<text class="hg hg--${i}" x="180" y="32">${g}</text>`).join('')}`),
   // all four wheels over the line, four times
   limits: svg('limits', `<path class="hgrass" d="M0 0h360v132H0z"/><path class="hroad" d="M-10 140C80 60 220 40 370 40v104z"/><path class="hline hline--bend" d="M-10 140C80 60 220 40 370 40"/><g class="hme hme--off">${top('')}</g>`),
 };
@@ -43,14 +45,12 @@ export function helpPage(c: Ctx, back: () => void, duel: boolean): Page {
   // in a duel both players' keys stand side by side
   const both = (k: 'boost' | 'pit') => span('hduo', span('hduo__p', 'P1'), cap(k1[k][0], k1[k][0].length > 1), span('hduo__p', 'P2'), cap(k2[k][0], k2[k][0].length > 1));
   const draw = () => {
-    grid.replaceChildren(
-      card('DRS', ART.drs, two || host.settings.assists.autoDrs ? auto() : div('hduo', keycaps([[keyName('drs')], 'RB']), span('hauto', '저절로 닫힘')), ['직선', '앞차 1초 안'], '날개 눕고 빨라짐'),
-      card('배터리', ART.battery, two ? both('boost') : keycaps([solo.boost, 'A']), ['직선', '추월'], '브레이크로 충전'),
-      card('슬립스트림', ART.tow, null, ['앞차 바로 뒤'], '끌려가다 추월'),
-      card('타이어', tyres(), null, ['비 오면 I, W'], '닳으면 미끄러움'),
-      card('피트', ART.pit, two ? both('pit') : keycaps([solo.pit, 'X']), ['타이어 닳으면', '비 오면'], '새 타이어'),
-      card('트랙 이탈', ART.limits, null, ['네 바퀴 밖'], '4번이면 +5초'),
-    );
+    // who changes gear by hand gets a card more
+    const hand = !two && !host.settings.assists.autoGear; grid.classList.toggle('hlp__g--hand', hand);
+    const drs = card('DRS', ART.drs, two || host.settings.assists.autoDrs ? auto() : div('hduo', keycaps([[keyName('drs')], 'RB']), span('hauto', '저절로 닫힘')), ['직선', '앞차 1초 안'], '날개 눕고 빨라짐'), battery = card('배터리', ART.battery, two ? both('boost') : keycaps([solo.boost, 'A']), ['직선', '추월'], '브레이크로 충전'), tow = card('슬립스트림', ART.tow, null, ['앞차 바로 뒤'], '끌려가다 추월');
+    const tyre = card('타이어', tyres(), null, ['비 오면 I, W'], '닳으면 미끄러움'), pit = card('피트', ART.pit, two ? both('pit') : keycaps([solo.pit, 'X']), ['타이어 닳으면', '비 오면'], '새 타이어'), limits = card('트랙 이탈', ART.limits, null, ['네 바퀴 밖'], '4번이면 +5초');
+    // the wide ones above
+    grid.replaceChildren(...(hand ? [drs, card('기어', ART.gear, keycaps([[keyName('gearUp')], 'RB'], [[keyName('gearDown')], 'LB']), ['올림은 직접', '내림은 자동'], '먼저 내리면 배터리 더'), tyre, battery, tow, pit, limits] : [drs, battery, tow, tyre, pit, limits]));
     tabs.forEach((t, i) => { const on = !!i === two; t.classList.toggle('sel', on); t.setAttribute('aria-selected', String(on)); });
   };
   const tabs = ['혼자', '2인'].map((t, i) => {

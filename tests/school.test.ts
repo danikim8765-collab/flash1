@@ -63,7 +63,7 @@ describe('manual gearbox', () => {
   it.each(CIRCUITS.map((c) => [c.id, c] as const))('%s: worth learning, and forgetting it hurts', (_id, def) => {
     const t = new Track(def), auto = gearLap(t, 'auto').lap, good = gearLap(t, 'good'), lazy = gearLap(t, 'careless');
     expect(good.lap).toBeLessThan(auto - 0.2); expect(good.lap).toBeGreaterThan(auto - 0.8);
-    expect(lazy.lap).toBeGreaterThan(auto + (def.easy ? 0.2 : 0.4)); // fewer gears to forget on the beginner's circuit
+    expect(lazy.lap).toBeGreaterThan(good.lap + (def.easy ? 0.1 : 0.25)); // late on the way up; the way down looks after itself
     expect(good.clean / good.ups).toBeGreaterThan(0.9); expect(good.off).toBeLessThan(0.3);
   });
 });

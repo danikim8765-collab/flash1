@@ -19,6 +19,7 @@ export function drsLog(circuitId: string, skill: string, preset: number, laps: n
   for (let i = 0; i < 120 * 60 * 9 && n < laps; i++) {
     bot.step(s, dt); s.step(dt); const z = track.drs.findIndex((q) => mod(c.s - q.s0, L) <= mod(q.s1 - q.s0, L));
     if (c.drsOpen && z < 0) late = Math.max(late, ...track.drs.map((q) => mod(c.s - q.s1, L)).filter((d) => d < 200));
+    if (c.lap < 0) { open = c.drsOpen; zone = z; continue; } // the run-up begins in the middle of a zone
     if (c.drsOpen !== open) { open = c.drsOpen; said.push(`${s.time.toFixed(1)}s ${open ? 'open ' : 'close'} zone ${z} ${z >= 0 ? `${Math.round(mod(track.drs[z].s1 - c.s, L))} m left` : 'outside'} ${Math.round(c.u * 3.6)} km/h brake ${c.brake.toFixed(2)}`); if (open) { times++; if (z === zone) flaps++; zone = z; } else if (z >= 0 && c.brake >= 0.05) brake++; else end++; }
     if (z < 0) zone = -1;
   }

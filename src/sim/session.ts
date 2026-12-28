@@ -11,6 +11,7 @@ import { createAiDriver, type AiDriver } from './ai/driver';
 import { StintMath, type PitOptions } from './ai/strategy';
 import { solveCarContacts } from './collision';
 import { DamageModel, carTouch, noseFirst, spotOf, wallTouch } from './damage';
+import { flyingStart } from './flying';
 import { pedalToward, steerAt, steerToward } from './follow';
 import { Ground } from './ground';
 import { idealCompound } from './tyres';
@@ -196,12 +197,19 @@ export class RaceSession implements SessionLike {
   static gridSlot(track: Track, i: number) {
     return { s: mod(-(9 + 8 * i), track.length), d: i % 2 === 0 ? 3.1 : -3.1 };
   }
+  /** alone against the clock: over the line as a lap comes over it, the wing open like on every other one */
+  private fly(v: Vehicle) {
+    const w = this.weather.wetLine, f = flyingStart(this.track, v.maxLat(50, w) / v.maxLat(50, 0)); v.place(this.track, f.s, f.d, f.speed, f.yaw); this.drsArm[v.st.id] = true;
+    // whoever leaves the brake to the car never goes faster than the car lets them: no start with a foot on it
+    if (v.assists.autoBrake) for (let q = 0; q < 4; q++) v.place(this.track, f.s, f.d, Math.min(f.speed, this.safeSpeed(v) * HELP.full - 0.3), f.yaw);
+  }
   private placeGrid() {
     this.vehicles.forEach((v, i) => {
       const g = RaceSession.gridSlot(this.track, i);
       if (!this.racing) {
-        // flying start from the last corner; in the yard one sets off when one likes
-        if (this.track.inner) v.place(this.track, this.track.length - 30, 0, 0); else v.place(this.track, this.track.length - 330, this.track.line[this.track.idx(this.track.length - 330)], 62);
+        // a flying start; in the yard one sets off when one likes
+        if (this.track.inner) v.place(this.track, this.track.length - 30, 0, 0); else if (this.solo) this.fly(v);
+        else v.place(this.track, this.track.length - 330, this.track.line[this.track.idx(this.track.length - 330)], 62);
       } else v.place(this.track, g.s, g.d, 0);
       v.st.dist = loopDelta(v.st.s, 0, this.track.length); v.st.lap = -1;
       v.hold = this.racing;
@@ -411,6 +419,13 @@ export class RaceSession implements SessionLike {
 
   /** what the player's own feet do; the helpers below write over the car's pedals */
   private gasIn = new Float32Array(32); private brakeIn = new Float32Array(32); private steerIn = new Float32Array(32);
+  /** how far off the racing line, 0..1 */
+  private away(v: Vehicle) { const c = v.st; return clamp01(Math.abs(c.d - this.track.line[c.ti]) / 3); }
+  /** what the road ahead allows, seen from where the car is */
+  private safeSpeed(v: Vehicle) {
+    const c = v.st, t = this.track, i = t.idx(c.s + c.u * HELP.look), k = Math.sqrt((v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0)) * v.footing(this.ground.ahead(t.idx(c.s + c.u * 0.5), c.d)) * v.cornering(t.vRef[i]));
+    return Math.cos(c.relYaw) < 0 ? 12 : lerp(t.vRef[i], t.vMid[i] * HELP.mid, this.away(v)) * k;
+  }
   /**
    * Optional help with the pedals. The safe speed belongs to where the car really is: the racing line is wide and quick,
    * the middle of the road is a good deal tighter, and that is where people who are new to this drive.
@@ -420,8 +435,7 @@ export class RaceSession implements SessionLike {
     const c = v.st, a = v.assists, t = this.track, q = v.ctl; if (a.guide > 0) this.keepOn(v, a.guide); if (!a.autoGas && !a.autoBrake) return;
     const gas = this.gasIn[c.id], brake = this.brakeIn[c.id]; q.throttle = gas; q.brake = brake;
     if (v.hold) return; // still on the grid
-    const i = t.idx(c.s + c.u * HELP.look), away = clamp01(Math.abs(c.d - t.line[c.ti]) / 3), k = Math.sqrt((v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0)) * v.footing(this.ground.ahead(t.idx(c.s + c.u * 0.5), c.d)) * v.cornering(t.vRef[i]));
-    const safe = Math.cos(c.relYaw) < 0 ? 12 : lerp(t.vRef[i], t.vMid[i] * HELP.mid, away) * k, over = c.u - safe * (a.autoBrake ? HELP.full : HELP.net);
+    const away = this.away(v), safe = this.safeSpeed(v), over = c.u - safe * (a.autoBrake ? HELP.full : HELP.net);
     // braking all the way, or only catching what was missed
     if (over > 0) q.brake = Math.max(brake, clamp01(over * 0.3));
     if (a.autoGas) {

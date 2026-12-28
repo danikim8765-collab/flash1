@@ -1,6 +1,6 @@
 /**
  * Is changing gear yourself worth learning? Same line and pedals, three ways to shift:
- * automatic, by hand with a good ear, and by hand but careless. `npx tsx tools/gears.ts`
+ * automatic, by hand with a good ear, by hand but careless, and by hand but only up: the way down comes by itself. `npx tsx tools/gears.ts`
  */
 import { CIRCUITS } from '../src/track/circuits';
 import { Track } from '../src/track/track';
@@ -9,9 +9,9 @@ import { PLAYER_ASSISTS, Vehicle, makeCarState, type StepEnv } from '../src/sim/
 import { pedalToward, steerToward } from '../src/sim/follow';
 import { CAR } from '../src/sim/spec';
 
-export type Hands = 'auto' | 'good' | 'human' | 'careless' | 'never';
+export type Hands = 'auto' | 'good' | 'human' | 'careless' | 'uponly' | 'never';
 /** how late each kind of driver reacts to the shift lamps, s: mean and spread, and how far the revs may drop before a downshift */
-const HANDS = { good: [0.02, 0.01, 0.9], human: [0.1, 0.07, 0.78], careless: [0.45, 0.25, 0.5], never: [99, 0, 0] } as const;
+const HANDS = { good: [0.02, 0.01, 0.9], human: [0.1, 0.07, 0.78], careless: [0.45, 0.25, 0.5], uponly: [0.1, 0.07, 0], never: [99, 0, 0] } as const;
 
 export function gearLap(t: Track, how: Hands, pace = 0.97) {
   const v = new Vehicle(makeCarState(0, TEAMS[0].drivers[0], TEAMS[0], 0, 'M'), { ...PLAYER_ASSISTS, autoGear: how === 'auto' });
@@ -38,5 +38,5 @@ export function gearLap(t: Track, how: Hands, pace = 0.97) {
 }
 if (process.argv[1]?.endsWith('gears.ts')) for (const d of CIRCUITS) {
   const t = new Track(d), a = gearLap(t, 'auto');
-  console.log(d.id.padEnd(9), 'auto', a.lap.toFixed(2), ...(['good', 'human', 'careless'] as const).map((h) => { const r = gearLap(t, h); return `| ${h} ${(r.lap - a.lap).toFixed(2).replace(/^(?!-)/, '+')} (${r.clean}/${r.ups} clean, off ${r.off.toFixed(1)})`; }));
+  console.log(d.id.padEnd(9), 'auto', a.lap.toFixed(2), ...(['good', 'human', 'careless', 'uponly'] as const).map((h) => { const r = gearLap(t, h); return `| ${h} ${(r.lap - a.lap).toFixed(2).replace(/^(?!-)/, '+')} (${r.clean}/${r.ups} clean, off ${r.off.toFixed(1)})`; }));
 }

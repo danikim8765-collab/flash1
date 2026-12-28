@@ -34,8 +34,8 @@ describe('time attack', () => {
   }, 60000);
   it('costs a later lap nothing', () => {
     const { times } = run('timetrial', 3); expect(Math.abs(times[2] - times[1])).toBeLessThan(0.05);
-    // (the run-up to the first one is a little slower than a lap that comes out of the last corner)
-    expect(times[1]).toBeLessThanOrEqual(times[0]);
+    // and the first one comes over the line like the others
+    expect(Math.abs(times[1] - times[0])).toBeLessThan(0.15);
   }, 60000);
 });
 

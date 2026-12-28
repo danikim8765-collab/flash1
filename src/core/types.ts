@@ -26,6 +26,8 @@ export interface Assists {
   /** yaw damping 0..1 */
   stability: number;
   autoGear: boolean;
+  /** gears by hand: false = not even down by itself. Only the lessons about changing gear ask for that */
+  autoDown?: boolean;
   /** 0..1 how firmly the car keeps itself on the road when it is about to run off */
   guide: number;
   /** the car accelerates by itself; the player only brakes and steers */
