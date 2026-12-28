@@ -1,0 +1,71 @@
+import { expect, it } from 'vitest';
+import { loopDelta } from '../src/core/math';
+import { fullLaps } from '../src/data/lengths';
+import { TEAMS } from '../src/data/teams';
+import { RaceSession } from '../src/sim/session';
+import { makeRaceConfig } from '../src/sim/setup';
+import { CIRCUITS } from '../src/track/circuits';
+import { Surface, Track } from '../src/track/track';
+
+for (const def of CIRCUITS) for (const limit of [130, 80]) {
+  it(`${def.id} pit entry, tyre service and rejoin at ${limit} km/h`, () => {
+    const t = new Track(def, limit === 130), p = t.pit;
+    const crowded = def.id === 'monza';
+    const race = new RaceSession(t, makeRaceConfig({
+      circuitId: def.id, laps: limit === 130 ? 3 : fullLaps(t.length),
+      cars: crowded ? 20 : 3, grid: 1, seed: 8, weather: 'dry',
+      field: crowded ? ['yoon'] : undefined,
+    }));
+    expect(t.pitLimitKmh).toBe(limit);
+    if (crowded) expect(race.cars[1].team.id).toBe(race.cars[0].team.id);
+    const stats = race.cars.map(() => ({ events: [] as string[], grass: 0, wall: 0, clearance: Infinity, peak: 0 }));
+    race.roll(race.cars.map((c, id) => {
+      const s = p.s0 - 36 - (crowded ? 10 : 22) * id, i = t.idx(s);
+      return { id, s, dist: s, d: t.line[i], speed: Math.min(77, t.vRef[i] * 0.94) };
+    }));
+    for (const c of race.cars) race.requestPit(c.id, true, 'H');
+    race.events.on('pitEntry', ({ car }) => stats[car].events.push('entry'));
+    race.events.on('pitStop', ({ car }) => {
+      const c = race.cars[car], box = p.boxS[TEAMS.findIndex(q => q.id === c.team.id)];
+      expect(Math.abs(loopDelta(box, c.s, t.length))).toBeLessThan(1);
+      expect(Math.abs(c.d - p.side * p.boxD)).toBeLessThan(1.5);
+      expect(c.speed).toBeLessThan(0.1);
+      stats[car].events.push('stop');
+    });
+    race.events.on('pitExit', ({ car }) => {
+      const c = race.cars[car];
+      expect(Math.abs(c.d)).toBeLessThan(t.half(t.idx(c.s)));
+      expect(c.speed).toBeGreaterThan(8);
+      stats[car].events.push('exit');
+    });
+    // After handover the test player has no steering input.
+    race.events.on('wall', ({ car }) => { if (!stats[car].events.includes('exit')) stats[car].wall++; });
+    let nearest = Infinity;
+    race.beginStart();
+    for (let k = 0; k < 110 * 120 && stats.some(a => !a.events.includes('exit')); k++) {
+      race.step(1 / 120);
+      for (const c of race.cars) {
+        const a = stats[c.id];
+        if (!a.events.length || a.events.includes('exit')) continue;
+        if (crowded) for (const other of race.cars) {
+          if (other.id >= c.id || Math.abs(c.d - other.d) > 2 || other.pit.phase === 'none') continue;
+          nearest = Math.min(nearest, Math.hypot(c.x - other.x, c.z - other.z));
+        }
+        if (c.surf.includes(Surface.Grass)) a.grass++;
+        if (t.pitWallAt(c.s)) a.clearance = Math.min(a.clearance, c.d * p.side - t.pitWallD(c.s));
+        if (t.inPitRange(c.s, p.s1, p.s2)) a.peak = Math.max(a.peak, c.speed * 3.6);
+      }
+    }
+    for (const c of race.cars) {
+      const a = stats[c.id];
+      expect(a.events).toEqual(['entry', 'stop', 'exit']);
+      expect(c.compound).toBe('H');
+      expect(a.wall).toBe(0);
+      expect(a.grass).toBe(0);
+      expect(a.clearance).toBeGreaterThan(1);
+      if (crowded) expect(a.peak).toBeLessThan(limit + 1);
+    }
+    if (crowded) expect(nearest).toBeGreaterThan(5);
+    expect(Math.max(...stats.map(a => a.peak))).toBeGreaterThan(limit - 4);
+  }, 60000);
+}

@@ -141,7 +141,16 @@ export function buildPit(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId)
 
   // speed-limit line posts and exit light
   const post = (s: number, d: number, fn: (g: Geo) => void) => { const q = track.at(s, d), g = st.nearAt(s); g.frame(q.x, q.y, q.z, Math.atan2(-q.tx, -q.tz)); fn(g); };
-  for (const [s, k] of [[p.s1, 0], [p.s2, 1]] as const) post(s, side * (p.laneD + 4.2), (g) => { g.paint('#d6dade', 0.5, 0.4).ao(1, 1); g.box(0, -0.4, 0, 0.09, 2.5, 0.09); g.paint('#ffffff', 0.5, 0, night ? 0.7 : 0); g.panel(0, 1.65, 0.06, 0.95, 0.95, atlas.get(k ? 'limitEnd' : 'limit80')); });
+  if (track.survey?.id === 'monza') {
+    const fork = p.s0 + 34;
+    post(fork, -track.wallR[track.idx(fork)], (g) => {
+      g.paint('#d6dade', 0.5, 0.4).ao(1, 1);
+      g.box(0, 0, 0, 0.12, 3.2, 0.12);
+      g.paint('#ffffff', 0.5);
+      g.panel(0, 2, 0.08, 3, 1, atlas.get('pitEntry'));
+    });
+  }
+  for (const [s, k] of [[p.s1, 0], [p.s2, 1]] as const) post(s, side * (p.laneD + 4.2), (g) => { g.paint('#d6dade', 0.5, 0.4).ao(1, 1); g.box(0, -0.4, 0, 0.09, 2.5, 0.09); g.paint('#ffffff', 0.5, 0, night ? 0.7 : 0); g.panel(0, 1.65, 0.06, 0.95, 0.95, atlas.get(k ? 'limitEnd' : 'limitStart')); });
   post(p.s2 + 4, side * p.wallD, (g) => { g.paint('#1b1e23', 0.5).ao(1, 1); g.box(0, 1.0, 0, 0.12, 2.0, 0.12); g.box(0, 2.6, 0, 0.5, 1.0, 0.24); g.paint('#23ff7a', 0.5, 0, 6, 0); g.cyl(0, 2.72, 0.14, 0.16, 0.16, 0.02, 10); g.panel(0, 2.7, 0.13, 0.3, 0.3); g.paint('#3a0705', 0.5); g.panel(0, 3.15, 0.13, 0.3, 0.3); });
   const xl = track.at(p.s2 + 4, side * p.wallD); st.halo(xl.x, xl.y + 2.85, xl.z, '#23ff7a', 0.9, 1.2);
 

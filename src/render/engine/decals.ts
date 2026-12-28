@@ -37,7 +37,7 @@ export class DecalAtlas {
     put('slot', 488, 4, 240, 160, () => { g.lineWidth = 14; g.beginPath(); g.moveTo(9, 156); g.lineTo(9, 9); g.lineTo(231, 9); g.lineTo(231, 156); g.stroke(); });
     put('box', 744, 4, 240, 160, () => { g.lineWidth = 9; g.strokeRect(6, 6, 228, 148); g.fillRect(108, 6, 24, 40); });
     put('hatch', 1000, 4, 240, 160, () => { g.lineWidth = 16; for (let x = -200; x < 300; x += 44) { g.beginPath(); g.moveTo(x, 170); g.lineTo(x + 170, -10); g.stroke(); } });
-    put('80', 1256, 4, 200, 160, () => text('80', 200, 160));
+    put('limit', 1256, 4, 200, 160, () => text(String(track.pitLimitKmh), 200, 160));
     put('PIT', 1472, 4, 280, 160, () => text('PIT', 280, 160));
     for (let i = 0; i < 24; i++) put('n' + (i + 1), 4 + (i % 12) * 100, 180 + Math.floor(i / 12) * 84, 92, 76, () => text(String(i + 1), 92, 76));
     put('FLASH', 4, 360, 1400, 200, () => text('FLASH ONE', 1400, 200, 900, 1.25));
@@ -117,8 +117,15 @@ export function buildDecals(track: Track, data: RibbonData, atlas: DecalAtlas, s
     cross(s, p.laneD - 2.9, p.laneD + 3.2, 0.45, [0.95, 0.2, 0.12]);
     cross(s + 0.7 * dir, p.laneD - 2.9, p.laneD + 3.2, 0.45, W);
   }
-  quad('80', p.s1 + 5, p.s1 + 10.5, sg * p.laneD + 1.7, sg * p.laneD - 1.7, W, 0.85);
-  quad('PIT', p.s0 + 34, p.s0 + 40, sg * track.pitPathD(p.s0 + 37) + 1.8, sg * track.pitPathD(p.s0 + 37) - 1.8, W, 0.8);
+  quad('limit', p.s1 + 5, p.s1 + 10.5, sg * p.laneD + 1.7, sg * p.laneD - 1.7, W, 0.85);
+  if (track.survey?.id === 'monza') {
+    for (const s of [p.s0 + 58, p.s0 + 97, p.s0 + 130, p.s3 - 105, p.s3 - 56]) {
+      const d = sg * track.pitPathD(s + 3);
+      quad('arrow', s, s + 6, d + 1.15, d - 1.15, W, 0.92);
+    }
+  }
+  const label = p.s0 + (track.survey?.id === 'monza' ? 80 : 37);
+  quad('PIT', label - 3, label + 3, sg * track.pitPathD(label) + 1.8, sg * track.pitPathD(label) - 1.8, W, 0.8);
   {
     // line between fast lane and boxes, dashed on the release side
     const len = mod(p.s2 - p.s1, L), dd = (p.laneD + p.boxD) / 2 - 0.2;
