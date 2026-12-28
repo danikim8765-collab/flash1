@@ -1,3 +1,6 @@
+import { MissionRun } from '../sim/mission';
+import { TaskView } from './task';
+import { keyName, layoutOf } from '../input/bindings';
 /**
  * Race HUD, styled as a TV graphics package. Two rails: the race on the left (tower, map), my car on the right
  * (times, sky, radio, tyres, speed). The middle belongs to the road and only gets short-lived graphics.
@@ -56,7 +59,7 @@ class Notices {
 /** the speed ribbon ends here, km/h */
 const VMAX = 350;
 /** Speed, gear, revs, pedals, battery, wing. Runs every frame. */
-class Cluster {
+export class Cluster {
   readonly el: HTMLElement;
   private rev = lamps(5, 'clu__rev'); private revN = -1; private cut: Flag;
   private gear = new Txt(span('clu__gear')); private spd = new Txt(span('clu__spd')); private unit = new Txt(span('clu__unit'));
@@ -201,14 +204,14 @@ class Tyres {
     const mk = (i: number) => { const b = el('b'), pct = new Txt(span('tyr__p')), temp = new Txt(span('tyr__c')), e = div('tyr__wh tyr__wh--' + i, span('tyr__r', b), div('tyr__v', pct.el, temp.el)); this.w.push({ life: new Bar(b, 'Y', 50), pct, c: new Cls(e), temp, tc: new Cls(temp.el) }); return e; };
     const wheels = div('tyr__car', mk(0), mk(1), mk(2), mk(3));
     COMPOUND_LIST.forEach((k, i) => {
-      const dot = span('tyre', k), e = div('pit__o', dot, span('pit__key', duel ? '' : String(i + 1))); dot.style.setProperty('--c', COMPOUNDS[k].color);
+      const dot = span('tyre', k), e = div('pit__o', dot, span('pit__key', duel ? '' : keyName(k))); dot.style.setProperty('--c', COMPOUNDS[k].color);
       e.addEventListener('click', () => host.requestPit(c.player, true, k)); this.opts.push({ e, sel: new Flag(e, 'sel'), rec: new Flag(e, 'rec') });
     });
-    const key = duel ? (c.player ? 'Enter' : 'Q') : 'P';
+    const key = keyName('pit', layoutOf(duel,c.player));
     this.nextC = new Sty(this.next.el, '--c');
     const head = div('pit__h', keyOr([key], 'X'), this.pitT.el, this.rejoin.el, this.next.el);
     head.addEventListener('click', () => host.requestPit(c.player, c.pit.phase !== 'requested'));
-    this.pit = div('pit', head, div('pit__os', ...this.opts.map((o) => o.e), duel ? span('pit__cy', cap(c.player ? '.' : 'Z')) : null)); this.pitS = new Cls(this.pit); this.open = new Flag(this.pit, 'open');
+    this.pit = div('pit', head, div('pit__os', ...this.opts.map((o) => o.e), duel ? span('pit__cy', cap(keyName('nextTyre',layoutOf(true,c.player)))) : null)); this.pitS = new Cls(this.pit); this.open = new Flag(this.pit, 'open');
     const hint = !isRace(s.config.mode) ? null : div('tyr__key', keyOr([key], 'X'), '피트'); hint?.addEventListener('click', () => host.requestPit(c.player, true));
     const top = div('tyr', wheels, this.worst.el, this.brief.el, hint, div('tyr__i', div('tyr__h', this.dot.el, this.name.el), this.age.el, this.why.el));
     this.state = new Cls(top); this.one = new Flag(top, 'one'); this.quiet = new Flag(top, 'quiet');
@@ -284,7 +287,7 @@ export class HudView {
   private now = 0; private clock = 0; private tick = 0; private off: (() => void)[] = []; private mode: Cls; private said = 0; private sayT = 0; private lastCall = -9; private passed: CarState | null = null; private battleT = 0; private battleAt = new Map<number, number>(); private wrongT = 0; private stuckT = 0; private st: Standing; private coach: Coach | null = null; private padOn: Flag;
   constructor(private host: UIHost, private s: HudSession, readonly slot: number, private split: Split, profile: Profile, help = false, private pad = false) {
     const car = (this.car = s.cars.find((c) => c.player === slot) ?? s.cars[0]), tt = !isRace(s.config.mode), small = split !== null;
-    this.st = s.standings.find((q) => q.car === car.id)!;
+    this.st = s.standings.find((q) => q.car === car.id)!; if (s.tutor instanceof MissionRun) this.job = new TaskView(s.tutor);
     this.map = new MiniMap(s, car.id); const duel = s.config.mode === 'duel', keys = keysOf(duel, slot);     this.run = s.tutor instanceof LessonRun ? s.tutor : null; this.rew = s.tutor instanceof Rewind ? s.tutor : null; const run = this.run, auto = () => duel || (run?.lesson.assists.autoGear ?? host.settings.assists.autoGear);
     this.clu = new Cluster(car, host, !small, help || duel ? keys.boost : null, auto, () => s.phase === 'race' && !!host.boostKey?.(slot)); this.wing = new Wing(car, () => duel || host.settings.assists.autoDrs); this.light = new GearLight(car, auto);
     if (help && !run) this.coach = new Coach(s, car, keys, () => host.settings.assists.autoBrake, () => host.settings.assists.autoGas, !auto()); this.tim = new Timing(s, car, tt); this.sky = new Sky(s); this.rad = new Radio(car);
@@ -302,7 +305,7 @@ export class HudView {
     if (this.rew) { const t = new Txt(span('sch__t')), b = div('sch__b', t.el); this.back = { on: new Flag(b, 'on'), t }; }
     this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (s.track.inner ? ' hud--yard' : '') + (run ? ' hud--school' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
       this.wing.rails, div('hud__l', this.tower?.el ?? this.ttp!.el, this.flag, this.map.el), div('hud__rt', this.tim.el, this.sky.el, this.rad.el), div('hud__rb', this.tyr.el, this.clu.el),
-      div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.brst.el, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.boost ?? null, this.coach?.strip ?? null, this.stop, this.l3.el, slot === 0 ? this.hands : null), this.light.el, this.wing.el, this.big, this.brst.rim), car.team.id);
+      div('hud__c', this.job?.el ?? null, this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.brst.el, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.boost ?? null, this.coach?.strip ?? null, this.stop, this.l3.el, slot === 0 ? this.hands : null), this.light.el, this.wing.el, this.big, this.brst.rim), car.team.id);
     this.mode = new Cls(this.el); this.handOn = new Flag(this.el, 'hand'); this.padOn = new Flag(this.el, 'pad'); this.device();
     if (!duel) { const f = () => { this.pad = false; this.padOn.set(false); }; window.addEventListener('keydown', f); this.off.push(() => window.removeEventListener('keydown', f)); }
     this.pb = s.laps[car.id].best; this.listen(); this.said = this.shownPos = this.st.pos; this.tim.place(this.st.pos, false); this.clock = s.time;
@@ -321,6 +324,7 @@ export class HudView {
   private device() { const duel = this.s.config.mode === 'duel', g = padOf(duel, this.slot); if (duel) this.pad = !!g; else if (g && padBusy(g)) this.pad = true; else if (!g) this.pad = false; this.padOn.set(this.pad); }
   private prime() { const n = this.now; this.tower?.update(n); this.tim.update(n); this.tyr.update(this.st, n); this.sky.update(); this.slow(n, 0); }
   /** take over from a view that was laid out for another screen split */
+  private job: TaskView | null = null;
   adopt(o: HudView): this {
     this.now = o.now; this.clock = o.clock; this.said = o.said; this.lastCall = o.lastCall; this.battleAt = o.battleAt;
     this.tim.adopt(o.tim); this.shownPos = o.shownPos; this.tim.place(o.shownPos, false); this.pb = o.pb; this.map.yellow = o.map.yellow; this.flagT.set(o.flag.textContent ?? ''); this.flagOn.set(o.flagOn.on);
@@ -391,6 +395,7 @@ export class HudView {
 
   update(dt: number) {
     // messages age with the race, even when it ran on while nothing was drawn
+    this.job?.update(dt);
     const s = this.s, ran = s.time - this.clock; this.clock = s.time;
     const now = (this.now += ran > dt ? ran : dt), k = this.tick++, c = this.car, h = this.host.settings.hud;
     this.mode.set(h === 'full' ? '' : 'hud-' + h);

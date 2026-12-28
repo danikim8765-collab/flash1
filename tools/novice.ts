@@ -27,10 +27,10 @@ export class Novice {
   private l = false; private r = false; private t = true; private b = false; private corner = -1; private err = 0; private spd = 1; private lost = 0;
   /** with the mouse: where the hand is, where it wants to be (px from the middle), on a 1280 px window */
   private wheel = new MouseWheel(); private hand = 0; private reach = 0;
-  constructor(private slot: number, private q: Skill, seed: number, private quick = 0) { this.rng = new Rng(seed * 77 + 5); }
+  constructor(private slot: number, private q: Skill, seed: number, private quick = 0, /** knows what the battery and the flap are for */ private fight = false) { this.rng = new Rng(seed * 77 + 5); }
   step(s: RaceSession, dt: number) {
     const v = s.playerCar(this.slot)!, c = v.st, tr = s.track, o = this.ctl, g = this.rng, L = tr.length;
-    if (s.phase !== 'race') { o.throttle = 0; o.brake = 0; o.steer = 0; s.setControls(this.slot, o); return; }
+    if (s.phase !== 'race' && s.phase !== 'finished') { o.throttle = 0; o.brake = 0; o.steer = 0; s.setControls(this.slot, o); return; }
     this.lost = c.speed < 4 && s.time > 6 ? this.lost + dt : 0; if (this.lost > 3) { this.lost = 0; s.resetCar(c.id); }
     this.acc += dt; this.aimT -= dt; if (this.aimT <= 0) { this.aimT = 1 + g.next() * 2; this.aimTo = (g.next() * 2 - 1) * this.q.wander; } this.aim += (this.aimTo - this.aim) * dt * 1.5;
     if (this.acc > 1 / 12) {
@@ -58,6 +58,7 @@ export class Novice {
     if (this.quick) { // a hand gets there within a fifth of a second or so, never exactly
       const d = Math.max(-1600 * dt, Math.min(1600 * dt, (this.reach - this.hand) * dt * 14)); this.hand += d; this.wheel.move(d, 1280); o.steer = this.wheel.update(dt, c.u, this.quick);
     } else o.steer = this.ks.update(this.l, this.r, c.u, dt); o.throttle = this.t ? 1 : 0; o.brake = this.b && !this.q.nobrake ? 1 : 0; if (v.assists.autoGas) o.throttle = 0; if (v.assists.autoBrake) { o.brake = 0; o.throttle = v.assists.autoGas ? 0 : 1; }
+    if (this.fight) { const far = tr.vRef[tr.idx(c.s + c.u * 1.3)]; o.boost = o.throttle > 0.5 || v.assists.autoGas ? far > c.u + 6 && c.battery > (o.boost ? 0.02 : 0.25) && c.speed > 20 : false; o.drs = c.drsAllowed; }
     s.setControls(this.slot, o);
   }
 }

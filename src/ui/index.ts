@@ -1,3 +1,12 @@
+import { missionsPage, missionFinale } from './missions';
+import type { MissionRun } from '../sim/mission';
+import { keyRevision } from '../input/bindings';
+import type { Beat } from '../game/finale';
+import type { FinaleView } from './finale';
+import '../styles/finale.css';
+import '../styles/garage.css';
+import '../styles/missions.css';
+import '../styles/license.css';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
 import type { Film } from '../film/index';
 import '../styles/fonts.css';
@@ -12,7 +21,9 @@ import { div, reducedMotion, span } from './dom';
 import { HudView, type HudSession, type Split } from './hud';
 import { Loading, ReplayBar, introPage, pausePage, resultsPage } from './flow';
 import { mainPage, seasonPage, titlePage } from './menus';
-import { lessonResults, schoolPage } from './lessons';
+import { demoPage, type DemoPage } from './demo';
+import { lessonFinale, schoolPage } from './lessons';
+import type { LessonRun } from '../sim/school';
 import { Nav, type NavDir, type Page } from './nav';
 import { Veil, enter, leave, motionVars, recall, type Way } from './motion';
 import { loadProfile, saveProfile } from './profile';
@@ -56,7 +67,7 @@ export class UI {
   // ───────────────────────── screens
   private open(p: Page | null) {
     const old = this.nav_.page, way: Way = old && p && (p.depth ?? 9) < (old.depth ?? 9) ? -1 : 1;
-    if (old && old.el !== p?.el) leave(old.el, way);
+    if (old && old.el !== p?.el) leave(old.el,way);
     if (old && p && old !== p && old.id !== 'replay' && p.depth !== undefined && p.depth !== old.depth) this.host.uiSound('sweep');
     if (p) { recall(p.el); this.layer.scr.append(p.el); enter(p.el, way, { delay: old ? 70 : 0 }); }
     this.pane(p?.pane);
@@ -74,9 +85,9 @@ export class UI {
 
   /** opening titles; any key goes on to the main menu */
   showTitle(): void { this.dropHud(); this.dropReplay(); this.open(titlePage(this.ctx)); }
-  showMenu(screen: 'main' | 'season' | 'school' = 'main'): void {
+  showMenu(screen: 'main' | 'season' | 'school' | 'missions' = 'main'): void {
     this.dropHud(); this.dropReplay(); this.session = null;
-    this.open(screen === 'season' ? seasonPage(this.ctx) : screen === 'school' ? schoolPage(this.ctx) : mainPage(this.ctx));
+    this.open(screen === 'missions' ? missionsPage(this.ctx) : screen === 'season' ? seasonPage(this.ctx) : screen === 'school' ? schoolPage(this.ctx) : mainPage(this.ctx));
   }
   showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string }, film: Film | null = null): void {
     this.dropHud(); this.dropReplay();
@@ -85,10 +96,14 @@ export class UI {
   }
   get profile() { return this.ctx.profile; }
   get page() { return this.nav_.page?.id ?? ''; }
+  /** a picture lies over everything, and it has finished moving in */
+  get covered() { return !!this.nav_.page?.full && performance.now() - this.nav_.shownAt > 1200; }
   setLoading(p: number, label: string): void { this.loading?.set(p, label); }
   showIntro(session: SessionLike): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(introPage(this.ctx, session)); }
 
+  private hudKeys = keyRevision;
   startHud(session: HudSession, split: Split): void {
+    this.hudKeys = keyRevision;
     this.dropHud(); this.dropReplay(); this.session = session; this.open(null); this.root.classList.add('racing');
     const slots = session.cars.filter((c) => c.player >= 0).map((c) => c.player).sort();
     this.views = (split ? [0, 1] : [slots[0] ?? 0]).map((s) => this.view(s, split, true));
@@ -110,7 +125,7 @@ export class UI {
     old.forEach((v) => v.dispose());
     this.layer.hud.dataset.split = split; this.layer.hud.replaceChildren(...this.views.map((v) => v.el));
   }
-  updateHud(dt: number): void { for (const v of this.views) v.update(dt); if (this.views.length) this.afterFlag(); }
+  updateHud(dt: number): void { if (this.dem && this.nav_.page === this.dem.page) this.dem.update(dt); for (const v of this.views) v.update(dt); if (this.views.length) this.afterFlag(); }
   /** once nobody is driving any more the picture is one TV frame: a duel folds into a single view for the winner of the two */
   private flagged = false;
   private afterFlag() {
@@ -129,7 +144,13 @@ export class UI {
     if (this.nav_.page?.id === 'intro') this.under = this.nav_.page;
     this.open(pausePage(this.ctx, this.session, () => this.showPause()));
   }
-  hidePause(): void { const u = this.under; this.under = null; if (this.nav_.page) this.open(u); }
+  hidePause(): void { const u = this.under; this.under = null; if (this.nav_.page) this.open(u);
+    if (this.views.length && this.hudKeys !== keyRevision) {
+      this.hudKeys = keyRevision;
+      const old=this.views, split=old.length===2 ? this.host.settings.splitDir : null;
+      this.views=old.map(v=>this.view(v.slot,split,true).adopt(v));
+      old.forEach(v=>v.dispose()); this.layer.hud.replaceChildren(...this.views.map(v=>v.el));
+    } }
   /** coming back from the highlights shows the same results again */
   private counted: SessionLike | null = null;
   showResults(session: SessionLike, extra: ResultsExtra): void {
@@ -139,8 +160,14 @@ export class UI {
     }
     this.dropHud(); this.dropReplay(); this.session = session; this.open(resultsPage(this.ctx, session, extra)); }
 
-  /** the verdict on a lesson; the car drives on behind it */
-  showLesson(session: SessionLike, report: LessonReport): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(lessonResults(this.ctx, session, report)); }
+  /** across the line of a lesson or a mission: the car drives on, the figures come in one by one when the game calls `finaleBeat` */
+  private fin: FinaleView | null = null;
+  showLesson(session: SessionLike, report: LessonReport): void { this.dropHud(); this.dropReplay(); this.session = session; this.fin = lessonFinale(this.ctx, session, report); this.open(this.fin.page); }
+  showMission(run: MissionRun, won: Parameters<typeof missionFinale>[2]): void { this.dropHud(); this.dropReplay(); this.fin = missionFinale(this.ctx, run, won); this.open(this.fin.page); }
+  /** the instructor drives; the page only says what he does */
+  private dem: DemoPage | null = null;
+  showDemo(session: SessionLike, run: LessonRun): void { this.dropHud(); this.dropReplay(); this.session = session; this.dem = demoPage(this.ctx, run); this.open(this.dem.page); }
+  finaleBeat(b: Beat, quick = false): void { this.fin?.beat(b, quick); }
   showReplayBar(label: string | null): void {
     if (label === null) { if (this.replay_) { this.dropReplay(); if (this.nav_.page?.id === 'replay') this.open(null); } return; }
     if (!this.replay_) {

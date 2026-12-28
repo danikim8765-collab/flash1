@@ -110,7 +110,7 @@ export class DamageModel {
   /** new parts, fresh paint */
   fix(car: number, t: number) { if (!isWhole(this.cars[car].dmg) || this.cars[car].dmg.rub) this.log.push({ t, k: 'fix', car }); }
   /** nothing ever happened */
-  reset() { this.log.length = 0; this.next = 0; this.pieces.length = 0; this.lastPair.clear(); this.t = 0; for (const c of this.cars) mend(c.dmg); }
+  reset() { this.ids = 0; this.log.length = 0; this.next = 0; this.pieces.length = 0; this.lastPair.clear(); this.t = 0; for (const c of this.cars) mend(c.dmg); }
   /** the driver goes back to time `to`: what happened since has not happened. `now` = the race clock, which runs on */
   rewind(to: number, now: number) { this.log = this.log.filter((e) => e.t <= to); this.lastPair.clear(); this.seek(now); }
 
@@ -170,7 +170,7 @@ export class DamageModel {
   private bruise(t: Touch, e: Crash, now: number, seed: number): number {
     const m = this.cars[t.car].dmg, f = e.force, left = t.px >= 0, side = left ? 1 : -1, across = Math.abs(t.nx) > 0.6, P = m.part;
     m.rev++; m.joltT = now;
-    if (e.rub) { m.rub = clamp01(e.slide / 45); m.rubX = side * HW; m.rubZ = t.pz; }
+    if (e.rub) { m.jolt=0; m.rub = clamp01(e.slide / 45); m.rubX = side * HW; m.rubZ = t.pz; }
     else { m.jolt = f; m.joltSide = Math.abs(t.px) < 0.3 ? 0 : side; if (e.slide > 8 && t.flat > 0.4) { m.rub = clamp01(e.slide / 60) * 0.7; m.rubX = side * HW; m.rubZ = t.pz; } }
 
     // where the marks go: a whole flank against a wall touches at the front wing, the sidepod and the rear wing

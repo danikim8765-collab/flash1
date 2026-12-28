@@ -55,11 +55,12 @@ export class RaceAudio {
     on('lesson', (e) => {
       if (e.phase === 'count') S.play('light', ui, { gain: 0.7, keep: true });
       else if (e.phase === 'drive') S.play('light', ui, { gain: 0.9, rate: 1.5, keep: true });
-      else if (e.phase === 'done') S.play(e.medal === 'gold' ? 'purple' : e.medal ? 'good' : 'info', ui, { gain: 0.55, keep: true });
+      else if (e.phase === 'done' && !e.medal) S.play('info', ui, { gain: 0.55, keep: true });
     });
     on('gate', (e) => S.play(e.ok ? 'good' : 'warn', ui, { gain: 0.34 }));
     on('finalLap', () => { S.play('st:final', ui, { gain: 0.62, keep: true }); this.excite = Math.min(1.1, this.excite + 0.4); });
     on('finish', (e) => {
+      if (this.session.config.mode === 'mission') return; // A finish can still miss the objective.
       this.excite = Math.min(1.3, this.excite + (e.pos === 1 ? 0.9 : 0.12));
       if (this.human(e.car)) S.play(e.pos <= 3 ? 'st:win' : 'st:finish', ui, { gain: e.pos <= 3 ? 0.85 : 0.7, keep: true });
     });

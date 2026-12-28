@@ -1,3 +1,4 @@
+import { keyName, layoutOf } from '../input/bindings';
 /** First-race help: which keys drive, when to go, when to brake. It disappears for good once a race has been finished. */
 import { compoundGrip } from '../sim/tyres';
 import { isRace, type CarState, type GameMode, type SessionLike } from '../core/types';
@@ -14,10 +15,11 @@ export const keyOr = (keys: string[], pad: string) => span('ko' + (MOUSE[pad] ? 
 export interface KeySet { thr: string[]; brk: string[]; steer: string[]; boost: string[]; pit: string[]; reset: string[] }
 /** the reset key does something else when driving alone */
 export const RESET_TEXT: Partial<Record<GameMode, string>> = { practice: '되감기', school: '다시' };
-export const keysOf = (duel: boolean, slot: number): KeySet =>
-  !duel ? { thr: ['↑', 'W'], brk: ['↓', 'S'], steer: ['←', '→'], boost: ['Shift'], pit: ['P'], reset: ['R'] }
-    : slot === 0 ? { thr: ['W'], brk: ['S'], steer: ['A', 'D'], boost: ['Shift'], pit: ['Q'], reset: ['R'] }
-      : { thr: ['↑'], brk: ['↓'], steer: ['←', '→'], boost: ['/'], pit: ['Enter'], reset: ['Backspace'] };
+export const keysOf = (duel: boolean, slot: number): KeySet => {
+  const l=layoutOf(duel,slot);
+  return {thr:[keyName('up',l)],brk:[keyName('down',l)],steer:[keyName('left',l),keyName('right',l)],
+    boost:[keyName('boost',l)],pit:[keyName('pit',l)],reset:[keyName('reset',l)]};
+};
 
 /** the gamepad that drives this slot, by the rule in input.ts */
 export function padOf(duel: boolean, slot: number): Gamepad | null {
@@ -40,7 +42,7 @@ export class Coach {
     const tt = !isRace(s.config.mode), item = (keys: string[], pad: string, t: string) => span('keys__i', keyOr(keys, pad), t);
     const own = !gas();
     this.go = div('go1', keyOr(k.thr.slice(0, 1), 'RT'), '출발');
-    this.strip = div('keys', own ? item(k.thr, 'RT', '가속') : null, auto() ? null : item(k.brk, 'LT', '브레이크'), item(k.steer, '왼쪽 스틱', '조향'), item(k.boost, 'A', '배터리'), hand ? span('keys__i', keyOr(['E'], 'RB'), keyOr(['Q'], 'LB'), '기어') : null, tt ? null : item(k.pit, 'X', '피트'));
+    this.strip = div('keys', own ? item(k.thr, 'RT', '가속') : null, auto() ? null : item(k.brk, 'LT', '브레이크'), item(k.steer, '왼쪽 스틱', '조향'), item(k.boost, 'A', '배터리'), hand ? span('keys__i', keyOr([keyName('gearUp')], 'RB'), keyOr([keyName('gearDown')], 'LB'), '기어') : null, tt ? null : item(k.pit, 'X', '피트'));
     this.brake = div('brk1', keyOr(k.brk.slice(0, 1), 'LT'), '브레이크');
     this.boost = div('bst1', keyOr(k.boost, 'A'), raw(ICON.bolt), '배터리'); this.boostOn = new Flag(this.boost, 'on');
     this.goOn = new Flag(this.go, 'on'); this.stripOn = new Flag(this.strip, 'on'); this.brakeOn = new Flag(this.brake, 'on');

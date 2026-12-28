@@ -11,13 +11,14 @@ import { GLIDE, SNAP, pop, roll } from './motion';
 import { mapSvg } from './maps';
 import type { Page } from './nav';
 import { H_OK, bigMedal, button, emblem, fit, goButton, hints, page, teamLogo, teamVar, tyreDot, type Hint } from './parts';
+import { slab } from './finale';
 import { seasonTyre, standingsTable } from './menus';
 import { crewRow } from './crew';
 import { lessonById } from '../sim/school';
 import { WEATHER, difficultyName, gapText, signed, skyName, rainOdds } from './text';
 
 // ───────────────────────── loading
-const MODE: Record<GameMode, string> = { gp: '그랑프리', season: '시즌', timetrial: '타임 어택', duel: '2인 대결', practice: '자유 연습', school: '스쿨' };
+const MODE: Record<GameMode, string> = { gp: '그랑프리', season: '시즌', timetrial: '타임 어택', duel: '2인 대결', practice: '자유 연습', school: '라이센스', mission:'미션' };
 /** what the film adds, act by act */
 const ACTS = ['도형', '재질', '노면 반사', '조명', '색 보정'];
 /**
@@ -43,7 +44,7 @@ export class Loading {
   set(p: number, label: string) {
     this.p = Math.max(this.p, p); this.el.setAttribute('aria-label', label);
     if (this.road) this.road.style.strokeDashoffset = String(1 - Math.min(1, this.p));
-    if (this.film) { this.fill(this.act < 0 ? this.p : 0); return; }
+    if (this.film) { this.fill(this.act < 0 || this.p>=1 ? this.p : 0); return; }
     setLamps(this.l, this.p >= 1 ? 0 : Math.min(5, Math.floor(this.p * 5 + 0.35)));
     this.el.classList.toggle('done', this.p >= 1);
   }
@@ -58,7 +59,7 @@ export class Loading {
     this.stage.replaceChildren(e); if (old) { this.stage.append(old); old.className = 'act__in out'; old.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(3rem)', opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).onfinish = () => old.remove(); }
     e.animate([{ clipPath: 'polygon(0 0, 0 0, -14% 100%, -14% 100%)', transform: 'translateX(-2.4rem)' }, { clipPath: 'polygon(0 0, 114% 0, 100% 100%, -14% 100%)', transform: 'none' }], { duration: 380, delay: old ? 70 : 0, easing: GLIDE, fill: 'backwards' });
   }
-  plain() { this.film = false; this.el.classList.remove('load--film', 'rolling'); this.el.querySelector('.load__txt')!.append(this.el.querySelector('.load__sub')!); fit(this.el.querySelector('.load__name')!, 9); this.set(this.p, '준비 중'); }
+  plain() { if (!this.film) return; this.film = false; this.el.classList.remove('load--film', 'rolling'); this.el.querySelector('.load__txt')!.append(this.el.querySelector('.load__sub')!); fit(this.el.querySelector('.load__name')!, 9); this.set(this.p, '준비 중'); }
 }
 
 // ───────────────────────── fly-by
@@ -89,6 +90,7 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
   const { host } = c; let armed: HTMLElement | null = null; const at = s ? (lastRow.get(s) ?? 0) : 0, alone = s?.config.mode === 'school' || s?.config.mode === 'practice';
   const rows: [string, () => void, string?][] = [
     ['계속', () => host.resume()],
+    ...(s?.config.mode === 'school' ? [['시범', () => host.showDemo()] as [string, () => void]] : []),
     ['설정', () => { if (s) lastRow.set(s, 1); c.settings(again); }],
     ['조작', () => { if (s) lastRow.set(s, 2); c.controls(again); }],
     ['도움말', () => { if (s) lastRow.set(s, 3); c.help(again); }],
@@ -164,7 +166,7 @@ function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
       const menu = button('메뉴', () => { host.uiSound('back'); host.quitToMenu(); });
       const before = new Map(st.map((q, i) => [s.cars[q.car].driver.id, x.points[i] ?? 0]));
       const drv = standingsTable(season, 'drivers');
-      const e2 = page('res res--season', null, HINT, div('res__l', div('res__head', div('res__where', `${season.round}/${season.rounds.length}`), el('h1', 'res__h', '시즌')), nx ? div('res__next', el('strong', '', nx.nameKo), raw(mapSvg(nx.id, { corners: false, drs: false, pad: 40 }), 'res__nmap')) : null, crewRow(host, season, true), tyre?.el ?? null, div('res__acts', go, menu)),
+      const e2 = page('res res--season', null, HINT, div('res__l', div('res__head', div('res__where', `${season.round}/${season.rounds.length}`), el('h1', 'res__h', '시즌')), nx ? div('res__next', el('strong', '', nx.nameKo), raw(mapSvg(nx.id, { corners: false, drs: false, pad: 40 }), 'res__nmap')) : null, crewRow(host), tyre?.el ?? null, div('res__acts', go, menu)),
         div('hub__m', el('h2', 'hub__h', '드라이버'), drv), div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(season, 'teams')));
       [...season.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins).slice(0, 20).forEach((q, i) => { const g = before.get(q.id); if (g) drv.children[i].querySelector('.stand__w')!.textContent = `+${g}`; });
       c.open({ id: 'results', el: e2, pane: PANE, depth: 2, first: () => go }); reorder(drv, season, before);
@@ -196,7 +198,12 @@ function soloHead(host: Ctx['host'], s: SessionLike, me: Standing, x: ResultsExt
   const car = s.cars[me.car], g = x.gained.find((q) => q.slot === car.player), diff = g ? g.from - g.to : me.startPos - me.pos;
   const h = el('h1', 'res__h' + (me.pos === 1 ? ' win' : '')), end = car.retired ? '리타이어' : me.pos === 1 ? '우승' : `${me.pos}위`; h.dataset.in = 'l';
   if (car.retired) h.textContent = end; else climb(host, h, me.startPos, me.pos, end);
-  return div('res__hd', h, car.retired || !diff ? null : div('res__line ' + (diff > 0 ? 'up' : 'dn'), diff > 0 ? '▲' : '▼', String(Math.abs(diff))));
+  return div('res__hd', h, car.retired || !diff ? null : div('res__line ' + (diff > 0 ? 'up' : 'dn'), diff > 0 ? '▲' : '▼', String(Math.abs(diff))), x.earned ? prizeMoney(host, x.earned) : null);
+}
+/** what the race paid, counted up into the purse */
+function prizeMoney(host: Ctx['host'], n: number): HTMLElement {
+  const won = span('', '+0'), sum = span('trp__sum', ''), all = host.career.credits; roll(won, n, (v) => '+' + Math.round(v), { ms: 420, delay: 900 }); roll(sum, all, (v) => Math.round(v).toLocaleString('en-US'), { from: all - n, ms: 620, delay: 980 });
+  const e = slab(span('trp__pay', raw(ICON.coin), won), sum, 'slab--pay'); if (!reducedMotion()) e.animate([{ translate: '-9rem 0', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 420, delay: 820, easing: SNAP, fill: 'backwards' }); return e;
 }
 function duelHead(s: SessionLike, m: Standing[]): HTMLElement {
   const [a, b] = m[0].pos < m[1].pos ? m : [m[1], m[0]], ca = s.cars[a.car], margin = b.finishTime && a.finishTime ? b.finishTime + b.penalty - a.finishTime - a.penalty : 0;

@@ -43,7 +43,11 @@ export interface ViewSpec {
    * exposure (1), bloom (0.05), saturation (1), contrast (1.04), vignette (0.25).
    */
   scene?: THREE.Scene;
+  /** what the finale does to the picture: how much colour and light is left, 1 = untouched */
+  grade?: { sat: number; light: number; vignette: number };
 }
+/** the finished race view, for whatever is laid over it on the canvas */
+export interface FinishedFrame { renderer: THREE.WebGLRenderer; /** canvas in CSS pixels */ w: number; h: number; dpr: number; /** the picture before the tone curve; null where a view goes straight to the canvas */ hdr: THREE.Texture | null; /** the part of it that is used */ u: number; v: number; exposure: number }
 export interface PrepareHook { (camera: THREE.PerspectiveCamera, view: ViewSpec, index: number): void }
 export interface EngineStats { fps: number; frameMs: number; calls: number; triangles: number; scale: number }
 
@@ -51,6 +55,9 @@ export class Engine {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly beforeView = new Set<PrepareHook>();
+  /** drawn over the finished frame, right before it is shown */
+  overlay: ((f: FinishedFrame) => void) | null = null;
+  private readonly frame: FinishedFrame;
   readonly stats: EngineStats = { fps: 60, frameMs: 16.7, calls: 0, triangles: 0, scale: 1 };
   /** true while the WebGL context is gone; render() is a no-op then */
   contextLost = false;
@@ -82,6 +89,7 @@ export class Engine {
     const first = probe ? resolveTier(settings, probe) : 'low';
     probe?.getExtension('WEBGL_lose_context')?.loseContext();
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: first === 'low', alpha: false, stencil: false, depth: true, powerPreference: 'high-performance' }));
+    this.frame = { renderer: r, w: 1, h: 1, dpr: 1, hdr: null, u: 1, v: 1, exposure: 1 };
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.info.autoReset = false;
     r.shadowMap.type = THREE.PCFShadowMap;
@@ -242,6 +250,10 @@ export class Engine {
       this.composite(v, t, pw, ph, exposure, x0, H - y1, cw, ch);
     }
     r.setScissorTest(false);
+    if (this.overlay) {
+      const f = this.frame, t = this.post ? this.targets[0] : null, k = scale / this.gov.max; f.w = W; f.h = H; f.dpr = this.pr; f.hdr = t?.hdr.texture ?? null;
+      f.u = t ? Math.min(1, Math.round((t.w * k) / 2) * 2 / t.w) : 1; f.v = t ? Math.min(1, Math.round((t.h * k) / 2) * 2 / t.h) : 1; f.exposure = world?.look.exposure ?? 1; this.overlay(f);
+    }
     st.calls = r.info.render.calls; st.triangles = r.info.render.triangles;
     st.frameMs = this.emaMs; st.fps = 1000 / this.emaMs; st.scale = this.post ? scale : this.lowScale * this.gov.max;
     if (this.post && this.targets[0]) r.setRenderTarget(this.targets[0].hdr);
@@ -283,9 +295,9 @@ export class Engine {
     u.tHdr.value = t.hdr.texture; u.tBloom.value = post.bloomTexture(t);
     (u.uUv.value as THREE.Vector2).set(pw / t.w, ph / t.h);
     (u.uTexel.value as THREE.Vector2).set(1 / pw, 1 / ph);
-    u.uExposure.value = exposure; u.uTime.value = this.time; u.uAspect.value = cw / ch;
+    const gr = v.grade; u.uExposure.value = exposure * (gr?.light ?? 1); u.uTime.value = this.time; u.uAspect.value = cw / ch;
     u.uBloom.value = this.params.bloom ? (look ? look.bloom : num(ud.bloom, 0.05)) : 0;
-    u.uSat.value = look ? look.saturation : num(ud.saturation, 1); u.uContrast.value = look ? look.contrast : num(ud.contrast, 1.04);
+    u.uSat.value = (look ? look.saturation : num(ud.saturation, 1)) * (gr?.sat ?? 1); u.uContrast.value = look ? look.contrast : num(ud.contrast, 1.04);
     u.tAir.value = t.air?.texture ?? post.black; u.uAir.value = this.airOn ? 1 : 0; if (t.air) (u.uAirTexel.value as THREE.Vector2).set(0.6 / t.air.width, 0.6 / t.air.height);
     u.uAo.value = t.ao ? (look ? look.shade : num(ud.shade, 0.7)) : 0;
     if (t.ao) { u.tAo.value = t.ao.texture; u.tDepth.value = t.hdr.depthTexture; (u.uAoTexel.value as THREE.Vector2).set(1 / t.ao.width, 1 / t.ao.height); (u.uProj.value as THREE.Vector4).set(v.camera.near, v.camera.far, 0, 0); }
@@ -299,7 +311,7 @@ export class Engine {
     if (wh && wk > 0) wq.set(THREE.MathUtils.clamp(wh.x * wk, -0.3, 0.3), THREE.MathUtils.clamp(wh.y * wk, -0.3, 0.3), wh.hold, wh.cx); else wq.set(0, 0, 0, 0.5);
     u.uOwn.value = v.scene ? 0 : (v.ownCar ?? 0) / 16;
     u.uWetLens.value = fx ? Math.min(1, Math.max(0, v.wetLens)) : 0;
-    u.uVignette.value = (look ? look.vignette : num(ud.vignette, 0.25)) + 0.12 * sp;
+    u.uVignette.value = (look ? look.vignette : num(ud.vignette, 0.25)) + 0.12 * sp + (gr?.vignette ?? 0);
     // upscaled images want a little more bite
     u.uSharp.value = this.params.msaa >= 4 ? 0.22 : 0.3 + 0.35 * (1 - pw / Math.max(1, cw * this.pr));
     const s = u.uSun.value as THREE.Vector4, c = u.uCentre.value as THREE.Vector2;

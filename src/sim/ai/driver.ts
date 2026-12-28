@@ -115,7 +115,7 @@ export class RaceDriver implements AiDriver {
     this.w = this.wS = session.racing ? side : 0;
     // rare mechanical failure, a little less rare for drivers who are hard on the car
     const p = 0.013 + 0.012 * (1 - c.driver.traits.consistency);
-    if (session.racing && this.rng.chance(p)) this.failAt = cfg.laps * session.track.length * this.rng.range(0.25, 0.95);
+    if (session.racing && cfg.mode !== 'mission' && this.rng.chance(p)) this.failAt = cfg.laps * session.track.length * this.rng.range(0.25, 0.95);
   }
 
   private static gridSide(i: number) { return i % 2 === 0 ? 1 : -1; }
@@ -152,7 +152,7 @@ export class RaceDriver implements AiDriver {
   private senseGrip() {
     const v = this.veh, c = v.st, wx = this.session.weather, wl = wx.wetLine;
     const mu = Math.min(v.axleMu(true, wl), v.axleMu(false, wl) * 1.05) / CAR.mu;
-    let g = mu * this.level.grip * this.style.pace;
+    let g = mu * this.level.grip * this.style.pace * v.pace;
     if (wl > 0.03) g *= lerp(1, this.style.wet, smoothstep(0.03, 0.25, wl)) * (1 - 0.03 * smoothstep(0.5, 0.9, wl));
     if (this.level.wait > 0) g *= 1 - this.level.wait * this.runaway();
     this.grip = g;
@@ -543,6 +543,7 @@ export class RaceDriver implements AiDriver {
     if (this.settle > 0) { this.settle -= dt; v = Math.min(v, L.speed(iv, 0, g * 0.9)); }
     if (this.pitSide()) v = Math.min(v, 76);
     if (this.limping) v = Math.min(v, this.limpStop ? 0 : 27);
+    if (veh.cap < v) v = veh.cap;
     let ped = pedalToward(veh, v);
     if (cap < v) {
       // traffic: breathe off the throttle first, brake only when that is not enough

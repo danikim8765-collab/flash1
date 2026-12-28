@@ -2,6 +2,7 @@ import { Emitter } from '../core/events';
 import { Rng, clamp, clamp01, damp, lerp, loopDelta, mod, smoothstep } from '../core/math';
 import type { CarState, Compound, Controls, LapInfo, RaceConfig, RaceEvents, RacePhase, SessionLike, Standing } from '../core/types';
 import { CREW, cleanStop } from '../data/crew';
+import { TYRE_LIFE_PERCENT } from './spec';
 import { TEAMS, teamById } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
 import { createAiDriver, type AiDriver } from './ai/driver';
@@ -51,6 +52,10 @@ export class RaceSession implements SessionLike {
   /** rubber, crumbs, water, soil: what this race has done to the circuit */
   readonly ground: Ground;
   tutor: Tutor | null = null;
+  /** the flap may be used once the leader has done this many laps */
+  drsLap = 1;
+  /** a flying start: no grid, no lights */
+  rolling = false;
   /** alone against the clock: time trial and free practice */
   readonly solo: boolean;
   /** grid, start lights, pit stops and a flag at the end */
@@ -90,6 +95,7 @@ export class RaceSession implements SessionLike {
     const gr = (this.ground = new Ground(track));
     // a lesson finds the same road every time; beginners feel half of it. A short race must show as much in the end as a long one
     gr.bite = config.mode === 'school' ? 0 : this.solo ? 1 : [0.6, 0.9, 1, 1][config.difficulty]; gr.evolve = config.mode !== 'timetrial' && config.mode !== 'school';
+    gr.rain=this.weather.rain; gr.wet=this.weather.wet; gr.wetLine=this.weather.wetLine;
     gr.rate = this.racing ? clamp(2.2 / Math.max(1, config.cars * config.laps), 0.02, 0.06) : 0.05;
     this.env = {
       ground: gr,
@@ -125,7 +131,7 @@ export class RaceSession implements SessionLike {
     const humans = entries.filter((e) => e.player >= 0).sort((a, b) => a.player - b.player);
     const count = clamp(cfg.cars, Math.max(1, humans.length), 20);
     // when the grid is small keep a spread of quick and slow AI cars
-    let grid = ai.slice(0, 20);
+    let grid = cfg.field ? cfg.field.map((id) => ai.find((e) => TEAMS[e.team].drivers[e.seat].id === id)).filter((e) => !!e).concat(ai).filter((e, i, q) => q.indexOf(e) === i).slice(0, count - humans.length) : ai.slice(0, 20);
     while (grid.length > count - humans.length) grid.splice(this.rng.int(0, grid.length - 1), 1);
     let slot = cfg.grid > 0 ? cfg.grid - 1 : this.rng.int(Math.floor(count * 0.45), Math.floor(count * 0.7));
     for (const h of humans) { grid.splice(clamp(slot, 0, grid.length), 0, h); slot = Math.min(slot + 1, grid.length); }
@@ -139,6 +145,10 @@ export class RaceSession implements SessionLike {
       const v = new Vehicle(st, p ? { ...p.assists } : { ...AI_ASSISTS });
       v.perf.power = team.power; v.perf.aero = team.aero;
       if (cfg.mode === 'duel' || !this.racing) { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
+      if (p && (cfg.mode==='season'||cfg.mode==='mission')) {
+        v.exitLevel=clamp(p.power??0,0,3);
+        v.wearRate=1-TYRE_LIFE_PERCENT/100*clamp(p.tyres??0,0,3);
+      }
       this.vehicles.push(v); this.cars.push(st);
       this.laps.push({ cur: 0, last: 0, best: 0, sectors: [0, 0, 0], lastSectors: [0, 0, 0], bestSectors: [0, 0, 0], sector: 0, valid: true, delta: NaN });
       this.standings.push({ car: i, pos: i + 1, gapLeader: 0, gapAhead: 0, lapsDown: 0, startPos: i + 1, bestLap: 0, penalty: 0, finishTime: 0, delta: 0 });
@@ -184,8 +194,19 @@ export class RaceSession implements SessionLike {
   /** leave the intro and start the procedure */
   beginStart() {
     if (this.phase !== 'intro') return;
-    if (!this.racing) { this.setPhase('race'); this.time = 0; return; }
+    if (!this.racing || this.rolling) { this.setPhase('race'); if (!this.rolling) this.time = 0; return; }
     this.setPhase('grid');
+  }
+  /** everybody is on the move already when it begins */
+  roll(cars: { id: number; s: number; d: number; speed: number; dist: number }[]) {
+    this.rolling = true; this.time = 30; // no first-lap manners
+    for (const q of cars) { this.setCar(q.id, q.s, q.d, q.speed, q.dist); this.cars[q.id].lap = Math.floor(q.dist / this.track.length); this.launchDone[q.id] = true; this.lapStart[q.id] = this.secStart[q.id] = this.time; }
+    this.updateStandings(0); this.standings.forEach((q) => (q.startPos = q.pos));
+  }
+  /** something flies into the nose: bodywork off, and a wing that only does part of its work */
+  injure(id: number, much: number) {
+    const c = this.cars[id], sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), a = 0.28, t = wallTouch(c, -sy * Math.cos(a) + cy * Math.sin(a), -cy * Math.cos(a) - sy * Math.sin(a), 1);
+    c.wingDamage = clamp01(Math.max(c.wingDamage, much)); this.damage.contact(this.time, id, -1, 13, 5, () => ({ force: 13, slide: 5, ...spotOf(t), a: t, b: null, rub: false }));
   }
   private setPhase(p: RacePhase) { this.phase = p; this.phaseT = 0; this.events.emit('phase', { phase: p }); }
 
@@ -237,7 +258,7 @@ export class RaceSession implements SessionLike {
   /** put a stranded car back on the road, facing the right way */
   resetCar(id: number) {
     const v = this.vehicles[id], c = v.st;
-    if (this.phase !== 'race' || c.finished || this.autopiloted(v)) return;
+    if ((this.phase !== 'race' && this.phase !== 'finished') || c.finished || this.autopiloted(v)) return;
     // a rescue, not a teleport: only for cars that are off, turned round or crawling, and never off the grid
     if (this.time < 5 || (c.speed > 10 && !c.offTrack && Math.abs(c.relYaw) < 1)) return;
     const keep = c.dist, lap = c.lap;
@@ -341,7 +362,7 @@ export class RaceSession implements SessionLike {
 
   private stepCar(i: number, dt: number) {
     const v = this.vehicles[i], c = v.st, L = this.track.length;
-    if (c.retired) { this.retiredStep(v, dt); return; }
+    if (c.retired && !this.tutor?.drives(v)) { this.retiredStep(v, dt); return; }
     if (this.racing) this.launchCar(i);
     if (v.ghost > 0) v.ghost -= dt;
     this.pitLogic(v, dt);
@@ -415,7 +436,7 @@ export class RaceSession implements SessionLike {
   // ───────────────────────── air
   private airflow() {
     const L = this.track.length, n = this.cars.length;
-    const drsOn = !this.racing || (this.leaderLap >= 1 && this.weather.wetLine < 0.12);
+    const drsOn = !this.racing || (this.leaderLap >= this.drsLap && this.weather.wetLine < 0.12);
     for (let i = 0; i < n; i++) {
       const c = this.cars[i];
       let tow = 0, dirty = 0;
@@ -475,7 +496,7 @@ export class RaceSession implements SessionLike {
       if (to < 0.35 && c.u < 2.4) {
         p.phase = 'box'; p.t = 0; v.hold = true;
         const slow = this.rng.chance(0.09) ? this.rng.range(1.2, 3.4) : 0;
-        const crew = this.config.mode === 'season' && c.player >= 0 ? this.config.players[c.player].crew ?? 0 : 0;
+        const crew = (this.config.mode==='season'||this.config.mode==='mission') && c.player>=0 ? clamp(this.config.players[c.player].crew??0,0,4) : 0;
         p.total = cleanStop(this.rng.range(CREW.stop[0], CREW.stop[1]), crew) + slow + (c.wingDamage > 0.12 ? 4.2 : 0);
       }
     } else if (p.phase === 'box') {

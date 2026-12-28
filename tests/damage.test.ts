@@ -101,3 +101,22 @@ describe('crash damage', { timeout: 60000 }, () => {
     rep.begin(); rep.apply(4, 1 / 60); rep.apply(4 + 1 / 60, 1 / 60); expect(all()).not.toBe(end); rep.end(); expect(all()).toBe(end);
   });
 });
+
+it('restarting a lesson resets part IDs so subsequent seek and kick events agree',()=>{
+  const s=alone(race());
+  hit(s,'nose',26); expect(s.damage.pieces.length).toBeGreaterThan(0);
+  s.damage.reset(); hit(s,'nose',26);
+  const ids=s.damage.pieces.map(p=>p.id);
+  expect(ids.length).toBeGreaterThan(0);
+  s.damage.seek(s.time);
+  expect(s.damage.pieces.map(p=>p.id)).toEqual(ids);
+});
+
+it('replays the rain and surface from that frame, then restores weather and DRS',()=>{
+  const s=alone(race({weather:'rain'})), r=new Replay(s,track), c=s.playerCar(0)!.st;
+  s.weather.rain=.6; s.weather.wet=.51; s.weather.wetLine=.42; c.drsOpen=true;
+  r.capture(.1); s.weather.rain=0; s.weather.wet=.02; s.weather.wetLine=.01; c.drsOpen=false;
+  r.capture(.1); r.begin(); r.apply(0,.05);
+  expect(s.weather.rain).toBeCloseTo(.6); expect(s.ground.wet).toBeCloseTo(.51); expect(s.env.wetLine).toBeCloseTo(.42); expect(c.drsOpen).toBe(true);
+  r.end(); expect(s.ground.wetLine).toBe(.01); expect(s.weather.rain).toBe(0); expect(c.drsOpen).toBe(false);
+});

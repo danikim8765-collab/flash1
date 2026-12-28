@@ -1,3 +1,4 @@
+import { keyName } from '../input/bindings';
 /**
  * The rear wing's state, readable without looking for it: a plate under the car whose bar runs out where the wing shuts by itself,
  * and green rails at both borders of the view for exactly as long as it is open.
@@ -19,13 +20,14 @@ export class Wing {
   private state: Cls; private rail: Cls; private word = new Txt(span('wng__w')); private left: Bar; private whole = 1; private open = false; private t = 0;
   constructor(private c: CarState, private auto: () => boolean) {
     const b = el('b'); this.left = new Bar(b, 'X', 120);
-    this.el = div('wng', raw(WING, 'wng__i'), span('wng__n', 'DRS'), this.word.el, span('wng__key', keyOr(['Space'], 'RB')), span('wng__bar', b));
+    this.el = div('wng', raw(WING, 'wng__i'), span('wng__n', 'DRS'), this.word.el, span('wng__key', keyOr([keyName('drs')], 'RB')), span('wng__bar', b));
     this.state = new Cls(this.el); this.rail = new Cls(this.rails);
   }
   update(dt: number) {
     const c = this.c;
-    if (c.drsOpen !== this.open) {
-      this.open = c.drsOpen; this.t = this.open ? 0 : SHUT; const still = reducedMotion();
+    const active=c.drsOpen && !c.finished && !c.retired;
+    if (active !== this.open) {
+      this.open = active; this.t = this.open ? 0 : SHUT; const still = reducedMotion();
       if (this.open) this.whole = Math.max(60, c.drsLeft);
       if (!still) {
         this.el.animate(this.open ? [{ scale: '1.35' }, { scale: '1' }] : [{ translate: '0 0' }, { translate: '0 .5rem', offset: 0.3 }, { translate: '0 0' }], { duration: 320, easing: SNAP });
@@ -36,7 +38,7 @@ export class Wing {
     }
     this.t -= dt;
     const s = c.retired || c.finished ? '' : this.open ? 'open' : this.t > 0 ? 'shut' : c.drsAllowed && !this.auto() && c.brake < 0.05 ? 'ready' : '';
-    this.state.set(s); this.rail.set(this.open ? 'open' : ''); this.word.set(s === 'open' ? '열림' : s === 'shut' ? '닫힘' : '');
+    this.state.set(s); this.rail.set(s==='open' ? 'open' : ''); this.word.set(s === 'open' ? '열림' : s === 'shut' ? '닫힘' : '');
     this.left.set(this.open ? c.drsLeft / this.whole : 0);
   }
 }

@@ -40,7 +40,7 @@ export interface TeamDef {
   /** readable colour for UI chips on dark background */
   ui: string;
   /** paint finish hint */
-  finish: 'gloss' | 'matte' | 'metallic';
+  finish: 'gloss' | 'matte' | 'metallic' | 'chrome';
   /** car performance multiplier around 1.0 (engine / aero) */
   power: number;
   aero: number;

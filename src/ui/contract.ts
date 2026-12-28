@@ -1,3 +1,4 @@
+import type { Career, Look } from '../game/career';
 import type { Compound, Difficulty, GameMode, PlayerConfig, Settings, WeatherMode } from '../core/types';
 import type { LessonId, LessonMedal, LessonRun } from '../sim/school';
 /** Shared shapes between the game and the UI. See docs/UI-CONTRACT.md */
@@ -11,27 +12,40 @@ export interface SeasonState {
 export interface ResultsExtra {
   points: number[]; season: SeasonState | null; newRecord: boolean; medal: 'gold' | 'silver' | 'bronze' | null; canReplay: boolean;
   gained: { slot: number; from: number; to: number }[];
+  /** what a season race paid */
+  earned?: number;
 }
-export interface StartRequest { mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
+export interface StartRequest { mission?:string; mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
 /** best result per lesson; only lessons with a medal are in here */
 export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score: number }>>;
-export interface LessonReport { run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null }
-export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss';
+export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null; /** the medal is new on the licence, and perhaps the class as well */ card: '' | 'card' | 'up' }
+export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss' | 'medal' | 'lamp' | 'out' | 'best' | 'coin';
 /** places in the garage to look at the car from, one per screen */
-export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'launch';
+export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'engine' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
 export interface UIHost {
+  readonly career: Career;
   readonly settings: Settings;
   updateSettings(patch: Partial<Settings>): void;
   startRace(cfg: StartRequest): void;
+  /** in a lesson: watch the instructor drive it, and take over from him */
+  showDemo(): void; takeWheel(): void;
   resume(): void; restart(): void; quitToMenu(): void; skip(): void; watchReplay(): void;
   /** the compound is for the next round only; without it the season's own player settings count */
   nextSeasonRace(compound?: Compound): void;
-  showCar(teamId: string, seat: 0 | 1): void;
+  showCar(teamId: string, seat: 0 | 1,look?:Look): void;
   /** swing the garage camera over to a screen's place. toward = lean to where the cursor points; circuit = hang its outline over the car. No effect outside the garage */
   stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void;
+  /** the part that was just bought goes on the car */
+  fitPart(at: Stage): void;
+  /** the driver, photographed for the licence; null while there is no garage to take it in */
+  portrait(): HTMLCanvasElement | null;
+  /** the watch on the crew's practice stop in the garage */
+  stopWatch(): { t: number; run: boolean; done: boolean } | null;
   /** something the player should feel: a camera punch in time with the graphics */
   punch?(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost'): void;
-  uiSound(kind: UiSound): void;
+  uiSound(kind: UiSound, rate?: number): void;
+  /** the finale is running and a key was pressed: show everything at once */
+  skipFinale(): void;
   requestPit(slot: number, on: boolean, compound?: Compound): void;
   season(): SeasonState | null;
   newSeason(p: PlayerConfig, difficulty: Difficulty, laps: number): void;

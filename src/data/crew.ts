@@ -1,9 +1,4 @@
-/**
- * The pit crew of a season gets quicker with the results: every race brings tools, better places bring more, and full sets
- * take a slice off the time the car stands still. What makes a stop expensive (the pit lane, the stop itself, a stuck wheel
- * nut, a new wing) stays, so the most a whole season can save is six tenths out of some twenty seconds.
- * Everything follows from the results, so nothing extra is saved and older seasons get what they have earned.
- */
+/** Pit times and legacy thresholds used once when migrating a pre-garage season. */
 export const CREW = {
   /** tools that complete level 1, 2, 3, 4 */
   steps: [2, 5, 8, 11] as const,

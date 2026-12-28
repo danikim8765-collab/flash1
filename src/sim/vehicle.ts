@@ -3,7 +3,7 @@ import { emptyControls, type Assists, type CarState, type Compound, type Control
 import { Surface, blankSample, type Track } from '../track/track';
 import { makeDamage } from './damage';
 import { tyreState, type Ground } from './ground';
-import { CAR, G } from './spec';
+import { CAR, EXIT_POWER_PERCENT, G } from './spec';
 import { TYRES, compoundGrip, tempGrip, wearCondition, wearGrip } from './tyres';
 
 /** slip angle (rad) at which each axle peaks */
@@ -99,11 +99,21 @@ export class Vehicle {
   readonly ctl: Controls = emptyControls();
   assists: Assists;
   /** performance multipliers: engine power, downforce, tyre friction */
+  wearRate = 1;
+  exitLevel = 0;
+  enginePowerAt(speed: number) {
+    if (!this.exitLevel) return this.perf.power;
+    const kmh = speed * 3.6;
+    const band = smoothstep(150, 190, kmh) * (1 - smoothstep(230, 260, kmh));
+    return this.perf.power * (1 + band * this.exitLevel * EXIT_POWER_PERCENT / 100);
+  }
   perf = { power: 1, aero: 1, grip: 1 };
   /** multiplies rear traction during the launch phase, set by the session */
   launch = 1;
   /** hard speed cap (pit limiter), m/s; Infinity = off */
   limiter = Infinity;
+  /** how much of what it can do a computer driver asks of this car, and the speed they are content with */
+  pace = 1; cap = Infinity;
   /** true while the car is held (grid, pit box) */
   hold = false;
   private wingRest = 0;
@@ -326,7 +336,7 @@ export class Vehicle {
 
     // ── longitudinal
     const hand = as.autoGear ? 1 : lug(c.rpm) * (1 + SHIFT.bonus * this.song);
-    const power = CAR.power * this.perf.power * powerCurve(c.rpm) * hand + (c.boosting ? CAR.boostPower : 0);
+    const power = CAR.power * this.enginePowerAt(u) * powerCurve(c.rpm) * hand + (c.boosting ? CAR.boostPower : 0);
     const cut = c.shiftT < 0.045 && c.shiftDir > 0 && c.shiftGrade !== 'clean' ? 0.25 : 1;
     let drive = u >= this.limiter ? 0 : (c.throttle * power * cut) / Math.max(u, 9);
     if (u > this.limiter - 1.5 && this.limiter < 1e3) drive *= clamp01((this.limiter - u) / 1.5);
@@ -536,7 +546,7 @@ export class Vehicle {
       const rate = (eq > c.temp[i] ? 0.17 * sp.warm : 0.075) * (0.35 + Math.min(1, v * 1.4));
       c.temp[i] = damp(c.temp[i], eq, rate, dt);
       const hot = 1 + 1.6 * smoothstep(112, 145, c.temp[i]);
-      c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * sp.wear * cond * hot * work * 0.0021);
+      c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * this.wearRate * sp.wear * cond * hot * work * 0.0021);
       // a locked wheel grinds one spot flat, on a dry road within a second
       const stuck = c.lock[ax] - 0.35; if (stuck > 0 && c.surf[i] < Surface.Grass) c.flat[i] = Math.min(1, c.flat[i] + dt * stuck * Math.min(1.2, v) * 0.85 * (1 - 0.85 * smoothstep(0.05, 0.35, wet)));
     }

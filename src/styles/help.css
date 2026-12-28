@@ -6,7 +6,6 @@
 .hcard__h { display: flex; align-items: center; justify-content: space-between; gap: .8rem; height: 2.9rem; margin-top: .35rem; } .hcard__n { font-weight: 900; font-size: 1.6rem; line-height: 1; letter-spacing: -.055em; white-space: nowrap; }
 .hcard__w { display: flex; gap: .3rem; } .hchip { padding: .36rem .6rem .4rem; background: var(--ink3); font-weight: 700; font-size: 1.02rem; line-height: 1; letter-spacing: -.04em; white-space: nowrap; } .hchip--go { background: var(--flash); color: var(--ink); font-weight: 800; }
 .hauto { padding: .3rem .6rem .36rem; background: var(--green); color: var(--ink); font-weight: 800; font-size: 1rem; line-height: 1; letter-spacing: -.04em; } .hduo { display: flex; align-items: center; gap: .35rem; } .hduo__p { font: 800 .95rem/1 var(--lat); color: var(--mute); } .hduo__p:not(:first-child) { margin-left: .5rem; }
-
 .hc { fill: #f7f6f2; } .hw, .hn { fill: #0b0d11; stroke: #59616d; stroke-width: 1; } .him .hc { fill: #7d8794; } .hme .hc { fill: var(--signal); }
 .hroad { fill: #252b34; } .hline { stroke: #dfe2e6; stroke-width: 2; fill: none; } .hdash { stroke: #4a525e; stroke-width: 2; stroke-dasharray: 22 18; animation: hdash .5s linear infinite; } .hbrake { fill: var(--signal); opacity: .3; } .hgrass { fill: #1d3a26; }
 @keyframes hdash { to { stroke-dashoffset: 40; } }
@@ -34,12 +33,8 @@
 .hty__k { display: grid; gap: .28rem; align-self: center; margin: 2.6rem 0 0 -.4rem; font-weight: 700; font-size: .86rem; line-height: .74rem; letter-spacing: -.04em; color: var(--mute); } .hty__w { display: flex; align-items: center; gap: .5rem; padding-left: .8rem; border-left: 2px solid #39414d; color: var(--rain); } .hty__w .ico { width: 1.7rem; height: 1.7rem; }
 @media (prefers-reduced-motion: reduce) { .hart * { animation-play-state: paused !important; animation-delay: -1.9s !important; } }
 /* the season's pit crew */
-.crw { display: grid; grid-template: auto auto / 3rem 1fr auto; align-items: center; gap: .55rem .9rem; padding: .75rem 1.1rem .8rem; background: var(--ink2); position: relative; } .crw__i { grid-row: 1 / 3; } .crw__i .pic { display: block; width: 2.7rem; height: 2.7rem; }
-.crw__n { font-weight: 800; font-size: 1.15rem; line-height: 1; letter-spacing: -.045em; } .crw__t { font-weight: 900; font-size: 1.35rem; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; } .crw.up .crw__t { color: var(--green); }
-.crw__sets { display: flex; gap: .5rem; } .crw__set { display: flex; gap: .16rem; } .crw__pip { width: .72rem; height: .72rem; background: #3a424e; } .crw__pip.on { background: var(--yellow); } .crw__set.full .crw__pip { background: var(--green); }
-.crw__how { display: flex; gap: .55rem; } .crw__w { font-weight: 700; font-size: .9rem; line-height: 1; letter-spacing: -.04em; color: var(--mute); white-space: nowrap; } .crw__w span { margin-left: .18rem; color: var(--flash); } .crw__g { font: 800 1.15rem/1 var(--lat); color: var(--yellow); }
-.hub__r .crw { margin-top: 1.1rem; padding: .9rem 1rem 1rem; grid-template: auto auto auto / 2.9rem 1fr auto; } .hub__r .crw__sets, .hub__r .crw__how { grid-column: 2 / 4; } .hub__r .crw__how { justify-content: space-between; } .hub__r .crw__i { align-self: start; }
-.res--season .crw { margin-top: 2px; background: rgba(11, 13, 17, .88); }
+.crw { display: grid; grid-template-columns: 2.6rem auto auto 1fr; align-items: center; gap: .9rem; height: 3.7rem; padding: 0 1.1rem 0 1rem; background: var(--ink2); } .crw__i .pic { display: block; width: 2.5rem; height: 2.5rem; } .crw__n { font-weight: 800; font-size: 1.2rem; line-height: 1; letter-spacing: -.045em; white-space: nowrap; } .crw__l { font-size: .58rem; } .crw__t { justify-self: end; font-weight: 900; font-size: 1.35rem; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.hub__r .crw { margin-top: 1.1rem; gap: .6rem; padding: 0 1rem 0 .8rem; } .res--season .crw { margin-top: 2px; background: rgba(11, 13, 17, .88); }
 /* in a race: the first straight says what the battery is for */
 .bst1 { display: none; align-items: center; gap: .6rem; margin-bottom: .6rem; padding: .6rem 1.2rem; background: var(--yellow); color: var(--ink); font-weight: 900; font-size: 1.7rem; line-height: 1; letter-spacing: -.05em; white-space: nowrap; } .bst1.on { display: flex; animation: ntcIn .16s var(--out); } .bst1 .ico { width: 1.7rem; height: 1.7rem; }
 .hud--horizontal .bst1, .hud--vertical .bst1 { font-size: 1.35rem; padding: .5rem .9rem; }

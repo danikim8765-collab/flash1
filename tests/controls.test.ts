@@ -53,3 +53,15 @@ describe('DRS', () => {
     for (const [skill, preset] of [['first', 0], ['good', 1]] as const) { const r = drsLog(id, skill, preset, 2); expect(r.times).toBeGreaterThan(0); expect(r.times).toBeLessThanOrEqual(zones * 2); expect(r.flaps).toBe(0); expect(r.late).toBeLessThan(2); }
   });
 });
+
+it('moves a job to another key, swaps when that one is taken, and finds its way back', async () => {
+  const { moveKey, resetKeys } = await import('../src/input/bindings');
+  expect(moveKey('p2', 'ArrowUp', 'KeyU')).toBe(true); expect(keysOf(true, 1).thr).toEqual(['U']);
+  key('keydown', 'KeyU'); expect(poll()[1].gas).toBe(1); key('keyup', 'KeyU');
+  // the other player's key: the two change places
+  expect(moveKey('p2', 'KeyU', 'KeyW')).toBe(true); expect(keysOf(true, 1).thr).toEqual(['W']); expect(keysOf(true, 0).thr).toEqual(['U']);
+  key('keydown', 'KeyU'); expect(poll().map((q) => q.gas)).toEqual([1, 0]); key('keyup', 'KeyU');
+  // both keys of one job, a key that may not be used, and one without a job
+  expect(moveKey('solo', 'KeyW', 'ArrowUp')).toBe(true); expect(keysOf(false, 0).thr).toEqual(['↑']); expect(moveKey('solo', 'ArrowUp', 'Escape')).toBe(false); expect(moveKey('solo', 'KeyT', 'KeyY')).toBe(false);
+  resetKeys('p2'); resetKeys('solo'); expect(keysOf(true, 1).thr).toEqual(['↑']); expect(keysOf(true, 0).thr).toEqual(['W']); expect(keysOf(false, 0).thr).toEqual(['W']);
+});

@@ -471,7 +471,7 @@ const zuri: Design = (P, t) => {
 const DESIGNS: Record<string, Design> = { valdren, solveig, aurelio, mirae, noctis, kestrel, tidewater, ravenne, graphen, zuri };
 
 /** roughness, metalness, clearcoat per paint finish */
-export const FINISH: Record<TeamDef['finish'], [number, number, number]> = { gloss: [.26, .0, 1], matte: [.50, .12, .12], metallic: [.32, .62, 1] };
+export const FINISH: Record<TeamDef['finish'], [number, number, number]> = { gloss: [.26, .0, 1], matte: [.50, .12, .12], metallic: [.32, .62, 1], chrome: [.10, .90, 1] };
 
 /** helmets: five layouts, picked by driver, in the driver's two colours */
 function helmet(P: Painter, s: 0 | 1, d: DriverDef, t: TeamDef) {

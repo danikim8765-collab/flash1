@@ -1,0 +1,21 @@
+/* After the line. The race goes on over the whole picture; the lettering stands on the right, under the medal */
+.trp { --tint: var(--flash); }
+.trp--gold { --tint: var(--gold); } .trp--silver { --tint: var(--silver); } .trp--bronze { --tint: var(--bronze); }
+.trp__shade { position: absolute; inset: 0; background: linear-gradient(100deg, rgba(11, 13, 17, 0) 42%, rgba(11, 13, 17, .5) 62%, rgba(11, 13, 17, .78) 100%); animation: fade .9s linear .35s both; }
+.trp__c { position: absolute; left: 44.4rem; width: 28rem; top: 22.4rem; display: flex; flex-direction: column; align-items: center; }
+.trp--lost .trp__c { top: 10.4rem; }
+.wait { visibility: hidden; }
+.trp__m { font: 900 5.4rem/1 var(--kor) !important; letter-spacing: -.07em; color: var(--tint); white-space: nowrap; text-shadow: 0 .3rem 1.6rem rgba(11, 13, 17, .55); }
+.trp__what { margin-top: .35rem; font-weight: 800; font-size: 1.5rem; line-height: 1.2; letter-spacing: -.045em; text-shadow: 0 .1rem .8rem rgba(11, 13, 17, .7); }
+.trp__line { display: flex; align-items: stretch; margin-top: 1.15rem; }
+.slab { display: flex; height: 3.1rem; white-space: nowrap; }
+.slab__n { position: relative; z-index: 1; display: grid; place-items: center; min-width: 11.4rem; padding: 0 1.7rem; background: var(--flash); color: var(--ink); font: 900 2.05rem/1 var(--lat); font-stretch: 112%; letter-spacing: -.045em; clip-path: polygon(.66rem 0, 100% 0, calc(100% - .66rem) 100%, 0 100%); }
+.slab__x { margin-left: -.66rem; overflow: hidden; clip-path: polygon(.66rem 0, 100% 0, calc(100% - .66rem) 100%, 0 100%); }
+.slab__in { height: 100%; display: grid; place-items: center; min-width: 7.6rem; padding: 0 1.7rem 0 1.5rem; background: rgba(11, 13, 17, .88); font-weight: 800; font-size: 1.15rem; letter-spacing: -.04em; }
+.trp__best { display: grid; place-items: center; margin-left: -.62rem; padding: 0 1.6rem 0 1.5rem; background: var(--purple); color: var(--ink); font-weight: 900; font-size: 1.3rem; letter-spacing: -.05em; white-space: nowrap; clip-path: polygon(.66rem 0, 100% 0, calc(100% - .66rem) 100%, 0 100%); }
+.slab--pay { margin-top: .5rem; } .trp__pay { display: flex; align-items: center; gap: .5rem; } .trp__pay .ico { width: 1.7rem; height: 1.7rem; } .trp__sum { font: 800 1.35rem/1 var(--lat); letter-spacing: -.03em; }
+.slab--near { margin-top: 1.2rem; }
+.trp__acts { display: flex; justify-content: center; gap: 2px; margin-top: 1.5rem; } .trp__acts .btn { height: 3.3rem; min-width: 7rem; padding: 0 1.6rem; background: rgba(11, 13, 17, .9); } .trp__acts .btn--main { min-width: 10.5rem; background: var(--signal); font-weight: 900; font-size: 1.35rem; }
+.trp__lamps { font-size: 1.7rem; gap: .5em; margin-bottom: 1.5rem; } .trp__lamps i { background: rgba(11, 13, 17, .7); box-shadow: inset 0 0 0 .14em rgba(247, 246, 242, .16); } .trp__lamps i.on { box-shadow: 0 0 1em rgba(255, 61, 20, .8); }
+.trp--lost .trp__m { font-size: 6.2rem !important; } .trp__why { margin-top: 1.5rem; padding: .62rem 1.7rem .7rem; background: var(--signal); color: var(--ink); font-weight: 900; font-size: 1.55rem; line-height: 1.15; letter-spacing: -.05em; clip-path: polygon(.6rem 0, 100% 0, calc(100% - .6rem) 100%, 0 100%); }
+.trp__tips { display: grid; gap: .6rem; margin-top: 1.4rem; max-width: 25rem; } .trp__tip { display: grid; grid-template-columns: .7rem 1fr; gap: .8rem; align-items: baseline; font-weight: 700; font-size: 1.12rem; line-height: 1.4; letter-spacing: -.03em; text-shadow: 0 .1rem .6rem rgba(11, 13, 17, .8); } .trp__tip i { width: .7rem; height: .7rem; border-radius: 50%; background: var(--signal); } .trp__tip.good i { background: var(--green); }

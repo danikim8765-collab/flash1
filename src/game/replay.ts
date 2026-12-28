@@ -15,7 +15,9 @@ export class Replay {
   private hz = 20;
   private n: number; private buf: Float32Array; frames = 0; private acc = 0;
   readonly highlights: Highlight[] = [];
-  private saved: { dirt: number[]; pick: number[]; pit: string; x: number; z: number; yaw: number; u: number }[] = [];
+  private weather: Float32Array;
+  private liveWeather=new Float64Array(4);
+  private saved: { drsOpen:boolean; dirt: number[]; pick: number[]; pit: string; x: number; z: number; yaw: number; u: number }[] = [];
   private lastT = -9;
   /** the ground every so many seconds; a clip starts from the last one before it and the wheels add their marks again */
   private readonly grounds: Uint8Array[] = []; private readonly live: Uint8Array; private every = 45; private at = 0; private row = 0;
@@ -24,6 +26,7 @@ export class Replay {
     const est = Math.min(MAX_SECONDS, session.config.laps * track.refLap * 1.45 + 60);
     if (est > 900) this.hz = 10;
     this.buf = new Float32Array(Math.ceil(est * this.hz) * this.n * F);
+    this.weather=new Float32Array(Math.ceil(est*this.hz)*4);
     this.every = Math.max(45, est / GROUNDS); const m = session.ground.n; this.live = Ground.snap(m);
     for (let k = 0; k < Math.min(GROUNDS, Math.ceil(est / this.every)); k++) this.grounds.push(Ground.snap(m));
     this.watch();
@@ -59,6 +62,7 @@ export class Replay {
         b[k + 6] = c.throttle - c.brake; b[k + 7] = Math.max(c.slip[0], c.slip[1]); b[k + 8] = Math.max(c.slip[2], c.slip[3]);
         b[k + 9] = c.pitch; b[k + 10] = c.roll; b[k + 11] = c.gear + (c.lock[0] > 0.3 ? 16 : 0) + (c.drsOpen ? 32 : 0) + (c.pit.phase === 'box' ? 64 : 0) + (c.spin > 0.3 ? 128 : 0) + (c.lock[1] > 0.3 ? 256 : 0); b[k + 12] = c.v;
       }
+      this.recordWeather(this.weather,4*this.frames);
       this.frames++;
       const g = s.ground; if (this.at < this.grounds.length && this.frames / this.hz >= this.at * this.every) { g.save(this.grounds[this.at], this.row, ROWS); this.row += ROWS; if (this.row >= g.n) { this.row = 0; this.at++; } }
     }
@@ -78,12 +82,23 @@ export class Replay {
     return out.sort((a, b) => a.t0 - b.t0);
   }
 
+  private recordWeather(dst:Float32Array|Float64Array,i:number) {
+    const w=this.session.weather;
+    dst[i]=w.rain; dst[i+1]=w.cloud; dst[i+2]=w.wet; dst[i+3]=w.wetLine;
+  }
+  private restoreWeather(src:Float32Array|Float64Array,i:number) {
+    const {weather:w,ground,env}=this.session;
+    w.rain=ground.rain=src[i]; w.cloud=src[i+1];
+    w.wet=env.wet=ground.wet=src[i+2]; w.wetLine=env.wetLine=ground.wetLine=src[i+3];
+  }
   /** write the state at time t into session.cars */
   apply(t: number, dt: number) {
     const s = this.session, b = this.buf, n = this.n;
+    if (this.frames<2) return;
     const f = clamp(t * this.hz, 0, this.frames - 1.001), i0 = Math.floor(f), u = f - i0;
     // a cut to another moment: the cars are somewhere else entirely, so look their track position up from scratch
     const cut = Math.abs(t - this.lastT) > 0.4; this.lastT = t;
+    this.restoreWeather(this.weather,4*i0);
     if (cut && this.at > 0) s.ground.load(this.grounds[clamp(Math.floor((t - 1) / this.every), 0, this.at - 1)]); else s.ground.relax(dt);
     for (let i = 0; i < n; i++) {
       const c = s.cars[i], a = (i0 * n + i) * F, d = a + n * F, v = s.vehicles[i];
@@ -105,7 +120,7 @@ export class Replay {
       if (gear !== c.gear) { c.shiftDir = gear > c.gear ? 1 : -1; c.shiftT = 0; c.gear = gear; } else c.shiftT += dt;
       c.lock[0] = flags & 16 ? 0.8 : 0; c.lock[1] = flags & 256 ? 0.8 : 0; c.drsOpen = !!(flags & 32); c.pit.phase = flags & 64 ? 'box' : 'none';
       c.boosting = false; c.spin = flags & 128 ? 0.7 : 0; if (cut) { c.dirt.fill(0); c.pick.fill(0); }
-      for (let q = 0; q < 4; q++) c.wheelAngle[q] += c.lock[0] && q < 2 ? 0 : (c.u / 0.36) * dt;
+      for (let q = 0; q < 4; q++) c.wheelAngle[q] += c.lock[q<2?0:1] ? 0 : (c.u / 0.36) * dt;
       if (cut || jump) c.ti = -1;
       v.locate(this.track); if (!cut && !jump) { v.feel(dt, s.env); v.replay(dt, this.track); }
     }
@@ -113,12 +128,12 @@ export class Replay {
     s.damage.play(t + 1 / this.hz);
   }
   /** remember what apply() overwrites that the results screen still needs */
-  begin() { this.lastT = -9; this.session.ground.save(this.live); this.saved = this.session.cars.map((c) => ({ dirt: [...c.dirt], pick: [...c.pick], pit: c.pit.phase, x: c.x, z: c.z, yaw: c.yaw, u: c.u })); }
+  begin() { this.recordWeather(this.liveWeather,0); this.lastT = -9; this.session.ground.save(this.live); this.saved = this.session.cars.map((c) => ({ drsOpen:c.drsOpen,dirt: [...c.dirt], pick: [...c.pick], pit: c.pit.phase, x: c.x, z: c.z, yaw: c.yaw, u: c.u })); }
   end() {
-    this.lastT = -9; this.session.ground.load(this.live);
+    this.lastT = -9; this.restoreWeather(this.liveWeather,0); this.session.ground.load(this.live);
     this.session.cars.forEach((c, i) => {
       const q = this.saved[i]; if (!q) return;
-      c.pit.phase = q.pit as typeof c.pit.phase; c.x = q.x; c.z = q.z; c.yaw = q.yaw; c.u = q.u; c.v = 0; c.r = 0; c.spin = 0; c.ti = -1; for (let k = 0; k < 4; k++) { c.dirt[k] = q.dirt[k]; c.pick[k] = q.pick[k]; }
+      c.drsOpen=q.drsOpen; c.pit.phase = q.pit as typeof c.pit.phase; c.x = q.x; c.z = q.z; c.yaw = q.yaw; c.u = q.u; c.v = 0; c.r = 0; c.spin = 0; c.ti = -1; for (let k = 0; k < 4; k++) { c.dirt[k] = q.dirt[k]; c.pick[k] = q.pick[k]; }
       this.session.vehicles[i].locate(this.track);
     });
     this.session.damage.seek(this.session.time);

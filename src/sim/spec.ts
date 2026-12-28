@@ -1,4 +1,7 @@
 /** Shared physical constants of the FLASH ONE car. SI units. */
+export const EXIT_POWER_PERCENT = 3;
+/** how much slower the tyres of the garage wear, per level */
+export const TYRE_LIFE_PERCENT = 8;
 export const CAR = {
   mass: 790,
   /** CG to front / rear axle */

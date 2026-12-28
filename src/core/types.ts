@@ -42,6 +42,7 @@ export interface CarState {
   id: number;
   driver: DriverDef;
   team: TeamDef;
+  rim?:string;
   /** 0 or 1 = human player slot, -1 = AI */
   player: number;
 
@@ -202,7 +203,7 @@ export interface PitState {
 // ───────────────────────── race ─────────────────────────
 
 /** practice: alone on any circuit, with rewind. school: one short lesson (sim/school.ts) */
-export type GameMode = 'gp' | 'season' | 'timetrial' | 'duel' | 'practice' | 'school';
+export type GameMode = 'gp' | 'season' | 'timetrial' | 'duel' | 'practice' | 'school' | 'mission';
 export type Difficulty = 0 | 1 | 2 | 3; // 입문 / 보통 / 프로 / 레전드
 export type WeatherMode = 'dry' | 'dynamic' | 'rain' | 'storm';
 
@@ -214,7 +215,8 @@ export interface PlayerConfig {
   seat: 0 | 1;
   assists: Assists;
   compound: Compound;
-  /** season only: how good the pit crew has become, 0–4 (data/crew.ts); every other mode has the same crew for everybody */
+  /** Garage levels, used only in seasons and missions. */
+  power?:number; tyres?:number;
   crew?: number;
 }
 /** a race with a grid, rivals, pit stops and a flag, as opposed to driving alone or in a lesson */
@@ -234,6 +236,8 @@ export interface RaceConfig {
   /** tyre wear multiplier already scaled so a stint feels right for the race length */
   tyreWear: number;
   damage: boolean;
+  /** who else is there: driver ids in the order of the grid. Otherwise a mix of quick and slow */
+  field?: string[];
   /** driving school: which lesson */
   lesson?: string;
 }
@@ -324,7 +328,7 @@ export interface RaceEvents {
   finish: { car: number; pos: number };
   sessionEnd: object;
   /** driving school: the instructor rolls in, hands over, takes the car back */
-  lesson: { phase: 'roll' | 'count' | 'drive' | 'done'; n?: number; medal?: 'gold' | 'silver' | 'bronze' | null };
+  lesson: { phase: 'roll' | 'count' | 'drive' | 'done' | 'shown'; n?: number; medal?: 'gold' | 'silver' | 'bronze' | null };
   gate: { index: number; ok: boolean };
 }
 
