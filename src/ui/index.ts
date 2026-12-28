@@ -178,6 +178,12 @@ export class UI {
     }
     this.replay_.set(label);
   }
+  /** 3, 2, 1 before a race that was left goes on; 0 = away with it */
+  private count_: HTMLElement | null = null; private countN = 0;
+  countdown(n: number): void {
+    if (n === this.countN) return; this.countN = n; this.count_?.remove(); this.count_ = null; if (!n) return;
+    this.count_ = div('countdown', span('', String(n))); this.layer.rep.append(this.count_); this.host.uiSound('lamp');
+  }
   toast(text: string): void {
     const t = span('toast', text); this.layer.toast.replaceChildren(t);
     clearTimeout(this.toastT); this.toastT = window.setTimeout(() => t.remove(), 3200);

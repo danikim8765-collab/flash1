@@ -21,8 +21,8 @@ let shelf = browserShelf;
 export function useShelf(s: Shelf) { shelf = s; }
 
 /** what belongs to the driver and may follow them to another device. The rest (picture quality, camera, keys) belongs to the machine */
-export const TRAVELS = ['career', 'story', 'race', 'player', 'ui'];
-export const travels = (key: string) => TRAVELS.includes(key) || key.startsWith('tt/');
+export const TRAVELS = ['career', 'story', 'player', 'ui'];
+export const travels = (key: string) => TRAVELS.includes(key) || key.startsWith('tt/') || key.startsWith('race/');
 
 export function load<T>(key: string): T | null { try { const v = shelf.get(key); return v ? (JSON.parse(v) as T) : null; } catch { return null; } }
 const stamps = () => load<Record<string, Stamp>>(INDEX) ?? {};

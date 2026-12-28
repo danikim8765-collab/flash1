@@ -1,4 +1,5 @@
 import type { Career, Look } from '../game/career';
+import type { Waiting } from '../game/keep';
 import type { Compound, Difficulty, GameMode, PlayerConfig, Settings, WeatherMode } from '../core/types';
 import type { LessonId, LessonMedal, LessonRun } from '../sim/school';
 /** Shared shapes between the game and the UI. See docs/UI-CONTRACT.md */
@@ -29,6 +30,10 @@ export interface UIHost {
   startRace(cfg: StartRequest): void;
   /** in a lesson: watch the instructor drive it, and take over from him */
   showDemo(): void; takeWheel(): void;
+  /** a race that was left in the middle: what it was, back into it, forget it */
+  waiting(slot: 'gp' | 'season'): Waiting | null; resumeRace(slot: 'gp' | 'season'): void; dropWaiting(slot: 'gp' | 'season'): void;
+  /** will the running race still be there after leaving it? */
+  keeps(): boolean;
   resume(): void; restart(): void; quitToMenu(): void; skip(): void; watchReplay(): void;
   /** the compound is for the next round only; without it the season's own player settings count */
   nextSeasonRace(compound?: Compound): void;

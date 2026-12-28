@@ -96,7 +96,7 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
     ['도움말', () => { if (s) lastRow.set(s, 3); c.help(again); }],
     // alone on the road there is nothing to lose, so nothing to ask
     ['재시작', () => host.restart(), alone ? undefined : '정말 재시작?'],
-    ['나가기', () => host.quitToMenu(), alone ? undefined : '정말 나가기?'],
+    host.keeps() ? ['저장하고 나가기', () => host.quitToMenu()] : ['나가기', () => host.quitToMenu(), alone ? undefined : '정말 나가기?'],
   ];
   const list = div('main__list', ...rows.map(([k, f, ask]) => {
     const kEl = span('mrow__k', k), r = div('mrow f', span('mrow__s'), span('mrow__lamp'), kEl); r.tabIndex = 0; r.setAttribute('role', 'button');

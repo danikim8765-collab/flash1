@@ -39,7 +39,7 @@ const host: UIHost = { career:newCareer(null,{}),
   lessons: () => (qs.has('norec') ? {} : { brake: { medal: 'gold', score: 0.21 }, line: { medal: 'silver', score: 0.74 }, up: { medal: 'bronze', score: 4 } }),
   season: () => ses, newSeason: (p) => { ses = { ...season(0), results: [] }; ses.drivers.forEach((d) => { d.points = 0; d.wins = 0; }); ses.teams.forEach((d) => (d.points = 0)); L('newSeason')(p); },
   records: (id, w = 'dry') => (qs.has('norec') ? null : { best: mapOf(id).ref * (w === 'dry' ? 1.07 : 1.21), medal: medalFor(mapOf(id).ref * 1.07, medalTimes(circuitById(id), mapOf(id).ref)), team: 'mirae' }),
-  medalTimes: (id) => medalTimes(circuitById(id), mapOf(id).ref),
+  medalTimes: (id) => medalTimes(circuitById(id), mapOf(id).ref), waiting: () => null, resumeRace: L('resumeRace'), dropWaiting: L('dropWaiting'), keeps: () => screen === 'pause',
   perf: () => ({ fps: 58.7, tier: 'medium', scale: 0.85 }),
 };
 

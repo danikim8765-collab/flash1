@@ -48,6 +48,10 @@ export const makeDamage = (): CarDamage => ({
   part: new Float32Array(PARTS), wheel: new Float32Array(4), jolt: 0, joltT: -99, joltSide: 0, rub: 0, rubX: 0, rubZ: 0,
 });
 const mend = (m: CarDamage) => { m.rev++; m.nDents = m.nScuffs = 0; m.part.fill(0); m.wheel.fill(0); m.jolt = 0; m.joltT = -99; m.rub = 0; };
+const copy = (m: CarDamage, from: CarDamage) => {
+  const rev = m.rev + 1; m.dents.set(from.dents); m.scuffs.set(from.scuffs); m.runs.set(from.runs); m.part.set(from.part); m.wheel.set(from.wheel);
+  Object.assign(m, { ...from, rev, dents: m.dents, scuffs: m.scuffs, runs: m.runs, part: m.part, wheel: m.wheel });
+};
 /** 0..1 how much there is to rattle on this car */
 export function looseness(m: CarDamage): number {
   let a = 0; for (let i = 0; i < PARTS; i++) { const p = m.part[i]; if (p > LOOSE && p < 1) a = Math.max(a, (0.35 + 0.65 * p) * (i === PART.Rear ? 1 : i >= PART.MirrorL ? 0.45 : 0.8)); }
@@ -89,7 +93,10 @@ export const noseFirst = (t: Touch) => t.pz > -0.6 && (t.nz < -0.5 || t.pz > 1.7
 
 export class DamageModel {
   readonly pieces: Piece[] = [];
-  private log: Entry[] = []; private next = 0; private t = 0; private quiet = false; private ids = 0;
+  private log: Entry[] = []; private next = 0;
+  /** what had happened before the log begins (a race picked up in the middle), and how many entries that took: they are the seed of the dice */
+  private base: { t: number; ids: number; dmg: CarDamage[]; pieces: Piece[] } | null = null; private past = 0;
+  private t = 0; private quiet = false; private ids = 0;
   private lastPair = new Map<number, { t: number; force: number }>();
   private smp = blankSample(); private cor: [number, number] = [0, 0];
   constructor(private track: Track, private cars: CarState[], private events: Emitter<RaceEvents>) {}
@@ -110,7 +117,7 @@ export class DamageModel {
   /** new parts, fresh paint */
   fix(car: number, t: number) { if (!isWhole(this.cars[car].dmg) || this.cars[car].dmg.rub) this.log.push({ t, k: 'fix', car }); }
   /** nothing ever happened */
-  reset() { this.ids = 0; this.log.length = 0; this.next = 0; this.pieces.length = 0; this.lastPair.clear(); this.t = 0; for (const c of this.cars) mend(c.dmg); }
+  reset() { this.ids = 0; this.log.length = 0; this.base = null; this.past = 0; this.next = 0; this.pieces.length = 0; this.lastPair.clear(); this.t = 0; for (const c of this.cars) mend(c.dmg); }
   /** the driver goes back to time `to`: what happened since has not happened. `now` = the race clock, which runs on */
   rewind(to: number, now: number) { this.log = this.log.filter((e) => e.t <= to); this.lastPair.clear(); this.seek(now); }
 
@@ -122,7 +129,7 @@ export class DamageModel {
         const dx = p.x - c.x, dz = p.z - c.z; if (dx * dx + dz * dz > 9.5 || c.speed < 4 || c.retired) continue;
         const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), l = dx * cy - dz * sy, f = dx * sy + dz * cy;
         if (Math.abs(l) > HW + p.h[0] * 0.5 || f > NOSE || f < TAIL || p.y - c.y > 0.7) continue;
-        const r = dice(this.log.length * 31 + p.id), vx = c.u * sy + c.v * cy, vz = c.u * cy - c.v * sy, k = 0.35 + 0.5 * r(), side = (l > 0 ? 1 : -1) * (1 + 0.09 * c.speed) * (0.4 + r());
+        const r = dice((this.past + this.log.length) * 31 + p.id), vx = c.u * sy + c.v * cy, vz = c.u * cy - c.v * sy, k = 0.35 + 0.5 * r(), side = (l > 0 ? 1 : -1) * (1 + 0.09 * c.speed) * (0.4 + r());
         const up = (1.2 + 0.05 * c.speed) * (0.5 + r()), w = 3 + c.speed * 0.22;
         if (p.kicks + 1 >= HURT.kicks) this.log.push({ t, k: 'gone', id: p.id });
         else this.log.push({ t, k: 'kick', id: p.id, v: [vx * k + cy * side, up, vz * k - sy * side], w: [(r() - 0.5) * 2 * w, (r() - 0.5) * 2 * w, (r() - 0.5) * 2 * w] });
@@ -137,15 +144,22 @@ export class DamageModel {
   /** run on to time t, telling everybody what happens on the way */
   advance(t: number) {
     const L = this.log;
-    while (this.next < L.length && L[this.next].t <= t) { const e = L[this.next++]; this.roll(e.t); this.apply(e, this.next); }
+    while (this.next < L.length && L[this.next].t <= t) { const e = L[this.next++]; this.roll(e.t); this.apply(e, this.past + this.next); }
     this.roll(t); this.t = t;
     for (const c of this.cars) { const m = c.dmg; if (m.rub > 0) m.rub = t - m.joltT < 0.24 ? m.rub : 0; }
   }
   /** jump to time t without a sound */
   seek(t: number) {
     this.quiet = true; this.next = 0; this.pieces.length = 0; this.ids = 0;
-    for (const c of this.cars) mend(c.dmg);
+    const b = this.base; this.t = b ? b.t : 0;
+    if (b) { this.cars.forEach((c, i) => copy(c.dmg, b.dmg[i])); this.ids = b.ids; this.pieces.push(...b.pieces.map((p) => structuredClone(p))); } else for (const c of this.cars) mend(c.dmg);
     this.advance(t); this.quiet = false;
+  }
+  /** everything up to now is history: later jumps in time start from here, not from an empty road */
+  settle() {
+    this.past += this.log.length; this.log.length = 0; this.next = 0;
+    this.base = { t: this.t, ids: this.ids, dmg: this.cars.map((c) => structuredClone(c.dmg)), pieces: this.pieces.map((p) => structuredClone(p)) };
+    for (const c of this.cars) c.dmg.rev++;
   }
   /** a replay's clock: runs on as long as it runs on, otherwise jumps */
   play(t: number) { if (t < this.t || t - this.t > 0.5) this.seek(t); else this.advance(t); }

@@ -17,11 +17,11 @@ describe('documents', () => {
   });
   it('two devices end up with the newer copy of each document, deleted ones included', () => {
     const a = memoryShelf(), b = memoryShelf(), at = Date.now() + 5000;
-    useShelf(a); save('career', { credits: 10 }); save('race', { lap: 3 });
-    const first = pack(); useShelf(b); expect(unpack(first).sort()).toEqual(['career', 'race']); expect(unpack(first)).toEqual([]);
-    expect(unpack([{ key: 'career', rev: 2, at, data: { credits: 50 } }, { key: 'race', rev: 2, at, data: null }])).toEqual(['career', 'race']);
-    const second = pack(at - 1); expect(second.find((d) => d.key === 'race')?.data).toBeNull();
-    useShelf(a); unpack(second); expect(load('career')).toEqual({ credits: 50 }); expect(load('race')).toBeNull();
+    useShelf(a); save('career', { credits: 10 }); save('race/gp', { lap: 3 });
+    const first = pack(); useShelf(b); expect(unpack(first).sort()).toEqual(['career', 'race/gp']); expect(unpack(first)).toEqual([]);
+    expect(unpack([{ key: 'career', rev: 2, at, data: { credits: 50 } }, { key: 'race/gp', rev: 2, at, data: null }])).toEqual(['career', 'race/gp']);
+    const second = pack(at - 1); expect(second.find((d) => d.key === 'race/gp')?.data).toBeNull();
+    useShelf(a); unpack(second); expect(load('career')).toEqual({ credits: 50 }); expect(load('race/gp')).toBeNull();
     // an old copy changes nothing, and nobody can push settings onto another machine
     expect(unpack(first)).toEqual([]); expect(unpack([{ key: 'settings', rev: 9, at: at * 2, data: {} }])).toEqual([]);
   });

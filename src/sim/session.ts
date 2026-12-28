@@ -736,6 +736,16 @@ export class RaceSession implements SessionLike {
       s.gapAhead = damp(s.gapAhead, this.gapTime(s.car, ah.car), dt > 0 ? 6 : 1e6, dt || 1);
     }
   }
+  /** the parts of the timing sheets that are still needed, for a snapshot: the times behind the leader up to the last car, and the laps the players compare with */
+  book() {
+    const on = this.cars.filter((c) => !c.retired && c.dist > 0), from = Math.max(0, Math.floor(Math.min(1e9, ...on.map((c) => c.dist)) / MARK) - 2), to = Math.ceil(Math.max(0, ...on.map((c) => c.dist)) / MARK) + 2;
+    const mine = <T>(a: T[]) => a.map((q, i) => (this.cars[i].player >= 0 ? q : null));
+    return { from, marks: this.marks.map((m) => (on.length ? m.slice(from, to) : null)), ref: mine(this.refLap), cur: mine(this.curLap) };
+  }
+  reopen(b: ReturnType<RaceSession['book']>) {
+    b.marks.forEach((m, i) => { if (m) this.marks[i].set(m.subarray(0, Math.max(0, this.marks[i].length - b.from)), b.from); });
+    b.ref.forEach((r, i) => { if (r) this.refLap[i] = r; }); b.cur.forEach((r, i) => { if (r && r.length === this.curLap[i].length) this.curLap[i].set(r); });
+  }
   private gapTime(back: number, front: number) {
     const b = this.cars[back], f = this.cars[front];
     if (b.dist < MARK) return Math.max(0, f.dist - b.dist) / Math.max(20, b.speed);
