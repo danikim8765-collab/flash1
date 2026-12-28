@@ -8,6 +8,8 @@ export interface UIHost {                       // implemented by the game
   updateSettings(patch: Partial<Settings>): void;
   startRace(cfg: { mission?: string; lesson?: LessonId; mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[] }): void;
   resume(): void; restart(): void; quitToMenu(): void;
+  showDemo(): void; takeWheel(): void;          // in a lesson: watch the instructor, take over from him
+  portrait(): HTMLCanvasElement | null;         // the driver, photographed for the license
   skip(): void;                                 // skip intro fly-by / replay
   watchReplay(): void;                          // from results
   nextSeasonRace(): void;
@@ -33,8 +35,10 @@ export class UI {
   updateHud(dt: number): void;                  // every frame; must be cheap (write DOM only when text changes)
   showPause(): void; hidePause(): void;
   showResults(session: SessionLike, extra: ResultsExtra): void;
-  showLesson(session: SessionLike, report: LessonReport): void; // verdict on a lesson: medal, advice, speed chart
-  showMission(run: MissionRun, earned: number): void;
+  showDemo(session: SessionLike, run: LessonRun): void;         // the page over the instructor's run
+  showLesson(session: SessionLike, report: LessonReport): void; // across the line; the figures come in with finaleBeat
+  showMission(run: MissionRun, won: { best: boolean; earned: number }): void;
+  finaleBeat(b: Beat, quick?: boolean): void;                   // the clock is in src/game/finale.ts
   showReplayBar(label: string | null): void;    // broadcast "HIGHLIGHT REPLAY" bug + caption; null hides
   toast(text: string): void;
   hideAll(): void;
@@ -43,7 +47,7 @@ export class UI {
   readonly screen: string;                      // current screen id, '' when only the HUD is up
 }
 export interface SeasonState { round: number; rounds: string[]; difficulty: Difficulty; laps: number; player: PlayerConfig; drivers: { id: string; code: string; name: string; teamId: string; points: number; wins: number }[]; teams: { teamId: string; points: number }[]; results: { circuitId: string; order: string[] }[]; done: boolean }
-export interface ResultsExtra { points: number[]; season: SeasonState | null; newRecord: boolean; medal: 'gold' | 'silver' | 'bronze' | null; canReplay: boolean; gained: { slot: number; from: number; to: number }[] }
+export interface ResultsExtra { points: number[]; season: SeasonState | null; newRecord: boolean; medal: 'gold' | 'silver' | 'bronze' | null; canReplay: boolean; gained: { slot: number; from: number; to: number }[]; earned?: number }
 ```
 Default driving keys. Read current bindings from `src/input/bindings.ts` for in-game labels.
 - 1P: `W/S` or `↑/↓` throttle/brake, `A/D` or `←/→` steer, `Shift` battery boost, `Space` DRS (auto by default), `P` pit request, `1–5` tyre for the stop (S M H I W), `C` camera, `V` look back, `R` back to track, `Q/E` shift down/up (manual), `Esc` pause, `H` HUD.
