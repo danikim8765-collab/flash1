@@ -53,10 +53,6 @@ function terrace(st: Stage, b: Block) {
 /** what protects which stretch, and where people sit: before the barriers are built */
 export function planValfagne(st: Stage, edges: Edges) {
   const { track, site, spec } = st, sv = track.survey!, low = spec.tier === 'low', L = edges[1], R = edges[-1];
-  // tyre walls with a painted belt where cars arrive fast; concrete along the pits, both old and new
-  for (const [e, a, b] of [[L, 236, 318], [L, 1066, 1236], [R, 1172, 1330], [L, 2284, 2372], [R, 2388, 2452], [L, 2510, 2590], [L, 2860, 2990], [R, 3140, 3230], [R, 3760, 4020], [L, 4376, 4452], [R, 4520, 4604], [L, 4800, 4886], [L, 5030, 5230], [R, 5700, 5890], [R, 6010, 6140], [L, 6592, 6650]] as const) e.set(e.pad, a, b, Pad.Tyres);
-  R.set(R.kind, 556, 880, Wall.Concrete); L.set(L.kind, 6700, 7004, Wall.Concrete); L.set(L.kind, 0, 190, Wall.Concrete); R.set(R.kind, 150, 214, Wall.Concrete);
-  for (const [e, a, b] of [[L, 6680, 7004], [L, 0, 330], [L, 420, 820], [R, 556, 900], [L, 960, 1340], [R, 1040, 1500], [L, 2180, 2600], [R, 2520, 2700], [L, 2840, 3020], [R, 3700, 4060], [L, 6500, 6620]] as const) e.set(e.fence, a, b, 1); L.set(L.fence, 6620, 6690, 0);
   const seats = (x: number, z: number, yaw: number, w: number, rows: number, roof: boolean, s: number, y0?: number, fill = 0.86) => {
     const n = Math.max(1, Math.round(w / 32)), bw = w / n, D = rows * 0.86;
     for (let k = 0; k < n; k++) {
@@ -64,6 +60,34 @@ export function planValfagne(st: Stage, edges: Edges) {
       const [lo, hi] = site.footing(cx, cz, yaw, bw / 2, D / 2), y = y0 ?? clamp(lerp(lo, hi, 0.62), hi - 3, lo + 4); site.claimBox(cx, cz, yaw, bw / 2 + 1, D / 2 + 3); grandstand(st, X, y, Z, yaw, bw - 0.3, rows, 'ardennes', roof, fill, mod(s + u, track.length));
     }
   };
+  if (sv.id === 'monza') {
+    for (const [e, a, b] of [[L, 535, 635], [R, 610, 720], [R, 1760, 1840], [L, 1840, 1930], [L, 2140, 2320], [L, 2510, 2630], [R, 3580, 3650], [R, 3790, 3880], [L, 4750, 5040]] as const) {
+      e.set(e.pad, a, b, Pad.Tyres);
+      e.set(e.fence, a - 75, b + 75, 1);
+    }
+    for (const [a, b] of [[5150, 5793], [0, 560]]) {
+      L.set(L.kind, a, b, Wall.Concrete);
+      L.set(L.fence, a, b, 1);
+    }
+    for (const [s, side, width, rows, roof] of [
+      [5500, 1, 144, 18, false], [5700, 1, 216, 24, true], [135, 1, 204, 22, true],
+      [437, 1, 130, 16, false], [492, -1, 74, 16, false], [748, -1, 60, 14, false],
+      [1730, -1, 72, 14, false], [1960, 1, 65, 16, false], [2340, 1, 56, 12, false],
+      [2670, 1, 62, 14, false], [3520, -1, 80, 16, false], [3900, -1, 96, 14, false],
+      [4650, 1, 112, 18, true], [5020, 1, 96, 16, false], [5180, 1, 110, 17, false],
+    ] as const) {
+      if (low && rows < 15) continue;
+      const e = edges[side], i = track.idx(s);
+      seats(e.x[i] + e.ox[i] * 9, e.z[i] + e.oz[i] * 9, e.yaw(i), width, low ? 12 : rows, roof, s);
+    }
+    bigScreen(st, L, 310, 12, 7);
+    bigScreen(st, R, 4570, 12, 7);
+    return;
+  }
+  // tyre walls with a painted belt where cars arrive fast; concrete along the pits, both old and new
+  for (const [e, a, b] of [[L, 236, 318], [L, 1066, 1236], [R, 1172, 1330], [L, 2284, 2372], [R, 2388, 2452], [L, 2510, 2590], [L, 2860, 2990], [R, 3140, 3230], [R, 3760, 4020], [L, 4376, 4452], [R, 4520, 4604], [L, 4800, 4886], [L, 5030, 5230], [R, 5700, 5890], [R, 6010, 6140], [L, 6592, 6650]] as const) e.set(e.pad, a, b, Pad.Tyres);
+  R.set(R.kind, 556, 880, Wall.Concrete); L.set(L.kind, 6700, 7004, Wall.Concrete); L.set(L.kind, 0, 190, Wall.Concrete); R.set(R.kind, 150, 214, Wall.Concrete);
+  for (const [e, a, b] of [[L, 6680, 7004], [L, 0, 330], [L, 420, 820], [R, 556, 900], [L, 960, 1340], [R, 1040, 1500], [L, 2180, 2600], [R, 2520, 2700], [L, 2840, 3020], [R, 3700, 4060], [L, 6500, 6620]] as const) e.set(e.fence, a, b, 1); L.set(L.fence, 6620, 6690, 0);
   for (const raw of sv.buildings) {
     const b = blockOf(st, raw), s = track.project(b.x, b.z, -1).s, fx = b.x + Math.sin(b.yaw) * b.d / 2, fz = b.z + Math.cos(b.yaw) * b.d / 2;
     if (b.kind === 3) seats(fx, fz, b.yaw, b.w, 21, true, s); else if (b.kind === 4) seats(fx, fz, b.yaw, b.w, low ? 16 : 26, true, s);
@@ -81,7 +105,10 @@ export function planValfagne(st: Stage, edges: Edges) {
 
 export async function dressValfagne(st: Stage, _edges: Edges, P: PlantSet, breathe: () => Promise<void>) {
   const { track, site, spec, atlas } = st, sv = track.survey!, rng = site.rng, low = spec.tier === 'low', K = P.kinds;
-  exitLane(st, sv); oldPits(st, sv); carParks(st, sv); await breathe();
+  const park = sv.id === 'monza';
+  if (park) { banking(st); portal(st, 1520); portal(st, 4300); }
+  else { exitLane(st, sv); oldPits(st, sv); carParks(st, sv); }
+  await breathe();
   // ── buildings ──
   for (const raw of sv.buildings) {
     const b = blockOf(st, raw); if ((b.kind >= 1 && b.kind <= 6) || b.kind === 9) continue; const y = site.ground(b.x, b.z);
@@ -92,8 +119,8 @@ export async function dressValfagne(st: Stage, _edges: Edges, P: PlantSet, breat
     if (b.w > 17 || b.d > 15) shed(st, b, y); else house(st, st.cellAt(b.x, b.z), atlas, b.x, b.z, b.yaw, b.w, b.d, b.w > 9 ? 2 : 1, ARDENNES, rng, low ? 0 : 1);
   }
   await breathe();
-  paddock(st); for (const r of sv.roads) lane(st, r);
-  portal(st, 604);
+  if (!park) paddock(st); for (const r of sv.roads) lane(st, r);
+  if (!park) portal(st, 604);
   // ── the woods: spruce in dark blocks, beech and birch along their edges, as high as they were measured ──
   const W = sv.wood, C = W.cell, at = (ix: number, iz: number) => (ix < 0 || iz < 0 || ix >= W.w || iz >= W.h ? 0 : W.tall[iz * W.w + ix]), con = [K.conifer, K.conifer2], p = blankSample(); let n = 0;
   for (let iz = 0; iz < W.h; iz++) {
@@ -101,10 +128,10 @@ export async function dressValfagne(st: Stage, _edges: Edges, P: PlantSet, breat
     for (let ix = 0; ix < W.w; ix++) {
       const t = at(ix, iz); if (!t) continue;
       const x0 = W.x0 + (ix + 0.5) * C, z0 = W.z0 + (iz + 0.5) * C; track.project(x0, z0, -1, p); const out = Math.hypot(x0 - track.x[p.i], z0 - track.z[p.i]) - (p.d > 0 ? track.wallL[p.i] : track.wallR[p.i]);
-      const rim = !at(ix - 1, iz) || !at(ix + 1, iz) || !at(ix, iz - 1) || !at(ix, iz + 1), odd = (ix + iz * 2) % 5, climb = p.s > 930 && p.s < 1460 && out < 190 ? (p.d < 0 ? 0.9 : 0.72) : p.s >= 1460 && p.s < 2240 && out < 150 ? 0.5 : 0.07;
+      const rim = !at(ix - 1, iz) || !at(ix + 1, iz) || !at(ix, iz - 1) || !at(ix, iz + 1), odd = (ix + iz * 2) % 5, climb = park ? 0 : p.s > 930 && p.s < 1460 && out < 190 ? (p.d < 0 ? 0.9 : 0.72) : p.s >= 1460 && p.s < 2240 && out < 150 ? 0.5 : 0.07;
       // every tree where cars pass, the edges of every wood, and further in only what holds the canopy together
       const want = out < 26 ? (low ? 1.4 : 3.8) : out < ROOF_FROM + 24 ? (low ? 0.8 : 2.6) : rim ? (low ? 0.8 : out < 400 ? 2 : 1.1) : out < 330 ? (odd < 3 ? 0 : low ? 0.6 : 0.9) : 0;
-      for (let k = want; k > 0; k--) {
+      for (let k = park ? want * 0.43 : want; k > 0; k--) {
         if (k < 1 && !rng.chance(k)) break; const x = x0 + rng.range(-0.5, 0.5) * C, z = z0 + rng.range(-0.5, 0.5) * C; if (!site.free(x, z, 1.4, Occ.Road | Occ.Verge | Occ.Built)) continue;
         const spruce = W.spruce[iz * W.w + ix] ? !rng.chance(0.05) : rng.chance(climb), inner = out > 90 && !rim ? 1.25 : 1, h = clamp((t - rng.next() * 0.75) * 5, 3, 32), y = site.ground(x, z) - 0.2, g = rng.range(0.74, 1.12), yaw = rng.range(0, 6.28);
         if (spruce) { const s = Math.max(0.5, (h / 15) * 0.8); st.plant(rng.pick(con), x, y, z, s * inner, yaw, [g * 0.86, g * 0.93, g * 0.86], 0, 1.25 / inner); }
@@ -216,5 +243,34 @@ function paddock(st: Stage) {
     const turn = yaw + Math.PI / 2 + (across ? Math.PI : 0), tent = noise2(a * 0.031 + 7, b * 0.04, 13) > 0.5; if (!site.freeBox(x, z, turn, tent ? 3.2 : 1.6, 5, Occ.Built)) continue; const y = site.ground(x, z), g = st.cellAt(x, z);
     if (tent) { site.claimBox(x, z, turn, 3.2, 5); g.frame(x, y, z, turn); g.paint('#f0f1ef', 0.8, 0, 0, 0.4).ao(0.75, 1); g.box(0, -0.6, 0, 6.0, 3.1, 9.6, Face.Sides); g.paint('#fbfbf8', 0.8, 0, 0, 0.3).ao(1, 1); g.gable(0, 2.5, 0, 6.2, 9.8, 1.7, 0.1, '#f0f1ef'); }
     else { site.claimBox(x, z, turn, 1.6, 5); vehicle(g, x, y + 0.08, z, turn, rng.chance(0.8) ? 'truck' : 'bus', rng.pick(cols)); }
+  }
+}
+
+/** Surviving north bend of the speed oval. The back straight passes under its concrete deck. */
+function banking(st: Stage) {
+  const point = (a: number, d: number, h = 0): [number, number, number] => {
+    const fade = clamp(Math.min(a - .43, 3.22 - a) * 3, 0, 1);
+    return [-170 - (300 + d) * Math.cos(a), 6.9 + (d + 7) * .65 * fade + h, -120 - (300 + d) * Math.sin(a)];
+  };
+  for (let i = 0; i < 137; i++) {
+    const a = .46 + i * .02, b = a + .02, [x, y, z] = point(a, 0);
+    const g = st.cellAt(x, z).frame(0, 0, 0);
+    st.site.claimBox(x, z, -a, 10, 5);
+    g.paint(i % 4 ? '#a5a293' : '#979589', .95).ao(.7, 1);
+    g.quad(...point(a,-7), ...point(b,-7), ...point(b,7), ...point(a,7));
+    g.paint('#79796e', .96);
+    g.quad(...point(a,7,-.9), ...point(b,7,-.9), ...point(b,-7,-.9), ...point(a,-7,-.9));
+    for (const d of [-7, 7]) {
+      g.beam(...point(a,d,-.43), ...point(b,d,-.43), .48, 1);
+      const [px, py, pz] = point(a,d);
+      const p = st.track.project(px, pz, -1);
+      if (Math.abs(p.d) > st.site.wall(p.s, p.d > 0 ? 1 : -1) + 6) {
+        g.box(px, -6, pz, 1.3, py + 5.7, 1.3, Face.Sides);
+        g.beam(px, py - 4, pz, x, y - .6, z, .86);
+      }
+    }
+    g.paint('#d2cdb9', .8);
+    g.beam(...point(a,7,.6), ...point(b,7,.6), .16);
+    g.beam(...point(a,7), ...point(a,7,.75), .14);
   }
 }

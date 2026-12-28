@@ -776,6 +776,16 @@ export class RaceSession implements SessionLike {
     const c = this.cars[i];
     if (c.player < 0 || c.finished || this.config.mode === 'school' || this.track.inner) return;
     const off = c.offTrack && (c.pit.phase === 'none' || c.pit.phase === 'requested');
+    // A short straight across a chicane can be over before the usual grace period.
+    // Count it once per excursion. Riding the kerb is still legal.
+    if (off && this.offT[i] < 0) return;
+    if (off && c.speed > 10 && this.track.survey?.plan.cuts?.some(([side, a, b]) =>
+      c.s >= a && c.s <= b && c.d * side > this.track.hw[c.ti] + (side > 0 ? this.track.kerbL : this.track.kerbR)[c.ti])) {
+      this.offT[i] = -1;
+      this.laps[i].valid = false;
+      if (this.racing) this.penalise(i, 5, '시케인 지름길');
+      return;
+    }
     if (off && c.speed > 20) {
       this.offT[i] += dt;
       if (this.offT[i] > 0.28 && this.offT[i] - dt <= 0.28) {

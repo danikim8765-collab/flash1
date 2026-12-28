@@ -3,14 +3,20 @@ import { SPA_DATA } from './spa.data';
 import { SPA_LINE } from './spa.line';
 import { SPA_PLAN } from './spa';
 
+import { MONZA_DATA } from './monza.data';
+import { MONZA_LINE } from './monza.line';
+import { MONZA_PLAN } from './monza';
+
 /** A circuit that was measured instead of drawn: heights, widths, run-off, barriers and the land around it come from a survey of the real place. */
-export type SurveyId = 'spa';
+export type SurveyId = 'spa' | 'monza';
 
 /** What the survey does not know, set by hand. All positions in metres from the start line */
 export interface SurveyPlan {
   corners: { name: string; s0: number; apex: number; s1: number; dir: 1 | -1 }[];
   /** [side, from, to, width, how much further than usual a car may sit over it] */
   kerbs: [1 | -1, number, number, number, number?][];
+  /** Inside edges with an immediate penalty beyond the kerb [side, from, to]. */
+  cuts?: [1 | -1, number, number][];
   /** painted run-off: [side, from, to] */
   paint: [1 | -1, number, number][];
   /** a service road between the grass and the barrier: [side, from, to, width] */
@@ -82,18 +88,19 @@ export function pack(a: ArrayLike<number>, scale: number): string {
   return o;
 }
 
-let spa: Survey | null = null;
+const cache: Partial<Record<SurveyId, Survey>> = {};
 export function surveyOf(id: SurveyId): Survey {
-  void id; if (spa) return spa;
-  const D = SPA_DATA, K = D.offs.length, n = D.n;
+  const hit = cache[id]; if (hit) return hit;
+  const [D, line, plan] = id === 'monza' ? [MONZA_DATA, MONZA_LINE, MONZA_PLAN] as const : [SPA_DATA, SPA_LINE, SPA_PLAN] as const;
+  const K = D.offs.length, n = D.n;
   const turn = (a: Float64Array) => { const o = new Float64Array(a.length); for (let k = 0; k < K; k++) for (let i = 0; i < n; i++) o[i * K + k] = a[k * n + i]; return o; };
   const runs = (s: string) => { const a = new Uint8Array(D.wood.w * D.wood.h), rle = unpack(s, 1, false); for (let i = 0, o = 0; i < rle.length; i += 2) { a.fill(rle[i], o, o + rle[i + 1]); o += rle[i + 1]; } return a; };
   const wood = runs(D.wood.rle), spruce = wood.map((q) => q >> 3); wood.forEach((q, i) => { wood[i] = q & 7; });
   const fh = unpack(D.far.h, 1), fr = unpack(D.far.r, 0.1), rings = Array.from({ length: fh.length / D.far.n }, (_, q) => ({ h: fh.subarray(q * D.far.n, (q + 1) * D.far.n), r: fr.subarray(q * D.far.n, (q + 1) * D.far.n) }));
-  return (spa = {
-    id: 'spa', stamp: `${D.x.length} ${D.x.slice(4000, 4040)} ${SPA_LINE.slice(300, 340)}`, plan: SPA_PLAN, length: D.length, n, x: unpack(D.x, 1000), y: unpack(D.y, 1000), z: unpack(D.z, 1000), hw: unpack(D.hw, 100), cross: unpack(D.cross, 2000),
+  return (cache[id] = {
+    id, stamp: `${D.x.length} ${D.x.slice(4000, 4040)} ${line.slice(300, 340)}`, plan, length: D.length, n, x: unpack(D.x, 1000), y: unpack(D.y, 1000), z: unpack(D.z, 1000), hw: unpack(D.hw, 100), cross: unpack(D.cross, 2000),
     wall: [unpack(D.wallL, 10), unpack(D.wallR, 10)], apron: [unpack(D.apronL, 10), unpack(D.apronR, 10)], run: [unpack(D.runL, 1), unpack(D.runR, 1)],
-    line: unpack(SPA_LINE, 100), offs: D.offs, side: [turn(unpack(D.tabL, 20)), turn(unpack(D.tabR, 20))], pitD: unpack(D.pitD, 100), pitWall: unpack(D.pitWall, 100), loop: D.loop as unknown as [number, number], exit: { x: unpack(D.exit.x, 100), z: unpack(D.exit.z, 100) },
+    line: unpack(line, 100), offs: D.offs, side: [turn(unpack(D.tabL, 20)), turn(unpack(D.tabR, 20))], pitD: unpack(D.pitD, 100), pitWall: unpack(D.pitWall, 100), loop: D.loop as unknown as [number, number], exit: { x: unpack(D.exit.x, 100), z: unpack(D.exit.z, 100) },
     pit: D.pit, land: { ...D.land, y: unpack(D.land.y, 8) }, wood: { x0: D.wood.x0, z0: D.wood.z0, cell: D.wood.cell, w: D.wood.w, h: D.wood.h, tall: wood, spruce }, cover: runs(D.wood.cover), lots: D.lots, far: { ...D.far, rings }, buildings: D.buildings, roads: D.roads,
   });
 }
