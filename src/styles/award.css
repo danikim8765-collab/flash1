@@ -29,3 +29,11 @@
 @keyframes strike {0%{transform:translateZ(39rem) rotateY(278deg) rotateX(-28deg);opacity:0}22%{opacity:1}49%{transform:translateZ(-5rem) rotateY(-24deg) rotateX(2deg)}66%{transform:translateZ(2rem) rotateY(-7deg) rotateX(14deg)}}
 @keyframes polish {from{transform:translateX(-110%)}to{transform:translateX(110%)}}
 @keyframes ignite {0%{opacity:0}10%{opacity:1;filter:brightness(2.2)}}
+.stamp {backface-visibility:hidden}
+.passCard {position:absolute;right:4rem;top:3rem;width:21rem;padding:1rem 1.25rem;background:linear-gradient(135deg,#2a313c,#0b0d11 80%);box-shadow:0 .3rem 2rem #0006;border-left:.35rem solid currentColor;color:var(--gold);border-radius:.45rem}
+.passCard.silver {color:var(--silver)}
+.passCard.bronze {color:var(--bronze)}
+.passTop,.passFoot,.passName {display:flex;justify-content:space-between;align-items:center;font:900 .82rem var(--lat);letter-spacing:.04em}
+.passName {color:var(--flash);font-size:1.8rem;margin:1.3rem 0;letter-spacing:-.04em}
+.passName span {font-size:1.1rem}
+.passFoot {border-top:1px solid #ffffff36;padding-top:.6rem}

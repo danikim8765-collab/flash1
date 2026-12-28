@@ -88,7 +88,7 @@ export function mainPage(c: Ctx): Page {
     T('timetrial', '타임 어택', raw(PIC.watch), () => c.open(timeTrialPage(c)), '', tt ? formatTime(tt.best) : null),
     T('school', '라이센스', raw(PIC.cone), () => c.open(schoolPage(c)), '', div('dots', ...LESSONS.map((l) => el('i', won[l.id]?.medal ?? '')))),
     T('school','미션',raw(ICON.chequer),()=>c.open(missionsPage(c))),
-    T('team','차고',raw(PIC.gun),()=>c.open(garagePage(c)),'',host.career.credits+' CR'),
+    T('garage','차고',raw(PIC.gun),()=>c.open(garagePage(c)),'',host.career.credits+' CR'),
     T('duel', '2인 대결', div('vs', span('', 'P1'), span('', 'P2')), () => c.open(duelPage(c))),
     div('tiles__s',
       teamVar(T('team', '팀', teamLogo(team), () => c.open(teamPage(c, 0, () => c.main())), 'tile--s tile--team'), team.id),

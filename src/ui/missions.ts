@@ -1,3 +1,4 @@
+import { garagePage } from './garage';
 import { formatTime } from '../core/math';
 import { keyName } from '../input/bindings';
 import { MISSIONS, payout, ranks, type MissionRun } from '../sim/mission';
@@ -46,6 +47,6 @@ export function missionResults(c:Ctx,run:MissionRun,earned:number):Page {
   const e=page('jobs','미션',[H_OK,H_BACK],div('briefText',div('careerTag',m.name+'   /   '+formatTime(r.time)),
     el('h2','lsn__name',r.medal?MEDAL_NAME[r.medal]+'  +'+earned+' CR':'미션 실패'),
     div('briefHow',r.reason||r.summary),div('briefWhy',m.hint),div('jobHint',m.goal+' · '+formatTime(m.times[2])+' 이내'),
-    div('res__acts',retry,list)));
+    div('res__acts',retry,list,button('차고',()=>{host.quitToMenu();c.open(garagePage(c));}))));
   return {id:'results',el:e,pane:[39,0,.94],depth:1,first:()=>r.medal?list:retry,back:()=>host.quitToMenu()};
 }

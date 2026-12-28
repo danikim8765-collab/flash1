@@ -23,6 +23,9 @@ const STAGES: Record<Stage, Shot> = {
   duel2: shot({ az: -.62, el: .06, r: 17, ty: .6, y: .6 }),
   settings: shot({ az: 2.5, el: .46, r: 6.1, fov: 34, ty: .72, tz: -.1, x: .7, y: .12 }),
   controls: shot({ az: 3.05, el: .72, r: 3.3, fov: 38, ty: .78, tz: .35, y: .1 }),
+  garage: shot({ az:.82,el:.19,r:14.8,ty:.65,x:.44,y:0 }),
+  helmet: shot({ az:1.1,el:.54,r:4.2,ty:.94,x:.44,y:0 }),
+  wheel: shot({ az:1.48,el:.1,r:6.4,ty:.43,tz:1.5,x:.46,y:0 }),
   team: shot({ az: .55, el: .04, r: 12.4, ty: .62, x: .28, y: .06 }),
   launch: shot({ y: .34, az: Math.PI, el: .12, r: 9.2, fov: 40, ty: .75, tz: .6 }),
 };

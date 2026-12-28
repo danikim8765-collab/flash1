@@ -60,8 +60,9 @@ export class UI {
   // ───────────────────────── screens
   private open(p: Page | null) {
     const old = this.nav_.page, way: Way = old && p && (p.depth ?? 9) < (old.depth ?? 9) ? -1 : 1;
-    if (old && old.el !== p?.el) leave(old.el, way);
-    if (old && p && old !== p && old.id !== 'replay' && p.depth !== undefined && p.depth !== old.depth) this.host.uiSound('sweep');
+    if (old?.id==='award') old.el.remove();
+    else if (old && old.el !== p?.el) leave(old.el,way);
+    if (old && p && old !== p && old.id !== 'replay' && old.id !== 'award' && p.depth !== undefined && p.depth !== old.depth) this.host.uiSound('sweep');
     if (p) { recall(p.el); this.layer.scr.append(p.el); enter(p.el, way, { delay: old ? 70 : 0 }); }
     this.pane(p?.pane);
     this.layer.scr.dataset.id = p?.id ?? '';

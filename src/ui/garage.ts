@@ -20,7 +20,7 @@ export function garagePage(c:Ctx):Page {
     note.textContent=ok?msg:'크레딧 부족 · '+hint;
     host.uiSound(ok?'gain':'error'); preview();
   };
-  const stat=(k:Upgrade,n:number)=>k==='crew'?meanStop(n).toFixed(2)+'초':k==='power'?'+'+(n*.5)+'%':'마모 −'+n*2+'%';
+  const stat=(k:Upgrade,n:number)=>k==='crew'?meanStop(n).toFixed(2)+'초':k==='power'?'+'+(n*.5)+'%':n?'마모 −'+n*2+'%':'기본 마모';
   const improvements=(Object.keys(parts) as Upgrade[]).map(k=>{
     const value=span(''),price=span('');
     const sync=()=>{
@@ -55,12 +55,15 @@ export function garagePage(c:Ctx):Page {
         const swatch=span('swatch'); swatch.style.background=v||'linear-gradient(120deg,#777,#ddd)';
         return span('trimName',swatch,palette.find(p=>p[1]===v)?.[0]);
       }});
-    sync(); return {el:div('modChoice',row.el,action),refresh:()=>{row.sync();sync();}};
+    const container=div('modChoice',row.el,action);
+    container.addEventListener('focusin',()=>host.stage(k==='paint'?'garage':k));
+    sync(); return {el:container,refresh:()=>{row.sync();sync();}};
   });
   const driver=choice(host,{label:'꾸미기',values:[0,1] as const,get:()=>slot,set:v=>{
     slot=v;look={...equipped()};options.forEach(o=>o.refresh());preview();note.textContent=hint;
   },show:v=>v?'2인 P2':'혼자 · P1',marks:false,wrap:true});
-  note.textContent=hint; preview();host.stage('team');
+  note.textContent=hint; preview();host.stage('garage');
+  for(const part of [...improvements,driver.el]) part.addEventListener('focus',()=>host.stage('garage'));
   const e=page('setup garage','차고',[H_OK,H_BACK],bank,
     div('garageBody',div('careerTag','업그레이드   /   시즌 · 미션 전용'),...improvements,
       div('careerTag','외관   /   모든 모드 · 구매한 색은 두 선수 공유'),driver.el,...options.map(o=>o.el),note));

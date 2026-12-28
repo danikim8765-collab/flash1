@@ -16,7 +16,7 @@ import { buildScenery, type Scenery } from '../render/scenery/index';
 import { RaceEngineer } from '../sim/engineer';
 import { pedalToward, steerToward } from '../sim/follow';
 import { Rewind } from '../sim/rewind';
-import { LessonRun, SCHOOL, beats, lessonById } from '../sim/school';
+import { LessonRun, SCHOOL, lessonById } from '../sim/school';
 import { RaceSession } from '../sim/session';
 
 import { wearForLaps } from '../sim/setup';
@@ -66,7 +66,7 @@ export class Game implements UIHost {
   private ghost: GhostRecorder | null = null;
   /** driving school: the lesson being driven, its paint on the road, and the way back in free practice */
   run: LessonRun | null = null; rewind: Rewind | null = null; private marks: LessonMarks | null = null; private cones: Cones | null = null;
-  private report: LessonReport | null = null; private doneT = 0; private coachPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, dist: 0 }; private coachOn = false;
+  private report: LessonReport | null = null; private coachPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, dist: 0 }; private coachOn = false;
   private request: StartRequest | null = null;
   private seasonState: SeasonState | null = loadSeason();
   readonly career = loadCareer(this.seasonState);
@@ -406,7 +406,7 @@ export class Game implements UIHost {
       const p = this.slotOf(e.car); if (p >= 0) { this.rigs[p]?.kick(clamp(e.force * 0.09, 0.1, 1.4), c.d > 0 ? -1 : 1); this.input.rumble(p, e.force * 0.1, 0.6, 220); }
     }));
     h.push(on('lesson', (e) => {
-      if (e.phase === 'roll') { this.rigs.forEach((r) => r.reset()); this.fx?.clear(); this.fleet?.setGhost(null); this.coachOn = false; this.doneT = 0; this.report = null; }
+      if (e.phase === 'roll') { this.rigs.forEach((r) => r.reset()); this.fx?.clear(); this.fleet?.setGhost(null); this.coachOn = false; this.report = null; }
       else if (e.phase === 'done') this.lessonDone();
     }));
     h.push(on('finish', (e) => { if (e.pos === 1) { const c = s.cars[e.car]; this.fx?.confetti(c.x, c.y, c.z); } }));
@@ -414,7 +414,7 @@ export class Game implements UIHost {
   }
   private lessonDone() {
     const run = this.run!;
-    this.report = { run, ...licenseResult(this.career,run.lesson,run.result!) }; this.doneT = 0;
+    this.report = { run, ...licenseResult(this.career,run.lesson,run.result!) };
   }
   /** the instructor's run as a glass car, unless it would sit inside our own */
   private updateCoach() {
@@ -553,7 +553,7 @@ export class Game implements UIHost {
         // after the flag the camera lets go of the tail and walks round the car; left alone it goes on to show the rest of the podium
         this.tvT += dt / n;
         const o = this.orbits[i] ?? (this.takeOrbit(i), this.orbits[i]);
-        if (st === 'results' && !this.run && isRace(s.config.mode) && this.tvT > 13) { this.tvT = 4; this.cut(1, 360, true); this.tvCar = (this.tvCar + 1) % Math.min(4, s.standings.length); }
+        if (st === 'results' && !this.run && s.config.mode!=='mission' && isRace(s.config.mode) && this.tvT > 13) { this.tvT = 4; this.cut(1, 360, true); this.tvCar = (this.tvCar + 1) % Math.min(4, s.standings.length); }
         const other = st === 'results' && this.tvCar > 0 ? s.cars[s.standings[this.tvCar - 1].car] : car;
         if (other !== car) { car = other; this.tv!.style = 'auto'; this.tv!.shift = -0.45; this.tv!.update(car, dt); cam = this.tv!.cam; } else { o.update(car, dt); cam = o.cam; }
       }
@@ -625,7 +625,7 @@ export class Game implements UIHost {
         if (!old||ranks.indexOf(r.medal)<ranks.indexOf(old)) this.career.missions[run.mission.id]=r.medal;
         earned=payout(run.mission,r.medal); this.career.credits+=earned; save('career',this.career);
       }
-      this.ui.showMission(run,earned);
+      this.audio.stopRace(); this.ui.showMission(run,earned);
     } else if (this.run) {
       if (this.state === 'race' && this.run.phase === 'done') { this.state = 'results'; this.input.driving = false; this.tvT = 0; this.takeOrbit(0); this.orbits[0].to({ az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.5 }, 3.4); this.fleet!.setGhost(null); this.ui.showLesson(s, this.report!); }
     } else if (this.state === 'race' && isRace(s.config.mode)) {
