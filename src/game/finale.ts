@@ -30,12 +30,12 @@ export class Finale {
   /** seconds since the line */
   t = 0; on = false; done = false;
   readonly grade = { sat: 1, light: 1, vignette: 0 };
-  private tier: Tier | null = null; private beats: Beat[] = []; private struck = false; private flown = false; private risen = false; private open = Infinity; private far = false; private plan: Plan = PLAN.none; private land = Infinity;
+  private tier: Tier | null = null; private beats: Beat[] = []; private struck = false; private flown = false; private risen = false; private open = Infinity; private far = false; private plan: Plan = PLAN.none; private land = Infinity; private hush = false;
   constructor(readonly trophy: Trophy, private out: FinaleOut) {
     trophy.onLamp = (n) => { out.sound('lamp', 1); out.jolt(0.06 + n * 0.02); };
     trophy.onOpen = () => { this.open = this.t; out.sound('out'); out.sound('start'); out.jolt(0.5); };
   }
-  /** `best`: the time is a record, so there is one more thing to say. `calm`: no motion wanted, straight to the end */
+  /** `best`: the time is a record, so there is one more thing to say. `calm`: no motion wanted, straight to the end with the first step, once the page that shows it is there */
   start(tier: Tier | null, best: boolean, calm: boolean, night: boolean, card: '' | 'card' | 'up' = '') {
     const p = PLAN[tier ?? 'none'], at = (best ? p.best : p.time) + 0.95, stamp = at + 0.72, pay = stamp + (card === 'up' ? 1.5 : 0.85); this.land = Infinity;
     // a lesson passed: the medal goes into the licence before anything is paid
@@ -45,7 +45,7 @@ export class Finale {
     this.out.beat('open', false); this.out.sound('sweep');
     // out of the slipstream and off to one side: the car keeps its line and now runs into the picture from the left
     this.out.shot(tier ? { az: 2.42, el: 0.15, r: 7.2, fov: 41, ty: 0.55, x: -0.47, y: -0.2 } : { az: 2.62, el: 0.21, r: 10.5, fov: 40, ty: 0.55, x: -0.45, y: -0.12 }, 4.4);
-    if (calm) this.skip();
+    this.hush = calm;
   }
   stop() { this.on = false; this.trophy.hide(); this.grade.sat = this.grade.light = 1; this.grade.vignette = 0; }
 
@@ -59,7 +59,7 @@ export class Finale {
 
   /** advance; returns how fast the world runs. `run`: metres driven in the last frame */
   step(dt: number, run: number): number {
-    if (!this.on) return 1; this.t += dt; const T = this.trophy, k = this.tier, plan = this.plan, since = this.t - (k ? LEAD : 0);
+    if (!this.on) return 1; if (this.hush) { this.hush = false; this.skip(); } this.t += dt; const T = this.trophy, k = this.tier, plan = this.plan, since = this.t - (k ? LEAD : 0);
     if (k) {
       if (!this.flown && since >= -Trophy.FLIGHT) { this.flown = true; T.goal.x = HIT.x; T.goal.y = HIT.y; T.goal.size = HIT.size; T.strike(k); }
       T.update(dt, run);

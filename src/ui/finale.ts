@@ -85,7 +85,8 @@ export function finalePage(c: Ctx, x: FinaleInfo): FinaleView {
       if (!pay) return; show(pay, 'side', quick); const put = (v: number) => '+' + Math.round(v), sum = (v: number) => Math.round(v).toLocaleString('en-US');
       if (quick) { money.textContent = put(x.earned); purse.textContent = sum(total); }
       else { roll(money, x.earned, put, { ms: 420 }); roll(purse, total, sum, { from: total - x.earned, ms: 620, delay: 80 }); if (!reducedMotion()) for (let i = 0; i < 7; i++) setTimeout(() => { if (!done) sound('coin', 1 + i * 0.045); }, i * 62); }
-    } else if (b === 'acts') { done = true; show(tips, 'up', quick); show(acts, 'up', quick, 60); e.lastElementChild!.classList.remove('wait'); if (e.isConnected) x.acts[0].focus({ preventScroll: true }); if (quick) sound('select'); }
+    // without motion the style sheet still takes a moment to make the buttons visible, and what is hidden cannot be focused
+    } else if (b === 'acts') { done = true; show(tips, 'up', quick); show(acts, 'up', quick, 60); e.lastElementChild!.classList.remove('wait'); const take = () => { if (e.isConnected) x.acts[0].focus({ preventScroll: true }); }; take(); if (document.activeElement !== x.acts[0]) setTimeout(take, 30); if (quick) sound('select'); }
   };
   // keys that drive the car must not start anything by themselves while the result comes in
   const reset = bindings.solo.reset.filter((k) => !/^(Arrow|Key[WASD]$|Enter$|Space$|Backspace$)/.test(k)); void keyName;

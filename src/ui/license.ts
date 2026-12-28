@@ -114,6 +114,8 @@ function foil(g: G, d: Data) {
   g.save(); card(g); g.clip(); g.fillStyle = g.strokeStyle = '#fff'; g.globalAlpha = d.grade.k === 'S' ? 0.6 : 0.32; g.textAlign = 'center'; font(g, 900, 560, LAT, true); g.fillText(d.grade.k, 1440, 690); g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 9; g.globalAlpha = 0.75; road(g, 560, 210, 700, 520);
   g.lineWidth = 2.2; g.globalAlpha = 0.55; for (let k = 0; k < 30; k++) { g.beginPath(); for (let i = 0; i <= 90; i++) { const t = (i / 90) * Math.PI * 2, r = 250 + 58 * Math.sin(t * 6 + (k / 30) * Math.PI * 2), x = 1440 + Math.cos(t) * r, y = 490 + Math.sin(t) * r; if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke(); }
   g.save(); g.transform(1, 0, -0.2126, 1, 0, 0); g.globalAlpha = 0.24; font(g, 800, 26, LAT, true); for (let y = 40; y < H; y += 62) for (let x = -200 + ((y / 62) % 2) * 130; x < W + 300; x += 260) g.fillText('FLASH ONE', x, y); g.restore();
+  // a medal keeps its own colour
+  g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out'; LESSONS.forEach((m, i) => { if (d.records[m.id]?.medal) { g.beginPath(); g.arc(SLOT.x(i), SLOT.y, SLOT.r, 0, 7); g.fill(); } });
   g.restore();
 }
 const canvas = (w = W, h = H) => { const c = el('canvas', 'lic__f') as HTMLCanvasElement; c.width = w; c.height = h; return c; };
@@ -131,7 +133,7 @@ export class LicenseCard {
     this.body.append(...[-0.08, 0.08].map((z) => { const e = div('lic__edge'); e.style.transform = `translateZ(${z}rem)`; return e; }), div('lic__face', this.f, this.foilE, this.glare), div('lic__face lic__face--b', this.b, div('lic__glare'))); this.el = div('lic ' + cls, this.body);
     // a machine that struggles with the race gets a card without the foil
     this.flat = c.host.perf?.().tier === 'low'; if (this.flat) this.el.classList.add('lic--flat');
-    void ready(this.d).then(() => this.paint());
+    this.foilE.style.visibility = 'hidden'; void ready(this.d).then(() => this.paint());
     const move = (e: PointerEvent) => { this.free = 2.2; this.tx = clamp((e.clientX / innerWidth - 0.5) * 2, -1, 1); this.ty = clamp((e.clientY / innerHeight - 0.5) * 2, -1, 1); }; window.addEventListener('pointermove', move); this.off = () => window.removeEventListener('pointermove', move);
     this.pose(0); if (!reducedMotion()) this.raf = requestAnimationFrame(this.loop);
   }
@@ -140,7 +142,7 @@ export class LicenseCard {
     const my = ++this.job; this.el.dataset.k = this.d.grade.k; this.draw(this.f, front); soon(() => { if (my === this.job) this.draw(this.b, back); });
     if (!this.flat) soon(() => soon(() => {
       if (my !== this.job) return; const m = canvas(W / 2, H / 2), q = m.getContext('2d')!; q.scale(0.5, 0.5); foil(q, this.d);
-      m.toBlob((z) => { if (!z || my !== this.job) return; const old = this.url; this.url = URL.createObjectURL(z); this.foilE.style.maskImage = `url(${this.url})`; if (old) setTimeout(() => URL.revokeObjectURL(old), 400); });
+      m.toBlob((z) => { if (!z || my !== this.job) return; const old = this.url; this.url = URL.createObjectURL(z); this.foilE.style.maskImage = `url(${this.url})`; this.foilE.style.visibility = ''; if (old) setTimeout(() => URL.revokeObjectURL(old), 400); });
     }));
   }
   /** what stands on it now; with `grade` it still wears the colours of that class */
