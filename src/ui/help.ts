@@ -1,3 +1,4 @@
+import { keyName } from '../input/bindings';
 /** Help: what a thing does and when to use it, as a moving picture, its key and a few words. Everything on one page, open in a race as well. */
 import type { Ctx } from './ctx';
 import { div, raw, span, type Kid } from './dom';
@@ -43,7 +44,7 @@ export function helpPage(c: Ctx, back: () => void, duel: boolean): Page {
   const both = (k: 'boost' | 'pit') => span('hduo', span('hduo__p', 'P1'), cap(k1[k][0], k1[k][0].length > 1), span('hduo__p', 'P2'), cap(k2[k][0], k2[k][0].length > 1));
   const draw = () => {
     grid.replaceChildren(
-      card('DRS', ART.drs, two || host.settings.assists.autoDrs ? auto() : div('hduo', keycaps([['Space'], 'RB']), span('hauto', '저절로 닫힘')), ['직선', '앞차 1초 안'], '날개 눕고 빨라짐'),
+      card('DRS', ART.drs, two || host.settings.assists.autoDrs ? auto() : div('hduo', keycaps([[keyName('drs')], 'RB']), span('hauto', '저절로 닫힘')), ['직선', '앞차 1초 안'], '날개 눕고 빨라짐'),
       card('배터리', ART.battery, two ? both('boost') : keycaps([solo.boost, 'A']), ['직선', '추월'], '브레이크로 충전'),
       card('슬립스트림', ART.tow, null, ['앞차 바로 뒤'], '끌려가다 추월'),
       card('타이어', tyres(), null, ['비 오면 I, W'], '닳으면 미끄러움'),

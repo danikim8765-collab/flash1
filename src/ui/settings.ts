@@ -1,3 +1,5 @@
+import { actions, actionsFor, bindings, type Layout } from '../input/bindings';
+import { keyEditor } from './keyEditor';
 /** Settings and controls pages. The right side of the settings page stays open so changes show live on the picture. */
 import type { Assists, Settings } from '../core/types';
 import { DEFAULT_SETTINGS } from '../game/store';
@@ -35,7 +37,7 @@ export function modeRow(c: Ctx, again: () => void): Row {
   return choice(host, { label: '주행 모드', values: now() < 0 ? [0, 1, 2, 3, -1] : [0, 1, 2, 3], get: now, set: (v) => { if (v >= 0) host.updateSettings({ assists: presetAssists(v, host.settings.assists) }); again(); },
     show: (v) => span('picv', v < 0 ? '커스텀' : PRESET[v].name, hands(v < 0 ? host.settings.assists : PRESET[v].a, 'hands hands--s')), aria: (v) => (v < 0 ? '커스텀' : PRESET[v].name) });
 }
-const STEER: Record<Settings['steerBy'], string> = { keys: '방향키', mouse: '마우스' };
+const STEER: Record<Settings['steerBy'], string> = { keys: '키보드', mouse: '마우스' };
 export function steerRow(c: Ctx, again: () => void): Row {
   const { host } = c;
   return choice(host, { label: '조향', values: ['keys', 'mouse'] as const, get: () => host.settings.steerBy, set: (v) => { host.updateSettings({ steerBy: v }); again(); }, show: (v) => STEER[v] });
@@ -63,7 +65,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
       pick('난이도', [0, 1, 2, 3] as const, () => host.settings.difficulty, (v) => put({ difficulty: v }), difficultyName),
     ] },
     { name: '핸들링', keys: ['keySteer', 'mouseSteer'], help: ['steer', 'stability', 'tc', 'abs'], rows: [
-      S('방향키 감도', 0.6, 1.6, 0.1, 'keySteer'), S('마우스 감도', 0.5, 2, 0.1, 'mouseSteer'), AS('조향 보조', 0.1, 'steer'), AS('자세 제어', 0.05, 'stability'),
+      S('키보드 감도', 0.6, 1.6, 0.1, 'keySteer'), S('마우스 감도', 0.5, 2, 0.1, 'mouseSteer'), AS('조향 보조', 0.1, 'steer'), AS('자세 제어', 0.05, 'stability'),
       pick('트랙션 컨트롤', [0, 1, 2] as const, () => host.settings.assists.tc, (v) => { asst({ tc: v }); syncAll(); }, (v) => ['끔', '약', '강'][v]), A('ABS', 'abs'),
     ] },
     { name: '사운드', keys: ['master', 'engine', 'sfx', 'ambience', 'music', 'radioVoice'], rows: [S('전체', 0, 1, 0.05, 'master'), S('엔진', 0, 1, 0.05, 'engine'), S('효과음', 0, 1, 0.05, 'sfx'), S('환경음', 0, 1, 0.05, 'ambience'), S('음악', 0, 1, 0.05, 'music'), T('무전 음성', 'radioVoice')] },
@@ -104,7 +106,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
     }
   };
   raf = requestAnimationFrame(loop);
-  const e = page('set' + (inRace ? ' set--race' : ''), '설정', [H_BACK], div('set__tabs', ...tabs), body, perf);
+  const e = page('set' + (inRace ? ' set--race' : ''), '설정', [H_BACK], div('set__tabs', ...tabs, button('조작키 변경', () => c.open(keyEditor(c, () => c.settings(back))), 'btn--sub')), body, perf);
   show(0); host.stage('settings');
   return {
     id: 'settings', el: e, pane: [55, 0], depth: 2, first: () => tabs[tab],
@@ -122,13 +124,15 @@ const BOARD: K[][] = [
   [['ShiftLeft', 'Shift', 2.25], ['KeyZ', 'Z'], ['KeyX', 'X'], ['KeyC', 'C'], ['KeyV', 'V'], ['KeyB', 'B'], ['KeyN', 'N'], ['KeyM', 'M'], ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['ShiftRight', 'Shift', 2.75]],
   [['ControlLeft', '', 1.25], ['MetaLeft', '', 1.25], ['AltLeft', '', 1.25], ['Space', 'Space', 6.25], ['AltRight', '', 1.25], ['MetaRight', '', 1.25], ['ContextMenu', '', 1.25], ['ControlRight', '', 1.25]],
 ];
-const SOLO_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', ShiftLeft: '배터리', ShiftRight: '배터리', KeyF: '배터리', Space: 'DRS', KeyP: '피트', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '복귀', KeyQ: '기어 −', KeyE: '기어 +', Comma: '기어 −', Period: '기어 +', KeyH: 'HUD', Escape: '일시정지', Digit1: '소프트', Digit2: '미디엄', Digit3: '하드', Digit4: '인터', Digit5: '웨트' };
-const P1_USE: Record<string, string> = { KeyW: '가속', KeyS: '브레이크', KeyA: '왼쪽', KeyD: '오른쪽', ShiftLeft: '배터리', KeyF: '배터리', KeyQ: '피트', KeyZ: '타이어', KeyC: '카메라', KeyV: '뒤 보기', KeyR: '복귀' };
-const P2_USE: Record<string, string> = { ArrowUp: '가속', ArrowDown: '브레이크', ArrowLeft: '왼쪽', ArrowRight: '오른쪽', Slash: '배터리', Semicolon: '배터리', KeyL: '배터리', Enter: '피트', Period: '타이어', KeyM: '카메라', Comma: '뒤 보기', Backspace: '복귀' };
-
+function usage(l:Layout) {
+  const map:Record<string,string> = { Escape:'일시정지' };
+  for (const a of actionsFor(l)) for (const k of bindings[l][a]) map[k]=actions[a];
+  return map;
+}
 type View = 'solo' | 'duel' | 'mouse' | 'pad';
 export function controlsPage(c: Ctx, back: () => void, start: View = c.host.settings.steerBy === 'mouse' ? 'mouse' : 'solo'): Page {
   const { host } = c, view = div('ctl__view');
+  const SOLO_USE=usage('solo'), P1_USE=usage('p1'), P2_USE=usage('p2');
   let mode: View = start; const keyEls = new Map<string, HTMLElement>();
   const key = ([code, label, w = 1]: K) => {
     const use = mode === 'solo' ? SOLO_USE[code] : P1_USE[code] ?? P2_USE[code];

@@ -1,3 +1,4 @@
+import { keyName, bindings } from '../input/bindings';
 /** Driving school: the page with the lessons, the verdict after each run, free practice, and what the HUD shows while a lesson is driven. */
 import type { CarState, SessionLike } from '../core/types';
 import { clamp, formatTime } from '../core/math';
@@ -79,13 +80,13 @@ export function schoolPage(c: Ctx, focus = at): Page {
   });
   const place = (name: string, pic: string, first: boolean, map: () => string, focus_: string, f: () => void) => {
     const e = div('lrow lrow--free' + (first ? ' lrow--first' : '') + ' f', span('lrow__k', name), raw(pic, 'lrow__pic')); e.tabIndex = 0; e.setAttribute('role', 'button');
-    e.addEventListener('focus', () => { at = focus_; side.replaceChildren(raw(map(), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', name), div('lsn__goal', cap('R'), '되감기')); });
+    e.addEventListener('focus', () => { at = focus_; side.replaceChildren(raw(map(), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', name), div('lsn__goal', cap(keyName('reset')), '되감기')); });
     e.addEventListener('mouseenter', () => e.focus({ preventScroll: true })); e.addEventListener('click', f); return e;
   };
   // the open ground needs no choices: one press and the car stands on it
   const yard = place(YARD.nameKo, PIC.cone, true, yardSvg, 'yard', () => { at = 'yard'; host.uiSound('start'); host.startRace(practiceRequest(c, YARD.id, 'dry')); });
   const free = place('자유 연습', PIC.wheel, false, () => mapSvg(c.profile.practice.circuit, { pad: 60 }), 'free', () => { host.uiSound('select'); c.open(practicePage(c)); });
-  free.addEventListener('focus', () => { at = 'free'; side.replaceChildren(raw(mapSvg(c.profile.practice.circuit, { pad: 60 }), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', '자유 연습'), div('lsn__goal', cap('R'), '되감기')); });
+  free.addEventListener('focus', () => { at = 'free'; side.replaceChildren(raw(mapSvg(c.profile.practice.circuit, { pad: 60 }), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', '자유 연습'), div('lsn__goal', cap(keyName('reset')), '되감기')); });
   free.addEventListener('mouseenter', () => free.focus({ preventScroll: true })); free.addEventListener('click', () => { host.uiSound('select'); c.open(practicePage(c)); });
   host.showCar(c.profile.players[0].teamId, c.profile.players[0].seat); host.stage('school');
   const e = page('setup lsn', '스쿨', [H_OK, H_BACK], div('lsn__l', ...rows, yard, free), div('lsn__r', side, txt));
@@ -113,17 +114,17 @@ export function practicePage(c: Ctx): Page {
 }
 
 // ───────────────────────── verdict
-const HINT: Hint[] = [H_OK, [['R'], 'Y', '다시']];
+
 export function lessonResults(c: Ctx, s: SessionLike, x: LessonReport): Page {
   const { host } = c, run = x.run, l = run.lesson, r = run.result!, all = host.lessons(), next = nextLesson(all, l.id);
   const retry = () => { host.uiSound('start'); host.restart(); };
   const again = button('다시', retry, r.medal ? '' : 'btn--main');
   const on = next ? button(next.name, () => { at = next.id; host.uiSound('start'); host.startRace(lessonRequest(c, next)); }, r.medal ? 'btn--main' : '') : button('자유 연습', () => { host.uiSound('select'); host.quitToMenu(); c.open(practicePage(c)); }, 'btn--main');
-  const e = teamVar(page('res ttres lres', null, HINT, div('res__l', div('res__head', div('res__where', l.name, x.best ? span('res__new', '신기록') : null), el('h1', 'res__h', r.title)),
+  const e = teamVar(page('res ttres lres', null, [H_OK, [[keyName('reset')], 'Y', '다시']], div('res__l', div('res__head', div('res__where', l.name, x.best ? span('res__new', '신기록') : null), el('h1', 'res__h', r.title)),
     div('lres__adv', ...r.advice.map((a) => div('lres__a' + (a.good ? ' good' : ''), span('lres__lamp'), el('p', '', a.text)))),
     l.kind === 'pass' ? null : chart(run), div('res__acts', ...(r.medal ? [on, again] : [again, on]), button('스쿨', () => { host.uiSound('back'); at = l.id; host.quitToMenu(); }))),
     div('ttres__r', r.medal ? bigMedal(r.medal) : null)), s.cars[0].team.id);
-  return { id: 'results', el: e, pane: [44, 0, 0.93], depth: 1, first: () => (r.medal ? on : again), back: () => { at = l.id; host.quitToMenu(); }, key: (k) => { if (k.code === 'KeyR' && !k.repeat) { retry(); return true; } return false; } };
+  return { id: 'results', el: e, pane: [44, 0, 0.93], depth: 1, first: () => (r.medal ? on : again), back: () => { at = l.id; host.quitToMenu(); }, key: (k) => { if (bindings.solo.reset.includes(k.code) && !k.repeat) { retry(); return true; } return false; } };
 }
 /** speed along the road, mine over the instructor's: where the two part is where the time went */
 function chart(run: LessonRun): HTMLElement {
@@ -173,8 +174,8 @@ export class LessonCenter {
     const id = run.lesson.id, it = (keys: string[], pad: string, t: string) => span('keys__i', keyOr(keys, pad), t);
     this.lamps = run.gates.length ? lamps(run.gates.length, 'gts') : null;
     const box = div('sch__b', this.num.el, this.text.el); this.top = div('sch', box, this.lamps); this.cls = new Cls(box); this.on = new Flag(box, 'on');
-    this.cue = div('cue', span('cue__q cue__q--brake', keyOr(k.brk.slice(0, 1), 'LT'), '브레이크'), span('cue__q cue__q--gas', keyOr(k.thr.slice(0, 1), 'RT'), '가속'), span('cue__q cue__q--down', keyOr(['Q'], 'LB'), '기어'), span('cue__q cue__q--boost', keyOr(k.boost, 'A'), '배터리')); this.cueC = new Cls(this.cue);
-    const list: Kid[] = [it(k.thr, 'RT', '가속'), id === 'up' ? null : it(k.brk, 'LT', '브레이크'), it(k.steer, '왼쪽 스틱', '조향'), id === 'pass' ? it(k.boost, 'A', '배터리') : null, auto() ? null : it(['E'], 'RB', '기어 +'), auto() || id === 'up' ? null : it(['Q'], 'LB', '기어 −')];
+    this.cue = div('cue', span('cue__q cue__q--brake', keyOr(k.brk.slice(0, 1), 'LT'), '브레이크'), span('cue__q cue__q--gas', keyOr(k.thr.slice(0, 1), 'RT'), '가속'), span('cue__q cue__q--down', keyOr([keyName('gearDown')], 'LB'), '기어'), span('cue__q cue__q--boost', keyOr(k.boost, 'A'), '배터리')); this.cueC = new Cls(this.cue);
+    const list: Kid[] = [it(k.thr, 'RT', '가속'), id === 'up' ? null : it(k.brk, 'LT', '브레이크'), it(k.steer, '왼쪽 스틱', '조향'), id === 'pass' ? it(k.boost, 'A', '배터리') : null, auto() ? null : it([keyName('gearUp')], 'RB', '기어 +'), auto() || id === 'up' ? null : it([keyName('gearDown')], 'LB', '기어 −')];
     this.keys = div('keys', ...list); this.keysOn = new Flag(this.keys, 'on');
   }
   event(e: { phase: string; n?: number }) {

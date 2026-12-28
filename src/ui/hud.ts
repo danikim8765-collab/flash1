@@ -1,3 +1,4 @@
+import { keyName, layoutOf } from '../input/bindings';
 /**
  * Race HUD, styled as a TV graphics package. Two rails: the race on the left (tower, map), my car on the right
  * (times, sky, radio, tyres, speed). The middle belongs to the road and only gets short-lived graphics.
@@ -201,14 +202,14 @@ class Tyres {
     const mk = (i: number) => { const b = el('b'), pct = new Txt(span('tyr__p')), temp = new Txt(span('tyr__c')), e = div('tyr__wh tyr__wh--' + i, span('tyr__r', b), div('tyr__v', pct.el, temp.el)); this.w.push({ life: new Bar(b, 'Y', 50), pct, c: new Cls(e), temp, tc: new Cls(temp.el) }); return e; };
     const wheels = div('tyr__car', mk(0), mk(1), mk(2), mk(3));
     COMPOUND_LIST.forEach((k, i) => {
-      const dot = span('tyre', k), e = div('pit__o', dot, span('pit__key', duel ? '' : String(i + 1))); dot.style.setProperty('--c', COMPOUNDS[k].color);
+      const dot = span('tyre', k), e = div('pit__o', dot, span('pit__key', duel ? '' : keyName(k))); dot.style.setProperty('--c', COMPOUNDS[k].color);
       e.addEventListener('click', () => host.requestPit(c.player, true, k)); this.opts.push({ e, sel: new Flag(e, 'sel'), rec: new Flag(e, 'rec') });
     });
-    const key = duel ? (c.player ? 'Enter' : 'Q') : 'P';
+    const key = keyName('pit', layoutOf(duel,c.player));
     this.nextC = new Sty(this.next.el, '--c');
     const head = div('pit__h', keyOr([key], 'X'), this.pitT.el, this.rejoin.el, this.next.el);
     head.addEventListener('click', () => host.requestPit(c.player, c.pit.phase !== 'requested'));
-    this.pit = div('pit', head, div('pit__os', ...this.opts.map((o) => o.e), duel ? span('pit__cy', cap(c.player ? '.' : 'Z')) : null)); this.pitS = new Cls(this.pit); this.open = new Flag(this.pit, 'open');
+    this.pit = div('pit', head, div('pit__os', ...this.opts.map((o) => o.e), duel ? span('pit__cy', cap(keyName('nextTyre',layoutOf(true,c.player)))) : null)); this.pitS = new Cls(this.pit); this.open = new Flag(this.pit, 'open');
     const hint = !isRace(s.config.mode) ? null : div('tyr__key', keyOr([key], 'X'), '피트'); hint?.addEventListener('click', () => host.requestPit(c.player, true));
     const top = div('tyr', wheels, this.worst.el, this.brief.el, hint, div('tyr__i', div('tyr__h', this.dot.el, this.name.el), this.age.el, this.why.el));
     this.state = new Cls(top); this.one = new Flag(top, 'one'); this.quiet = new Flag(top, 'quiet');

@@ -1,3 +1,4 @@
+import { keyName } from '../input/bindings';
 /**
  * The rear wing's state, readable without looking for it: a plate under the car whose bar runs out where the wing shuts by itself,
  * and green rails at both borders of the view for exactly as long as it is open.
@@ -19,7 +20,7 @@ export class Wing {
   private state: Cls; private rail: Cls; private word = new Txt(span('wng__w')); private left: Bar; private whole = 1; private open = false; private t = 0;
   constructor(private c: CarState, private auto: () => boolean) {
     const b = el('b'); this.left = new Bar(b, 'X', 120);
-    this.el = div('wng', raw(WING, 'wng__i'), span('wng__n', 'DRS'), this.word.el, span('wng__key', keyOr(['Space'], 'RB')), span('wng__bar', b));
+    this.el = div('wng', raw(WING, 'wng__i'), span('wng__n', 'DRS'), this.word.el, span('wng__key', keyOr([keyName('drs')], 'RB')), span('wng__bar', b));
     this.state = new Cls(this.el); this.rail = new Cls(this.rails);
   }
   update(dt: number) {

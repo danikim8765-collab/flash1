@@ -53,3 +53,14 @@ describe('DRS', () => {
     for (const [skill, preset] of [['first', 0], ['good', 1]] as const) { const r = drsLog(id, skill, preset, 2); expect(r.times).toBeGreaterThan(0); expect(r.times).toBeLessThanOrEqual(zones * 2); expect(r.flaps).toBe(0); expect(r.late).toBeLessThan(2); }
   });
 });
+
+it('shares remaps with hints, blocks duel collisions and restores aliases', async () => {
+  const { rebind,resetKeys } = await import('../src/input/bindings');
+  expect(rebind('p2','up','KeyW')).toContain('P1');
+  expect(rebind('p2','up','KeyU')).toBe('');
+  expect(rebind('solo','down','KeyU')).toBe('');
+  expect(keysOf(true,1).thr).toEqual(['U']);
+  key('keydown','KeyU'); expect(poll()[1].gas).toBe(1); key('keyup','KeyU');
+  resetKeys('p2'); resetKeys('solo');
+  expect(keysOf(true,1).thr).toEqual(['↑']);
+});

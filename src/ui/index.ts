@@ -129,7 +129,12 @@ export class UI {
     if (this.nav_.page?.id === 'intro') this.under = this.nav_.page;
     this.open(pausePage(this.ctx, this.session, () => this.showPause()));
   }
-  hidePause(): void { const u = this.under; this.under = null; if (this.nav_.page) this.open(u); }
+  hidePause(): void { const u = this.under; this.under = null; if (this.nav_.page) this.open(u);
+    if (this.views.length) {
+      const old=this.views, split=old.length===2 ? this.host.settings.splitDir : null;
+      this.views=old.map(v=>this.view(v.slot,split,true).adopt(v));
+      old.forEach(v=>v.dispose()); this.layer.hud.replaceChildren(...this.views.map(v=>v.el));
+    } }
   /** coming back from the highlights shows the same results again */
   private counted: SessionLike | null = null;
   showResults(session: SessionLike, extra: ResultsExtra): void {

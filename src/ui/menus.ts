@@ -1,3 +1,4 @@
+import { keyName, layoutOf } from '../input/bindings';
 /** Title, main menu, race set-up screens. */
 import type { Compound, PlayerConfig, WeatherMode } from '../core/types';
 import { formatTime } from '../core/math';
@@ -52,8 +53,8 @@ export function titlePage(c: Ctx): Page {
 }
 
 // ───────────────────────── first launch: how much of the car to take on. The pictures show what is yours, the caps which keys that takes
-const WHEEL_KEYS: [string[], string] = [['←', '→'], 'L'], BRAKE_KEY: [string[], string] = [['↓'], 'LT'], GEAR_KEYS: [string[], string][] = [[['Q'], 'LB'], [['E'], 'RB']];
 function firstPage(c: Ctx): Page {
+  const WHEEL_KEYS: [string[], string] = [[keyName('left'), keyName('right')], 'L'], BRAKE_KEY: [string[], string] = [[keyName('down')], 'LT'], GEAR_KEYS: [string[], string][] = [[[keyName('gearDown')], 'LB'], [[keyName('gearUp')], 'RB']];
   const { host, profile: p } = c, me = p.players[0];
   const start = (i: number) => {
     // somebody who had already asked for a harder field keeps it
@@ -241,10 +242,13 @@ export function timeTrialPage(c: Ctx): Page {
 }
 
 // ───────────────────────── duel
-export const DUEL_KEYS: [string, [string, string][]][] = [
-  ['P1', [['W', '가속'], ['S', '브레이크'], ['A D', '조향'], ['Shift', '배터리'], ['Q', '피트'], ['Z', '타이어']]],
-  ['P2', [['↑', '가속'], ['↓', '브레이크'], ['← →', '조향'], ['/', '배터리'], ['Enter', '피트'], ['.', '타이어']]],
-];
+function duelKeys(): [string, [string,string][]][] {
+  return [0,1].map(slot => {
+    const l=layoutOf(true,slot);
+    return ['P'+(slot+1), [[keyName('up',l),'가속'],[keyName('down',l),'브레이크'],[keyName('left',l)+' '+keyName('right',l),'조향'],[keyName('boost',l),'배터리'],[keyName('pit',l),'피트'],[keyName('nextTyre',l),'타이어']]];
+  });
+}
+export const DUEL_KEYS = duelKeys();
 export function duelPage(c: Ctx, focus = -1): Page {
   const { host, profile: p } = c, d = p.duel;
   const map = div('duel__map');
@@ -259,7 +263,7 @@ export function duelPage(c: Ctx, focus = -1): Page {
     teamRows.push(tr);
     const name = field(host, { label: '이름', max: 10, get: () => duelTag(q, slot, 'name'), set: (v) => { q.name = v; c.save(); }, placeholder: '이름' });
     const code = field(host, { label: '코드', max: 3, get: () => duelTag(q, slot, 'code'), set: (v) => { q.code = v; c.save(); }, placeholder: 'ABC', code: true });
-    e.append(div('opts', tr.el, tyre.el), div('dside__flds', name.el, code.el), div('dkeys', ...DUEL_KEYS[slot][1].map(([k, t]) => div('dkeys__r', span('dkeys__k', ...k.split(' ').map((x) => cap(x, x.length > 2))), span('', t)))));
+    e.append(div('opts', tr.el, tyre.el), div('dside__flds', name.el, code.el), div('dkeys', ...duelKeys()[slot][1].map(([k, t]) => div('dkeys__r', span('dkeys__k', ...k.split(' ').map((x) => cap(x, x.length > 2))), span('', t)))));
     // the garage has one stand: whoever is choosing has their car on it
     e.addEventListener('focusin', () => { host.showCar(q.teamId, q.seat); host.stage(slot ? 'duel2' : 'duel1'); });
     paint(); return e;

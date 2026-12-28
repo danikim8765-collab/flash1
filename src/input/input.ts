@@ -6,24 +6,7 @@ import { MouseWheel } from './mouse';
 export type Action = 'pit' | 'camera' | 'reset' | 'pause' | 'hud' | 'nextTyre' | 'prevTyre' | 'drs' | 'skip';
 export interface ActionEvent { slot: number; action: Action; compound?: Compound }
 
-interface Bind { up: string[]; down: string[]; left: string[]; right: string[]; boost: string[]; drs: string[]; look: string[]; gearUp: string[]; gearDown: string[] }
-const SOLO: Bind = { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], boost: ['ShiftLeft', 'ShiftRight', 'KeyF'], drs: ['Space'], look: ['KeyV'], gearUp: ['KeyE', 'Period'], gearDown: ['KeyQ', 'Comma'] };
-const P1: Bind = { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], boost: ['ShiftLeft', 'KeyF'], drs: ['Space'], look: ['KeyV'], gearUp: [], gearDown: [] };
-/**
- * No Shift for player two. Both Shifts are one modifier to the system: letting go of one can drop the other, holding the right one for eight seconds
- * opens Windows' filter-keys question, and small keyboards do not pass it on together with two arrows. Three plain keys on two rows do the same job,
- * so a keyboard that swallows one of them next to the arrows still has another.
- */
-const P2: Bind = { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], boost: ['Slash', 'Semicolon', 'KeyL'], drs: ['Quote'], look: ['Comma'], gearUp: [], gearDown: [] };
-
-const SOLO_ACT: Record<string, Partial<ActionEvent>> = {
-  KeyP: { action: 'pit' }, KeyC: { action: 'camera' }, KeyR: { action: 'reset' }, KeyH: { action: 'hud' },
-  Digit1: { action: 'pit', compound: 'S' }, Digit2: { action: 'pit', compound: 'M' }, Digit3: { action: 'pit', compound: 'H' }, Digit4: { action: 'pit', compound: 'I' }, Digit5: { action: 'pit', compound: 'W' },
-};
-const DUEL_ACT: Record<string, ActionEvent> = {
-  KeyQ: { slot: 0, action: 'pit' }, KeyZ: { slot: 0, action: 'nextTyre' }, KeyC: { slot: 0, action: 'camera' }, KeyR: { slot: 0, action: 'reset' },
-  Enter: { slot: 1, action: 'pit' }, Period: { slot: 1, action: 'nextTyre' }, KeyM: { slot: 1, action: 'camera' }, Backspace: { slot: 1, action: 'reset' }, KeyH: { slot: 0, action: 'hud' },
-};
+import { actionFor, bindings, layoutOf } from './bindings';
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Slash', 'Semicolon', 'Quote', 'Backspace']);
 
 /** where the key sits. Some input methods and remote desktops send no code: then the character has to do */
@@ -111,10 +94,13 @@ export class Input {
       if (!e.metaKey) this.down.add(code);
       if (!this.driving || e.repeat) return;
       if (code === 'Escape') { this.onAction({ slot: 0, action: 'pause' }); return; }
-      if (this.duel) { const a = DUEL_ACT[code]; if (a) this.onAction(a); return; }
-      const a = SOLO_ACT[code]; if (a) this.onAction({ slot: 0, action: a.action!, compound: a.compound });
-      if (SOLO.gearUp.includes(code)) this.shiftQ[0] = 1;
-      if (SOLO.gearDown.includes(code)) this.shiftQ[0] = -1;
+      for (let slot=0; slot<(this.duel ? 2 : 1); slot++) {
+        const a = actionFor(layoutOf(this.duel,slot),code);
+        if (!a) continue;
+        if (a==='gearUp' || a==='gearDown') this.shiftQ[slot] = a==='gearUp' ? 1 : -1;
+        else if (a==='pit'||a==='nextTyre'||a==='reset'||a==='hud'||a==='camera') this.onAction({slot,action:a});
+        else if (a.length===1) this.onAction({slot, action:'pit',compound:a as Compound});
+      }
     });
     window.addEventListener('keyup', (e) => {
       const code = codeOf(e); this.down.delete(code);
@@ -149,7 +135,7 @@ export class Input {
       const o = this.out[s]; o.shift = 0; o.drs = false; o.boost = false; o.steer = 0; o.throttle = 0; o.brake = 0;
       this.look[s] = false;
       if (s === 1 && !this.duel) continue;
-      const b = this.duel ? (s ? P2 : P1) : SOLO;
+      const b = bindings[layoutOf(this.duel,s)];
       const L = this.any(b.left), R = this.any(b.right);
       o.steer = this.keySteer[s].update(L, R, speeds[s], dt, this.quick);
       o.throttle = this.any(b.up) ? 1 : 0; o.brake = this.any(b.down) ? 1 : 0;
