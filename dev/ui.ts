@@ -1,19 +1,20 @@
 import { newCareer } from "../src/game/career";
 /**
- * UI test page.  ?screen=title|main|gp|team|season|newseason|champion|offers|book|tt|duel|settings|controls|loading|intro|pause|results|ttres|duelres|seasonres|replay|hud|first|school|practice|lesson (&l=brake&at=done|roll|drive)
+ * UI test page.  ?screen=title|main|gp|team|season|newseason|champion|offers|book|tt|duel|settings|controls|loading|intro|pause|results|ttres|duelres|seasonres|replay|hud|first|school|practice|circuits|lesson (&l=brake&at=done|roll|drive)
+ *  circuits: the page every mode picks its circuit on, &m=gp|tt|duel|practice &c=circuit &new=2 (that many circuits nobody has written about, photographed or drawn a map of) &norec
  *  hud: &t=seconds &split=horizontal|vertical &w=dry|dynamic|rain|storm &bg=day|night|studio &hud=minimal &fx=radio|battle|start|pit|yellow|call|finish|wrong|limits … &live=1
  */
 import { Rng } from '../src/core/math';
 import { stockKit } from '../src/data/parts';
 import * as saga from '../src/game/saga';
 import { UI, type ResultsExtra, type UIHost } from '../src/ui';
-import { practicePage, schoolPage } from '../src/ui/lessons';
+import { practiceCircuits, practicePage, schoolPage } from '../src/ui/lessons';
 import { attend, lessonSession } from '../tools/school';
 import { bookPage } from '../src/ui/season';
-import { gpPage, teamPage, duelPage, timeTrialPage } from '../src/ui/menus';
+import { duelCircuits, duelPage, gpCircuits, gpPage, teamPage, timeTrialCircuits, timeTrialPage } from '../src/ui/menus';
 import { DEFAULT_SETTINGS, medalFor, medalTimes, POINTS } from '../src/game/store';
 import { TEAMS } from '../src/data/teams';
-import { circuitById } from '../src/track/circuits';
+import { CIRCUITS, circuitById } from '../src/track/circuits';
 import { mapOf } from '../src/ui/maps';
 import { defaultPlayer } from '../src/sim/setup';
 import type { Settings, PlayerConfig } from '../src/core/types';
@@ -101,6 +102,10 @@ switch (screen) {
   case 'tt': ctx.profile.ttCircuit = qs.get('c') ?? 'marea'; open(timeTrialPage(ctx)); break;
   case 'school': open(schoolPage(ctx, qs.get('l') ?? '')); break;
   case 'practice': open(practicePage(ctx)); break;
+  case 'circuits': {
+    const m = qs.get('m') ?? 'gp', p = ctx.profile; for (let i = 1; i <= +(qs.get('new') ?? 0); i++) { const like = CIRCUITS[i % 2 ? 5 : 3]; CIRCUITS.push({ ...like, id: 'new' + i, name: 'NEW ' + i, nameKo: '새 서킷 ' + i, medals: [i, i, i], laps: 5 + i, halfWidth: like.halfWidth + 0.01 * i }); }
+    p.circuit = p.ttCircuit = p.practice.circuit = p.duel.circuit = qs.get('c') ?? 'spa'; open({ gp: gpCircuits, tt: timeTrialCircuits, duel: duelCircuits, practice: practiceCircuits }[m as 'gp'](ctx)); break;
+  }
   case 'first': ctx.profile.way = false; ui.showTitle(); break;
   case 'lesson': {
     const run = lessonSession(qs.get('l') ?? 'brake'), s = run.s, at = qs.get('at') ?? 'done', w = { lag: 0.1, sharp: true, pace: +(qs.get('pace') ?? 0.86), shift: 0.12, spread: 0.12, seed: +(qs.get('seed') ?? 11) };

@@ -6,6 +6,7 @@ import type { FinaleView } from './finale';
 import '../styles/finale.css';
 import '../styles/garage.css';
 import '../styles/missions.css';
+import '../styles/circuits.css';
 import '../styles/season.css';
 import '../styles/license.css';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */

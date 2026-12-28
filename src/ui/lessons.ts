@@ -7,6 +7,7 @@ import { clamp, formatTime } from '../core/math';
 import { LESSONS, SCHOOL, type Lesson, type LessonMedal, type LessonRun, type Trace } from '../sim/school';
 import { circuitById, YARD } from '../track/circuits';
 import type { LessonReport, SchoolRecords } from './contract';
+import { circuitsPage } from './circuits';
 import type { Ctx } from './ctx';
 import { Cls, Flag, Txt, div, el, lamps, raw, span, type Kid } from './dom';
 import { keyOr, type KeySet } from './coach';
@@ -45,23 +46,24 @@ export function schoolPage(c: Ctx, focus = at): Page {
     items: [...lessons,
       // the open ground needs no choices: one press and the car stands on it
       { id: 'yard', name: YARD.nameKo, group: 1, circuitId: YARD.id, facts: ['아무 데나'], goal: '마음껏 돌고 미끄러지기', prize: rewind, press: () => { host.uiSound('start'); host.startRace(practiceRequest(c, YARD.id, 'dry')); } },
-      { id: 'free', name: '자유 연습', group: 1, circuitId: c.profile.practice.circuit, facts: ['모든 서킷'], goal: '혼자 달리기', prize: rewind, press: () => { host.uiSound('select'); c.open(practicePage(c)); } }],
+      { id: 'free', name: '자유 연습', group: 1, circuitId: c.profile.practice.circuit, facts: ['모든 서킷'], goal: '혼자 달리기', prize: rewind, press: () => { host.uiSound('select'); c.open(practiceCircuits(c)); } }],
   });
 }
 const lessonRequest = (c: Ctx, l: Lesson) => ({ mode: 'school' as const, lesson: l.id, circuitId: SCHOOL, laps: 99, difficulty: c.host.settings.difficulty, weather: l.weather, grid: 1, cars: 1, players: [player(c, 0)] });
 
 // ───────────────────────── free practice
 const practiceRequest = (c: Ctx, circuitId: string, weather: 'dry' | 'rain') => ({ mode: 'practice' as const, circuitId, laps: 99, difficulty: c.host.settings.difficulty, weather, grid: 1, cars: 1, players: [{ ...player(c, 0), compound: weather === 'rain' ? 'I' as const : 'M' as const }] });
+export const practiceCircuits = (c: Ctx): Page => circuitsPage(c, { title: '자유 연습', at: c.profile.practice.circuit, yard: true, wet: c.profile.practice.weather === 'rain', depth: 2.5, back: () => c.open(schoolPage(c, 'free')), pick: (id) => { c.profile.practice.circuit = id; c.save(); c.open(practicePage(c)); } });
 export function practicePage(c: Ctx): Page {
   const { host, profile: p } = c, venue = new Venue(host, 'timetrial', p.practice.circuit), again = () => { c.save(); list.sync(); };
   const start = goButton('스타트', () => { host.uiSound('start'); host.startRace(practiceRequest(c, p.practice.circuit, p.practice.weather === 'rain' ? 'rain' : 'dry')); });
   const list = optionList([
-    circuitRow(c, () => p.practice.circuit, (v, way) => { p.practice.circuit = v; venue.show(v, way); again(); }, true),
+    circuitRow(c, () => p.practice.circuit, (v, way) => { p.practice.circuit = v; venue.show(v, way); again(); }, () => c.open(practiceCircuits(c)), true),
     skyRow2(c, () => p.practice.weather === 'rain', (v) => { p.practice.weather = v ? 'rain' : 'dry'; again(); }), modeRow(c, again), gearRow(c, again), steerRow(c, again),
   ]);
   host.showCar(p.players[0].teamId, p.players[0].seat);
   const e = page('setup', '자유 연습', [H_OK, H_BACK], div('setup__l', list.el, start), venue.el);
-  return { id: 'practice', el: e, pane: [33.5, 0], depth: 3, first: () => start, back: () => c.open(schoolPage(c, 'free')), start: () => start.click() };
+  return { id: 'practice', el: e, pane: [33.5, 0], depth: 3, first: () => start, back: () => c.open(practiceCircuits(c)), start: () => start.click() };
 }
 
 // ───────────────────────── verdict

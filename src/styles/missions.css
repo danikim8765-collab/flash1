@@ -1,6 +1,6 @@
 /* Missions: the scene is the page, the lettering stands on it, the others wait along the lower edge */
 .scene { position: absolute; inset: 0; overflow: hidden; background: var(--ink); } .scene__w { position: absolute; inset: 0 -7rem; overflow: hidden; transform: skewX(-12deg); } .scene__s { position: absolute; inset: 0 7rem; transform: skewX(12deg); }
-.scene__i { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: drift 14s linear both; } @keyframes drift { from { transform: scale(1.015); } to { transform: scale(1.09) translate(-.7%, -.5%); } } .jobs--still .scene__i { animation: none; } .calm .scene__i { animation: none; }
+.scene__i, .scene__d { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: drift 14s linear both; } .scene__d .scene__i { animation: none; } @keyframes drift { from { transform: scale(1.015); } to { transform: scale(1.09) translate(-.7%, -.5%); } } :is(.jobs--still, .calm) :is(.scene__i, .scene__d) { animation: none; }
 .scene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(97deg, rgba(11, 13, 17, .86) 0, rgba(11, 13, 17, .6) 24%, rgba(11, 13, 17, 0) 52%), linear-gradient(rgba(11, 13, 17, .6), rgba(11, 13, 17, 0) 18%), linear-gradient(rgba(11, 13, 17, 0) 62%, rgba(11, 13, 17, .9) 88%); }
 .scene--open { background: none; transition: background .2s linear .3s; }
 .jobs { overflow: clip; } .jobs > .scr__title { position: absolute; left: 4rem; top: 3.1rem; } .jobs .hints { color: #dfe3e8; }

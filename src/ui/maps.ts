@@ -46,10 +46,15 @@ export function outline(t: Track, hash: number): CircuitMap {
 }
 
 const cache = new Map<string, CircuitMap>();
+/** the outline if it is there already; null: it was not generated for the circuit as it is now (`make-maps.ts`), and mapOf has to build the whole track for it, half a second or more */
+export function mapReady(id: string): CircuitMap | null {
+  const had = cache.get(id); if (had) return had;
+  const hash = circuitHash(circuitById(id)), m = MAPS.find((q) => q.id === id && q.hash === hash) ?? null;
+  if (m) cache.set(id, m); return m;
+}
 export function mapOf(id: string): CircuitMap {
-  const def = circuitById(id), hash = circuitHash(def);
-  let m = cache.get(id) ?? MAPS.find((q) => q.id === id && q.hash === hash);
-  if (!m) m = outline(new Track(def), hash);
+  const had = mapReady(id); if (had) return had;
+  const def = circuitById(id), m = outline(new Track(def), circuitHash(def));
   cache.set(id, m);
   return m;
 }
