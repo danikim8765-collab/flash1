@@ -84,9 +84,24 @@ for name, spans in [('L', [(860,955,24),(1420,1610,13),(2180,2250,19),(2490,2650
     side[name] = dict(wall=wall, run=run, apron=np.where(run==2,1.6,.7))
 LANE, BOX, GARAGE, WALL = 14.2, 19.6, 24.6, 10.6
 u = (S-S[r]+2800)%OFFICIAL-2800
-pitD = np.interp(u,[-562,-560,-400,170,420,422],[0,4,LANE,LANE,4,0])
-dwall = np.where((u>=-466)&(u<=224),WALL,0)
-side['R']['wall'] = np.interp(u,[-630,-465,240,440],[6,19,19,6])
+# Complete the move off the track before the divider starts. Keep the
+# fast lane straight beyond the end of the wall before merging back.
+entry, limit, release, exit_s = -560, -400, 170, 420
+wall0, wall1 = -410, 200
+def blend(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
+weight = blend((u-entry)/140) * blend((exit_s-u)/200)
+lane = (1-weight) * (HW-1.6) + weight * LANE
+pitD = np.where((u >= entry-4) & (u <= exit_s+4), lane, 0)
+dwall = np.where((u >= wall0) & (u <= wall1), WALL, 0)
+assert np.all(pitD[dwall > 0] >= WALL + 3.4)
+right = side['R']
+right['wall'] = np.interp(u, [entry-70,wall0,wall1,exit_s+20], [6,19,19,6])
+# Same paved width for the shader and wheel surface queries, including the boxes.
+paved = np.interp(u, [wall0-50,wall0,wall1,wall1+50], [0,GARAGE,GARAGE,0])
+shoulder = np.interp(u, [entry-45,entry-15,entry+15,entry+45], [0,2.6,2.6,0])
+right['apron'] = np.maximum.reduce([right['apron'], shoulder, np.maximum(paved, pitD+4.2)-HW])
 EO = np.array([2.5,6,10,15,21,28,38])
 tab = {k:np.zeros((n,len(EO))) for k in side}
 # Flat park with clearings and avenues of mature hardwoods in the Valfagne canopy grid.
@@ -118,7 +133,7 @@ C2 = ro(C); f = {
     'exit': {'x': '', 'z': ''}, 'offs': EO.tolist(), 'tabL': pack(ro(tab['L']).T * 20), 'tabR': pack(ro(tab['R']).T * 20),
     'land': {'x0': x0, 'z0': z0, 'cell': CELL, 'w': tw, 'h': th, 'y': pack(LANDH * 8)}, 'wood': {'x0': x0, 'z0': z0, 'cell': WC, 'w': ww, 'h': wh, 'rle': runs(WOOD), 'cover': runs(COVER)}, 'lots': [],
     'far': {'n': AZ, 'cx': 0, 'cz': 0, 'h': pack(FAR), 'r': pack(FARR / 10)}, 'buildings': [], 'roads': [],
-    'pit': dict(s0=5233,s1=5393,s2=170,s3=420,box0=5510,box1=110,wall0=5327,wall1=224,laneD=LANE,boxD=BOX,garageD=GARAGE,wallD=WALL)
+    'pit': dict(s0=OFFICIAL+entry,s1=OFFICIAL+limit,s2=release,s3=exit_s,box0=5510,box1=110,wall0=OFFICIAL+wall0,wall1=wall1,laneD=LANE,boxD=BOX,garageD=GARAGE,wallD=WALL)
 }
 head = '// Made by tools/monza/build.py from open survey data; do not edit. Sources and licences: tools/monza/README.md\n/* eslint-disable */\n'
 open(OUT, 'w').write(head + 'export const MONZA_DATA = ' + json.dumps(f, separators=(',', ':')) + ' as const;\n')

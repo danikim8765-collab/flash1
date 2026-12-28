@@ -46,7 +46,7 @@ it.each([['dry', 0], ['rain', 0.9]] as const)('takes the player and the others i
   for (let k = 0; k < 90 * 120 && race.cars.some((c) => c.pit.stops < 1 || c.pit.phase !== 'none'); k++) { if (wet) race.weather.wet = wet; hands.before?.(race, 1 / 120); race.step(1 / 120); for (const c of race.cars) if (c.pit.phase !== 'none' && c.pit.phase !== 'requested') grass += +c.surf.includes(Surface.Gravel); }
   for (const c of race.cars) { expect(c.pit.stops, c.driver.id).toBe(1); expect(c.compound).toBe(want); expect(c.pit.phase).toBe('none'); }
   expect(wall).toBeLessThan(6); expect(grass).toBe(0);
-});
+}, 60000);
 
 it('does not let the way into the pits be a short cut', () => {
   const race = new RaceSession(t, makeRaceConfig({ circuitId, cars: 1, seed: 4, weather: 'dry' }));

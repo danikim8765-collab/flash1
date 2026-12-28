@@ -179,7 +179,7 @@ function entryLane(st: Stage) {
     site.claim(c.x[i], c.z[i], 6.5);
   }
   // PIT IN boards and the first 80
-  for (const [i, e] of [[8, 1], [8, -1]] as const) { const q = at(i, e * (W + 1.3), 0), g = st.nearAt(c.s0); g.frame(q[0], q[1], q[2], Math.atan2(-c.tx[i], -c.tz[i])); g.paint('#23262b', 0.7).ao(1, 1); g.box(0, -0.5, -0.05, 0.1, 2.9, 0.1); g.paint('#1f4fa3', 0.5); g.box(0, 1.7, 0, 1.5, 1.0, 0.08, Face.All); g.paint('#ffffff', 0.5, 0, 0.1); g.panel(0, 1.78, 0.05, 0.84, 0.84, atlas.get('limit80')); }
+  for (const [i, e] of [[8, 1], [8, -1]] as const) { const q = at(i, e * (W + 1.3), 0), g = st.nearAt(c.s0); g.frame(q[0], q[1], q[2], Math.atan2(-c.tx[i], -c.tz[i])); g.paint('#23262b', 0.7).ao(1, 1); g.box(0, -0.5, -0.05, 0.1, 2.9, 0.1); g.paint('#1f4fa3', 0.5); g.box(0, 1.7, 0, 1.5, 1.0, 0.08, Face.All); g.paint('#ffffff', 0.5, 0, 0.1); g.panel(0, 1.78, 0.05, 0.84, 0.84, atlas.get('limitStart')); }
 }
 
 /** the hotel on the start straight, terraces toward the grid, and the glass bridge from it to the wing */

@@ -157,7 +157,7 @@ function paintAd(c: CanvasRenderingContext2D, w: number, h: number, ad: Ad) {
 
 // ───────────────────────── shared tiles ─────────────────────────
 
-export function addCommonTiles(a: Atlas, corners: { number: number; name: string }[], circuit: { name: string; nameKo: string }) {
+export function addCommonTiles(a: Atlas, corners: { number: number; name: string }[], circuit: { name: string; nameKo: string }, pitLimit: number) {
   ADS.forEach((ad, i) => a.add(`ad${i}`, 512, 64, (c, w, h) => paintAd(c, w, h, ad)));
   for (let i = 0; i < HERO_COUNT; i++) {
     const ad = ADS[[0, 2, 5, 9, 8][i]];
@@ -236,10 +236,14 @@ export function addCommonTiles(a: Atlas, corners: { number: number; name: string
   });
   const limit = (name: string, end: boolean) => a.add(name, 96, 96, (c, w, h) => {
     bg(c, w, h, '#ffffff'); c.lineWidth = 11; c.strokeStyle = end ? '#8a8f95' : '#d8121a'; c.beginPath(); c.arc(w / 2, h / 2, 38, 0, 7); c.stroke();
-    text(c, '80', w / 2, h / 2, 62, 46, end ? '#8a8f95' : '#111318', { weight: 900 });
+    text(c, String(pitLimit), w / 2, h / 2, 62, 46, end ? '#8a8f95' : '#111318', { weight: 900 });
     if (end) { c.strokeStyle = '#111318'; c.lineWidth = 6; c.beginPath(); c.moveTo(22, 74); c.lineTo(74, 22); c.stroke(); }
   });
-  limit('limit80', false); limit('limitEnd', true);
+  limit('limitStart', false); limit('limitEnd', true);
+  a.add('pitEntry', 192, 64, (c, w, h) => {
+    bg(c, w, h, '#124893');
+    text(c, 'PIT →', w / 2, h / 2, 172, 48, '#ffffff', { weight: 900 });
+  });
   a.add('crate', 64, 64, (c, w, h) => { bg(c, w, h, '#2b3038'); c.strokeStyle = '#8b939e'; c.lineWidth = 5; c.strokeRect(3, 3, w - 6, h - 6); c.fillStyle = '#8b939e'; c.fillRect(24, 28, 16, 8); });
 }
 

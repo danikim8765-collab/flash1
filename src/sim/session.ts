@@ -513,7 +513,7 @@ export class RaceSession implements SessionLike {
       const to = mod(pl.s0 - c.s, L);
       const lastLap = c.lap >= this.config.laps - 1 && this.racing;
       if (lastLap) { p.phase = 'none'; return; }
-      if (to < 40 && c.speed > 8) { p.phase = 'entry'; v.ghost = 0; this.events.emit('pitEntry', { car: c.id }); }
+      if (to < pl.approach && c.speed > 8) { p.phase = 'entry'; v.ghost = 0; this.events.emit('pitEntry', { car: c.id }); }
       return;
     }
     const boxS = pl.boxS[TEAMS.findIndex((q) => q.id === c.team.id)];
@@ -537,10 +537,18 @@ export class RaceSession implements SessionLike {
       }
     } else if (p.phase === 'release') {
       // wait for a gap in the fast lane
-      const busy = this.cars.some((o) => o !== c && !o.retired && (o.pit.phase === 'lane' || o.pit.phase === 'exit') && o.speed > 5 && loopDelta(c.s, o.s, L) > -5 && loopDelta(c.s, o.s, L) < 16);
+      const busy = this.cars.some(o => {
+        if (o === c || o.retired || (o.pit.phase !== 'lane' && o.pit.phase !== 'exit')) return false;
+        // A teammate queuing for this box cannot go until we leave.
+        if (o.team.id === c.team.id && o.pit.phase === 'lane') return false;
+        const behind = loopDelta(c.s, o.s, L);
+        // A stopped queue behind the waiting teammate must not block release.
+        if (o.speed < 1 && behind > 12) return false;
+        return behind > -8 && behind < Math.max(24, o.speed * 1.8);
+      });
       if (!busy) { v.hold = false; p.phase = 'exit'; } else v.hold = true;
     } else if (p.phase === 'exit') {
-      if (loopDelta(c.s, pl.s3, L) > -14 && Math.abs(loopDelta(c.s, pl.s3, L)) < 200) {
+      if (loopDelta(c.s, pl.s3, L) > -14 && Math.abs(loopDelta(c.s, pl.s3, L)) < 200 && Math.abs(c.d) < t.half(t.idx(c.s))) {
         p.phase = 'none'; v.limiter = Infinity; v.ghost = 1.2;
         this.events.emit('pitExit', { car: c.id, pos: this.posOf(c.id) });
       }
@@ -591,17 +599,24 @@ export class RaceSession implements SessionLike {
       if (p.phase === 'entry') { const to = Math.max(0, mod(pl.s1 - c.s, L) - 3); want = Math.min(Math.sqrt(lim * lim + 2 * 26 * to), 66); }
       else if (boxing) {
         want = Math.min(lim, Math.sqrt(Math.max(0, 2 * 7.5 * Math.max(0, toBox - 0.2))) + 0.6);
-        // queue behind a car already in the same box or slowing ahead
-        for (const o of this.cars) if (o !== c && !o.retired) {
-          const g = loopDelta(o.s, c.s, L);
-          if (g > 0 && g < 26 && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'exit' || o.pit.phase === 'release') && Math.abs(o.d - c.d) < 1.6) want = Math.min(want, Math.max(0, (g - 7) * 1.6));
-        }
       } else want = t.inPitRange(c.s, pl.s1, pl.s2) ? lim : 90;
       v.ctl.steer = steerToward(v, t, off, this.weather.wet, c.u < 25 ? 0.62 : 0.85);
       if (t.pitRoad) want = Math.min(want, this.alongPitRoad(v, boxing || p.phase === 'exit' || p.phase === 'release' ? toBox : 1e9, boxing));
+      // Follow a moving queue at its own speed, including the braking zone before
+      // the limiter. Leave cars already parked off the fast lane room to be passed.
+      for (const o of this.cars) {
+        if (o === c || o.retired || o.pit.phase === 'none' || o.pit.phase === 'requested') continue;
+        let gap = loopDelta(o.s, c.s, L);
+        if (gap > 0 && t.cut) gap = Math.min(gap, Math.hypot(o.x - c.x, o.z - c.z)); // a way in of its own is shorter than the lap beside it
+        if (gap <= 0 || gap > 65) continue;
+        const sameBox = boxing && o.team.id === c.team.id && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'release');
+        if (!sameBox && o.pit.phase !== 'exit' && p.phase !== 'entry' && Math.abs(o.d - c.d) > 2.6) continue;
+        const room = gap - (sameBox ? 12 : 9) - 0.16 * c.speed;
+        want = Math.min(want, Math.max(0, o.u + room * 1.25));
+      }
       const ped = pedalToward(v, want);
       v.ctl.throttle = clamp(ped, 0, 1) * (p.phase === 'exit' ? 0.9 : 1); v.ctl.brake = clamp(-ped, 0, 1);
-      if (boxing && toBox < 0.35) { v.ctl.brake = 1; v.ctl.throttle = 0; }
+      if (want < 0.4 || (boxing && toBox < 0.35)) { v.ctl.brake = 1; v.ctl.throttle = 0; }
       return;
     }
     // cool-down lap: off the line, steady
