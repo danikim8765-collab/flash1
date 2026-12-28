@@ -4,7 +4,7 @@ import { mod } from '../../core/math';
 import { TEAMS } from '../../data/teams';
 import { RaceSession } from '../../sim/session';
 import { Surface, type Track } from '../../track/track';
-import { YARD_WORDS, yardPlan } from '../../track/yard';
+import { HILLS, YARD_WORDS, yardPlan } from '../../track/yard';
 import { pushAttribs, RibbonBuffers, type RibbonData } from './ribbon';
 
 const AW = 2048, AH = 1024;
@@ -45,7 +45,7 @@ export class DecalAtlas {
     put('nameKo', 4, 800, 1000, 200, () => text(track.def.nameKo, 1000, 200, 800, 1.1));
     // speed slashes: the championship's own mark, five bars that lean forward
     put('slashes', 1430, 360, 600, 200, () => { for (let i = 0; i < 5; i++) { const x = 20 + i * 112, w = 30 + i * 13; g.beginPath(); g.moveTo(x, 200); g.lineTo(x + 70, 0); g.lineTo(x + 70 + w, 0); g.lineTo(x + w, 200); g.fill(); } });
-    if (track.inner) YARD_WORDS.forEach((w, i) => put('yard:' + w, 1430 + (i % 2) * 304, 580 + (i >> 1) * 136, 296, 130, () => text(w, 296, 130, 800)));
+    if (track.inner) { YARD_WORDS.forEach((w, i) => put('yard:' + w, 1430 + (i % 2) * 304, 580 + (i >> 1) * 136, 296, 130, () => text(w, 296, 130, 800))); put('yard:' + HILLS.name, 1040, 806, 296, 130, () => text(HILLS.name, 296, 130, 800)); }
     const px = g.getImageData(0, 0, AW, AH).data, d = new Uint8Array(AW * AH);
     for (let i = 0; i < d.length; i++) d[i] = px[i * 4];
     const t = (this.texture = new THREE.DataTexture(d, AW, AH, THREE.RedFormat, THREE.UnsignedByteType));
@@ -149,6 +149,7 @@ export function buildDecals(track: Track, data: RibbonData, atlas: DecalAtlas, s
     // where an exercise begins there is a bright bar, and the two ends of the yard carry the championship's own signs
     for (const [s, d] of y.arrows) { quad('solid', s + 8.4, s + 9.6, d * side + 6, d * side - 6, [1, 0.24, 0.06], 0.92); quad('solid', s + 10, s + 10.3, d * side + 6, d * side - 6, W, 0.9); }
     quad('FLASH', 292, 322, 125 * side + 105, 125 * side - 105, W, 0.2); quad('slashes', -330, -290, 128 * side + 60, 128 * side - 60, [0.16, 0.72, 0.52], 0.5);
+    const h = HILLS.s0; quad('yard:' + HILLS.name, h - 48, h - 41.4, 7.5, -7.5, W, 0.92); quad('arrow', h - 36, h - 29.5, 1.9, -1.9, YEL, 0.92); quad('solid', h - 24, h - 22.8, hw - 0.6, 0.6 - hw, [1, 0.24, 0.06], 0.92); quad('solid', h - 22.4, h - 22.1, hw - 0.6, 0.6 - hw, W, 0.9);
     for (const r of y.rings) {
       const n = 72, b = bufs[0], base = b.count, q = atlas.rects.solid, u = (q.x + q.w / 2) / AW, v = (q.y + q.h / 2) / AH;
       for (let i = 0; i <= n; i++) for (const e of [-0.5, 0.5]) {

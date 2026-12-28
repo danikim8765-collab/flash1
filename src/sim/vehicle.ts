@@ -68,7 +68,7 @@ export interface StepEnv {
 export function makeCarState(id: number, driver: DriverDef, team: TeamDef, player: number, compound: Compound): CarState {
   return {
     id, driver, team, player,
-    x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, heave: 0, roadPitch: 0, roadRoll: 0,
+    x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, heave: 0, roadPitch: 0, roadRoll: 0, press: [1, 1], air: [0, 0],
     u: 0, v: 0, r: 0, speed: 0, ax: 0, ay: 0,
     steerAngle: 0, wheelAngle: [0, 0, 0, 0], slip: [0, 0, 0, 0], lock: [0, 0], spin: 0, surf: [0, 0, 0, 0],
     gear: 1, rpm: CAR.idle, shiftT: 9, shiftDir: 1, shiftGrade: '', denyT: 9, throttle: 0, brake: 0, boosting: false, battery: 1,
@@ -81,6 +81,18 @@ export function makeCarState(id: number, driver: DriverDef, team: TeamDef, playe
 }
 
 const loose = (k: number, wet: number) => (k < 0.8 ? k * wet : k);
+
+/**
+ * How the car rides over hills (only on circuits with `relief`). Each axle carries its share of the car on a spring: the road rising under
+ * it squeezes the spring and the tyre is pushed into the ground, the road falling away lets go of it. A tyre can push but never pull: when
+ * nothing is left the wheel hangs in the air and the car flies until gravity and downforce bring it back.
+ */
+export const RIDE = {
+  /** spring rate per kilogram (natural frequency squared, 1/s²) and damping, 1/s */
+  k: 480, c: 30,
+  /** travel until the floor and the bump stops meet the road, m, and how much harder they are than the spring */
+  stop: 0.052, hard: 3.2,
+} as const;
 
 export class Vehicle {
   readonly st: CarState;
@@ -102,6 +114,10 @@ export class Vehicle {
   private limT = 0; private downT = 0; private song = 0;
   private tyreFx = [0, 0];
   private pitchV = 0; private rollV = 0;
+  /** how far each axle's body stands above (+) or below its rest height over the road, how fast it moves, and what that does to the load, N */
+  private readonly ext = [0, 0]; private readonly extV = [0, 0]; private readonly dyn = [0, 0];
+  /** the car is on a circuit with hills; what they add to the picture of the body: pitch and height */
+  private rides = false; private nod = 0; private rise = 0;
   private lastLock = 0;
   /** share of each axle's grip left for cornering in the previous step */
   private keepF = 1; private keepR = 1;
@@ -125,6 +141,7 @@ export class Vehicle {
     c.ti = p.i; c.s = p.s; c.d = d; c.relYaw = 0;
     c.ax = c.ay = 0; c.steerAngle = 0; c.lock[0] = c.lock[1] = 0; c.spin = 0;
     c.gear = this.autoGearFor(speed); c.rpm = CAR.idle;
+    this.settle();
     this.locate(track);
   }
 
@@ -151,7 +168,8 @@ export class Vehicle {
   /** approximate maximum lateral acceleration at a speed, m/s² */
   maxLat(u: number, wetHere: number): number {
     const mu = Math.min(this.axleMu(true, wetHere), this.axleMu(false, wetHere) * 1.05);
-    return mu * (G + (CAR.kDown * this.perf.aero * (1 - 0.22 * this.st.wingDamage) * u * u) / CAR.mass);
+    const hill = this.rides ? clamp(Math.min(this.st.press[0], this.st.press[1]), 0.25, 1.5) : 1;
+    return mu * (G + (CAR.kDown * this.perf.aero * (1 - 0.22 * this.st.wingDamage) * u * u) / CAR.mass) * hill;
   }
 
   /** revs this speed would mean in a gear, 1 = redline */
@@ -257,6 +275,7 @@ export class Vehicle {
   private integrate(dt: number, env: StepEnv) {
     const c = this.st, as = this.assists, m = CAR.mass, track = env.track;
     if (this.hold) {
+      if (this.rides) this.settle();
       c.u = c.v = c.r = 0; c.ax = damp(c.ax, 0, 10, dt); c.ay = damp(c.ay, 0, 10, dt); c.speed = 0;
       c.spin = 0; c.lock[0] = c.lock[1] = 0; c.slip.fill(0);
       return;
@@ -268,8 +287,9 @@ export class Vehicle {
     const down = CAR.kDown * this.perf.aero * q * (1 - 0.13 * c.dirty) * (c.drsOpen ? 0.84 : 1);
     const af = CAR.aeroFront * (1 - 0.42 * c.wingDamage);
     const trans = clamp((m * c.ax * CAR.cgH) / CAR.wheelbase, -5200, 4200);
-    const Fzf = Math.max(300, (m * G * CAR.b) / CAR.wheelbase + down * af - trans);
-    const Fzr = Math.max(300, (m * G * CAR.a) / CAR.wheelbase + down * (1 - CAR.aeroFront) + trans);
+    let Fzf = Math.max(300, (m * G * CAR.b) / CAR.wheelbase + down * af - trans);
+    let Fzr = Math.max(300, (m * G * CAR.a) / CAR.wheelbase + down * (1 - CAR.aeroFront) + trans);
+    if (track.relief) { this.rides = true; this.ride(dt, track, u, Fzf, Fzr); Fzf = Math.max(120, Fzf + this.dyn[0]); Fzr = Math.max(120, Fzr + this.dyn[1]); }
 
     // ── surface under each axle
     const s0 = SURF_MU[c.surf[0]], s1 = SURF_MU[c.surf[1]], s2 = SURF_MU[c.surf[2]], s3 = SURF_MU[c.surf[3]];
@@ -415,6 +435,34 @@ export class Vehicle {
     this.lastLock -= dt;
   }
 
+  /** the road's rise and fall under both axles: `dyn` is what it adds to the load each of them carries */
+  private ride(dt: number, track: Track, u: number, f: number, r: number) {
+    const c = this.st, cr = Math.cos(c.relYaw), E = this.ext, V = this.extV;
+    for (let q = 0; q < 2; q++) {
+      const m = (CAR.mass * (q ? CAR.a : CAR.b)) / CAR.wheelbase, rest = q ? r : f, x = E[q];
+      const spring = RIDE.k * x + (x < -RIDE.stop ? RIDE.k * RIDE.hard * (x + RIDE.stop) : 0) + RIDE.c * V[q] * (V[q] > 0 ? 0.8 : 1);
+      const d = Math.max(-rest, -m * spring); this.dyn[q] = d;
+      V[q] += (d / m - u * u * cr * cr * track.riseAt(c.s + (q ? -CAR.b : CAR.a) * cr, c.d)) * dt; E[q] = clamp(x + V[q] * dt, -0.12, 1.2);
+      c.press[q] = damp(c.press[q], (rest + d) / rest, 60, dt);
+      // the wheel reaches down until the spring is slack, then it leaves the road with the car
+      c.air[q] = Math.max(0, E[q] - rest / (m * RIDE.k));
+    }
+  }
+  /** the car stands quietly on its springs */
+  private settle() {
+    const c = this.st; if (this.rides) { c.pitch -= this.nod; c.heave -= this.rise; } this.nod = this.rise = 0;
+    this.ext.fill(0); this.extV.fill(0); this.dyn.fill(0); c.press.fill(1); c.air.fill(0);
+  }
+  /** the body floats up on its springs over a crest and is pressed onto them in a dip */
+  private float() { const e = (this.ext[0] * CAR.b + this.ext[1] * CAR.a) / CAR.wheelbase; this.rise = e < 0 ? 0.03 * Math.tanh(e / 0.03) : e; this.st.heave += this.rise; }
+  /** a car that is being played back rides over the same hills (its pitch is on the tape) */
+  replay(dt: number, track: Track) {
+    if (!track.relief) return; const c = this.st, u = c.u, down = CAR.kDown * u * u, n = Math.max(1, Math.ceil(dt * 200));
+    this.rides = true; c.heave = 0; this.rise = this.nod = 0;
+    for (let i = 0; i < n; i++) this.ride(Math.min(dt, 0.1) / n, track, u, (CAR.mass * G * CAR.b) / CAR.wheelbase + down * CAR.aeroFront, (CAR.mass * G * CAR.a) / CAR.wheelbase + down * (1 - CAR.aeroFront));
+    c.heave = -0.022 * Math.min(1, sqr(c.speed / 80)); this.float();
+  }
+
   /** refresh track-space coordinates, road attitude, wheel surfaces */
   locate(track: Track) {
     const c = this.st, p = track.project(c.x, c.z, c.ti, this.smp);
@@ -503,10 +551,12 @@ export class Vehicle {
     const thump = this.bite > 0 && flat + tail > 0.02 ? turn * (flat * Math.max(0, Math.cos(c.wheelAngle[0])) ** 6 - tail * Math.max(0, Math.cos(c.wheelAngle[2])) ** 6) : 0;
     const tp = clamp(-c.ax * 0.00042, -0.02, 0.026), tr = clamp(-c.ay * 0.00055, -0.03, 0.03);
     const jit = bump * Math.min(1, c.speed / 40) * 0.9 * Math.sin(c.dist * 3.1 + c.id);
+    if (this.rides) { c.pitch -= this.nod; c.heave -= this.rise; }
     this.pitchV += ((tp - c.pitch) * k - this.pitchV * d) * dt + (jit * 0.6 + thump * 2.6) * dt;
     this.rollV += ((tr - c.roll) * k - this.rollV * d) * dt + jit * dt * 0.8;
     c.pitch += this.pitchV * dt; c.roll += this.rollV * dt;
     c.heave = damp(c.heave, -0.022 * Math.min(1, sqr(c.speed / 80)), 8, dt);
+    if (this.rides) { this.nod = (this.ext[1] - this.ext[0]) / CAR.wheelbase; c.pitch += this.nod; this.float(); }
   }
 
   /** fresh rubber (and a new nose when damaged) */

@@ -52,6 +52,8 @@ export interface CarState {
   pitch: number; roll: number; heave: number;
   /** road attitude under the car: slope along heading (+ = uphill), bank across heading (+ = left side lower) */
   roadPitch: number; roadRoll: number;
+  /** what the hills do to the front and the rear axle: load against the same speed on level ground (1 = level, 2 = twice as heavy, 0 = nothing left), and metres of air under the wheels */
+  press: [number, number]; air: [number, number];
 
   // motion
   u: number; // forward speed m/s

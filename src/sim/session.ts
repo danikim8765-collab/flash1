@@ -391,7 +391,9 @@ export class RaceSession implements SessionLike {
     const near = a.guide * (1 - smoothstep(0.15, 0.5, Math.abs(hand))) * (1 - smoothstep(24 + c.u * 1.1, 44 + c.u * 1.6, room));
     if (near > 0) { const l = t.room(c.x, c.z, Math.sin(dir + 0.7), Math.cos(dir + 0.7)), r = t.room(c.x, c.z, Math.sin(dir - 0.7), Math.cos(dir - 0.7)); q.steer = lerp(hand, l >= r ? 1 : -1, near); }
     if (!a.autoGas && !a.autoBrake) return;
-    const turn = Math.abs(q.steer), free = 9 + Math.sqrt(2 * 13 * grip * Math.max(0, room - 34)), safe = lerp(free, Math.min(free, 30 * Math.sqrt(grip)), smoothstep(0.25, 0.9, turn)), over = c.u - safe * (a.autoBrake ? 1 : 1.25);
+    // on the road over the hills: no faster than the next crest allows
+    const crest = t.relief && Math.abs(c.d) < t.hw[c.ti] + 6 && Math.abs(c.relYaw) < 0.9 ? t.vRef[t.idx(c.s + c.u * 0.45)] * 0.8 * Math.sqrt(grip) : 99;
+    const turn = Math.abs(q.steer), free = Math.min(crest, 9 + Math.sqrt(2 * 13 * grip * Math.max(0, room - 34))), safe = lerp(free, Math.min(free, 30 * Math.sqrt(grip)), smoothstep(0.25, 0.9, turn)), over = c.u - safe * (a.autoBrake ? 1 : 1.25);
     q.throttle = gas; q.brake = over > 0 ? Math.max(brake, clamp01(over * 0.22)) : brake;
     if (a.autoGas) q.throttle = Math.max(gas, clamp01((safe - c.u) * 0.25));
     if (q.brake > 0.05) q.throttle = 0;

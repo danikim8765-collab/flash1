@@ -371,6 +371,8 @@ export class RaceFx {
     const V = c.speed, i = c.ti < 0 ? 0 : c.ti;
     let hit = this.touch[i] * smoothstep(52, 74, V);
     if (c.pitch > 0.014 && V > 66) hit = Math.max(hit, 0.35);
+    // at the bottom of a real dip the whole floor grinds along the road
+    hit = Math.max(hit, smoothstep(1.3, 1.75, (c.press[0] + c.press[1]) / 2) * smoothstep(42, 62, V)); if (c.air[0] + c.air[1] > 0.02) hit = 0;
     const kerb = (c.surf[0] === Surface.Kerb || c.surf[1] === Surface.Kerb || c.surf[2] === Surface.Kerb || c.surf[3] === Surface.Kerb) && V > 38;
     if (kerb && rnd() < dt * 5) f.hot = Math.max(f.hot, 0.5);
     if (hit > 0.05 && rnd() < dt * 14 * hit) f.hot = Math.max(f.hot, 0.45 + 0.55 * hit);

@@ -15,6 +15,8 @@ export interface YardPlan {
   arrows: [s: number, d: number][];
 }
 
+/** the hill course on the far straight: where it begins and ends along the lap (the heights are in circuits.ts), and its name on the road */
+export const HILLS = { name: '언덕길', s0: 800, s1: 1470 } as const;
 export const YARD_WORDS = ['슬라롬', '원 돌기', 'S자', '급제동', '100', '50'] as const;
 
 function plan(): YardPlan {

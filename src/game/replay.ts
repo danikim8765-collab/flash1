@@ -107,7 +107,7 @@ export class Replay {
       c.boosting = false; c.spin = flags & 128 ? 0.7 : 0; if (cut) { c.dirt.fill(0); c.pick.fill(0); }
       for (let q = 0; q < 4; q++) c.wheelAngle[q] += c.lock[0] && q < 2 ? 0 : (c.u / 0.36) * dt;
       if (cut || jump) c.ti = -1;
-      v.locate(this.track); if (!cut && !jump) v.feel(dt, s.env);
+      v.locate(this.track); if (!cut && !jump) { v.feel(dt, s.env); v.replay(dt, this.track); }
     }
     // bodywork follows the same clock; frame k was taken one interval after k / hz
     s.damage.play(t + 1 / this.hz);

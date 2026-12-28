@@ -69,6 +69,8 @@ export interface TrackSample {
 }
 
 const DS = 2;
+/** width of the slope from a hill in the practice ground down to the level yard, m */
+export const BERM = 62;
 
 export class Track {
   readonly def: CircuitDef;
@@ -82,6 +84,9 @@ export class Track {
   readonly lx: Float32Array; readonly lz: Float32Array;
   /** dy/ds */
   readonly slope: Float32Array;
+  /** real hills: `rise` is how the slope changes per metre (+ = a dip that presses the car down, - = a crest that lifts it), 1/m. All zero where nobody should feel it */
+  readonly relief: boolean;
+  readonly rise: Float32Array;
   readonly kappa: Float32Array;
   /** bank angle (rad); positive lowers the LEFT side */
   readonly bank: Float32Array;
@@ -138,7 +143,7 @@ export class Track {
     this.slope = f(); this.kappa = f(); this.bank = f(); this.hw = f();
     this.kerbL = f(); this.kerbR = f(); this.wallL = f(); this.wallR = f();
     this.runL = new Uint8Array(n); this.runR = new Uint8Array(n);
-    this.line = f(); this.lineK = f(); this.vRef = f(); this.vMid = f();
+    this.line = f(); this.lineK = f(); this.vRef = f(); this.vMid = f(); this.rise = f(); this.relief = !!def.relief;
 
     for (let i = 0; i < n; i++) {
       const p = (i + n - 1) % n, q = (i + 1) % n;
@@ -158,9 +163,11 @@ export class Track {
     gaussLoop(this.kappa, 3);
 
     // elevation
-    for (let i = 0; i < n; i++) this.y[i] = periodicInterp(def.elevation, i / n);
-    gaussLoop(this.y, 28);
+    const hills = def.relief ? ridge(def.elevation) : null;
+    for (let i = 0; i < n; i++) this.y[i] = hills ? hills(i / n) : periodicInterp(def.elevation, i / n);
+    gaussLoop(this.y, def.relief ?? 28);
     for (let i = 0; i < n; i++) this.slope[i] = (this.y[(i + 1) % n] - this.y[(i + n - 1) % n]) / (2 * ds);
+    if (this.relief) { for (let i = 0; i < n; i++) this.rise[i] = (this.slope[(i + 1) % n] - this.slope[(i + n - 1) % n]) / (2 * ds); gaussLoop(this.rise, 2); }
     // banking follows curvature
     for (let i = 0; i < n; i++) {
       const k = this.kappa[i];
@@ -264,8 +271,30 @@ export class Track {
     out.slope = lerp(this.slope[i], this.slope[j], t);
     out.kappa = lerp(this.kappa[i], this.kappa[j], t);
     out.y = lerp(this.y[i], this.y[j], t) + this.bankOffset(out.bank, d);
+    if (this.inner && this.relief) this.lean(out, d);
     return out;
   }
+  /** does the road of a practice ground run over a hill (or through a hole) here? */
+  knoll(i: number) { return this.relief && Math.abs(this.y[i] - this.def.elevation[0][1]) > 0.3; }
+  /** height of the ground at sample i, d metres beside the road, before kerbs */
+  topAt(i: number, d: number): number {
+    const y = this.y[i] + this.bankOffset(this.bank[i], d), floor = this.def.elevation[0][1];
+    return this.inner && this.relief ? floor + (y - floor) * this.berm(d) : y;
+  }
+  /** beside a hill in the practice ground: height, slope and lean of the bank that runs down to the yard */
+  private lean(out: TrackSample, d: number) {
+    const k = this.berm(d), floor = this.def.elevation[0][1], h = out.y - floor; if (k === 1 || Math.abs(h) < 1e-3) return;
+    out.y = floor + h * k; out.slope *= k;
+    out.bank = -Math.atan((h * (this.berm(d + 0.5) - this.berm(d - 0.5))));
+  }
+
+  /** how hard the road curves upward under a wheel at (s,d), 1/m */
+  riseAt(s: number, d: number): number {
+    const f = mod(s, this.length) / this.ds, i = Math.floor(f) % this.n, j = (i + 1) % this.n;
+    return lerp(this.rise[i], this.rise[j], f - Math.floor(f)) * (this.inner ? this.berm(d) : 1);
+  }
+  /** a hill the road of a practice ground climbs runs out into the level yard: 1 on the road, 0 where the yard is flat again */
+  private berm(d: number) { return 1 - smoothstep(this.def.halfWidth + 2, this.def.halfWidth + BERM, d * this.inner); }
 
   /** Height offset caused by banking; flattens out beyond the verge. */
   bankOffset(bank: number, d: number) {
@@ -312,6 +341,7 @@ export class Track {
     out.d = d;
     out.x = x; out.z = z;
     out.y += this.bankOffset(out.bank, d);
+    if (this.inner && this.relief) this.lean(out, d);
     return out;
   }
 
@@ -321,6 +351,7 @@ export class Track {
     if (ad <= hw) return Surface.Asphalt;
     if (this.inPitLane(s, d)) return Surface.Pit;
     const left = d > 0;
+    if (this.inner && this.relief && d * this.inner > 0) return ad < hw + BERM * 0.8 && this.knoll(i) ? Surface.Grass : Surface.Asphalt;
     if (ad <= hw + (left ? this.kerbL[i] : this.kerbR[i])) return Surface.Kerb;
     return (left ? this.runL[i] : this.runR[i]) as Surface;
   }
@@ -388,14 +419,14 @@ export class Track {
       const ak = Math.abs(k[i]);
       // m v² k = mu (m g cosb + kd v²) + m g sinb
       const bank = this.bank[i] * Math.sign(k[i] || 1);
-      const num = mu * G + G * Math.sin(bank), den = ak - (mu * kd) / m;
+      const num = mu * G + G * Math.sin(bank), den = ak - (mu * kd) / m - mu * this.rise[i];
       const vv = den <= 1e-5 ? vTop * vTop : num / den;
       v[i] = Math.min(vTop, Math.sqrt(Math.max(vv, 25)));
     }
     for (let pass = 0; pass < 2; pass++) {
       for (let q = n - 1; q >= 0; q--) {
         const i = q, j = (q + 1) % n;
-        const vj = v[j], cap = mu * (G + (kd * vj * vj) / m);
+        const vj = v[j], cap = Math.max(0, mu * (G + (kd * vj * vj) / m + vj * vj * this.rise[j]));
         const lat = vj * vj * Math.abs(k[j]);
         const lon = Math.sqrt(Math.max(0, cap * cap - lat * lat)) * 0.92;
         const dec = Math.min(lon, CAR.maxBrakeDecel) + (CAR.kDrag * vj * vj) / m + G * this.slope[j];
@@ -405,7 +436,7 @@ export class Track {
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n, vi = v[i];
-        const cap = mu * (G + (kd * vi * vi) / m), lat = vi * vi * Math.abs(k[i]);
+        const cap = Math.max(0, mu * (G + (kd * vi * vi) / m + vi * vi * this.rise[i])), lat = vi * vi * Math.abs(k[i]);
         const lon = Math.sqrt(Math.max(0, cap * cap - lat * lat)) * 0.62;
         const acc = Math.min((CAR.power * power) / (m * Math.max(vi, 12)), lon) - (CAR.kDrag * vi * vi) / m - G * this.slope[i];
         v[j] = Math.min(v[j], Math.sqrt(Math.max(vi * vi + 2 * acc * step[i], 16)));
@@ -658,6 +689,19 @@ function periodicInterp(keys: [number, number][], t: number) {
     if (tt >= t0 && tt <= t1) { const u = (tt - t0) / (t1 - t0 || 1); return lerp(a[1], b[1], u * u * (3 - 2 * u)); }
   }
   return keys[0][1];
+}
+
+/** a road over hills through the given heights: it only turns level where the keys do, so climbs run through (monotone cubic) */
+function ridge(keys: [number, number][]): (t: number) => number {
+  const n = keys.length, at = (i: number): [number, number] => { const q = mod(i, n); return [keys[q][0] + Math.floor(i / n), keys[q][1]]; };
+  const rate = (i: number) => { const a = at(i), b = at(i + 1); return (b[1] - a[1]) / (b[0] - a[0]); };
+  const tan = keys.map((_, i) => { const p = rate(i - 1), q = rate(i); return p * q <= 0 ? 0 : (2 * p * q) / (p + q); });
+  return (t) => {
+    let i = 0; while (i < n - 1 && keys[i + 1][0] <= t) i++;
+    if (t < keys[0][0]) i = -1;
+    const a = at(i), b = at(i + 1), h = b[0] - a[0], u = (t - a[0]) / h, u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * a[1] + (u3 - 2 * u2 + u) * h * tan[mod(i, n)] + (3 * u2 - 2 * u3) * b[1] + (u3 - u2) * h * tan[mod(i + 1, n)];
+  };
 }
 
 /** In-place gaussian smoothing on a loop; sigma in samples. */

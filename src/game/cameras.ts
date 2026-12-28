@@ -17,6 +17,8 @@ export class CameraRig {
   private lx = 0; private lz = 0; private lyaw = 0;
   private yaw = 0; private yawV = 0; private dist = 6; private height = 2; private side = 0; private roll = 0; private fov = 65; private yoff = 0;
   private shake = 0; private t = 0; private init = false; private look = 0;
+  /** hills: the weight the driver feels (+ pressed down, - floating) with a head that gives way to it, and the slope the chase camera has caught up with */
+  private weight = new Spring(0, 11, 0.5); private incline = 0;
   /** short blows on springs of their own, on top of everything else: lens (degrees), sideways and up (metres) */
   private zoom = new Spring(0, 9, 0.62); private sway = new Spring(0, 15, 0.42); private bob = new Spring(0, 15, 0.42); private boosted = false; private gear = 0; private open = false;
   constructor(private track: Track, private settings: () => Settings) {}
@@ -50,7 +52,8 @@ export class CameraRig {
     const kerb = (c.surf[0] === 1 || c.surf[1] === 1 || c.surf[2] === 1 || c.surf[3] === 1 ? 0.5 : 0) + (c.surf[2] >= 3 && c.surf[2] <= 4 ? 0.9 : 0);
     const buzz = (smoothstep(45, 92, sp) * 0.22 + kerb * smoothstep(5, 40, sp) + this.shake * this.shake * 1.1 + this.shake * 0.7) * k;
     const n1 = noise2(this.t * 23, 1.7), n2 = noise2(this.t * 27, 9.1), n3 = noise2(this.t * 19, 4.4);
-    const wide = (narrow ? 6 : 0) + (s.fov - 72);
+    const wide = (narrow ? 6 : 0) + (s.fov - 72), hills = this.track.relief, weight = hills ? this.weight.step(clamp((c.press[0] + c.press[1]) / 2 - 1, -1, 1.1), h2) * Math.min(1.15, 0.55 + 0.45 * feel) : 0;
+    if (!this.init) this.incline = Math.tan(c.roadPitch);
     const onboard = this.mode === 'tcam' || this.mode === 'cockpit' || this.mode === 'nose';
     if (onboard) {
       src.anchor(c.id, this.mode === 'tcam' ? 'tcam' : this.mode === 'nose' ? 'nose' : 'eye', P, Q);
@@ -63,9 +66,11 @@ export class CameraRig {
         this.look = damp(this.look, want, 4, dt);
         cam.rotateY(this.look);
       }
+      // the head sinks into the belts in the dip and comes up over the crest, eyes staying with the road
+      if (hills) { cam.position.y -= weight * (this.mode === 'cockpit' ? 0.03 : 0.05); cam.rotateX(-weight * 0.016); }
       if (lookBack) cam.rotateY(Math.PI);
       cam.position.y += n1 * 0.006 * buzz; cam.rotateX(n2 * 0.0045 * buzz - bob * 0.05); cam.rotateY(sway * 0.09); cam.rotateZ(n3 * 0.004 * buzz + sway * 0.05);
-      const f = (this.mode === 'cockpit' ? 66 : this.mode === 'nose' ? 74 : 68) + wide + 9 * smoothstep(30, 92, sp);
+      const f = -weight * 3.4 + (this.mode === 'cockpit' ? 66 : this.mode === 'nose' ? 74 : 68) + wide + 9 * smoothstep(30, 92, sp);
       this.fov = this.init ? damp(this.fov, f, 4, dt) : f;
       cam.near = 0.05;
     } else {
@@ -83,9 +88,11 @@ export class CameraRig {
       this.side = damp(this.side, clamp(-c.ay * 0.0085, -0.4, 0.4), 4, dt);
       this.roll = damp(this.roll, clamp(c.ay * 0.00075, -0.034, 0.034) + c.roadRoll * -0.55, 5, dt);
       const y = lookBack ? this.yaw + Math.PI : this.yaw, sy = Math.sin(y), cy = Math.cos(y);
-      const rise = Math.tan(c.roadPitch) * (lookBack ? -1 : 1);
+      // over hills the picture is late: the wall stands in front of the car first, and at the top there is sky before the road falls away
+      this.incline = hills ? damp(this.incline, Math.tan(c.roadPitch), 7.5, dt) : Math.tan(c.roadPitch);
+      const rise = this.incline * (lookBack ? -1 : 1);
       this.yoff = damp(this.yoff, c.y, 26, dt);
-      P.set(c.x - sy * this.dist + cy * this.side, this.yoff + this.height - rise * this.dist * 0.72, c.z - cy * this.dist - sy * this.side);
+      P.set(c.x - sy * this.dist + cy * this.side, this.yoff + this.height - weight * 0.34 - rise * this.dist * 0.72, c.z - cy * this.dist - sy * this.side);
       const g = this.track.project(P.x, P.z, c.ti, smp2).y + 0.55;
       if (P.y < g) P.y = g;
       const la = 7.5;
@@ -94,7 +101,7 @@ export class CameraRig {
       cam.position.copy(P);
       UP.set(-cy * Math.sin(this.roll), Math.cos(this.roll), sy * Math.sin(this.roll));
       cam.up.copy(UP); cam.lookAt(T);
-      const f = 60 + wide + 20 * smoothstep(18, 95, sp) + (c.boosting ? 3 : 0) + (c.drsOpen ? 1.5 : 0) - clamp01(-c.ax / 50) * 4;
+      const f = 60 + wide - weight * 5 + 20 * smoothstep(18, 95, sp) + (c.boosting ? 3 : 0) + (c.drsOpen ? 1.5 : 0) - clamp01(-c.ax / 50) * 4;
       this.fov = this.init ? damp(this.fov, f, f < this.fov ? 4.6 : 3.2, dt) : f;
       cam.near = 0.15;
     }

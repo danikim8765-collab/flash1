@@ -1,6 +1,6 @@
 /** Circuit outlines for menus (pre-generated) and helpers to draw them. */
 import { circuitById, YARD, type CircuitDef } from '../track/circuits';
-import { yardPlan } from '../track/yard';
+import { HILLS, yardPlan } from '../track/yard';
 import { Track } from '../track/track';
 import { MAPS } from './gen/maps';
 
@@ -22,7 +22,7 @@ export interface CircuitMap {
 }
 
 export function circuitHash(c: CircuitDef): number {
-  const s = JSON.stringify([c.verts, c.startEdge, c.startFrac, c.halfWidth, c.elevation, c.mirror, c.smooth, c.pitEntry, c.pitExit]);
+  const s = JSON.stringify([c.verts, c.startEdge, c.startFrac, c.halfWidth, c.elevation, c.mirror, c.smooth, c.pitEntry, c.pitExit, ...(c.relief ? [c.relief] : [])]);
   let h = 7;
   for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
   return h;
@@ -90,6 +90,8 @@ export function yardSvg(): string {
   for (const r of y.rings) s += `<circle class="ymap__r" cx="${X(r.s)}" cy="${Y(r.d)}" r="${r.r}"/>`;
   for (const [a, d] of y.cones) s += `<circle class="ymap__c" cx="${X(a).toFixed(1)}" cy="${Y(d).toFixed(1)}" r="3.6"/>`;
   for (const [t, a, d] of [['슬라롬', 4, 70], ['원 돌기', -147, 155], ['S자', 117, 100], ['급제동', 60, 188]] as const) s += `<text class="ymap__t" x="${X(a)}" y="${Y(d)}" dy=".35em">${t}</text>`;
+  const n = m.p.length / 2, at = (f: number) => Math.round((f / m.length) * n) % n, mid = at((HILLS.s0 + HILLS.s1) / 2) * 2;
+  s += `<path class="ymap__h" d="${pathD(m.p, at(HILLS.s0), at(HILLS.s1), false)}"/><text class="ymap__t" x="${m.p[mid]}" y="${m.p[mid + 1] + 34}" dy=".35em">${HILLS.name}</text>`;
   return s + `<path class="map__start" d="M${X(0)} ${Y(-26)}V${Y(26)}"/></svg>`;
 }
 

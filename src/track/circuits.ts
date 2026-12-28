@@ -17,6 +17,8 @@ export interface CircuitDef {
   halfWidth: number;
   /** [fraction of lap, height m] */
   elevation: [number, number][];
+  /** real hills: how far the elevation keys are rounded off, in samples of 2 m (28 = gentle, as everywhere else). Dips press the car down and crests lift it, in the physics too */
+  relief?: number;
   /** degrees of banking per corner strength; keyed overrides [frac0, frac1, deg] */
   bankOverrides?: [number, number, number][];
   /** side of the pit lane, +1 = left of the driving direction */
@@ -181,11 +183,13 @@ export const CIRCUITS: CircuitDef[] = [
     ],
     startEdge: 0, startFrac: 0.45,
     halfWidth: 6.8,
-    elevation: [[0, 20], [0.08, 20], [0.17, 38], [0.26, 58], [0.36, 62], [0.46, 44], [0.55, 26], [0.64, 12], [0.74, 6], [0.84, 14], [0.93, 20]],
+    // a pass road: it never lies still. Up in steps to the ridge, over blind crests, then down into the valley through one dip after the other
+    elevation: [[0, 20], [0.0352, 22.6], [0.067, 19.6], [0.0916, 21.5], [0.1128, 31], [0.1233, 32.2], [0.1392, 30.2], [0.1604, 41.5], [0.1736, 43.6], [0.1912, 37.2], [0.2026, 38.5], [0.2308, 55.5], [0.2396, 56.6], [0.2529, 53.4], [0.2722, 60], [0.289, 65.6], [0.3031, 63.6], [0.3225, 69.6], [0.3436, 76.5], [0.3577, 75.6], [0.393, 53], [0.4053, 50.6], [0.4203, 53.2], [0.4405, 45], [0.4529, 42.4], [0.4643, 43.4], [0.4775, 39.5], [0.5022, 26.5], [0.511, 25.4], [0.5225, 27.6], [0.5436, 17.6], [0.5515, 17], [0.5665, 20.4], [0.5903, 12.4], [0.6132, 6.6], [0.6247, 5.6], [0.6449, 11.2], [0.6564, 12.6], [0.6784, 6.4], [0.6881, 6], [0.7154, 13.2], [0.7278, 12.4], [0.7489, 6], [0.7577, 5.6], [0.7824, 15.4], [0.7947, 16.6], [0.8176, 12.6], [0.8388, 11], [0.8581, 17], [0.8705, 18], [0.8863, 16.4], [0.904, 20.6], [0.9181, 21.6], [0.9392, 19.4], [0.9604, 20]],
+    relief: 8,
     pitSide: -1, pitEntry: 300, pitExit: 300,
     street: false,
     cornerNames: ['대장간', '고사리', '바람골', '능선', '독수리', '전망대', '이끼', '바늘귀', '물레방아', '안개', '참나무', '메아리', '사냥꾼', '돌다리', '종탑', '귀환'],
-    terrain: { amp: 55, scale: 330 },
+    terrain: { amp: 64, scale: 330 },
     rainChance: 0.75,
     sun: { azimuth: 60, elevation: 34 },
     night: false,
@@ -237,10 +241,12 @@ export const YARD: CircuitDef = {
   name: 'YARD',
   nameKo: '훈련장',
   theme: 'river',
-  verts: [[-450, 130, 126], [450, 130, 126], [450, -130, 126], [-450, -130, 126]],
+  verts: [[-450, 130, 146], [450, 130, 146], [450, -170, 146], [-450, -170, 146]],
   startEdge: 0, startFrac: 0.42,
   halfWidth: 11,
-  elevation: [[0, 2.2]],
+  // the far straight is the hill course, over and over again with every lap: a wall to climb, a blind crest, a plunge into a dip, a hump, a hole in the road and three waves
+  elevation: [[0, 2.2], [0.3678, 2.2], [0.3794, 2.4], [0.4213, 13.2], [0.4399, 15], [0.4586, 13.2], [0.4981, 2.6], [0.5074, 2.4], [0.5307, 7.4], [0.5391, 7.8], [0.5484, 6.6], [0.5689, -0.6], [0.5773, -1], [0.5857, 0], [0.6108, 6], [0.6182, 6.2], [0.6369, 2.4], [0.6406, 2.4], [0.6555, 5], [0.6601, 5], [0.676, 2.2], [0.6844, 2.2], [0.9963, 2.2]],
+  relief: 5,
   pitSide: -1, pitEntry: 250, pitExit: 270,
   street: false, easy: true, open: true,
   cornerNames: ['앞마당', '뒷마당'],

@@ -169,7 +169,7 @@ export class CarFleet {
       const sgn = w % 2 ? -1 : 1, loose = this.crew.wheelOffset(c, w, off);
       // a bent wheel points somewhere else, leans in and wobbles as it turns
       const bent = c.dmg.wheel[w]; tmpE.set(bent ? bent * .35 * Math.sin(c.wheelAngle[w]) : 0, wheelYaw(w < 2 ? this.look[i] : 0, sgn, bent, c.wheelAngle[w]) + (w % 2 ? Math.PI : 0), (w % 2 ? -1 : 1) * CAMBER[w] + sgn * bent * .9); tmpQ.setFromEuler(tmpE);
-      if (loose) tmpP.set(WX[w] + sgn * off.x, RF - .004 + lift * (1 - Math.min(1, off.x * 1.6)) + off.y, WZ[w] + off.z); else tmpP.set(WX[w], RF - .004 + lift, WZ[w]); tmpS.set(WW[w] / (WHEEL_HW * 2), 1, 1); tmpM2.compose(tmpP, tmpQ, tmpS).premultiply(tmpM); tmpM2.toArray(this.wheelM, (i * 4 + w) * 16);
+      if (loose) tmpP.set(WX[w] + sgn * off.x, RF - .004 + lift * (1 - Math.min(1, off.x * 1.6)) + off.y, WZ[w] + off.z); else tmpP.set(WX[w], RF - .004 + lift + c.air[w >> 1], WZ[w]); tmpS.set(WW[w] / (WHEEL_HW * 2), 1, 1); tmpM2.compose(tmpP, tmpQ, tmpS).premultiply(tmpM); tmpM2.toArray(this.wheelM, (i * 4 + w) * 16);
     }
     tmpE.set(c.pitch, 0, -c.roll); tmpQ.setFromEuler(tmpE); tmpP.set(0, c.heave + lift, 0); tmpS.set(1, 1, 1); tmpM2.compose(tmpP, tmpQ, tmpS).premultiply(tmpM); tmpM2.toArray(this.bodyM, i * 16);
   }
