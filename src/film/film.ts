@@ -120,8 +120,8 @@ export class FilmStage {
   step(dt: number, o: FilmTick, real = dt): FilmTick {
     const T = this.track!, L = T.length, q = this.set!; this.t += dt;
     // progress comes in jumps, the film glides: quickly to what is known, then on at a crawl
-    const gap = this.goal - this.x; this.x = this.end ? Math.min(1, this.x + real * Math.max(1.1, gap * 5)) : Math.min(this.x + Math.max(gap, 0) * (1 - Math.exp(-real * 4)) + real * 0.022, Math.max(this.goal + 0.10, this.x));
-    this.x = clamp01(this.x); const fast = this.end || this.quick, pace = fast ? 3.4 : 1.55, gate = fast ? 0.3 : 0.75;
+    const gap = this.goal - this.x; this.x = this.end ? Math.min(1, this.x + real * Math.max(1.1, gap * 5)) : Math.min(this.x + Math.max(gap, 0) * (1 - Math.exp(-real * 6)) + real * 0.022, Math.max(this.goal + 0.10, this.x));
+    this.x = clamp01(this.x); const fast = this.end || this.quick, pace = fast ? 3.4 : 1.8, gate = fast ? 0.3 : 0.6;
     for (let k = 0; k < 4; k++) { const due = this.x >= (k + 1) * 0.2 - 1e-4 && (k === 0 || this.act[k - 1] > gate); if ((due || this.act[k] > -0.3) && this.act[k] < 1.35) this.act[k] = Math.min(1.4, this.act[k] < -0.12 ? -0.12 : this.act[k] + real * pace); }
     // drive: the racing line at the pace of the circuit
     const i = T.idx(mod(this.s + this.u * 0.35, L)), want = Math.min(T.vRef[i] * 0.93, 80); this.u += clamp(want - this.u, -34 * dt, 9 * dt); this.s += this.u * dt; if (this.s > q.to) this.s = q.from;

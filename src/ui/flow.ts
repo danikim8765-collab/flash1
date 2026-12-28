@@ -26,7 +26,7 @@ const ACTS = ['도형', '재질', '노면 반사', '조명', '색 보정'];
  */
 export class Loading {
   readonly el: HTMLElement;
-  private l = lamps(5, 'load__lamps'); private road: SVGPathElement | null; private p = 0; private act = -1;
+  private l = lamps(5, 'load__lamps'); private road: SVGPathElement | null; private p = 0; private x = 0; private act = -1;
   private stage = div('act'); private kmh = new Txt(span('')); private bars: HTMLElement[] = [];
   constructor(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string }, private film = false) {
     const d = circuitById(circuitId), name = div('load__name', d.name), map = raw(mapSvg(circuitId, { drs: false, corners: false, pad: 60 }), 'load__map');
@@ -43,14 +43,16 @@ export class Loading {
   set(p: number, label: string) {
     this.p = Math.max(this.p, p); this.el.setAttribute('aria-label', label);
     if (this.road) this.road.style.strokeDashoffset = String(1 - Math.min(1, this.p));
-    if (this.film) return;
+    if (this.film) { this.fill(this.act < 0 ? this.p : 0); return; }
     setLamps(this.l, this.p >= 1 ? 0 : Math.min(5, Math.floor(this.p * 5 + 0.35)));
     this.el.classList.toggle('done', this.p >= 1);
   }
   /** the film's first picture is on the screen */
   roll() { this.el.classList.add('rolling'); this.tick(0, 0, 0); }
+  /** the bar in five pieces: the loading itself until the film rolls, then the film. It never runs back */
+  private fill(x: number) { if (x <= this.x) return; this.x = x; this.bars.forEach((b, i) => { b.style.transform = `scaleX(${Math.min(1, Math.max(0, x * 5 - i)).toFixed(3)})`; }); }
   tick(act: number, kmh: number, x: number) {
-    if (kmh) this.kmh.set(String(Math.round(kmh))); this.bars.forEach((b, i) => { b.style.transform = `scaleX(${Math.min(1, Math.max(0, x * 5 - i)).toFixed(3)})`; });
+    if (kmh) this.kmh.set(String(Math.round(kmh))); this.fill(x);
     if (act === this.act) return; this.act = act; setLamps(this.l, act + 1);
     const old = this.stage.firstElementChild as HTMLElement | null, e = div('act__in', div('act__n', el('b', '', String(act + 1)), `/${ACTS.length}`), div('act__t', ACTS[act]));
     this.stage.replaceChildren(e); if (old) { this.stage.append(old); old.className = 'act__in out'; old.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(3rem)', opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).onfinish = () => old.remove(); }

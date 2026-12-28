@@ -18,8 +18,8 @@ export type FilmCall =
   | { t: 'x'; x: number } | { t: 'size'; w: number; h: number } | { t: 'stop' };
 export type FilmNews = { t: 'ready' } | { t: 'first' } | { t: 'no'; why: string } | { t: 'tick'; act: number; kmh: number; x: number; shot: Shot };
 
-/** loading progress → film progress; the last act begins with the long wait for the graphics driver */
-const PACE = [[0, 0], [0.069, 0.14], [0.465, 0.22], [0.5, 0.38], [0.65, 0.46], [0.8, 0.56], [0.82, 0.6], [0.88, 0.7], [0.94, 0.82], [0.999, 0.9], [1, 1]];
+/** loading progress → film progress; the last act has begun before the long wait for the graphics driver */
+const PACE = [[0, 0], [0.069, 0.16], [0.465, 0.25], [0.5, 0.46], [0.65, 0.56], [0.8, 0.64], [0.82, 0.66], [0.88, 0.84], [0.94, 0.87], [0.999, 0.93], [1, 1]];
 /** test hook: ?film=1 plays it even where it would be too slow, ?film=0 never */
 const ASK = new URLSearchParams(location.search).get('film'), FORCE = ASK === '1';
 let broken = ASK === '0';
