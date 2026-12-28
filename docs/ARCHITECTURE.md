@@ -200,6 +200,11 @@ Load time to first race ≤ ~4 s of CPU on a laptop; build heavy things in slice
 - Planned speeds must not count on all of it: `track.trust` is a careful reading of `rise` (looks `TRUST.reach` metres each way, believes 30 % of a dip and 130 % of a crest). `speedProfile`, the help and the drivers use it. After changing `TRUST`, relief or the car, run `npx tsx tools/hills.ts <id>` and the tests in `tests/hills.test.ts`.
 - `loom()` in `src/game/cameras.ts` narrows the lens when the road ahead stands up like a wall, so that a climb looks as steep as it is.
 
+## The cape of Punta Marea (`src/track/cape.ts`)
+- `def.terrain.cape` shapes the land behind the barriers as a cape: sea on the right of the road all the way round, a bay with a town on its far shore in the north. It is drawn only: the road, the run-off, the barriers and the physics do not read it, so the lap must stay the same to the digit (`tools/digest.ts`, only the hash of the track changes because it includes the land).
+- The sea lies at `CAPE.sea` (3 m), not at 0: close under the start straight, so that the water shows above the wall from the chase camera. Whatever stands in or beside the water is placed from there. All other seas stay at 0.
+- The scenery is planned in `scenery/mareaPlan.ts` (where the low wall runs, where the stands are: always inland), built in `mareaSea.ts` (harbour, beaches, boats, rocks), `mareaTown.ts` (houses) and `marea.ts`. The shore side stays low on purpose; put nothing between the road and the water that closes the view for long.
+
 ## Measured circuits (`src/track/survey.ts`, `src/track/spa*.ts`, `tools/spa`)
 - `def.survey` replaces the drawn corner polygon by a surveyed centre line, both widths, heights, kerbs and the land around it (heights, woods, buildings, car parks). `spa.data.ts` and `spa.line.ts` are generated: never edit them, see `tools/spa/README.md` for the sources, the licences and how to make them again. Hand-set things (corner spans, kerbs, painted run-off, sectors) are in `spa.ts`.
 - On these circuits the two sides of the road differ: `track.laneL/R` (the white lines), `rideL/R` (how far over the kerb the line may go), `apronL/R`, `paintL/R`. **These arrays are empty on all other circuits.**

@@ -536,6 +536,10 @@ export class RaceSession implements SessionLike {
         p.phase = 'release'; this.drivers[c.id]?.onPitStop?.();
       }
     } else if (p.phase === 'release') {
+      // Boxes right behind the entry: the second car of a team may not stop in time and end up on top of the first.
+      // The one further back then cannot leave before the other, and the queue behind it cannot move either.
+      const caught = this.cars.some(o => o !== c && !o.retired && o.team.id === c.team.id && o.pit.phase === 'exit' && o.speed < 1
+        && loopDelta(c.s, o.s, L) > 0 && loopDelta(c.s, o.s, L) < 10);
       // wait for a gap in the fast lane
       const busy = this.cars.some(o => {
         if (o === c || o.retired || (o.pit.phase !== 'lane' && o.pit.phase !== 'exit')) return false;
@@ -545,6 +549,8 @@ export class RaceSession implements SessionLike {
         // A stopped follower can be braking for this very car. Give the car
         // ahead priority, while still yielding to moving traffic and cars alongside.
         if (o.speed < 1 && behind > CAR.noseX + CAR.tailX) return false;
+        // Whoever stands behind a teammate that is caught behind us waits for us in the end.
+        if (caught && o.speed < 1 && behind > 0) return false;
         return behind > -8 && behind < Math.max(24, o.speed * 1.8);
       });
       if (!busy) { v.hold = false; p.phase = 'exit'; } else v.hold = true;

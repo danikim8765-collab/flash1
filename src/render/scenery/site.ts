@@ -1,4 +1,5 @@
 import { clamp, mod, Rng } from '../../core/math';
+import { CAPE } from '../../track/cape';
 import { blankSample, type Track, type TrackSample } from '../../track/track';
 
 const CELL = 3;
@@ -12,9 +13,9 @@ export class Site {
   private readonly smp: TrackSample = blankSample();
   constructor(readonly track: Track, seed: number, readonly terrainHeight?: (x: number, z: number) => number) {
     this.rng = new Rng(seed);
-    const b = track.bounds, pad = 455;
-    this.x0 = b.minX - pad; this.z0 = b.minZ - pad;
-    this.w = Math.ceil((b.maxX - b.minX + pad * 2) / CELL); this.h = Math.ceil((b.maxZ - b.minZ + pad * 2) / CELL);
+    const b = track.bounds, pad = 455, north = track.def.terrain.cape ? CAPE.beyond - 5 : pad;
+    this.x0 = b.minX - pad; this.z0 = b.minZ - north;
+    this.w = Math.ceil((b.maxX - b.minX + pad * 2) / CELL); this.h = Math.ceil((b.maxZ - b.minZ + pad + north) / CELL);
     this.occ = new Uint8Array(this.w * this.h);
     // canals and the paving along them
     const half = (track.def.water?.half ?? 0) + 13;

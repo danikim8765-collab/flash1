@@ -33,7 +33,8 @@ export interface CircuitDef {
   /** wall-lined street circuit */
   street: boolean;
   cornerNames: string[];
-  terrain: { amp: number; scale: number; seaAngle?: number; seaDist?: number };
+  /** cape: the land is drawn by hand, sea all round (cape.ts) */
+  terrain: { amp: number; scale: number; seaAngle?: number; seaDist?: number; cape?: boolean };
   /** canals at height 0: centre lines and half the width of the water; the lap crosses them on stone bridges */
   water?: { half: number; bank: number; lines: [x: number, z: number][][] };
   /** made for a first drive: no gravel, paved run-off on both sides of every corner */
@@ -119,9 +120,9 @@ export const CIRCUITS: CircuitDef[] = [
     pitSide: -1, pitEntry: 330, pitExit: 330,
     street: false,
     cornerNames: ['방파제', '등대', '하버 스위퍼', '절벽', '올리브', '테라스', '마리나', '시에스타', '솔트', '갈매기', '선셋', '소금밭', '종탑', '포구', '라스트 콜'],
-    terrain: { amp: 26, scale: 260, seaAngle: 90, seaDist: 60 },
+    terrain: { amp: 26, scale: 260, seaAngle: 90, seaDist: 60, cape: true },
     rainChance: 0.4,
-    sun: { azimuth: 215, elevation: 24 },
+    sun: { azimuth: 222, elevation: 28 },
     night: false,
     laps: 5,
     medals: [0, 0, 0],

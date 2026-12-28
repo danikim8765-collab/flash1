@@ -10,6 +10,7 @@ import { buildBridge, buildMarshals, buildService, buildSignage, Flyer, planBrid
 import { buildRoadside } from './roadside';
 import { Site } from './site';
 import { Stage } from './stage';
+import { MAREA_BRIDGES, planMarea, planShore } from './mareaPlan';
 import { planSilverstone } from './silverstone';
 import { planLagos } from './lagos';
 import { planSuzune } from './suzune';
@@ -53,7 +54,8 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   // order matters: things that claim ground first
   planPads(edges, track);
   buildPit(st, edges, theme);
-  const bridges = track.def.open || track.survey ? [] : planBridges(st, tier === 'low' ? 1 : 2);
+  const cape = !!track.def.terrain.cape, bridges = track.def.open || track.survey ? [] : cape ? MAREA_BRIDGES : planBridges(st, tier === 'low' ? 1 : 2);
+  if (cape) planShore(st, edges);
   bridges.forEach((s, i) => buildBridge(st, s, theme, i));
   await pause(0.3);
   // a practice ground has no spectators and nobody who watches the clock
@@ -62,6 +64,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   else if (track.survey?.id === 'suzuka') planSuzune(st, edges);
   else if (track.survey?.id === 'interlagos') planLagos(st, edges);
   else if (track.survey) planValfagne(st, edges);
+  else if (cape) planMarea(st, edges, bridges);
   else if (!open) placeStands(st, edges, theme, bridges);
   await pause(0.4);
   if (!open) { buildGantry(st, edges, theme); buildMarshals(st, edges); }

@@ -1,3 +1,4 @@
+import { CAPE, capeLand } from './cape';
 import { LIGHT_PIT_SPEED } from '../data/lengths';
 import { CAR, G } from '../sim/spec';
 import { clamp, fbm2, lerp, loopDelta, mod, smoothstep } from '../core/math';
@@ -923,8 +924,9 @@ export class Track {
   private buildTerrain() {
     if (this.survey) return this.measuredLand(this.survey);
     const cell = 12, pad = 460, b = this.bounds, def = this.def;
-    const x0 = b.minX - pad, z0 = b.minZ - pad;
-    const w = Math.ceil((b.maxX - b.minX + 2 * pad) / cell) + 1, h = Math.ceil((b.maxZ - b.minZ + 2 * pad) / cell) + 1;
+    const north = def.terrain.cape ? CAPE.beyond : pad, x0 = b.minX - pad, z0 = b.minZ - north;
+    const w = Math.ceil((b.maxX - b.minX + 2 * pad) / cell) + 1, h = Math.ceil((b.maxZ - b.minZ + pad + north) / cell) + 1;
+    if (def.terrain.cape) return { x0, z0, cell, w, h, height: capeLand(this, x0, z0, cell, w, h) };
     const height = new Float32Array(w * h), step = 5;
     const sea = def.terrain.seaAngle !== undefined, water = def.water;
     for (let iz = 0; iz < h; iz++) for (let ix = 0; ix < w; ix++) {

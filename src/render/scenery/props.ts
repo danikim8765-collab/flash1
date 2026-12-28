@@ -186,7 +186,7 @@ export function buildService(st: Stage, edges: Edges, theme: ThemeId, screens = 
   const main = -track.pit.side as 1 | -1;
   bigScreen(st, edges[main], mod(-250, L), 12, street ? 2.4 : 7) || bigScreen(st, edges[main], mod(-280, L), 12, street ? 2.4 : 7);
   const zones = track.brakeZones.slice().sort((a, b) => b.vIn - b.vOut - (a.vIn - a.vOut)).slice(0, 5);
-  for (const z of zones) { const c = track.corners[z.corner]; for (const d of [c.s1 + 85, c.s1 + 120, c.s0 - 175]) if (bigScreen(st, edges[-c.dir as 1 | -1], mod(d, L), 10, street ? 2.4 : 6)) break; }
+  for (const z of zones) { const c = track.corners[z.corner]; for (const d of [c.s1 + 85, c.s1 + 120, c.s0 - 175]) if (bigScreen(st, edges[(track.def.terrain.cape ? 1 : -c.dir) as 1 | -1], mod(d, L), 10, street ? 2.4 : 6)) break; }
   void theme;
 }
 
