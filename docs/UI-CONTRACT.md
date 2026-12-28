@@ -15,6 +15,7 @@ export interface UIHost {                       // implemented by the game
   punch?(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost'): void;  // lens and sound of a burst
   uiSound(kind: 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error'): void;
   requestPit(slot: number, on: boolean, compound?: Compound): void;
+  boostKey?(slot: number): boolean;             // is this player holding the battery key
   season(): SeasonState | null; newSeason(p: PlayerConfig, difficulty: Difficulty, laps: number): void; 
   records(circuitId: string): { best: number; medal: 'gold' | 'silver' | 'bronze' | null; team?: string } | null;
   medalTimes(circuitId: string): [number, number, number];
@@ -24,7 +25,7 @@ export class UI {
   constructor(root: HTMLElement, host: UIHost);
   showTitle(): void;                            // "press any key", unlocks audio via first gesture (host listens itself)
   showMenu(screen?: 'main' | 'season' | 'school'): void;
-  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode }): void;
+  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode }, film?: Film | null): void; // with a film the page is only its frame
   setLoading(p: number, label: string): void;
   showIntro(session: SessionLike): void;        // broadcast lower-thirds over the fly-by: circuit, weather, grid order
   startHud(session: SessionLike & { events: Emitter<RaceEvents> }, split: null | 'horizontal' | 'vertical'): void; // builds HUD per player, subscribes to events

@@ -154,6 +154,7 @@ The car is on the screen from the first menu to the results; only the world roun
 Written like a console game, not like a manual. A thing has a **name, a picture and at most one live figure**; there is no line underneath that explains it. If a name needs explaining, find a better name.
 - Big choices are tiles (`tile()` in `parts.ts`): picture, name, optional figure. What an assist level leaves to the player is shown by `hands()`: wheel, brake, gas, gate. Keys are shown as caps (`keycaps`), never spelled out.
 - Notices, verdicts and results: at most a few words, then the number (`브레이크 12m 늦음`, `▲4`, `+0.35`). No full stops; `tests/school.test.ts` holds the lesson verdicts to that.
+- Help (`src/ui/help.ts`) is six cards: a moving picture, a name, the keys, and when to use it in three words at most. The keys follow who is playing (alone, 1P and 2P).
 - The race engineer still speaks in sentences. `brief()` in `hud.ts` puts only the first one on the screen, the voice reads all of it.
 
 ## Steering on keys (`KeySteer` in `src/sim/vehicle.ts`)
@@ -187,6 +188,25 @@ Load time to first race ≤ ~4 s of CPU on a laptop; build heavy things in slice
 - `SHIFT` in `src/sim/vehicle.ts` holds every number. The automatic is the default and must not change: manual rules run only when `!assists.autoGear`, so AI cars and automatic players stay numerically the same (`npx tsx tools/gears.ts`, `tests/school.test.ts`).
 - An upshift is graded into `CarState.shiftGrade` (`clean` = fifth lamp lit, not yet stuck on the limiter). Clean shifts keep the drive; early and late ones lose it. A downshift the engine would not survive waits 0.2 s, then is refused (`denyT = 0`).
 - Goal: good hands gain 0.2 to 0.5 s a lap, careless ones lose about 1 to 2 s. Lamps use `revsOf(car)`, not `rpm`, because wheelspin must not light them.
+
+## The first circuit and the practice ground (`src/track/circuits.ts`, `src/track/yard.ts`)
+- `CIRCUITS[0]` is what a new player gets: **Beodeulnae** (`beodeul`, theme `river`), 20 m wide, nine open corners, `easy: true`. Tests ask an easy circuit for smaller differences, never for none. The other four are as they were.
+- **The yard** (`YARD`, id `yard`) is a place, not a circuit: it is found by `circuitById` and is in no list. `open: true` turns the inside of its loop into one paved field. What that changes in `Track`: `inner` (the side the field is on), `yard` (its barrier as a capsule), `room(x, z, dx, dz)` (metres to the barrier), `sides` (where a wall stands), and `project` searches again from scratch there, because the middle belongs to both straights.
+- `yardPlan()` is the one list of cones, rings, words and lines; `decals.ts` paints it, `src/render/cones.ts` stands the cones up and knocks them over. Easy level: `helpInYard` turns away from the barrier when nobody steers. No laps, no records; rewind goes back four seconds. `tests/yard.test.ts`.
+
+## Showing DRS (`src/ui/wing.ts`, `RaceSession`, `Vehicle`)
+The wing shuts by itself, at the end of the zone or with the first real braking. `CarState.drsLeft` is the metres to that end, 0 where it may not open. `Wing` shows the state in two places that need no searching: a plate under the car whose bar runs out exactly where the wing shuts, and green rails at both borders of the view for as long as it is open. Shutting has its own look and sound, and the plate says so for 1.1 s. `tests/controls.test.ts` and `npx tsx tools/drs.ts` check when it opens and shuts.
+
+## Season pit crew (`src/data/crew.ts`)
+Every season race brings tools (4 for a win down to 1), full sets at 2, 5, 8 and 11 take 0.15 s off the stop, at most 0.6 s of about 2.35 s, never under 1.7 s. The time lost by driving through the pit lane stays, so when to stop still matters. `PlayerConfig.crew` is read in `season` only: a duel, a grand prix and all AI cars stop with the same dice. `tests/crew.test.ts`.
+
+## Loading film (`src/film`)
+While a race is built, our own car drives round the chosen circuit and the picture is finished in five acts: shapes, materials, a road that mirrors, light, grade. A slanted edge brings each act in. In a duel both cars drive.
+- **It must cost the loading nothing.** It runs in a worker (`worker.ts`) on an `OffscreenCanvas` with a few hundred lines of WebGL2 of its own (`film.ts`, `shaders.ts`), no three.js. `Game.warmFilm` has the set built while the player is still in the menus. At most one frame is on its way to the GPU; a slow one first gets a smaller picture, then fewer. `judge()` times a frame beforehand: over 45 ms there is no film, the poster (`Loading` in `flow.ts`) stays. The same without `OffscreenCanvas`, with reduced motion, and for a plain restart. Compare load times with `?film=0`, force it with `?film=1`.
+- `build.ts` makes 1.5 km of set from the same `Track`, `PALETTES` and theme as the race (`tests/film.test.ts`); the car is `buildBody` / `buildWheel` / `paintTeam`; sky, sun and grade come from `LOOKS` and `FILMIC_GLSL`. Change one of those and the film follows.
+- `PACE` in `index.ts` maps loading progress to the acts by the time things take. The film never waits and is never waited for: if the race is ready early, the acts hurry.
+- **Hand-over**: it starts at the garage's last `Shot` and ends near `CHASE`; `film.shot` goes to `IntroCamera` (or `CamBlend` when driving starts at once), so the car stays where it is while the film dissolves. Then worker, context and set are gone.
+- `dev/film.html?c=hanbit&t=mirae,kestrel&r=1` steps through it by hand: `go(seconds, progress)`.
 
 ## Driving school (`src/sim/school.ts`, `src/sim/rewind.ts`)
 - `GameMode` `school` = one lesson, `practice` = alone with rewind. `isRace(mode)` tells them (and the time trial) from races; use it instead of comparing with `'timetrial'`.
