@@ -92,8 +92,8 @@ export async function dressValfagne(st: Stage, _edges: Edges, P: PlantSet, breat
     if (b.w > 17 || b.d > 15) shed(st, b, y); else house(st, st.cellAt(b.x, b.z), atlas, b.x, b.z, b.yaw, b.w, b.d, b.w > 9 ? 2 : 1, ARDENNES, rng, low ? 0 : 1);
   }
   await breathe();
-  for (const r of sv.roads) lane(st, r);
-  paddock(st); portal(st, 604);
+  paddock(st); for (const r of sv.roads) lane(st, r);
+  portal(st, 604);
   // ── the woods: spruce in dark blocks, beech and birch along their edges, as high as they were measured ──
   const W = sv.wood, C = W.cell, at = (ix: number, iz: number) => (ix < 0 || iz < 0 || ix >= W.w || iz >= W.h ? 0 : W.tall[iz * W.w + ix]), con = [K.conifer, K.conifer2], p = blankSample(); let n = 0;
   for (let iz = 0; iz < W.h; iz++) {
@@ -211,10 +211,9 @@ function lane(st: Stage, r: readonly number[]) {
 function paddock(st: Stage) {
   const { track, site, spec } = st, rng = site.rng, v = track.survey!, W = v.wood, low = spec.tier === 'low', q = track.at(720, 0), tx = q.tx, tz = q.tz, lx = q.lx, lz = q.lz, yaw = Math.atan2(tx, tz), cols = ['#e8eaec', '#c5281f', '#1f2a33', '#dfe3e6', '#e6b823', '#2d6fb0', '#e8eaec'];
   const bare = (x: number, z: number) => { const ix = Math.floor((x - W.x0) / W.cell), iz = Math.floor((z - W.z0) / W.cell); return ix >= 0 && iz >= 0 && ix < W.w && iz < W.h ? v.cover[iz * W.w + ix] : 0; };
-  let k = 0;
-  for (let b = 26; b < 260; b += 13) for (let a = -330; a < 230; a += low ? 14 : 7) { // a along the hill, b away from it toward the other lane
-    const x = q.x + tx * a - lx * b, z = q.z + tz * a - lz * b, across = Math.floor((b - 26) / 13) % 3; k++; if (across === 2 || bare(x, z) < 5 || noise2(a * 0.02, b * 0.05, 12) < 0.33) continue; const p = track.project(x, z, -1); if (Math.abs(p.d) < 20) continue;
-    const turn = yaw + Math.PI / 2 + (across ? Math.PI : 0), tent = noise2(a * 0.031 + 7, b * 0.04, 13) > 0.6; if (!site.freeBox(x, z, turn, tent ? 3.2 : 1.6, 5, Occ.Road | Occ.Built)) continue; const y = site.ground(x, z), g = st.cellAt(x, z);
+  for (let row = 0; row < 24; row++) for (let a = -330; a < 230; a += low ? 14 : 5.5) { // a along the hill, b away from it toward the other lane: three rows, a lane, three rows
+    const across = row % 3, b = 25 + Math.floor(row / 3) * 31 + across * 11, x = q.x + tx * a - lx * b, z = q.z + tz * a - lz * b; if (bare(x, z) < 5 || noise2(a * 0.02, b * 0.05, 12) < -0.4) continue; const p = track.project(x, z, -1); if (Math.abs(p.d) < 30) continue;
+    const turn = yaw + Math.PI / 2 + (across ? Math.PI : 0), tent = noise2(a * 0.031 + 7, b * 0.04, 13) > 0.5; if (!site.freeBox(x, z, turn, tent ? 3.2 : 1.6, 5, Occ.Built)) continue; const y = site.ground(x, z), g = st.cellAt(x, z);
     if (tent) { site.claimBox(x, z, turn, 3.2, 5); g.frame(x, y, z, turn); g.paint('#f0f1ef', 0.8, 0, 0, 0.4).ao(0.75, 1); g.box(0, -0.6, 0, 6.0, 3.1, 9.6, Face.Sides); g.paint('#fbfbf8', 0.8, 0, 0, 0.3).ao(1, 1); g.gable(0, 2.5, 0, 6.2, 9.8, 1.7, 0.1, '#f0f1ef'); }
     else { site.claimBox(x, z, turn, 1.6, 5); vehicle(g, x, y + 0.08, z, turn, rng.chance(0.8) ? 'truck' : 'bus', rng.pick(cols)); }
   }

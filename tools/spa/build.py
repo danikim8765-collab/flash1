@@ -226,6 +226,10 @@ SPRUCE = median_filter(((WOOD > 0) & (green['spring'] > .62) & (V['summer_B08'] 
 BARE = np.digitize(-green['summer'], [-.62, -.45, -.3]); TAN = V['summer_B04'] / np.maximum(V['summer_B02'], 1e-3) > 1.32; COVER = np.where(BARE > 0, BARE * 2 - 1 + TAN, 0); COVER[WOOD > 0] = 0
 qd, qi = fine.query(np.c_[gx.ravel(), -gz.ravel()]); ql = ((np.c_[gx.ravel(), -gz.ravel()] - C[qi]) * nor[qi]).sum(1); rim = (np.where(ql > 0, side['L']['wall'][qi], side['R']['wall'][qi]) + HW[qi] + 9 - qd).reshape(wh, ww)   # the lap itself is not landscape: carry its surroundings in under it
 near = distance_transform_edt(rim > 0, return_distances=False, return_indices=True); COVER = COVER[near[0], near[1]]; print('spruce', round(float(SPRUCE[WOOD > 0].mean()), 2), 'cover', np.bincount(COVER.ravel(), minlength=7))
+# where a bank between two strips of tarmac is narrower than the 10 m of a satellite pixel, the photographs decide:  side, from s, to s, from d, to d, cover, height class of the scrub
+for sg, s0, s1, d0, d1, cov, bush in ((-1, 985, 1165, 9, 52, 0, 0), (1, 905, 1010, 27, 58, 0, 1), (1, 1010, 1075, 30, 44, 0, 1)):
+    m = ((sg * ql >= d0) & (sg * ql <= d1) & ((S[qi] / K - START) % OFFICIAL >= s0) & ((S[qi] / K - START) % OFFICIAL <= s1)).reshape(wh, ww); COVER[m] = cov
+    if bush: WOOD[m & (WOOD == 0)] = bush
 LOTS = [[int(round(v * 10)) for q in np.array(poly(g).simplify(1.2).exterior.coords)[:-1] for v in (q[0], -q[1])] for (c,), g in inf if c == 'parking' and poly(g).geom_type == 'Polygon' and poly(g).area > 60 and fine.query(np.array(g.centroid.coords[0]))[0] < 430]
 
 # ───────────── 7. start the lap at the start line and write
