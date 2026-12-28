@@ -14,13 +14,15 @@ describe.each(CIRCUITS.map((c) => [c.id, c] as const))('%s', (_id, def) => {
     for (let i = 0; i < t.n; i++) {
       expect(t.wallL[i]).toBeGreaterThan(t.hw[i]);
       expect(t.wallR[i]).toBeGreaterThan(t.hw[i]);
-      expect(Math.abs(t.line[i])).toBeLessThan(t.hw[i]);
+      const kerb = !t.survey ? 0 : t.line[i] > 0 ? t.rideL[i] : t.rideR[i]; // where a measured circuit's flat kerbs are part of the way round
+      expect(Math.abs(t.line[i])).toBeLessThan(t.hw[i] + kerb);
       const p = t.project(t.x[i] + t.lx[i] * 4, t.z[i] + t.lz[i] * 4, i);
       expect(Math.abs(p.d - 4)).toBeLessThan(0.6);
     }
   });
   it('keyboard-only bot laps cleanly and pace scales with commitment', () => {
-    const fast = lapBot(t, { keys: true, pace: 0.97 }), easy = lapBot(t, { keys: true, pace: 0.8 });
+    // (a real road is a third narrower than ours, so on/off keys need a little more air there)
+    const fast = lapBot(t, { keys: true, pace: t.survey ? 0.92 : 0.97 }), easy = lapBot(t, { keys: true, pace: 0.8 });
     expect(fast.hits + easy.hits).toBe(0);
     expect(fast.off + easy.off).toBeLessThan(0.5);
     expect(fast.lap[0]).toBeLessThan(easy.lap[0] - 4 * worth);

@@ -11,8 +11,10 @@ import { Rng, clamp } from '../../src/core/math';
 const t = new Track(circuitById('spa')), n = t.n, rng = new Rng(7), end = Date.now() + 1000 * Number(process.argv[2] ?? 60);
 const L = new Float32Array(n), R = new Float32Array(n); for (let i = 0; i < n; i++) { const [a, b] = lineRoom(t, i); L[i] = a; R[i] = b; }
 let line = t.line.slice(); const v = new Float32Array(n), k = new Float32Array(n), st = new Float32Array(n);
+/** how fast the sideways pull may change, m/s³: about a third of a second from full left to full right */
+const SWING = 68;
 /** lap time plus a little for every sudden change of direction: a line no hands could steer is worth nothing */
-const cost = (p: Float32Array) => { const T = t.speedProfile(p, 1, v, k); let j = 0; for (let i = 0; i < n; i++) { const d = (k[(i + 1) % n] - k[i]) * v[i] * v[i]; j += d * d; } return T + j * 2.2e-5; };
+const cost = (p: Float32Array) => { const T = t.speedProfile(p, 1, v, k); let j = 0, h = 0; for (let i = 0; i < n; i++) { const d = (k[(i + 1) % n] - k[i]) * v[i] * v[i], q = Math.max(0, (Math.abs(d) * v[i]) / 2 - SWING); j += d * d; h += (q * q) / v[i]; } return T + j * 2.2e-5 + h * 7e-4; };
 void pathCurvature; void st;
 let best = cost(line), tries = 0, kept = 0; console.log('start', t.speedProfile(line, 1, v, k).toFixed(3));
 const trial = new Float32Array(n);

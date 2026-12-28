@@ -2,6 +2,9 @@ import { CAR, G } from '../spec';
 import { clamp, lerp } from '../../core/math';
 import { gaussLoop, pathCurvature, type Track } from '../../track/track';
 
+/** professionals count on more of the grip a dip gives than the speeds the player is shown do */
+const lean = (rise: number) => (rise > 0 ? rise * 2 : rise);
+
 /**
  * What every computer driver knows about a circuit before the race starts: three ways round it
  * and how fast each of them can be driven for any amount of grip.
@@ -115,12 +118,12 @@ function solveSpeed(t: Track, k: Float32Array, step: Float32Array, grip: number,
   const vTop = Math.cbrt((CAR.power * 1.35) / CAR.kDrag);
   for (let i = 0; i < n; i++) {
     const ak = Math.abs(k[i]), bank = t.bank[i] * Math.sign(k[i] || 1);
-    const num = mu * G + G * Math.sin(bank), den = ak - (mu * kd) / m - mu * t.rise[i];
+    const num = mu * G + G * Math.sin(bank), den = ak - (mu * kd) / m - mu * lean(t.trust[i]);
     const vv = den <= 1e-5 ? vTop * vTop : num / den;
     v[i] = Math.min(vTop, Math.sqrt(Math.max(vv, 25)));
   }
   for (let q = 2 * n - 1; q >= 0; q--) {
-    const i = q % n, j = (i + 1) % n, vj = v[j], cap = Math.max(0, mu * (G + (kd * vj * vj) / m + vj * vj * t.rise[j])), lat = vj * vj * Math.abs(k[j]);
+    const i = q % n, j = (i + 1) % n, vj = v[j], cap = Math.max(0, mu * (G + (kd * vj * vj) / m + vj * vj * lean(t.trust[j]))), lat = vj * vj * Math.abs(k[j]);
     const lon = Math.sqrt(Math.max(0, cap * cap - lat * lat)) * 0.92;
     const dec = Math.min(lon, CAR.maxBrakeDecel) + (CAR.kDrag * vj * vj) / m + G * t.slope[j];
     v[i] = Math.min(v[i], Math.sqrt(vj * vj + 2 * Math.max(dec, 2) * step[i]));

@@ -73,6 +73,9 @@ const DS = 2;
 /** width of the slope from a hill in the practice ground down to the level yard, m */
 export const BERM = 62;
 
+/** how far ahead (samples) a driver respects a crest, and how much of a dip's help and a crest's loss is planned with */
+export const TRUST = { reach: 5, dip: 0.3, crest: 1.3 };
+
 export class Track {
   readonly def: CircuitDef;
   /** a measured circuit: widths, ground, run-off and pit lane are the real ones */
@@ -90,6 +93,8 @@ export class Track {
   /** real hills: `rise` is how the slope changes per metre (+ = a dip that presses the car down, - = a crest that lifts it), 1/m. All zero where nobody should feel it */
   readonly relief: boolean;
   readonly rise: Float32Array;
+  /** the part of `rise` a driver plans the speed with: all of what a crest takes away and from a little before it, but not all of what a dip gives */
+  readonly trust: Float32Array;
   readonly kappa: Float32Array;
   /** bank angle (rad); positive lowers the LEFT side */
   readonly bank: Float32Array;
@@ -156,7 +161,7 @@ export class Track {
     this.slope = f(); this.kappa = f(); this.bank = f(); this.hw = f();
     this.kerbL = f(); this.kerbR = f(); this.wallL = f(); this.wallR = f();
     this.runL = new Uint8Array(n); this.runR = new Uint8Array(n);
-    this.line = f(); this.lineK = f(); this.vRef = f(); this.vMid = f(); this.rise = f(); this.relief = !!def.relief;
+    this.line = f(); this.lineK = f(); this.vRef = f(); this.vMid = f(); this.rise = f(); this.trust = f(); this.relief = !!def.relief;
     const g = () => new Float32Array(sv ? n : 0), K = sv ? sv.offs.length : 0;
     this.apronL = g(); this.apronR = g(); this.laneL = g(); this.laneR = g(); this.paintL = g(); this.paintR = g(); this.rideL = g(); this.rideR = g(); this.pitD = g(); this.pitW = g(); this.sideL = new Float32Array(n * K); this.sideR = new Float32Array(n * K);
     if (sv) for (const [a, v] of [[this.apronL, sv.apron[0]], [this.apronR, sv.apron[1]], [this.pitW, sv.pitWall], [this.pitD, sv.pitD]] as const) {
@@ -189,7 +194,7 @@ export class Track {
     for (let i = 0; i < n; i++) this.y[i] = hills ? hills(i / n) : periodicInterp(def.elevation, i / n);
     gaussLoop(this.y, def.relief ?? 28);
     for (let i = 0; i < n; i++) this.slope[i] = (this.y[(i + 1) % n] - this.y[(i + n - 1) % n]) / (2 * ds);
-    if (this.relief) { for (let i = 0; i < n; i++) this.rise[i] = (this.slope[(i + 1) % n] - this.slope[(i + n - 1) % n]) / (2 * ds); gaussLoop(this.rise, 2); }
+    if (this.relief) { for (let i = 0; i < n; i++) this.rise[i] = (this.slope[(i + 1) % n] - this.slope[(i + n - 1) % n]) / (2 * ds); gaussLoop(this.rise, 2); for (let i = 0; i < n; i++) { let a = 1; for (let k = -TRUST.reach; k <= TRUST.reach; k++) a = Math.min(a, this.rise[(i + k + n) % n]); this.trust[i] = a > 0 ? a * TRUST.dip : a * TRUST.crest; } }
     // banking follows curvature
     for (let i = 0; i < n; i++) {
       const k = this.kappa[i];
@@ -502,14 +507,14 @@ export class Track {
       const ak = Math.abs(k[i]);
       // m v² k = mu (m g cosb + kd v²) + m g sinb
       const bank = this.bank[i] * Math.sign(k[i] || 1);
-      const num = mu * G + G * Math.sin(bank), den = ak - (mu * kd) / m - mu * this.rise[i];
+      const num = mu * G + G * Math.sin(bank), den = ak - (mu * kd) / m - mu * this.trust[i];
       const vv = den <= 1e-5 ? vTop * vTop : num / den;
       v[i] = Math.min(vTop, Math.sqrt(Math.max(vv, 25)));
     }
     for (let pass = 0; pass < 2; pass++) {
       for (let q = n - 1; q >= 0; q--) {
         const i = q, j = (q + 1) % n;
-        const vj = v[j], cap = Math.max(0, mu * (G + (kd * vj * vj) / m + vj * vj * this.rise[j]));
+        const vj = v[j], cap = Math.max(0, mu * (G + (kd * vj * vj) / m + vj * vj * this.trust[j]));
         const lat = vj * vj * Math.abs(k[j]);
         const lon = Math.sqrt(Math.max(0, cap * cap - lat * lat)) * 0.92;
         const dec = Math.min(lon, CAR.maxBrakeDecel) + (CAR.kDrag * vj * vj) / m + G * this.slope[j];
@@ -519,7 +524,7 @@ export class Track {
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n, vi = v[i];
-        const cap = Math.max(0, mu * (G + (kd * vi * vi) / m + vi * vi * this.rise[i])), lat = vi * vi * Math.abs(k[i]);
+        const cap = Math.max(0, mu * (G + (kd * vi * vi) / m + vi * vi * this.trust[i])), lat = vi * vi * Math.abs(k[i]);
         const lon = Math.sqrt(Math.max(0, cap * cap - lat * lat)) * 0.62;
         const acc = Math.min((CAR.power * power) / (m * Math.max(vi, 12)), lon) - (CAR.kDrag * vi * vi) / m - G * this.slope[i];
         v[j] = Math.min(v[j], Math.sqrt(Math.max(vi * vi + 2 * acc * step[i], 16)));
