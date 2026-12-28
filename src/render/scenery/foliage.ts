@@ -108,6 +108,39 @@ function leafy(g: Geo, r: Rng, low: boolean, tile: string, o: { H: number; trunk
   }
   return o.H;
 }
+// Each limb reaches a separate tuft. Gaps between them show the fork even
+// in the baked distance card. Keep the lower forks on the low tier too.
+function spreading(g: Geo, r: Rng, low: boolean, tile: string, h: number, radius: number, width: number, fork: number, bark: string) {
+  const top = h * 0.81, t = rect(TILES[tile]);
+  g.paint(bark).ao(0.58, 0.93).cyl(0, -0.8, 0, width, width * 0.42, 0.8 + top, low ? 4 : 6, false);
+  for (let k = 0; k < 7; k++) {
+    const a = k * 2.4, reach = radius * (k === 6 ? 0 : r.range(0.48, 0.79));
+    const x = Math.cos(a) * reach, z = Math.sin(a) * reach;
+    const root = fork + k * (top - fork) * 0.12, y = top - (6 - k) * (top - fork) * 0.062;
+    if (k < 6) {
+      g.paint(bark).ao(0.69, 1);
+      if (low) g.beam(0, root, 0, x, y, z, width * 0.54);
+      else {
+        const elbow = root + (y - root) * 0.63;
+        g.beam(0, root, 0, x * 0.38, elbow, z * 0.38, width * 0.65);
+        g.beam(x * 0.38, elbow, z * 0.38, x, y, z, width * 0.4);
+        g.beam(x * 0.38, elbow, z * 0.38, x * 0.79 - z * 0.24, y + 0.4, z * 0.79 + x * 0.24, width * 0.26);
+      }
+    }
+    g.paint('#ffffff');
+    for (let j = 0; j < (low ? 4 : 8); j++) {
+      const angle = j * 2.4 + a, u = Math.cos(angle), v = Math.sin(angle), f = r.range(-0.6, 0.65);
+      const size = radius * (low ? 0.46 : 0.38), height = Math.min(h * 0.145, size * 1.4);
+      const cx = x + size * 0.57 * v, cz = z - size * 0.57 * u, cy = y + height * f;
+      const A = g.vert(cx - size*u, cy - height, cz - size*v, v, 0.12, -u, t.u0, t.v0, 0.55);
+      const B = g.vert(cx + size*u, cy - height, cz + size*v, v, 0.12, -u, t.u1, t.v0, 0.55);
+      const C = g.vert(cx + size*u - v*f, cy + height, cz + size*v + u*f, v, 0.94, -u, t.u1, t.v1, 1.08);
+      const D = g.vert(cx - size*u - v*f, cy + height, cz - size*v + u*f, v, 0.94, -u, t.u0, t.v1, 1.08);
+      g.tri(A, B, C); g.tri(A, C, D);
+    }
+  }
+  return h;
+}
 /** a trunk that forks low, a domed crown, and curtains of strands that hang almost to the ground */
 function willow(g: Geo, r: Rng, low: boolean) {
   const t = rect(TILES.fan), H = 9.4, n = low ? 7 : 12;
@@ -205,9 +238,9 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
     add('conifer', 4.1, 200, (g, lo) => conifer(g, r, lo));
     add('hedge', 2.3, 100, (g, lo) => { for (let k = 0; k < (lo ? 1 : 3); k++) g.sub(lo ? 0 : (k - 1) * 1.25, 0, 0, k * 1.3, () => leafy(g, r, lo, 'leaf', { H: 2.5, trunk: '#5b4c3c', tr: 0.05, crownR: lo ? 1.7 : 1.15, crownH: 2.5, cy: 1.15, cards: lo ? 16 : 11, size: 1.5, bare: 0.2 })); return 2.5; });
   } else if (theme === 'paulista') {
-    add('fig', 6, 278, (g, lo) => leafy(g, r, lo, 'leaf', { H: 12, trunk: '#594735', tr: 0.48, crownR: 5.4, crownH: 8.8, cy: 7.1, cards: 43, size: 4.1, bare: 2.1 }));
-    add('gum', 4, 218, (g, lo) => leafy(g, r, lo, 'olive', { H: 18, trunk: '#978671', tr: 0.31, crownR: 3.5, crownH: 10.2, cy: 12.4, cards: 36, size: 3.8, bare: 5.8 }));
-    add('ipe', 4.3, 210, (g, lo) => leafy(g, r, lo, 'leaf', { H: 8.5, trunk: '#5d4f42', tr: 0.26, crownR: 3.8, crownH: 5.4, cy: 5.6, cards: 30, size: 3, bare: 2.6 }));
+    add('fig', 6.8, 278, (g, lo) => spreading(g, r, lo, 'leaf', 12, 5.9, 0.46, 2.1, '#5c4634'));
+    add('gum', 4.8, 218, (g, lo) => spreading(g, r, lo, 'olive', 18, 4.1, 0.32, 6.2, '#9c8874'));
+    add('ipe', 4.7, 210, (g, lo) => spreading(g, r, lo, 'leaf', 9, 4, 0.27, 2.3, '#574338'));
     add('palm', 4.4, 184, (g, lo) => palm(g, r, lo, false));
     add('bush', 2.1, 100, (g, lo) => leafy(g, r, lo, 'olive', { H: 2.7, trunk: '#594735', tr: 0.1, crownR: 1.8, crownH: 2.5, cy: 1.2, cards: 17, size: 1.5, bare: 0.3 }));
   } else if (theme === 'satoyama') { // the wooded hill behind a village: planted cedar, oaks in new leaf, evergreen domes, bamboo

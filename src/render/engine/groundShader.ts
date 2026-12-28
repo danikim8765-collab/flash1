@@ -188,7 +188,7 @@ vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out
 		vec3 c = mix( uGrassA, uGrassB, clamp( smoothstep( 0.2, 0.8, lo.r + ( mi.r - 0.5 ) * 0.35 ) * mix( 1.0, 0.45, mown ), 0.0, 1.0 ) );
 		float bare = smoothstep( 0.58, 0.95, lo.g + ( mi.g - 0.5 ) * 0.3 ) * ( 1.0 - mown * 0.8 );
 		#ifdef THEME_PAULISTA
-			bare = smoothstep( 0.69, 0.82, lo.g + 0.27 * ( mi.g - 0.5 ) + 0.12 * ( lo.b - 0.5 ) );
+			bare = smoothstep( 0.73, 0.84, lo.g + 0.27 * ( mi.g - 0.5 ) + 0.12 * ( lo.b - 0.5 ) );
 			bump += bare * 0.35;
 		#endif
 		c = mix( c, uSoil, bare * 0.75 );

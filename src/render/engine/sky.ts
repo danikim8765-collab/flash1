@@ -76,7 +76,7 @@ void main() {
 		float cover = uCover;
 		#ifdef STORM
 			// A bank of storm clouds in the east. Share it with the reflection probe.
-			float front = smoothstep( 0.04, 0.82, dot( dir.xz, vec2( 0.88, 0.47 ) ) - dir.y * 0.55 + 0.19 * ( ci - 0.25 ) );
+			float front = smoothstep( 0.08, 0.74, dot( dir.xz, vec2( 0.94, 0.34 ) ) - dir.y * 0.44 + 0.19 * ( ci - 0.25 ) );
 			cover = mix( cover, 1.0, front * 0.93 );
 		#endif
 		float d = cloudDensity( p, cover, fine, raw );
@@ -91,7 +91,7 @@ void main() {
 			cc += uSunRad * pow( mu01, 14.0 ) * ( 1.0 - thick ) * 0.10 * clear;       // silver lining
 			cc *= mix( 1.0, 0.72 + 0.56 * texture2D( uNoise, p * 0.05 ).r, uCover );   // large scale variation of an overcast
 			#ifdef STORM
-				cc *= mix( vec3( 1.0 ), vec3( 0.23, 0.29, 0.40 ), front * ( 0.52 + 0.48 * thick ) );
+				cc *= mix( vec3( 1.0 ), vec3( 0.13, 0.18, 0.26 ), front * ( 0.77 + 0.23 * thick ) );
 			#endif
 			float far = exp( - y * 9.0 );
 			cc = mix( cc, haze, far * 0.85 );

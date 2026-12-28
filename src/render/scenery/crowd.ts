@@ -166,7 +166,7 @@ export function grandstand(st: Stage, x: number, y: number, z: number, yaw: numb
     if (!low) for (let b = 0; b <= bays; b++) { const X = -w / 2 + b * bwid, t = TEAMS[(b + id * 3) % 10]; g.paint('#d8dadd', 0.5, 0.4).ao(1, 1); g.box(X, rf, zf - 0.2, 0.06, 3.1, 0.06, 15); g.paint(t.id === 'noctis' ? t.secondary : t.primary, 0.8, 0, 0, 0).ao(0.85, 1); cloth(g, X, rf + 1.75, zf - 0.2, 1.7, 1.12, t.id === 'noctis' ? t.secondary : t.primary, t.accent); }
   }
   // people
-  const c = Math.cos(yaw), s = Math.sin(yaw), seat = 0.56 / Math.min(1, spec.crowd), self = st.track.def.night ? 0.16 : theme === 'desert' ? 0.1 : 0;
+  const c = Math.cos(yaw), s = Math.sin(yaw), seat = 0.56 / Math.min(1, spec.crowd + (theme === 'paulista' && roof ? 0.25 : 0)), self = st.track.def.night ? 0.16 : theme === 'desert' ? 0.1 : 0;
   const hot = rng.int(0, 9); // a block of fans of one team
   for (let r = 0; r < rows; r++) {
     const yy = y0 + r * RISE + 0.02, zz = -r * TREAD - 0.48;

@@ -4,7 +4,7 @@ import { type Edge, Pad, Wall } from './barriers';
 import { grandstand, standing } from './crowd';
 import type { PlantSet } from './foliage';
 import { Face } from './geo';
-import { bigScreen, cameraTower } from './props';
+import { bigScreen, cameraTower, vehicle } from './props';
 import { Occ } from './site';
 import type { Stage } from './stage';
 
@@ -51,8 +51,49 @@ export function planLagos(st: Stage, edges: Edges) {
     standing(st, R, s, 52, 6, 0.67, 6);
 }
 
+// Temporary paddock on the upper bank. Each terrace gets a service apron,
+// a pair of transporters and a fabric hospitality pavilion.
+function paddock(st: Stage) {
+  const { track, site } = st, low = st.spec.tier === 'low';
+  for (let j = 0; j < 9; j++) {
+    const p = track.at(-117 + j * 27, 62), yaw = Math.atan2(-p.lx, -p.lz);
+    if (!site.freeBox(p.x, p.z, yaw, 11, 17, Occ.Road | Occ.Built)) continue;
+    const [lo, hi] = site.footing(p.x, p.z, yaw, 12, 17);
+    if (hi - lo > 8) continue;
+    site.claimBox(p.x, p.z, yaw, 12, 18);
+    const g = st.cellAt(p.x, p.z);
+    g.frame(p.x, hi, p.z, yaw);
+    g.paint('#716f69', 0.89).ao(0.41, 1).box(0, lo - hi - 2, 0, 26.9, hi - lo + 2, 35);
+    const trim = ['#007c5c', '#dfaa26', '#325577'][j % 3];
+    g.paint('#eee9dc').box(0, 0, -10, 21, 3.5, 12);
+    g.paint('#ffffff', 0.33, 0.19).panel(0, 0.3, -3.99, 20, 2.7, st.atlas.get('glass'));
+    g.paint(trim).box(0, 3, -4, 21, 0.55, 0.32);
+    for (const x of [-5.25, 5.25]) g.paint('#f6f6f1').gable(x, 3.5, -10, 10.4, 12, 2, 0.1, '#dedcd6');
+    if (!low) for (const x of [-7, 6])
+      vehicle(g, p.x + p.tx * x - p.lx * 5, hi, p.z + p.tz * x - p.lz * 5, yaw, 'truck', trim);
+  }
+}
+
+// Silhouettes above the raked normals, visible only near the stone beds.
+function stones(st: Stage) {
+  const t = st.track, rng = new Rng(301);
+  for (const [from, to] of [[1196, 1409], [3046, 3199]]) {
+    for (let s = from; s < to; s += st.spec.tier === 'low' ? 1.3 : 0.39) {
+      const i = t.idx(s), d = t.hw[i] + rng.range(7.5, 13);
+      if (d >= t.wallR[i] - 1) continue;
+      const p = t.at(s, -d), g = st.nearAt(s), r = rng.range(0.038, 0.102);
+      g.frame(p.x, p.y, p.z, rng.range(0, Math.PI));
+      g.paint(rng.pick(['#947765', '#b59476', '#dbc1a2']), 0.95).ao(0.69, 1);
+      for (let k = 0; k < 4; k++) {
+        const x = Math.cos(k * Math.PI / 2) * r, z = Math.sin(k * Math.PI / 2) * r;
+        g.tri3(x, -0.018, z, 0, r * 0.54, 0, -z, -0.018, x);
+      }
+    }
+  }
+}
+
 function skyline(st: Stage) {
-  const r = new Rng(417), low = st.spec.tier === 'low';
+  const r = new Rng(417), layout = new Rng(413), low = st.spec.tier === 'low';
   for (let k = 0; k < 3; k++) st.propKind('tower' + k, 4700, g => {
     g.paint('#ffffff', k === 1 ? 0.31 : 0.78, k === 1 ? 0.35 : 0.04).ao(0.51, 1);
     g.box(0, -12, 0, 21, 78, 18, Face.Sides, st.atlas.get('bloco' + k));
@@ -62,15 +103,15 @@ function skyline(st: Stage) {
   // Groups of apartment slabs share a street grid and a building type. Vary
   // their heights together to give the more distant districts a distinct profile.
   for (let i = 0; i < 92; i++) {
-    const a = i * 2.4, radius = r.range(760, 1690), yaw = r.range(-0.7, 0.7);
+    const a = i * 2.4, radius = r.range(790, 1780), yaw = r.range(-0.7, 0.7);
     const x0 = 270 + radius * Math.sin(a), z0 = -200 + (radius + 145) * Math.cos(a);
-    const k = r.int(0, 2), h = r.range(0.48, 1.65), w = r.range(0.76, 1.48);
+    const k = r.int(0, 2), h = r.range(0.51, 1.49), w = r.range(0.76, 1.48);
     for (let j = 0; j < 9; j++) {
-      const dx = (j % 3 - 1) * 40, dz = (Math.floor(j / 3) - 1) * 38;
+      const dx = (j % 3 - 1) * 42 + layout.range(-5, 5), dz = (Math.floor(j / 3) - 1) * 38 + layout.range(-5, 5);
       const x = x0 + dx * Math.cos(yaw) + dz * Math.sin(yaw), z = z0 - dx * Math.sin(yaw) + dz * Math.cos(yaw);
-      const y = st.site.ground(x, z), scale = h * r.range(0.7, 1.16), shade = r.range(0.74, 1.16);
-      if (y < 18 || (low && j % 3 === 2)) continue;
-      st.prop('tower' + k, x, y, z, yaw, w, scale, 1, shade);
+      const y = st.site.ground(x, z), scale = h * r.range(0.51, 1.24), shade = r.range(0.74, 1.16);
+      if (y < 18 || layout.chance(0.11) || (low && j % 3 === 2)) continue;
+      st.prop('tower' + k, x, y, z, yaw, w * layout.range(0.87, 1.12), scale, 1, shade);
     }
   }
 }
@@ -99,6 +140,7 @@ function neighbourhoods(st: Stage) {
 }
 
 export async function dressLagos(st: Stage, edges: Edges, plants: PlantSet, breathe: () => Promise<void>) {
+  paddock(st); stones(st);
   skyline(st); await breathe();
   neighbourhoods(st); await breathe();
   const { site } = st, r = new Rng(3250), density = st.spec.density;
@@ -106,6 +148,7 @@ export async function dressLagos(st: Stage, edges: Edges, plants: PlantSet, brea
     const y = site.ground(x, z), scale = r.range(0.66, 1.38), v = r.range(0.68, 1.1);
     const radius = species === 'bush' ? 1.6 : 4.3 * scale;
     if (y < 0.6 || !site.free(x, z, radius)) return;
+    if (x > 95 && x < 320 && z > 75 && z < 300 && species !== 'bush') return;
     site.claim(x, z, radius * 0.73);
     st.plant(plants.kinds[species], x, y - 0.24, z, scale, r.range(0, 6.28), [v * r.range(0.61, 1.09), v, v * 0.81], 0, r.range(0.91, 1.18));
   }
