@@ -37,6 +37,7 @@ import { GhostRecorder } from './ghost';
 import { Replay, type Highlight } from './replay';
 import { applyRace, createSeason, pointsFor, seasonCredits } from './season';
 import { Showroom } from './showroom';
+import { meanStop } from '../data/crew';
 import { COMPOUNDS } from '../data/teams';
 import { load, loadSeason, loadSettings, medalFor, medalTimes, save, ttKey, type Medal, type TimeRecord } from './store';
 
@@ -129,7 +130,7 @@ export class Game implements UIHost {
   }
 
   async start() {
-    this.showroom = new Showroom(this.engine);
+    this.showroom = new Showroom(this.engine); this.showroom.levels = () => ({ ...this.career.levels, stop: meanStop(this.career.levels.crew) });
     this.engine.afterRestore.add(() => void this.rebuildCars());
     this.ui.showTitle();
     const loop = (now: number) => { requestAnimationFrame(loop); this.frame(now); };
@@ -162,6 +163,8 @@ export class Game implements UIHost {
     if (this.state !== 'menu') return; this.showroom?.stage(...a);
     const f = this.filmFor, s = this.seasonState; f.t = 0; f.circuit = a[1]?.circuit ?? (a[0] === 'hub' && s ? s.rounds[s.round] ?? '' : a[0] === 'school' ? SCHOOL : f.circuit);
   }
+  fitPart(at: Parameters<UIHost['stage']>[0]) { this.showroom?.fit(at); }
+  stopWatch() { return this.showroom?.watch() ?? null; }
   private steering() { const i = this.input, s = this.settings; i.quick = s.keySteer; i.mouse = s.steerBy === 'mouse'; i.mouseQuick = s.mouseSteer; }
   wheel() { return this.input.hands; }
   boostKey(slot: number) { return this.input.boost[slot]; }

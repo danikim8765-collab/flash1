@@ -4,6 +4,7 @@ import { keyRevision } from '../input/bindings';
 import type { Beat } from '../game/finale';
 import type { FinaleView } from './finale';
 import '../styles/finale.css';
+import '../styles/garage.css';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
 import type { Film } from '../film/index';
 import '../styles/fonts.css';

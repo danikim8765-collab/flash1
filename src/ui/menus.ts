@@ -16,7 +16,7 @@ import { mapOf, mapSvg } from './maps';
 import { crewRow } from './crew';
 import { nudge, roll } from './motion';
 import type { Focusable, Page } from './nav';
-import { H_BACK, H_OK, brand, button, cap, choice, emblem, field, fit, goButton, hands, keycaps, meter, page, teamLogo, teamVar, tile, tyreDot, type Row } from './parts';
+import { H_BACK, H_OK, brand, button, cap, choice, emblem, field, fit, goButton, hands, keycaps, meter, page, purse, teamLogo, teamVar, tile, tyreDot, type Row } from './parts';
 import { LAPS } from './profile';
 import { schoolPage } from './lessons';
 import { PRESET, gearRow, modeRow, steerRow } from './settings';
@@ -89,7 +89,7 @@ export function mainPage(c: Ctx): Page {
     T('timetrial', '타임 어택', raw(PIC.watch), () => c.open(timeTrialPage(c)), '', tt ? formatTime(tt.best) : null),
     T('school', '라이센스', raw(PIC.cone), () => c.open(schoolPage(c)), '', div('dots', ...LESSONS.map((l) => el('i', won[l.id]?.medal ?? '')))),
     T('school','미션',raw(ICON.chequer),()=>c.open(missionsPage(c))),
-    T('garage','차고',raw(PIC.gun),()=>c.open(garagePage(c)),'',host.career.credits+' CR'),
+    T('garage','차고',raw(PIC.gun),()=>c.open(garagePage(c)),'',purse(host.career.credits)),
     T('duel', '2인 대결', div('vs', span('', 'P1'), span('', 'P2')), () => c.open(duelPage(c))),
     div('tiles__s',
       teamVar(T('team', '팀', teamLogo(team), () => c.open(teamPage(c, 0, () => c.main())), 'tile--s tile--team'), team.id),

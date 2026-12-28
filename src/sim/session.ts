@@ -2,6 +2,7 @@ import { Emitter } from '../core/events';
 import { Rng, clamp, clamp01, damp, lerp, loopDelta, mod, smoothstep } from '../core/math';
 import type { CarState, Compound, Controls, LapInfo, RaceConfig, RaceEvents, RacePhase, SessionLike, Standing } from '../core/types';
 import { CREW, cleanStop } from '../data/crew';
+import { TYRE_LIFE_PERCENT } from './spec';
 import { TEAMS, teamById } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
 import { createAiDriver, type AiDriver } from './ai/driver';
@@ -142,7 +143,7 @@ export class RaceSession implements SessionLike {
       if (cfg.mode === 'duel' || !this.racing) { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
       if (p && (cfg.mode==='season'||cfg.mode==='mission')) {
         v.exitLevel=clamp(p.power??0,0,3);
-        v.wearRate=1-.02*clamp(p.tyres??0,0,3);
+        v.wearRate=1-TYRE_LIFE_PERCENT/100*clamp(p.tyres??0,0,3);
       }
       this.vehicles.push(v); this.cars.push(st);
       this.laps.push({ cur: 0, last: 0, best: 0, sectors: [0, 0, 0], lastSectors: [0, 0, 0], bestSectors: [0, 0, 0], sector: 0, valid: true, delta: NaN });

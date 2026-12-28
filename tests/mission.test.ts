@@ -124,7 +124,7 @@ describe('garage', () => {
         expect(car.enginePowerAt(210 / 3.6) / base.perf.power).toBeCloseTo(eligible ? 1 + Math.min(level, 3) * .03 : 1);
         for (const kmh of [0, 150, 260, 300]) expect(car.enginePowerAt(kmh / 3.6)).toBe(base.perf.power);
       }
-      expect(v.wearRate).toBeCloseTo(eligible ? 0.94 : 1);
+      expect(v.wearRate).toBeCloseTo(eligible ? 0.76 : 1);
       if (mode === 'duel' || mode === 'timetrial') expect(v.perf.power).toBe(1);
     },
   );

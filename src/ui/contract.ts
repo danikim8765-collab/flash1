@@ -19,7 +19,7 @@ export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score
 export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null }
 export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss' | 'medal' | 'lamp' | 'out' | 'best' | 'coin';
 /** places in the garage to look at the car from, one per screen */
-export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'helmet' | 'wheel' | 'launch';
+export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'engine' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
 export interface UIHost {
   readonly career: Career;
   readonly settings: Settings;
@@ -31,6 +31,10 @@ export interface UIHost {
   showCar(teamId: string, seat: 0 | 1,look?:Look): void;
   /** swing the garage camera over to a screen's place. toward = lean to where the cursor points; circuit = hang its outline over the car. No effect outside the garage */
   stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void;
+  /** the part that was just bought goes on the car */
+  fitPart(at: Stage): void;
+  /** the watch on the crew's practice stop in the garage */
+  stopWatch(): { t: number; run: boolean; done: boolean } | null;
   /** something the player should feel: a camera punch in time with the graphics */
   punch?(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost'): void;
   uiSound(kind: UiSound, rate?: number): void;

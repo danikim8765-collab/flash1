@@ -1,4 +1,5 @@
 import { CREW, crewLevel, toolsOf } from '../data/crew';
+import { coatOf } from '../data/look';
 import type { Lesson, LessonResult } from '../sim/school';
 import { beats } from '../sim/school';
 import { payout, ranks, type Mission, type MissionMedal } from '../sim/mission';
@@ -11,16 +12,6 @@ export type Upgrade = keyof typeof prices;
 export type Trim = 'paint' | 'wheel' | 'helmet';
 export type Look = Record<Trim, string>;
 export const stock = (): Look => ({ paint: '', wheel: '', helmet: '' });
-export const palette = [
-  ['팀 기본', ''],
-  ['솔라 골드', '#ffbb14'],
-  ['아이스 블루', '#42dfff'],
-  ['루비 레드', '#e51a42'],
-  ['바이올렛', '#9854ff'],
-  ['라임', '#acfa20'],
-  ['펄 화이트', '#f0f3ff'],
-];
-export const cost = { paint: 150, wheel: 90, helmet: 60 };
 export interface Career {
   credits: number;
   levels: Record<Upgrade, number>;
@@ -81,10 +72,10 @@ export function upgrade(c: Career, k: Upgrade) {
   save('career', c);
   return true;
 }
-export const trimPrice = (c: Career, k: Trim, color: string) => (!color || c.owned.includes(k + color) ? 0 : cost[k]);
+export const trimPrice = (c: Career, k: Trim, color: string) => (!color || c.owned.includes(k + color) ? 0 : coatOf(k, color)?.price ?? 0);
 export function equip(c: Career, k: Trim, color: string, slot = 0) {
   const price = trimPrice(c, k, color);
-  if (!palette.some((p) => p[1] === color) || c.credits < price) return false;
+  if (!coatOf(k, color) || c.credits < price) return false;
   if (price) {
     c.credits -= price;
     c.owned.push(k + color);

@@ -2,7 +2,7 @@
 import type { UIHost } from './contract';
 import { div, el, lamps, raw, setLamps, span, type Kid } from './dom';
 import { ICON, PIC } from './icons';
-import { nudge, pop } from './motion';
+import { nudge, pop, roll } from './motion';
 import type { Focusable } from './nav';
 import type { Assists } from '../core/types';
 import { MEDAL_NAME } from './text';
@@ -35,6 +35,11 @@ export function tile(name: string, pic: Kid, onClick: () => void, cls = '', live
   const e = div('tile f ' + cls, div('tile__pic', pic), live ? div('tile__live', live) : null, span('tile__k', name), span('tile__lamp'));
   e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', name); e.addEventListener('click', onClick);
   return e;
+}
+/** money: the coin and how much, the same everywhere */
+export function purse(n: number, cls = ''): HTMLElement & { set(n: number, roll?: boolean): void } {
+  const t = document.createTextNode(n.toLocaleString('en-US')), e = span('purse ' + cls, raw(ICON.coin), span('purse__n', t)); let now = n;
+  return Object.assign(e, { set(v: number, rolling = false) { if (rolling && v !== now) { roll(t, v, (q) => Math.round(q).toLocaleString('en-US'), { from: now, ms: 520 }); pop(e, 1.16, 300); } else t.data = v.toLocaleString('en-US'); now = v; } });
 }
 /** what is left for the player to do, as pictures: the wheel always, then the brake, the gas and the gears */
 export const hands = (a: Assists, cls = 'hands') => span(cls, raw(PIC.wheel), a.autoBrake ? null : raw(PIC.brake), a.autoGas ? null : raw(PIC.gas), a.autoGear ? null : raw(PIC.gate));

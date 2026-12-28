@@ -62,6 +62,8 @@ export class PitCrew {
   /** tyres carried by hand: matrix + channels, 4 per stop */
   private hm = new Float32Array(16 * 4 * STOPS); private ha = new Float32Array(16 * STOPS); private hb = new Float32Array(16 * STOPS); private hc = new Float32Array(16 * STOPS); private cars: CarState[] = [];
   private people: number; private col = new THREE.Color();
+  /** which side the garage is on when there is no pit lane */
+  side = -1;
   constructor(private parent: THREE.Group, tier: QualityTier) {
     this.people = PEOPLE; this.geo = personGeometry(); this.tris = this.geo.index!.count / 3;
     this.tex = new THREE.DataTexture(this.data, TW, PEOPLE * STOPS, THREE.RGBAFormat, THREE.FloatType); this.tex.needsUpdate = true;
@@ -173,7 +175,7 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
       this.ha[h * 4] = .4 + w; this.ha[h * 4 + 1] = 0; this.ha[h * 4 + 2] = 0; this.ha[h * 4 + 3] = swap ? .9 : .02;
     }
     // ── jacks
-    const side = this.track ? this.track.pit.side : -1; // towards the garage
+    const side = this.track ? this.track.pit.side : this.side; // towards the garage
     for (let q = 0; q < 2; q++) {
       const fr = q === 0, sg = fr ? 1 : -1, z0 = fr ? 2.92 : -2.32, down = 1 - ease(.02, .11, p) + ease(.80, .88, p), hy = .72 + down * .30, len = .93, hz = z0 + sg * Math.sqrt(Math.max(.05, len * len - (hy - .10) * (hy - .10))), away = side * (fr ? ease(.88, .97, p) : s.gone < 0 ? 1 - ease(0, .06, p) : 0), n = Math.sin(T * 1.8 + q) * .006;
       const jx = away * 1.55, jz = hz + sg * Math.abs(away) * .15, bz = jz + sg * (.30 + (1 - down) * .05), ry = fr ? Math.PI : 0;
@@ -197,6 +199,10 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
     }
     this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; this.c1.needsUpdate = this.c2.needsUpdate = this.c3.needsUpdate = true;
   }
+  /** everybody back to work at once: the next stop starts from the beginning */
+  reset() { for (const s of this.stops) { s.on = false; s.gone = -1; } }
+  /** where every shoe of the first stop stands */
+  shoes(f: (x: number, z: number) => void) { if (this.stops[0].on) for (let r = 0; r < this.people; r++) for (const b of [B.ftL, B.ftR]) { const o = (r * TW + b * 3) * 4; f(this.data[o + 3], this.data[o + 11]); } }
   get stats() { return { tris: this.mesh.visible ? this.mesh.count * this.tris : 0, calls: this.mesh.visible && this.mesh.count ? 1 : 0 }; }
   dispose() { this.parent.remove(this.mesh); this.mesh.dispose(); this.geo.dispose(); this.mat.dispose(); this.depth.dispose(); this.tex.dispose(); }
 }
