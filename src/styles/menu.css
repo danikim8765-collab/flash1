@@ -117,6 +117,7 @@
 .map path { fill: none; stroke-linejoin: round; }
 .map__bed { stroke: var(--bed, rgba(11, 13, 17, .35)); stroke-width: 50; }
 .map__road { stroke: var(--flash); stroke-width: 19; stroke-dasharray: 1; animation: draw .7s var(--io) both; }
+.map__up { stroke: var(--flash); stroke-width: 19; animation: fade .2s linear .5s both; }
 @keyframes draw { from { stroke-dashoffset: 1; } }
 .map__drs { stroke: var(--acc, var(--green)); stroke-width: 19; animation: fade .2s linear .5s both; }
 .map__start { stroke: var(--signal); stroke-width: 15; }

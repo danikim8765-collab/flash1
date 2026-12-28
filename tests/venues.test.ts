@@ -10,7 +10,7 @@ const base = CIRCUITS.find((d) => d.id === 'eisental')!;
 
 it('puts the real circuits and the original ones under their own headings', () => {
   const [real, own] = shape(CIRCUITS) as [string, string[]][];
-  expect(real[0]).toBe('실제'); expect(real[1]).toEqual(expect.arrayContaining(['spa', 'monza', 'silverstone']));
+  expect(real[0]).toBe('실제'); expect(real[1]).toEqual(expect.arrayContaining(['spa', 'monza', 'silverstone', 'suzuka']));
   expect(own[0]).toBe('오리지널'); expect(own[1]).toEqual(expect.arrayContaining(['beodeul', 'marea', 'hanbit', 'eisental', 'sarab']));
   // everybody has exactly one place, and the practice ground only where it is asked for
   const all = shape([...CIRCUITS, YARD]).flatMap(([, ids]) => ids); expect([...all].sort()).toEqual([...CIRCUITS, YARD].map((d) => d.id).sort());
@@ -36,7 +36,7 @@ it('says something short about every circuit there is', () => {
 it('has the large and the small version of a picture, or neither', () => {
   const has = (id: string) => ['', '-s'].map((x) => existsSync(new URL(`../public/stills/${photoOf(id)}${x}.webp`, import.meta.url)));
   for (const d of [...CIRCUITS, YARD]) { const [big, small] = has(d.id); expect(big, `${d.id}: only one of the two sizes is there, take it again with tools/stills.cjs`).toBe(small); }
-  for (const id of ['spa', 'silverstone', 'monza', 'beodeul', 'marea', 'hanbit', 'eisental', 'sarab', 'yard']) expect(has(id), id).toEqual([true, true]);
+  for (const id of ['spa', 'silverstone', 'monza', 'suzuka', 'beodeul', 'marea', 'hanbit', 'eisental', 'sarab', 'yard']) expect(has(id), id).toEqual([true, true]);
 });
 
 it('draws every outline without building the track first', () => {

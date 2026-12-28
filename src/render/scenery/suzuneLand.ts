@@ -231,6 +231,10 @@ export async function plants(st: Stage, P: PlantSet, breathe: () => Promise<void
       for (let k = want; k > 0; k--) { if (k < 1 && !rng.chance(k)) break; const x = x0 + rng.range(-0.5, 0.5) * C, z = z0 + rng.range(-0.5, 0.5) * C; if (!site.free(x, z, 1.4, KEEP)) continue; tree(x, z, clamp((t - rng.next() * 0.75) * 5, 3.5, 22), out > 90 && !rim ? 1.3 : 1, dark); }
     }
   }
+  // a belt of trees on the crest behind the terraces: what one sees above the heads from the road
+  for (const [side, a, b, from] of [[1, 640, 1262, 34], [1, 1262, 1420, 22], [-1, 1440, 1600, 24], [1, 1930, 2170, 22], [-1, 2540, 2880, 26], [-1, 3330, 3900, 24], [1, 4040, 4340, 18], [-1, 4660, 4900, 20], [1, 4960, 5190, 24], [1, 160, 420, 30]] as const) for (let s = a; s < b; s += low ? 14 : 6.5) for (let r = 0; r < (low ? 1 : 3); r++) {
+    const q = track.at(s + rng.range(-3, 3), side * (site.wall(s, side) + from + r * 7 + rng.range(-3, 3)), p), x = q.x, z = q.z; if (noise2(x / 42, z / 42, 31) < 0.4 || !site.free(x, z, 2.4, KEEP)) continue; tree(x, z, rng.range(6, 12), 1, noise2(x / 70, z / 70, 8) > 0.55); site.claim(x, z, 1.4);
+  }
   st.marks.trees = [n, 0, 0];
   // bushes and young bamboo on the banks, where nobody mows
   for (let q = 0; q < (low ? 170 : 760); q++) { const s = rng.next() * track.length, side = rng.chance(0.5) ? 1 : -1; track.at(s, side * (site.wall(s, side) + rng.range(4.5, 32)), p); if (site.pitSide(s, side, 20) || !site.free(p.x, p.z, 2, KEEP) || noise2(p.x / 55, p.z / 55, 9) < 0.42) continue; const g = rng.range(0.8, 1.1), y = site.ground(p.x, p.z) - 0.2; if (rng.chance(0.86)) st.plant(K.bush, p.x, y, p.z, rng.range(0.6, 1.5), rng.range(0, 6.28), [g * 0.84, g * 0.84, g * 0.62], 0, rng.range(0.7, 1.1)); else st.plant(K.nara, p.x, y, p.z, rng.range(0.32, 0.6), rng.range(0, 6.28), [g * 0.9, g * 0.84, g * 0.74]); }

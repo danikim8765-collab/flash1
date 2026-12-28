@@ -104,3 +104,14 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
     }
   }, 60000);
 }
+
+// Only cars that had not asked for the pits were pulled out of the gravel: the others stayed there for the rest of the race.
+it.each(['silverstone', 'monza', 'suzuka'])('%s helps a car out of the gravel that is on its way to the pits', (id) => {
+  const t = new Track(CIRCUITS.find((c) => c.id === id)!, true); let s = 0, d = 0;
+  for (let i = 300; i < t.n && !d; i++) for (const side of [1, -1]) { const q = side * (t.half(i) + 7); if (!d && [0, 10, 20].every((k) => t.surfaceAt((i + k) * t.ds, q) === Surface.Gravel) && Math.abs(q) < (side > 0 ? t.wallL[i] : t.wallR[i]) - 3) { s = i * t.ds; d = q; } }
+  expect(d, 'no gravel found').not.toBe(0);
+  const race = new RaceSession(t, makeRaceConfig({ circuitId: id, laps: 3, cars: 2, players: [], weather: 'dry', seed: 1 }));
+  race.roll([{ id: 0, s, dist: s, d, speed: 0 }, { id: 1, s: s + 1500, dist: s + 1500, d: 0, speed: 40 }]); race.requestPit(0, true, 'H'); race.beginStart();
+  for (let k = 0; k < 20 * 120; k++) race.step(1 / 120);
+  expect(race.cars[0].offTrack).toBe(false); expect(race.cars[0].speed).toBeGreaterThan(15);
+}, 30000);

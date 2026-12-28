@@ -2,7 +2,7 @@
 import { KeySteer, PLAYER_ASSISTS } from '../src/sim/vehicle';
 import { pedalToward, steerToward } from '../src/sim/follow';
 import { raceLines } from '../src/sim/ai/lines';
-import { loopDelta } from '../src/core/math';
+import { clamp, loopDelta } from '../src/core/math';
 import { emptyControls, type PlayerConfig } from '../src/core/types';
 import type { Hooks } from './ai-recorder';
 import type { RaceSession } from '../src/sim/session';
@@ -18,7 +18,7 @@ export function humanHooks(kinds: string): Hooks {
 
 export class KeyBot {
   private ks = new KeySteer(); private ctl = emptyControls();
-  private l = false; private r = false; private t = false; private b = false; private acc = 0; private lost = 0; private asked = -1;
+  private l = false; private r = false; private t = false; private b = false; private acc = 0; private lost = 0; private asked = -1; private pitted = false; private x0 = -1e9; private d0 = 0;
   constructor(private slot: number, private kind: string) {}
   step(s: RaceSession, dt: number) {
     const v = s.playerCar(this.slot);
@@ -38,7 +38,10 @@ export class KeyBot {
     if (this.kind === 'p' && c.lap >= 1 && s.time > 100 && s.time < 160 && c.s > track.length * 0.33) want = 0;
     // a human sees the car ahead and does not drive through it
     for (const o of s.cars) if (o !== c && !o.retired) { const ds = loopDelta(o.s, c.s, track.length); if (ds > 3 && ds < 45 && Math.abs(o.d - c.d) < 2) want = Math.min(want, Math.sqrt(Math.max(0, o.u * o.u + 24 * (ds - 6.8)))); }
-    const st = steerToward(v, track, (k) => track.line[k], s.weather.wetLine), ped = pedalToward(v, want);
+    // let go by the pits beside the road, a human eases over to the line within 150 m and does not yank the wheel at it
+    const pitting = c.pit.phase !== 'none' && c.pit.phase !== 'requested'; if (this.pitted && !pitting) { this.x0 = c.dist; this.d0 = c.d; } this.pitted = pitting;
+    const line = (k: number) => { const g = c.dist - this.x0; if (g > 150) return track.line[k]; const a = clamp((g + loopDelta(k * track.ds, c.s, track.length)) / 150, 0, 1); return this.d0 + (track.line[k] - this.d0) * a * a * (3 - 2 * a); };
+    const st = steerToward(v, track, line, s.weather.wetLine), ped = pedalToward(v, want);
     this.acc += dt;
     if (this.acc > 1 / 15) {
       this.acc = 0;

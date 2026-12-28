@@ -234,7 +234,12 @@ function crossing(st: Stage) {
     }
   }
   // the circuit's name on the board, over the middle of the road below
-  for (const q of [1, -1]) { let best = k.above, bd = 1e9; for (let s = k.s0; s < k.s1; s++) { const w = dk(s, q * (side(s, q) + 0.95), 0), e = Math.hypot(w[0] - k.x, w[2] - k.z), r = track.project(w[0], w[2], track.idx(k.below)); if (Math.abs(r.d) < bd) { bd = Math.abs(r.d); best = s; } void e; } const w = dk(best, q * (side(best, q) + 1.0), -1.72); track.at(best, 0, p); g.frame(w[0], w[1], w[2], Math.atan2(p.lx * q, p.lz * q)); g.paint('#ffffff', 0.5, 0, 0.04, 0.2).ao(1, 1); g.panel(0, 0, 0, 15, 15 / 8, atlas.get('title')); }
+  for (const q of [1, -1]) {
+    let best = k.above, bd = 1e9; for (let s = k.s0; s < k.s1; s++) { const w = dk(s, q * (side(s, q) + 0.95), 0), r = track.project(w[0], w[2], track.idx(k.below)); if (Math.abs(r.d) < bd) { bd = Math.abs(r.d); best = s; } }
+    const R = atlas.get('title'), m = 6, W = 7.5, at = (s: number, h: number) => dk(s, q * (side(s, q) + 1.0), h); g.frame(0, 0, 0); g.paint('#ffffff', 0.5, 0, 0.04, 0.2).ao(1, 1);
+    // in pieces along the bend of the parapet, read from outside: the left road side runs forwards from right to left
+    for (let i = 0; i < m; i++) { const u = (x: number) => R.u0 + ((R.u1 - R.u0) * x) / m, a = best - q * W * ((2 * i) / m - 1), b = best - q * W * ((2 * (i + 1)) / m - 1); g.quad(...at(a, -1.72), ...at(b, -1.72), ...at(b, 0.155), ...at(a, 0.155), { ...R, u0: u(i), u1: u(i + 1) }); }
+  }
   // abutments along the road below: straight up to the deck, wing walls falling away with the bank beyond it
   g.frame(0, 0, 0); const B = track.idx(k.below), reach = Math.round(34 / track.ds), hint = track.idx(k.above), r = blankSample();
   for (const q of [1, -1]) {

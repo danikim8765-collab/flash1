@@ -345,7 +345,9 @@ export class Track {
       const j = (c + q + n) % n, e = sq(this.x[j] - x) + sq(this.z[j] - z);
       if (this.onDeck(j)) { if (e < ud) { ud = e; up = j; } } else if (e < bd) { bd = e; best = j; }
     }
-    return up >= 0 && y > this.y[up] - 1.8 && ud < sq(Math.max(this.wallL[up], this.wallR[up]) + 4) && ud < bd ? up : best;
+    // up there only the bridge itself and the road that leads onto it are in question, however near the middle of the lower one is
+    const under = Math.abs(loopDelta(best * ds, k.below, this.length)) < 150;
+    return up >= 0 && y > this.y[up] - 1.8 && ud < sq(Math.max(this.wallL[up], this.wallR[up]) + 4) && (ud < bd || under) ? up : best;
   }
 
   /** Interpolated frame at track-space (s,d). y includes banking. */

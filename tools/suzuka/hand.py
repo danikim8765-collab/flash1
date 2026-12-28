@@ -2,7 +2,7 @@
 # The pits: where the lane leaves and joins, the limit, the wall between it and the road, the garages, and |d| of lane, boxes, garage front and wall
 PIT = dict(s0=-250, s1=-62, s2=352, s3=505, w0=-150, w1=338, g0=-24, g1=336, b0=10, b1=300, lane=15.5, box=20.7, garage=25.4, wall=10.6, strip=.7,
            outer=([-250, -200, -150, -110, -70, -40, 350, 380, 420, 505], [9, 17, 24, 24, 24, 25.4, 25.4, 24, 20.5, 13.5]))
-DECKS = (4909, 4948)      # the bridge, from abutment to abutment
+DECKS = (4901, 4948)      # the bridge, from abutment to abutment
 # rails the map does not know, or knows too far away to be worth driving to: [side, from, to, metres past the white line]
 RAILS = [
     ('L', 296, 352, 5.6), ('L', 930, 1040, 17), ('L', 1100, 1190, 9.5), ('R', 1215, 1262, 15), ('R', 1096, 1200, 14.5), ('R', 930, 960, 11), ('R', 1560, 1660, 11), ('R', 1925, 1985, 9),

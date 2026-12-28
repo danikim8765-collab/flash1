@@ -25,6 +25,7 @@ export const VENUES: Record<string, VenueInfo> = {
   spa: { line: '숲속 언덕으로 솟구치는 7km', source: 'SPW' },
   silverstone: { line: '옛 비행장을 가르는 고속 코너', source: 'Environment Agency' },
   monza: { line: '긴 직선 끝의 급브레이크' },
+  suzuka: { line: '다리로 제 길을 넘는 8자 코스', source: '일본 국토지리원, Mapterhorn' },
   // drawn for this game
   beodeul: { line: '첫 레이스에 좋은 물가 마을' },
   marea: { line: '노을 지는 항구를 따라' },

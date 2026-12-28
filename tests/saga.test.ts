@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/math';
-import { calendar } from '../src/data/calendar';
+import { MAX, MIN, calendar } from '../src/data/calendar';
 import { stockKit, type Kit } from '../src/data/parts';
 import { TEAMS } from '../src/data/teams';
 import { load, memoryShelf, save, useShelf } from '../src/game/docs';
@@ -23,7 +23,7 @@ beforeEach(() => useShelf(memoryShelf(new Map())));
 describe('the calendar', () => {
   const twelve = Array.from({ length: 12 }, (_, i) => 'c' + i);
   it('goes everywhere while there are few circuits, never twice, and never in quite the same order', () => {
-    const all = CIRCUITS.map((c) => c.id), past: string[][] = [];
+    const all = CIRCUITS.slice(0, MIN).map((c) => c.id), past: string[][] = [];
     for (let y = 2027; y < 2035; y++) { const c = calendar(all, y, 7, past); expect([...c].sort()).toEqual([...all].sort()); if (past.length) expect(c).not.toEqual(past[past.length - 1]); past.push(c); }
   });
   it.each([1, 2, 3, 99])('takes eight to ten of twelve and changes one or two a year (seed %i)', (seed) => {
@@ -49,7 +49,7 @@ describe('the story', () => {
       for (const t of TEAMS) { const q = st.field[t.id]; expect(q.power).toBeGreaterThanOrEqual(0.984); expect(q.power).toBeLessThanOrEqual(1.02); expect(q.level).toBeLessThan(1.4); }
     }
     expect(st.history).toHaveLength(60); expect(st.history[0].year).toBe(2027); expect(JSON.stringify(st).length).toBeLessThan(120e3);
-    expect(S.totals(st).races).toBe(60 * CIRCUITS.length);
+    const n = CIRCUITS.length, races = S.totals(st).races; expect(races).toBeGreaterThanOrEqual(60 * Math.min(MIN, n)); expect(races).toBeLessThanOrEqual(60 * Math.min(MAX, n));
   });
   it('lets the teams change places over the years, and all of them get better', () => {
     const st = start(), best = new Set<string>(); let level = 0;
