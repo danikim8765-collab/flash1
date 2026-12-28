@@ -42,6 +42,7 @@ export function titlePage(c: Ctx): Page {
     t.push(window.setTimeout(() => { setLamps(l, 0); e.classList.add('go'); }, 1650));
     t.push(window.setTimeout(() => { setLamps(l, 5); }, 2500));
   }
+  const me = c.profile.players[0]; c.host.showCar(me.teamId, me.seat);
   c.host.stage('title');
   return {
     id: 'title', el: e, start: go, depth: 0,
