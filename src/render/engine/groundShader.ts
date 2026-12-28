@@ -219,11 +219,14 @@ void main() {
 	#ifdef CANOPY
 		// crowns side by side: light catches their tops, between them it is dark
 		float spr = smoothstep( 0.62, 0.88, texture2D( uLand, ( vWP.xz - uLandMap.xy ) * uLandMap.zw ).b );
-		vec2 cp = mat2( 0.79, 0.61, -0.61, 0.79 ) * vWP.xz + ( lo.rb - 0.5 ) * 26.0;
-		vec4 cw = texture2D( uNoise, cp * mix( 0.041, 0.060, spr ) ), c2 = texture2D( uNoise, vWP.zx * vec2( 0.143, 0.117 ) + ( mi.rb - 0.5 ) * 0.4 );
-		float crown = smoothstep( 0.30, 0.72, cw.r * 0.62 + c2.r * 0.38 );
-		alb = mix( mix( vec3( 0.038, 0.066, 0.018 ), vec3( 0.066, 0.096, 0.026 ), lo.r ), mix( vec3( 0.018, 0.036, 0.016 ), vec3( 0.030, 0.052, 0.022 ), lo.r ), spr ) * ( 0.20 + 1.35 * crown );
-		nAdd.xz += ( cw.gb - 0.5 ) * 1.5 + ( c2.gb - 0.5 ) * 0.7; bump = 0.0; det.rg = vec2( 0.5 );
+		float size = mix( 6.6, 3.7, spr ), F = 9.0; vec2 cp = vWP.xz / size + ( mi.rb - 0.5 ) * 0.5, ci = floor( cp ), cf = cp - ci, toC = vec2( 0.0 ); float tint = 0.5;
+		for ( int j = - 1; j <= 1; j ++ ) for ( int i = - 1; i <= 1; i ++ ) {
+			vec2 o = vec2( float( i ), float( j ) ); vec3 h3 = fract( vec3( ci.xyx + o.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) ); h3 += dot( h3, h3.yzx + 33.33 ); vec3 r3 = fract( ( h3.xxy + h3.yzz ) * h3.zyx );
+			vec2 v = o + 0.12 + 0.76 * r3.xy - cf; float q = dot( v, v ) * mix( 1.25, 0.8, r3.z ); if ( q < F ) { F = q; toC = v; tint = r3.z; }
+		}
+		float blur = smoothstep( 0.3, 1.1, max( fwidth( cp.x ), fwidth( cp.y ) ) ), dome = mix( sqrt( max( 0.0, 1.0 - F * 1.7 ) ), 0.62, blur ), leaf = texture2D( uNoise, vWP.zx * vec2( 0.31, 0.27 ) + vWP.y * 0.05 ).g;
+		alb = mix( mix( vec3( 0.040, 0.068, 0.018 ), vec3( 0.074, 0.104, 0.026 ), lo.r * 0.5 + tint * 0.5 ), mix( vec3( 0.016, 0.033, 0.015 ), vec3( 0.030, 0.052, 0.022 ), lo.r * 0.5 + tint * 0.5 ), spr ) * ( 0.16 + 1.18 * dome ) * ( 0.62 + 0.76 * leaf ) * mix( 0.22, 1.0, smoothstep( 0.1, 0.8, vDist ) );
+		nAdd.xz += - toC * ( 1.0 - blur ) * mix( 1.7, 2.1, spr ); bump = 0.0; det.rg = vec2( 0.5 );
 	#endif
 	film = uWet * 0.55; specOcc = TURF;
 	float key = mix( 1.0, 0.06 + 0.94 * exp( - vDist / 55.0 ), uNight );
@@ -318,7 +321,7 @@ void main() {
 		// run-off is newer, darker tarmac; where a corner is famous for it, broad bands follow the road: red, yellow, red, white
 		float out1 = step( 0.0, beyond ) * ( 1.0 - wild ) * ( 1.0 - gravel ) * ( 1.0 - isPit );
 		alb = mix( alb, uTar * 0.74 * tone, out1 * smoothstep( 0.0, 0.05, edge ) );
-		float on = out1 * vWide.z * step( 0.0, edge ) * ( 1.0 - smoothstep( 24.0, 24.2, edge ) ), q = edge / 2.0, id = floor( q ), f = fract( q ), fq = fd / 2.0;
+		float on = out1 * smoothstep( 0.42, 0.58, vWide.z ) * step( 0.0, edge ) * ( 1.0 - smoothstep( 24.0, 24.2, edge ) ), q = edge / 2.0, id = floor( q ), f = fract( q ), fq = fd / 2.0;
 		float bar = line( f, 0.5, 0.42, fq );
 		vec3 pc3 = mod( id, 4.0 ) < 0.5 ? uBandA : mod( id, 4.0 ) < 1.5 ? uBandB : mod( id, 4.0 ) < 2.5 ? uBandA : vec3( 0.60 );
 		alb = mix( alb, pc3 * 0.92, on * bar * clamp( paintKeep, 0.0, 1.0 ) );

@@ -129,6 +129,7 @@
 .map__n { fill: var(--flash); font: 700 34px var(--lat); text-anchor: middle; }
 .venue__name { display: inline-block; font: 900 6.4rem/.82 var(--lat); font-stretch: 125%; letter-spacing: -.055em; white-space: nowrap; }
 
+.venue__src { margin-left: auto; font-size: .82rem; color: rgba(255, 255, 255, .62); text-underline-offset: .2em; white-space: nowrap; } .venue__src[hidden] { display: none; }
 .venue__foot { display: flex; align-items: baseline; gap: 1.8rem; margin-top: 1.05rem; } .venue__ko { margin-right: .4rem; font-size: 1.9rem; font-weight: 900; line-height: 1; letter-spacing: -.05em; white-space: nowrap; }
 
 .fact { font: 900 1.9rem/1 var(--lat); font-stretch: 108%; letter-spacing: -.035em; white-space: nowrap; }

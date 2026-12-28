@@ -97,11 +97,12 @@ let mem = '그랑프리';
 // ───────────────────────── the circuit: its outline hangs over the car in the garage, name and figures stand under it
 export class Venue {
   readonly el: HTMLElement;
-  private id = ''; private name = div('venue__name'); private ko = div('venue__ko');
+  private id = ''; private name = div('venue__name'); private ko = div('venue__ko'); /** where the measurements of a real place come from: their licences ask for it */ private src = el('a', 'venue__src', '지도 자료 © OpenStreetMap, SPW 외') as HTMLAnchorElement;
   private n = [0, 1, 2].map(() => document.createTextNode('')); private v = [0, 0, 0];
   constructor(private host: UIHost, private at: Stage, id: string) {
     const fact = (i: number, u: string) => span('fact', this.n[i], el('small', '', u));
-    const fit_ = div('venue__fit', this.name), foot = div('venue__foot', this.ko, fact(0, 'km'), fact(1, '코너'), fact(2, 'km/h'));
+    const fit_ = div('venue__fit', this.name), foot = div('venue__foot', this.ko, fact(0, 'km'), fact(1, '코너'), fact(2, 'km/h'), this.src);
+    this.src.href = './credits.html'; this.src.target = '_blank'; this.src.tabIndex = -1;
     fit_.dataset.in = 'r'; foot.dataset.in = 'r';
     this.el = div('venue', fit_, foot); this.show(id, 0);
   }
@@ -109,7 +110,7 @@ export class Venue {
   show(id: string, way = 1) {
     if (id === this.id) return; this.id = id;
     const d = circuitById(id), m = mapOf(id), v = [m.length / 1000, m.corners.length, m.vmax];
-    this.el.className = 'venue poster--' + d.theme; this.name.textContent = d.name; this.ko.textContent = d.nameKo;
+    this.el.className = 'venue poster--' + d.theme; this.name.textContent = d.name; this.ko.textContent = d.nameKo; this.src.hidden = !d.survey;
     v.forEach((x, i) => roll(this.n[i], x, (q) => (i ? String(Math.round(q)) : q.toFixed(3)), { from: this.v[i], ms: 520, delay: way ? 0 : 200 })); this.v = v;
     if (way) { nudge(this.name, way * 6); nudge(this.ko, way * 3); }
     this.host.stage(this.at, { circuit: id }); fit(this.name, 6.4);

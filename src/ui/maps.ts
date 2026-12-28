@@ -1,6 +1,7 @@
 /** Circuit outlines for menus (pre-generated) and helpers to draw them. */
 import { circuitById, YARD, type CircuitDef } from '../track/circuits';
 import { HILLS, yardPlan } from '../track/yard';
+import { surveyOf } from '../track/survey';
 import { Track } from '../track/track';
 import { MAPS } from './gen/maps';
 
@@ -22,7 +23,7 @@ export interface CircuitMap {
 }
 
 export function circuitHash(c: CircuitDef): number {
-  const s = JSON.stringify([c.verts, c.startEdge, c.startFrac, c.halfWidth, c.elevation, c.mirror, c.smooth, c.pitEntry, c.pitExit, ...(c.relief ? [c.relief] : [])]);
+  const s = JSON.stringify([c.verts, c.startEdge, c.startFrac, c.halfWidth, c.elevation, c.mirror, c.smooth, c.pitEntry, c.pitExit, ...(c.relief ? [c.relief] : []), ...(c.survey ? [surveyOf(c.survey).stamp] : [])]);
   let h = 7;
   for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
   return h;

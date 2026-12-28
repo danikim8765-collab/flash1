@@ -6,11 +6,12 @@
 - **모는 맛이 먼저**: 타이어 슬립, 다운포스, 하중 이동을 계산하는 차량 물리. 키보드로도 똑바로 달리고, 과감할수록 빨라집니다
 - **성격이 다른 AI 19명**: 문을 닫는 드라이버, 브레이크를 늦게 밟는 드라이버, 실수하는 드라이버
 - **비와 타이어**: 레이스 도중 내리는 비, 마르는 라인, 다섯 가지 타이어와 피트스톱
-- **서킷 다섯 곳**: 처음 달리기 좋은 넓은 물가 마을 버들내, 해안 푼타 마레아, 밤의 한빛 시티, 산악 아이젠탈, 사막 사라브
+- **서킷 여섯 곳**: 처음 달리기 좋은 넓은 물가 마을 버들내, 해안 푼타 마레아, 밤의 한빛 시티, 산악 아이젠탈, 사막 사라브, 그리고 실제 스파 프랑코르샹을 재서 옮긴 발파뉴
+- **진짜 언덕**: 바닥에서는 눌리고 꼭대기에서는 가벼워집니다. 화면, 소리, 접지력이 함께 바뀝니다
 - **모드**: 그랑프리, 시즌(성적으로 피트 크루가 빨라짐), 타임 어택(고스트), 한 화면 2인 대결
 - **드라이빙 스쿨과 훈련장**: 짧은 레슨, 서킷 자유 연습, 벽 걱정 없이 마음껏 도는 넓은 훈련장
 - **그림 도움말**: DRS, 배터리, 슬립스트림, 타이어, 피트를 언제 쓰는지 움직이는 그림으로
-- 팀, 드라이버, 로고, 서킷, 소리는 전부 이 게임을 위해 새로 만든 가상의 것입니다
+- 팀, 드라이버, 로고, 서킷 이름, 소리는 전부 이 게임을 위해 새로 만든 가상의 것입니다
 
 ## 조작
 
@@ -60,3 +61,5 @@ npm run dev
 ## 라이선스 표기
 
 글꼴: [Archivo](https://github.com/Omnibus-Type/Archivo)(SIL OFL 1.1), [Pretendard](https://github.com/orioncactus/pretendard)(SIL OFL 1.1). 렌더링: [three.js](https://threejs.org)(MIT).
+
+발파뉴 서킷은 공개 자료로 만들었습니다: TUMFTM racetrack-database(LGPL-3.0), bacinger/f1-circuits(MIT), Relief de la Wallonie MNT 2021-2022 / SPW / © Mapterhorn(CC BY 4.0), Meta·WRI 수관 높이(CC BY 4.0), © OpenStreetMap contributors / Overture Maps(ODbL 1.0), Copernicus Sentinel 2024-2025, Terrain Tiles. 전체 목록과 만드는 법은 [tools/spa/README.md](tools/spa/README.md), 게임 안에서는 [credits.html](public/credits.html).

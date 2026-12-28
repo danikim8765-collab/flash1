@@ -56,7 +56,7 @@ export function planValfagne(st: Stage, edges: Edges) {
   // tyre walls with a painted belt where cars arrive fast; concrete along the pits, both old and new
   for (const [e, a, b] of [[L, 236, 318], [L, 1066, 1236], [R, 1172, 1330], [L, 2284, 2372], [R, 2388, 2452], [L, 2510, 2590], [L, 2860, 2990], [R, 3140, 3230], [R, 3760, 4020], [L, 4376, 4452], [R, 4520, 4604], [L, 4800, 4886], [L, 5030, 5230], [R, 5700, 5890], [R, 6010, 6140], [L, 6592, 6650]] as const) e.set(e.pad, a, b, Pad.Tyres);
   R.set(R.kind, 556, 880, Wall.Concrete); L.set(L.kind, 6700, 7004, Wall.Concrete); L.set(L.kind, 0, 190, Wall.Concrete); R.set(R.kind, 150, 214, Wall.Concrete);
-  for (const [e, a, b] of [[L, 6680, 7004], [L, 0, 330], [L, 420, 820], [R, 556, 900], [L, 960, 1340], [R, 1040, 1500], [L, 2180, 2600], [R, 2520, 2700], [L, 2840, 3020], [R, 3700, 4060], [L, 6500, 6680]] as const) e.set(e.fence, a, b, 1);
+  for (const [e, a, b] of [[L, 6680, 7004], [L, 0, 330], [L, 420, 820], [R, 556, 900], [L, 960, 1340], [R, 1040, 1500], [L, 2180, 2600], [R, 2520, 2700], [L, 2840, 3020], [R, 3700, 4060], [L, 6500, 6620]] as const) e.set(e.fence, a, b, 1); L.set(L.fence, 6620, 6690, 0);
   const seats = (x: number, z: number, yaw: number, w: number, rows: number, roof: boolean, s: number, y0?: number, fill = 0.86) => {
     const n = Math.max(1, Math.round(w / 32)), bw = w / n, D = rows * 0.86;
     for (let k = 0; k < n; k++) {
@@ -70,9 +70,9 @@ export function planValfagne(st: Stage, edges: Edges) {
     else if (b.kind === 5) seats(fx, fz, b.yaw, b.w, 18, false, s); else if (b.kind === 6) lounge(st, b, seats(fx, fz, b.yaw, b.w, 22, true, s, b.y + 5.2)); else if (b.kind === 9) terrace(st, b);
   }
   // race-weekend stands on scaffolding: [from the start line, side, metres behind the barrier, width, rows]
-  for (const [s, side, o, w, rows] of [[236, 1, 7, 34, 12], [6590, 1, 7, 56, 14], [6770, 1, 6, 62, 14], [2312, 1, 8, 50, 12], [2404, 1, 8, 34, 12], [2912, 1, 8, 58, 11], [3850, -1, 9, 60, 11], [3960, -1, 9, 58, 11], [4826, 1, 8, 32, 9], [1010, 1, 9, 44, 12]] as const) {
+  for (const [s, side, o, w, rows] of [[236, 1, 7, 34, 12], [6590, 1, 7, 56, 14], [6770, 1, 6, 62, 14], [2312, 1, 8, 50, 12], [2404, 1, 8, 34, 12], [2912, 1, 8, 58, 11], [3850, -1, 9, 60, 11], [3960, -1, 9, 58, 11], [4826, 1, 8, 32, 9], [1010, 1, 9, 44, 12], [1086, -1, 7, 30, 9]] as const) {
     if (low && rows < 12) continue; const e = edges[side], i = track.idx(s); let far = 0; for (let k = -w / 2; k <= w / 2; k += 4) { const j = track.idx(s + k); far = Math.max(far, (e.x[j] - e.x[i]) * e.ox[i] + (e.z[j] - e.z[i]) * e.oz[i]); }
-    if (far < 9) seats(e.x[i] + e.ox[i] * (o + far), e.z[i] + e.oz[i] * (o + far), e.yaw(i), w, rows, false, s);
+    if (far < 9) seats(e.x[i] + e.ox[i] * (o + far), e.z[i] + e.oz[i] * (o + far), e.yaw(i), w, rows, s === 1086, s);
   }
   // … and everybody else stands on the banks
   if (!low) for (const [side, a, b, off, dens, depth] of [[1, 1000, 1230, 3, 2.2, 13], [-1, 1200, 1420, 3, 1.4, 9], [1, 1300, 1720, 4, 0.9, 7], [-1, 1500, 2150, 4, 0.5, 5], [1, 420, 540, 3, 1.4, 6], [1, 2180, 2290, 3, 1.4, 8], [-1, 2420, 2560, 3, 1.4, 8], [1, 2840, 3060, 3, 1.6, 10], [-1, 3640, 4040, 3, 1.8, 13], [1, 4360, 4470, 3, 1.0, 6], [-1, 5700, 5860, 4, 0.5, 5], [1, 6460, 6560, 3, 1.4, 7]] as const) standing(st, edges[side], a, b - a, off, dens, depth);
@@ -101,12 +101,12 @@ export async function dressValfagne(st: Stage, _edges: Edges, P: PlantSet, breat
     for (let ix = 0; ix < W.w; ix++) {
       const t = at(ix, iz); if (!t) continue;
       const x0 = W.x0 + (ix + 0.5) * C, z0 = W.z0 + (iz + 0.5) * C; track.project(x0, z0, -1, p); const out = Math.hypot(x0 - track.x[p.i], z0 - track.z[p.i]) - (p.d > 0 ? track.wallL[p.i] : track.wallR[p.i]);
-      const rim = !at(ix - 1, iz) || !at(ix + 1, iz) || !at(ix, iz - 1) || !at(ix, iz + 1), odd = (ix + iz * 2) % 5, climb = p.s > 940 && p.s < 2240 && out < 150;
+      const rim = !at(ix - 1, iz) || !at(ix + 1, iz) || !at(ix, iz - 1) || !at(ix, iz + 1), odd = (ix + iz * 2) % 5, climb = p.s > 930 && p.s < 1460 && out < 190 ? (p.d < 0 ? 0.9 : 0.72) : p.s >= 1460 && p.s < 2240 && out < 150 ? 0.5 : 0.07;
       // every tree where cars pass, the edges of every wood, and further in only what holds the canopy together
-      const want = out < 26 ? (low ? 1.4 : 3.8) : out < ROOF_FROM + 13 ? (low ? 0.8 : 2.7) : rim ? (low ? 0.8 : out < 400 ? 1.7 : 1) : out < 330 ? (odd < 3 ? 0 : low ? 0.6 : 0.9) : 0;
+      const want = out < 26 ? (low ? 1.4 : 3.8) : out < ROOF_FROM + 24 ? (low ? 0.8 : 2.6) : rim ? (low ? 0.8 : out < 400 ? 2 : 1.1) : out < 330 ? (odd < 3 ? 0 : low ? 0.6 : 0.9) : 0;
       for (let k = want; k > 0; k--) {
         if (k < 1 && !rng.chance(k)) break; const x = x0 + rng.range(-0.5, 0.5) * C, z = z0 + rng.range(-0.5, 0.5) * C; if (!site.free(x, z, 1.4, Occ.Road | Occ.Verge | Occ.Built)) continue;
-        const spruce = W.spruce[iz * W.w + ix] ? !rng.chance(0.05) : rng.chance(climb ? 0.5 : 0.07), inner = out > 90 && !rim ? 1.25 : 1, h = clamp((t - rng.next() * 0.75) * 5, 3, 32), y = site.ground(x, z) - 0.2, g = rng.range(0.74, 1.12), yaw = rng.range(0, 6.28);
+        const spruce = W.spruce[iz * W.w + ix] ? !rng.chance(0.05) : rng.chance(climb), inner = out > 90 && !rim ? 1.25 : 1, h = clamp((t - rng.next() * 0.75) * 5, 3, 32), y = site.ground(x, z) - 0.2, g = rng.range(0.74, 1.12), yaw = rng.range(0, 6.28);
         if (spruce) { const s = Math.max(0.5, (h / 15) * 0.8); st.plant(rng.pick(con), x, y, z, s * inner, yaw, [g * 0.86, g * 0.93, g * 0.86], 0, 1.25 / inner); }
         else if (rng.chance(0.26)) { const s = h / 11.5 * 0.86; st.plant(K.birch, x, y, z, s, yaw, [g * 1.0, g * 1.02, g * 0.9], 0, 1.16); }
         else { const s = h / 10.5 * 0.92; st.plant(K.leafy, x, y, z, s * inner, yaw, [g * 0.98, g * 1.02, g * 0.86], 0, 1.08 / inner); }

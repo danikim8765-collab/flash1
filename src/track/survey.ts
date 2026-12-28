@@ -23,6 +23,8 @@ export interface SurveyPlan {
 
 export interface Survey {
   id: SurveyId;
+  /** changes with the measurements (the outlines in the menu are made from them) */
+  stamp: string;
   plan: SurveyPlan;
   length: number;
   /** centre line and heights at n points, one after the other every length/n metres */
@@ -89,7 +91,7 @@ export function surveyOf(id: SurveyId): Survey {
   const wood = runs(D.wood.rle), spruce = wood.map((q) => q >> 3); wood.forEach((q, i) => { wood[i] = q & 7; });
   const fh = unpack(D.far.h, 1), fr = unpack(D.far.r, 0.1), rings = Array.from({ length: fh.length / D.far.n }, (_, q) => ({ h: fh.subarray(q * D.far.n, (q + 1) * D.far.n), r: fr.subarray(q * D.far.n, (q + 1) * D.far.n) }));
   return (spa = {
-    id: 'spa', plan: SPA_PLAN, length: D.length, n, x: unpack(D.x, 1000), y: unpack(D.y, 1000), z: unpack(D.z, 1000), hw: unpack(D.hw, 100), cross: unpack(D.cross, 2000),
+    id: 'spa', stamp: `${D.x.length} ${D.x.slice(4000, 4040)} ${SPA_LINE.slice(300, 340)}`, plan: SPA_PLAN, length: D.length, n, x: unpack(D.x, 1000), y: unpack(D.y, 1000), z: unpack(D.z, 1000), hw: unpack(D.hw, 100), cross: unpack(D.cross, 2000),
     wall: [unpack(D.wallL, 10), unpack(D.wallR, 10)], apron: [unpack(D.apronL, 10), unpack(D.apronR, 10)], run: [unpack(D.runL, 1), unpack(D.runR, 1)],
     line: unpack(SPA_LINE, 100), offs: D.offs, side: [turn(unpack(D.tabL, 20)), turn(unpack(D.tabR, 20))], pitD: unpack(D.pitD, 100), pitWall: unpack(D.pitWall, 100), loop: D.loop as unknown as [number, number], exit: { x: unpack(D.exit.x, 100), z: unpack(D.exit.z, 100) },
     pit: D.pit, land: { ...D.land, y: unpack(D.land.y, 8) }, wood: { x0: D.wood.x0, z0: D.wood.z0, cell: D.wood.cell, w: D.wood.w, h: D.wood.h, tall: wood, spruce }, cover: runs(D.wood.cover), lots: D.lots, far: { ...D.far, rings }, buildings: D.buildings, roads: D.roads,

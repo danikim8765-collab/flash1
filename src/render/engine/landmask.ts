@@ -46,12 +46,15 @@ export function buildRoof(track: Track, near: number): THREE.BufferGeometry[] {
   const p = { ...track.at(0, 0) }; let hint = -1;
   for (let z = 0; z < W.h; z++) for (let x = 0; x < W.w; x++) { const X = W.x0 + (x + 0.5) * C, Z = W.z0 + (z + 0.5) * C; if (!W.tall[z * W.w + x]) { dist[z * W.w + x] = -1; continue; } track.project(X, Z, -1, p); hint = p.i; dist[z * W.w + x] = Math.hypot(X - track.x[hint], Z - track.z[hint]) - (p.d > 0 ? track.wallL[hint] : track.wallR[hint]); }
   const solid = (x: number, z: number) => { if (x < 1 || z < 1 || x >= W.w - 1 || z >= W.h - 1 || dist[z * W.w + x] < ROOF_FROM) return false; let c = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) c += W.tall[(z + a) * W.w + x + b] ? 1 : 0; return c >= 7; };
+  // how far inside the roof a cell lies, in cells: the edge is low and dark, so that the trees standing before it are what one sees
+  const deep = new Uint8Array(W.w * W.h); for (let z = 0; z < W.h; z++) for (let x = 0; x < W.w; x++) deep[z * W.w + x] = solid(x, z) ? 9 : 0;
+  for (let q = 0; q < 4; q++) for (let z = 1; z < W.h - 1; z++) for (let x = 1; x < W.w - 1; x++) { const k = z * W.w + x; if (deep[k] === 9 && [k - 1, k + 1, k - W.w, k + W.w].some((e) => deep[e] === q)) deep[k] = q + 1; }
   for (let tz = 0; tz < W.h; tz += T) for (let tx = 0; tx < W.w; tx += T) {
     let md = 1e9; for (let z = tz; z < Math.min(W.h, tz + T); z += 2) for (let x = tx; x < Math.min(W.w, tx + T); x += 2) if (dist[z * W.w + x] >= 0) md = Math.min(md, dist[z * W.w + x]); if (md > 1e8) continue;
     const st = md < near ? 1 : 2, n = T / st + 1, pos = new Float32Array(n * n * 3), ok = new Uint8Array(n * n), ad = new Float32Array(n * n), idx: number[] = [];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const x = tx + i * st, z = tz + j * st, k = j * n + i, X = W.x0 + (x + 0.5) * C + 3.6 * noise2(x * 1.7, z * 1.3, 5), Z = W.z0 + (z + 0.5) * C + 3.6 * noise2(x * 1.3, z * 1.9, 6), s = solid(x, z), h = W.tall[clamp(z, 0, W.h - 1) * W.w + clamp(x, 0, W.w - 1)] * 5;
-      ok[k] = s ? 1 : 0; pos[k * 3] = X; pos[k * 3 + 2] = Z; pos[k * 3 + 1] = track.groundHeight(X, Z) + (s ? h * 0.74 + 2.6 * noise2(x * 0.83, z * 0.91, 7) : 0.5); ad[k] = Math.max(0, dist[clamp(z, 0, W.h - 1) * W.w + clamp(x, 0, W.w - 1)]);
+      const x = tx + i * st, z = tz + j * st, k = j * n + i, X = W.x0 + (x + 0.5) * C + 3.6 * noise2(x * 1.7, z * 1.3, 5), Z = W.z0 + (z + 0.5) * C + 3.6 * noise2(x * 1.3, z * 1.9, 6), s = solid(x, z), in_ = s ? Math.min(1, deep[z * W.w + x] / 5) : 0, h = W.tall[clamp(z, 0, W.h - 1) * W.w + clamp(x, 0, W.w - 1)] * 5;
+      ok[k] = s ? 1 : 0; pos[k * 3] = X; pos[k * 3 + 2] = Z; pos[k * 3 + 1] = track.groundHeight(X, Z) + (s ? h * (0.3 + 0.46 * in_) + 2.6 * in_ * noise2(x * 0.83, z * 0.91, 7) : 0.3); ad[k] = in_;
     }
     for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) { const a = j * n + i, b = a + 1, c = a + n, e = c + 1; if (!ok[a] && !ok[b] && !ok[c] && !ok[e]) continue; if ((i + j) & 1) idx.push(a, c, b, b, c, e); else idx.push(a, c, e, a, e, b); }
     if (!idx.length) continue;
