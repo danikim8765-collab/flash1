@@ -159,9 +159,9 @@ export class MissionRun {
     const c = this.car;
     switch (this.mission.id) {
       case 'rain':
-        return '추월 ' + this.passed.size + ' / 3대';
+        return '추월 ' + this.passed.size + (this.passed.size >= 3 ? '대 · 목표 달성' : ' / 3대');
       case 'battery':
-        return '부스트 ' + (Math.floor((this.boost + 1e-8) * 10) / 10).toFixed(1) + ' / 12초';
+        return '부스트 ' + (Math.floor((this.boost + 1e-8) * 10) / 10).toFixed(1) + (this.boost + 1e-8 >= 12 ? '초 · 목표 달성' : ' / 12초');
       case 'clean':
         return '무사고 · 이탈 경고 없음';
       case 'tyres':
@@ -183,6 +183,8 @@ export class MissionRun {
     if (c.boosting) this.boost += dt;
     if (m.id === 'rain')
       for (const other of this.session.cars) {
+        // A pass made off track can be tried again after giving the place back.
+        if (other.dist > c.dist + 1.2 && !this.passed.has(other.id)) this.ahead.add(other.id);
         if (!this.ahead.has(other.id) || other.dist + 1.2 >= c.dist) continue;
         this.ahead.delete(other.id);
         if (

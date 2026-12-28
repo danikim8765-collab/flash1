@@ -409,7 +409,7 @@ export class Game implements UIHost {
       if (e.phase === 'roll') { this.rigs.forEach((r) => r.reset()); this.fx?.clear(); this.fleet?.setGhost(null); this.coachOn = false; this.report = null; }
       else if (e.phase === 'done') this.lessonDone();
     }));
-    h.push(on('finish', (e) => { if (e.pos === 1) { const c = s.cars[e.car]; this.fx?.confetti(c.x, c.y, c.z); } }));
+    h.push(on('finish', (e) => { if (e.pos === 1 && s.config.mode !== 'mission') { const c = s.cars[e.car]; this.fx?.confetti(c.x, c.y, c.z); } }));
     h.push(on('lap', (e) => { if (s.config.mode === 'timetrial' && this.slotOf(e.car) === 0) this.timeTrialLap(e.time, e.valid); }));
   }
   private lessonDone() {
@@ -619,6 +619,7 @@ export class Game implements UIHost {
       const run=s.tutor, r=run.result;
       if (this.state!=='race'||!r) return;
       this.state='results'; this.input.driving=false; this.tvT=0; this.tvCar=0; this.takeOrbit(0);
+      this.orbits[0].to({ az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.5 }, 3.4);
       let earned=0;
       if (r.medal) {
         const old=this.career.missions[run.mission.id];

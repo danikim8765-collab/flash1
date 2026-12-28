@@ -41,9 +41,26 @@ describe('mission objectives', () => {
     r.after(0.1);
     expect(r.status).toContain('2 / 3');
     d.dist = 80;
+    r.car.offTrack = true;
     r.after(0.1);
+    r.car.offTrack = false;
+    r.after(0.1);
+    expect(r.status).toContain('2 / 3');
+    d.dist = 110;
+    r.after(0.1);
+    d.dist = 80;
+    r.after(0.1);
+    expect(r.status).toContain('목표 달성');
     expect(r.result).toBeNull();
     expect(finish(r)).toBe('gold');
+  });
+  it('does not count a cancelled pit call', () => {
+    const r = job('pit');
+    r.session.requestPit(r.car.id, true);
+    r.session.requestPit(r.car.id, false);
+    r.car.lap = 1;
+    r.after(0.1);
+    expect(r.result?.medal).toBeNull();
   });
   it('penalties count towards the deadline and a missed objective cannot pay', () => {
     const r = job('clean');
