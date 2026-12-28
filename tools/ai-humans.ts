@@ -24,7 +24,8 @@ export class KeyBot {
     const v = s.playerCar(this.slot);
     if (!v) return;
     const c = v.st, track = s.track, ctl = this.ctl;
-    if (s.phase !== 'race') { ctl.throttle = s.phase === 'lights' ? 0 : 1; ctl.brake = 0; ctl.steer = 0; s.setControls(this.slot, ctl); return; }
+    // the leader's flag is not theirs: they drive on to their own
+    if (s.phase !== 'race' && !(s.phase === 'finished' && !c.finished)) { ctl.throttle = s.phase === 'lights' ? 0 : 1; ctl.brake = 0; ctl.steer = 0; s.setControls(this.slot, ctl); return; }
     // a human who is stuck presses R
     // does what the crew says
     if (s.long && c.lap !== this.asked && c.pit.phase === 'none' && loopDelta(track.pit.s0, c.s, track.length) > 0 && loopDelta(track.pit.s0, c.s, track.length) < 500) { this.asked = c.lap; const o = s.pitPlan(c.id); if (o.plan === 0) s.requestPit(c.id, true); }

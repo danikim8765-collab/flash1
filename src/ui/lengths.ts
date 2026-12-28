@@ -14,7 +14,7 @@ import { Scene, brief, still } from './scenes';
 import { LENGTH_NAME, lasts } from './story';
 
 const TEXT: Record<RaceLength, { time: string; goal: string; pic: string; boxes: [string, string][] }> = {
-  full: { time: '1시간 반', goal: '실제 F1과 같은 랩 수', pic: 'gp', boxes: [['1~3회', '피트'], ['변화', '날씨'], ['언제든', '이어하기']] },
+  full: { time: '1시간 반', goal: '실제 F1과 같은 랩 수', pic: 'gp', boxes: [['2~4회', '피트'], ['변화', '날씨'], ['언제든', '이어하기']] },
   half: { time: '45분', goal: '절반만 달려도 작전은 그대로', pic: 'half', boxes: [['1~2회', '피트'], ['변화', '날씨'], ['언제든', '이어하기']] },
   light: { time: '10분', goal: '처음부터 끝까지 전력으로', pic: 'light', boxes: [['0~1회', '피트']] },
 };
