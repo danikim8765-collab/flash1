@@ -300,6 +300,26 @@ export const CIRCUITS: CircuitDef[] = [
     laps: 5,
     medals: [0, 0, 0],
   },
+  {
+    id: 'interlagos',
+    name: 'LAGOS ALTOS',
+    nameKo: '라고스 알토스',
+    theme: 'ardennes',
+    survey: 'interlagos',
+    verts: [], startEdge: 0, startFrac: 0,
+    halfWidth: 6,
+    elevation: [[0, 0]],
+    relief: 3,
+    pitSide: 1, pitEntry: 460, pitExit: 805,
+    street: false,
+    cornerNames: [],
+    terrain: { amp: 0, scale: 300 },
+    rainChance: 0.52,
+    sun: { azimuth: 300, elevation: 48 },
+    night: false,
+    laps: 5,
+    medals: [0, 0, 0],
+  },
 ];
 
 /** the practice ground beside the village: a loop of road round a yard as big as an airfield. Not a circuit to race on, so it is in no list */

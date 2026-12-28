@@ -1,4 +1,7 @@
 import { mod } from '../core/math';
+import { INTERLAGOS_DATA } from './interlagos.data';
+import { INTERLAGOS_LINE } from './interlagos.line';
+import { INTERLAGOS_PLAN } from './interlagos';
 import { SPA_DATA } from './spa.data';
 import { SPA_LINE } from './spa.line';
 import { SPA_PLAN } from './spa';
@@ -11,7 +14,7 @@ import { MONZA_LINE } from './monza.line';
 import { MONZA_PLAN } from './monza';
 
 /** A circuit that was measured instead of drawn: heights, widths, run-off, barriers and the land around it come from a survey of the real place. */
-export type SurveyId = 'spa' | 'silverstone' | 'monza';
+export type SurveyId = 'spa' | 'silverstone' | 'monza' | 'interlagos';
 
 /** What the survey does not know, set by hand. All positions in metres from the start line */
 export interface SurveyPlan {
@@ -98,7 +101,7 @@ export function pack(a: ArrayLike<number>, scale: number): string {
 const cache: Partial<Record<SurveyId, Survey>> = {};
 export function surveyOf(id: SurveyId): Survey {
   const hit = cache[id]; if (hit) return hit;
-  const [D, line, plan] = id === 'silverstone' ? [SILVERSTONE_DATA, SILVERSTONE_LINE, SILVERSTONE_PLAN] as const : id === 'monza' ? [MONZA_DATA, MONZA_LINE, MONZA_PLAN] as const : [SPA_DATA, SPA_LINE, SPA_PLAN] as const;
+  const [D, line, plan] = id === 'interlagos' ? [INTERLAGOS_DATA, INTERLAGOS_LINE, INTERLAGOS_PLAN] as const : id === 'silverstone' ? [SILVERSTONE_DATA, SILVERSTONE_LINE, SILVERSTONE_PLAN] as const : id === 'monza' ? [MONZA_DATA, MONZA_LINE, MONZA_PLAN] as const : [SPA_DATA, SPA_LINE, SPA_PLAN] as const;
   const K = D.offs.length, n = D.n;
   const turn = (a: Float64Array) => { const o = new Float64Array(a.length); for (let k = 0; k < K; k++) for (let i = 0; i < n; i++) o[i * K + k] = a[k * n + i]; return o; };
   const runs = (s: string) => { const a = new Uint8Array(D.wood.w * D.wood.h), rle = unpack(s, 1, false); for (let i = 0, o = 0; i < rle.length; i += 2) { a.fill(rle[i], o, o + rle[i + 1]); o += rle[i + 1]; } return a; };

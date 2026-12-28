@@ -432,6 +432,10 @@ void main() {
 		float u = beyond / k;
 		float kst = stripes( s / 2.4, 0.5, fs / 2.4 );
 		vec3 kc = mix( uKerbB, uKerbA, kst );
+		#ifdef TRICOLOUR_KERBS
+			float segment = mod( floor( s / 1.2 ), 3.0 );
+			kc = segment < 1.0 ? vec3( 0.013, 0.26, 0.086 ) : segment < 2.0 ? vec3( 0.83, 0.58, 0.018 ) : vec3( 0.73 );
+		#endif
 		float ridge = fract( s / 0.4 );
 		float near = 1.0 - smoothstep( 0.05, 0.2, fs );
 		nAdd += B * ( ridge < 0.5 ? 0.24 : -0.24 ) * near * smoothstep( 0.1, 0.3, u );

@@ -138,7 +138,7 @@ export class World {
       w.trash.push(m);
       return m;
     };
-    const road = material('flash-road', { RIBBON: '' });
+    const road = material('flash-road', { RIBBON: '', ...(track.survey?.id === 'interlagos' ? { TRICOLOUR_KERBS: '' } : {}) });
     const paint = material('flash-paint', { DECAL: '' }, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     const land = material('flash-land', { TERRAIN: '' });
     const add = (g: THREE.BufferGeometry, m: THREE.Material, name: string, order: number, receive = true) => {

@@ -56,7 +56,10 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   await pause(0.3);
   // a practice ground has no spectators and nobody who watches the clock
   const open = track.def.open;
-  if (track.survey?.id === 'silverstone') planSilverstone(st, edges); else if (track.survey) planValfagne(st, edges); else if (!open) placeStands(st, edges, theme, bridges);
+  const roadOnly = track.survey?.id === 'interlagos';
+  if (track.survey?.id === 'silverstone') planSilverstone(st, edges);
+  else if (track.survey && !roadOnly) planValfagne(st, edges);
+  else if (!open && !roadOnly) placeStands(st, edges, theme, bridges);
   await pause(0.4);
   if (!open) { buildGantry(st, edges, theme); buildMarshals(st, edges); }
   buildSignage(st, edges);
@@ -64,7 +67,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   await pause(0.45);
   const plants = foliageFor(theme, spec);
   await pause(0.5);
-  await dressTheme(st, edges, theme, plants, step);
+  if (!roadOnly) await dressTheme(st, edges, theme, plants, step);
   await pause(0.75);
   await buildBarriers(st, edges, theme, step);
   buildBoards(st, edges, theme);
