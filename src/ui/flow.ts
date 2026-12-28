@@ -69,6 +69,7 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
     ['계속', () => host.resume()],
     ['설정', () => { if (s) lastRow.set(s, 1); c.settings(again); }],
     ['조작', () => { if (s) lastRow.set(s, 2); c.controls(again); }],
+    ['도움말', () => { if (s) lastRow.set(s, 3); c.help(again); }],
     // alone on the road there is nothing to lose, so nothing to ask
     ['재시작', () => host.restart(), alone ? undefined : '정말 재시작?'],
     ['나가기', () => host.quitToMenu(), alone ? undefined : '정말 나가기?'],

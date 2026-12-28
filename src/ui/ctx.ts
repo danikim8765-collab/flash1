@@ -7,7 +7,7 @@ export interface Ctx {
   save(): void;
   /** replace the current screen */
   open(p: Page): void;
-  main(): void; season(): void; settings(back: () => void): void; controls(back: () => void): void;
+  main(): void; season(): void; settings(back: () => void): void; controls(back: () => void): void; help(back: () => void): void;
   /** a phone or tablet without keyboard */
   readonly touchOnly: boolean;
 }

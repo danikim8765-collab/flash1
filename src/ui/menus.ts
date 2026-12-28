@@ -73,8 +73,8 @@ export function mainPage(c: Ctx): Page {
   const { host, profile: p } = c, s = host.season(), me = p.players[0], team = teamById(me.teamId), won = host.lessons();
   const tt = host.records(p.ttCircuit, p.ttWet ? 'rain' : 'dry');
   const T = (at: Stage, name: string, pic: Kid, f: () => void, cls = '', live?: Kid) => {
-    const e = tile(name, pic, () => { host.uiSound('select'); mem = at; f(); }, cls, live);
-    e.addEventListener('focus', () => host.stage('main', { toward: at })); at === mem && (first = e); return e;
+    const e = tile(name, pic, () => { host.uiSound('select'); mem = name; f(); }, cls, live);
+    e.addEventListener('focus', () => host.stage('main', { toward: at })); name === mem && (first = e); return e;
   };
   let first: HTMLElement | null = null;
   const gp = T('gp', '그랑프리', raw(mapSvg(p.circuit, { corners: false, drs: false, pad: 60 })), () => c.open(gpPage(c)), 'tile--gp poster--' + circuitById(p.circuit).theme);
@@ -86,11 +86,12 @@ export function mainPage(c: Ctx): Page {
     div('tiles__s',
       teamVar(T('team', '팀', teamLogo(team), () => c.open(teamPage(c, 0, () => c.main())), 'tile--s tile--team'), team.id),
       T('settings', '설정', raw(PIC.sliders), () => c.settings(() => c.main()), 'tile--s'),
-      T('controls', '조작', raw(PIC.pad), () => c.controls(() => c.main()), 'tile--s')));
+      T('controls', '조작', raw(PIC.pad), () => c.controls(() => c.main()), 'tile--s'),
+      T('controls', '도움말', raw(PIC.help), () => c.help(() => c.main()), 'tile--s')));
   host.showCar(me.teamId, me.seat);
   return { id: 'main', el: page('main', null, [H_OK], brand('main__brand'), tiles), first: () => first ?? gp, depth: 1 };
 }
-let mem: Stage = 'gp';
+let mem = '그랑프리';
 
 // ───────────────────────── the circuit: its outline hangs over the car in the garage, name and figures stand under it
 export class Venue {

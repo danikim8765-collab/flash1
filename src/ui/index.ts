@@ -3,6 +3,7 @@ import '../styles/fonts.css';
 import '../styles/base.css';
 import '../styles/menu.css';
 import '../styles/hud.css';
+import '../styles/help.css';
 import { isRace, type GameMode, type SessionLike, type WeatherMode } from '../core/types';
 import type { LessonReport, ResultsExtra, UIHost } from './contract';
 import type { Ctx } from './ctx';
@@ -15,6 +16,7 @@ import { Nav, type NavDir, type Page } from './nav';
 import { Veil, enter, leave, motionVars, recall, type Way } from './motion';
 import { loadProfile, saveProfile } from './profile';
 import { controlsPage, settingsPage } from './settings';
+import { helpPage } from './help';
 export type { LessonReport, ResultsExtra, SchoolRecords, SeasonState, StartRequest, UIHost, UiSound } from './contract';
 export type { NavDir } from './nav';
 
@@ -43,7 +45,8 @@ export class UI {
       host, nav: this.nav_, profile, touchOnly: mm('(pointer: coarse)') && !mm('(any-pointer: fine)'),
       save: () => saveProfile(profile), open: (p) => this.open(p),
       main: () => this.open(mainPage(this.ctx)), season: () => this.open(seasonPage(this.ctx)),
-      settings: (back) => this.open(settingsPage(this.ctx, back, this.views.length > 0)), controls: (back) => this.open(controlsPage(this.ctx, back)),
+      settings: (back) => this.open(settingsPage(this.ctx, back, this.views.length > 0)), controls: (back) => this.open(controlsPage(this.ctx, back, this.duelOn() ? 'duel' : undefined)),
+      help: (back) => this.open(helpPage(this.ctx, back, this.duelOn())),
     };
     window.addEventListener('resize', () => this.views.forEach((v) => v.resize()));
     if (reducedMotion()) root.classList.add('calm');
@@ -93,6 +96,8 @@ export class UI {
     const s = this.session as HudSession, first = this.ctx.profile.done[UI.kind(s)] === 0;
     return new HudView(this.host, s, slot, split, this.ctx.profile, (help && first) || !!s.track.inner, this.root.dataset.device === 'pad');
   }
+  /** two people are driving right now: explanations show both sets of keys */
+  private duelOn = () => this.views.length > 0 && this.session?.config.mode === 'duel';
   private static kind = (s: SessionLike) => (s.config.mode === 'duel' ? 'duel' : isRace(s.config.mode) ? 'race' : 'tt');
   /** lay the running HUD out for another split; safe to call at any time, does nothing unless two players are racing */
   setSplit(split: Exclude<Split, null>): void {

@@ -1,0 +1,38 @@
+/* help: six moving pictures. One loop of four seconds each; whoever wants no motion gets the moment that matters */
+.hlp__g { position: absolute; left: 4rem; right: 4rem; top: 7.9rem; bottom: 4.6rem; display: grid; grid-template: 1fr 1fr / repeat(3, 1fr); gap: .8rem; }
+.hcard { position: relative; display: grid; grid-template-rows: 1fr auto auto; min-height: 0; padding: 0 1.1rem .95rem; background: var(--ink2); overflow: clip; }
+.hcard::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: .22rem; background: var(--signal); scale: 0 1; transform-origin: 0 0; transition: scale .2s var(--out); } .hcard:focus::after { scale: 1 1; }
+.hcard__pic { display: block; min-height: 0; margin: 0 -1.1rem; background: #171b22; } .hart { display: block; width: 100%; height: 100%; }
+.hcard__h { display: flex; align-items: center; justify-content: space-between; gap: .8rem; height: 2.9rem; margin-top: .35rem; } .hcard__n { font-weight: 900; font-size: 1.6rem; line-height: 1; letter-spacing: -.055em; white-space: nowrap; }
+.hcard__w { display: flex; gap: .3rem; } .hchip { padding: .36rem .6rem .4rem; background: var(--ink3); font-weight: 700; font-size: 1.02rem; line-height: 1; letter-spacing: -.04em; white-space: nowrap; } .hchip--go { background: var(--flash); color: var(--ink); font-weight: 800; }
+.hauto { padding: .3rem .6rem .36rem; background: var(--green); color: var(--ink); font-weight: 800; font-size: 1rem; line-height: 1; letter-spacing: -.04em; } .hduo { display: flex; align-items: center; gap: .35rem; } .hduo__p { font: 800 .95rem/1 var(--lat); color: var(--mute); } .hduo__p:not(:first-child) { margin-left: .5rem; }
+
+.hc { fill: #f7f6f2; } .hw, .hn { fill: #0b0d11; stroke: #59616d; stroke-width: 1; } .him .hc { fill: #7d8794; } .hme .hc { fill: var(--signal); }
+.hroad { fill: #252b34; } .hline { stroke: #dfe2e6; stroke-width: 2; fill: none; } .hdash { stroke: #4a525e; stroke-width: 2; stroke-dasharray: 22 18; animation: hdash .5s linear infinite; } .hbrake { fill: var(--signal); opacity: .3; } .hgrass { fill: #1d3a26; }
+@keyframes hdash { to { stroke-dashoffset: 40; } }
+/* drs */
+.hb { fill: #39414d; } .ht { fill: #0b0d11; stroke: #59616d; stroke-width: 2; } .hr { fill: #59616d; } .hp { fill: #f7f6f2; } .hgo { fill: var(--signal); animation: hflapc 4s linear infinite; } .hflap { transform-origin: 8px 31px; animation: hflap 4s linear infinite; }
+.hair path { stroke: #9fd8ff; stroke-width: 3; stroke-dasharray: 26 16; animation: hair .45s linear infinite; } .hair { animation: hairo 4s linear infinite; }
+@keyframes hflap { 0%, 24% { transform: none; } 29%, 78% { transform: rotate(38deg); } 82%, 100% { transform: none; } } @keyframes hflapc { 0%, 25% { fill: var(--signal); } 28%, 78% { fill: var(--green); } 81%, 100% { fill: var(--signal); } }
+@keyframes hair { to { stroke-dashoffset: 42; } } @keyframes hairo { 0%, 25%, 80%, 100% { opacity: .25; } 30%, 77% { opacity: 1; } }
+.hme--drs { animation: hdrs 4s linear infinite; } @keyframes hdrs { 0%, 26% { transform: translate(0, 0); } 40% { transform: translate(8px, 10px); } 74% { transform: translate(92px, 10px); } 84%, 100% { transform: translate(98px, 10px); } }
+.hart--drs .him { animation: hdrsh 4s linear infinite; } @keyframes hdrsh { 0%, 30% { transform: translate(0, -9px); } 80%, 100% { transform: translate(30px, -9px); } }
+/* battery */
+.hme--bat { animation: hbatc 4s cubic-bezier(.5, .1, .6, 1) infinite; } @keyframes hbatc { 0% { transform: translateX(-40px); } 12% { transform: translateX(-20px); } 58% { transform: translateX(190px); } 88%, 100% { transform: translateX(262px); } } .hfire { fill: var(--yellow); opacity: 0; animation: hfire 4s linear infinite; }
+@keyframes hfire { 0%, 11% { opacity: 0; } 13%, 54% { opacity: 1; } 58%, 100% { opacity: 0; } } .hbat__o { fill: #0b0d11; stroke: #59616d; stroke-width: 1.5; } .hbat__f { fill: var(--yellow); transform-origin: 115px 0; animation: hbatf 4s linear infinite; }
+@keyframes hbatf { 0%, 12% { transform: scaleX(1); fill: var(--flash); } 13% { fill: var(--yellow); } 56% { transform: scaleX(.22); fill: var(--yellow); } 60% { transform: scaleX(.22); fill: var(--green); } 94%, 100% { transform: scaleX(1); fill: var(--green); } }
+/* tow */
+.hwake { fill: #9fd8ff; opacity: .28; animation: hwake .5s ease-in-out infinite alternate; } @keyframes hwake { to { opacity: .42; } } .hme--tow { animation: htow 4s linear infinite; } @keyframes htow { 0% { transform: translate(-40px, 0); } 46% { transform: translate(112px, 0); } 58% { transform: translate(140px, 17px); } 88%, 100% { transform: translate(300px, 17px); } }
+.hart--tow .him { transform: translateY(-8px); } .hart--tow .hwake { transform: translateY(-8px); }
+/* pit */
+.hlane { fill: none; stroke: #2f3743; stroke-width: 26; } .hbox { fill: none; stroke: var(--yellow); stroke-width: 2; stroke-dasharray: 8 5; } .hme--pit { offset-path: path('M-30 36H8C70 36 70 100 128 100h104c58 0 58-64 120-64h40'); animation: hpit 4s linear infinite; } @keyframes hpit { 0% { offset-distance: 0%; } 40%, 62% { offset-distance: 49.5%; } 100% { offset-distance: 100%; } }
+.hme--pit .hw { animation: hpitw 4s linear infinite; } @keyframes hpitw { 0%, 48% { fill: #6d4a3a; stroke: #6d4a3a; } 54%, 100% { fill: #0b0d11; stroke: var(--yellow); } }
+/* limits */
+.hart--limits .hline--bend { stroke-width: 3; animation: hlim 4s linear infinite; } @keyframes hlim { 0%, 38%, 72%, 100% { stroke: #dfe2e6; } 44%, 66% { stroke: var(--signal); } } .hme--off { offset-path: path('M40 140C120 86 150 40 210 26C260 16 300 52 400 66'); animation: hoff 4s linear infinite; } @keyframes hoff { to { offset-distance: 100%; } }
+/* tyres */
+.hty { display: flex !important; align-items: center; justify-content: center; gap: .8rem; } .hty .tyre { width: 2.6rem; height: 2.6rem; font-size: 1.3rem; } .hty__c { display: grid; justify-items: center; gap: .5rem; } .hty__b { display: flex; gap: .16rem; } .hty__b span { width: .8rem; height: .5rem; background: #3a424e; } .hty__b--v .on { background: var(--signal); } .hty__b--l .on { background: var(--green); }
+.hty__k { display: grid; gap: .28rem; align-self: center; margin: 2.6rem 0 0 -.4rem; font-weight: 700; font-size: .86rem; line-height: .74rem; letter-spacing: -.04em; color: var(--mute); } .hty__w { display: flex; align-items: center; gap: .5rem; padding-left: .8rem; border-left: 2px solid #39414d; color: var(--rain); } .hty__w .ico { width: 1.7rem; height: 1.7rem; }
+@media (prefers-reduced-motion: reduce) { .hart * { animation-play-state: paused !important; animation-delay: -1.9s !important; } }
+/* in a race: the first straight says what the battery is for */
+.bst1 { display: none; align-items: center; gap: .6rem; margin-bottom: .6rem; padding: .6rem 1.2rem; background: var(--yellow); color: var(--ink); font-weight: 900; font-size: 1.7rem; line-height: 1; letter-spacing: -.05em; white-space: nowrap; } .bst1.on { display: flex; animation: ntcIn .16s var(--out); } .bst1 .ico { width: 1.7rem; height: 1.7rem; }
+.hud--horizontal .bst1, .hud--vertical .bst1 { font-size: 1.35rem; padding: .5rem .9rem; }

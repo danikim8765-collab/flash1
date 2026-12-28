@@ -44,7 +44,7 @@
 /* ── tiles ── one picture, one name, at most one figure. The car stands above them */
 .tiles { position: absolute; left: 4rem; right: 4rem; bottom: 5.1rem; height: 13.6rem; display: grid; grid-template-columns: 2.1fr repeat(4, 1fr) .92fr; gap: .45rem; }
 .tiles--four { grid-template-columns: repeat(4, 1fr); height: 17.5rem; }
-.tiles__s { display: grid; grid-template-rows: repeat(3, 1fr); gap: .45rem; }
+.tiles__s { display: grid; grid-template-rows: repeat(4, 1fr); gap: .45rem; }
 .tile { display: grid; grid-template-rows: 1fr auto; justify-items: center; padding: 1.1rem 1.1rem 1.05rem; background: rgba(11, 13, 17, .93); cursor: pointer; min-width: 0; transition: color .07s linear, translate .18s var(--out); }
 .tile__pic { display: grid; place-items: center; width: 100%; min-height: 0; transition: scale .18s var(--out); }
 .tile__pic .pic { height: 5.4rem; width: auto; } .tile__k { justify-self: start; font-weight: 900; font-size: 1.65rem; line-height: 1; letter-spacing: -.055em; white-space: nowrap; }
