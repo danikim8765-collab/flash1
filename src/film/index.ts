@@ -30,6 +30,8 @@ export class Film {
   /** what the ride looks like right now; null until the first picture is on the screen */
   shot: Shot | null = null;
   playing = false;
+  /** the set stands: from now on play() has a picture within a frame or two */
+  ready = false;
   /** act 0..4, speed, progress of the film itself */
   onTick: ((act: number, kmh: number, x: number) => void) | null = null;
   onFirst: (() => void) | null = null;
@@ -47,11 +49,12 @@ export class Film {
         this.worker.onerror = () => { broken = true; this.lost(); }; this.worker.onmessage = (e: MessageEvent<FilmNews>) => this.news(e.data); this.send({ t: 'open', canvas: o, ...this.dims(), tier: this.tier(), force: FORCE }, [o]);
       } catch { broken = true; this.drop(); return; }
     }
-    if (key !== this.key) { this.key = key; this.send({ t: 'want', circuit, cars }); }
+    if (key !== this.key) { this.key = key; this.ready = false; this.send({ t: 'want', circuit, cars }); }
   }
   private lost() { const f = this.playing ? this.onLost : null; this.drop(); f?.(); }
   private news(m: FilmNews) {
     if (m.t === 'no') { console.info('loading film:', m.why); broken = true; this.lost(); return; }
+    if (m.t === 'ready') this.ready = true;
     if (!this.playing) return;
     if (m.t === 'first') { this.el.hidden = false; this.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }); this.onFirst?.(); }
     else if (m.t === 'tick') { this.shot = m.shot; this.onTick?.(m.act, m.kmh, m.x); }
@@ -67,5 +70,5 @@ export class Film {
     if (!this.visible) { this.drop(); return; } this.playing = false; this.onTick = this.onFirst = this.onLost = null;
     const a = this.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'cubic-bezier(.35, 0, .3, 1)', fill: 'forwards' }); a.onfinish = () => this.drop();
   }
-  drop() { this.el.getAnimations().forEach((a) => { a.onfinish = null; a.cancel(); }); this.el.hidden = true; this.playing = false; this.shot = null; this.onTick = this.onFirst = this.onLost = null; this.worker?.terminate(); this.worker = null; this.key = ''; this.canvas?.remove(); this.canvas = null; }
+  drop() { this.el.getAnimations().forEach((a) => { a.onfinish = null; a.cancel(); }); this.el.hidden = true; this.playing = this.ready = false; this.shot = null; this.onTick = this.onFirst = this.onLost = null; this.worker?.terminate(); this.worker = null; this.key = ''; this.canvas?.remove(); this.canvas = null; }
 }
