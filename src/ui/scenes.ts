@@ -1,7 +1,7 @@
 /** A page that is a picture: what one is about to drive fills the screen, everything there is to choose from lies along the lower edge. */
 import type { Ctx } from './ctx';
 import { circuitById } from '../track/circuits';
-import { div, el, reducedMotion, span, type Kid } from './dom';
+import { div, el, reducedMotion, span, wait, type Kid } from './dom';
 import { GLIDE, nudge, pop } from './motion';
 import type { Page } from './nav';
 import { H_BACK, disc, page, type Hint } from './parts';
@@ -30,16 +30,23 @@ export const brief = (facts: string[], name: string, goal: Kid, prizes: HTMLElem
 /** a picture as large as the screen; the next one is drawn in over it along the slant, from the side one is heading for */
 export class Scene {
   readonly el = div('scene scene--open'); private at = ''; private n = 0; private since = 0;
-  show(src: string, way: 1 | -1) {
+  /** `first`: a small version that stands in until the picture is there; `none`: what to show when there is no picture at all */
+  show(src: string, way: 1 | -1, q: { first?: string; none?: () => HTMLElement } = {}) {
     if (src === this.at) return; this.at = src; const my = ++this.n, o = { duration: 460, easing: GLIDE, fill: 'both' as const }, slide = (win: Element, a: number, b: number) => { win.animate([{ transform: `translateX(${a * 112}%) skewX(-12deg)` }, { transform: `translateX(${b * 112}%) skewX(-12deg)` }], o); win.firstElementChild!.animate([{ transform: `skewX(12deg) translateX(${-a * 92}%)` }, { transform: `skewX(12deg) translateX(${-b * 92}%)` }], o); };
     this.el.classList.remove('scene--open');
-    const img = el('img', 'scene__i') as HTMLImageElement; img.alt = ''; img.decoding = 'async'; img.src = src;
-    const put = () => {
-      if (my !== this.n) return; const win = div('scene__w', div('scene__s', img)), old = [...this.el.children], fresh = !this.since; this.since = performance.now(); this.el.append(win);
+    const load = (s: string) => { const i = el('img', 'scene__i') as HTMLImageElement; i.alt = ''; i.decoding = 'async'; i.src = s; return i.decode().then(() => i, () => null); };
+    const put = (pic: HTMLElement | null) => {
+      if (my !== this.n) return; const win = div('scene__w', div('scene__s', pic)), old = [...this.el.children], fresh = !this.since; this.since = performance.now(); this.el.append(win);
       if ((old.length || !fresh) && !reducedMotion()) slide(win, way, 0);
       setTimeout(() => old.forEach((e) => e.remove()), old.length ? 480 : 0);
     };
-    img.decode().then(put, () => { img.remove(); put(); });
+    const big = load(src); if (!q.first) { big.then((i) => put(i ?? q.none?.() ?? null)); return; }
+    // a picture that is at hand comes at once; a slow one lets the small version go first and is laid over it when it arrives
+    const low = load(q.first), both = div('scene__d');
+    Promise.race([big.then((i) => i ?? low), wait(90).then(() => low).then((i) => i ?? big)]).then((i) => {
+      if (i) both.append(i); put(i ? both : q.none?.() ?? null);
+      if (i) big.then((b) => { if (!b || b === i || my !== this.n) return; both.append(b); if (!reducedMotion()) b.animate([{ opacity: 0 }, { opacity: 1 }], 180); });
+    });
   }
 }
 

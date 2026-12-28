@@ -13,8 +13,12 @@ import { MONZA_DATA } from './monza.data';
 import { MONZA_LINE } from './monza.line';
 import { MONZA_PLAN } from './monza';
 
+import { SUZUKA_DATA } from './suzuka.data';
+import { SUZUKA_LINE } from './suzuka.line';
+import { SUZUKA_PLAN } from './suzuka';
+
 /** A circuit that was measured instead of drawn: heights, widths, run-off, barriers and the land around it come from a survey of the real place. */
-export type SurveyId = 'spa' | 'silverstone' | 'monza' | 'interlagos';
+export type SurveyId = 'spa' | 'silverstone' | 'monza' | 'suzuka' | 'interlagos';
 
 /** What the survey does not know, set by hand. All positions in metres from the start line */
 export interface SurveyPlan {
@@ -47,6 +51,10 @@ export interface Survey {
   cross: Float64Array;
   /** per side [left, right]: barrier beyond the white line, tarmac beyond the white line, what comes after it (0 tarmac, 1 grass, 2 gravel) */
   wall: Float64Array[]; apron: Float64Array[]; run: Float64Array[];
+  /** per side: how far past the white line the lawn before a gravel bed reaches, 0 = none */
+  strip: Float64Array[] | null;
+  /** where the lap runs over itself: metres from the start line of the road below and of the one above it, and the bridge between its abutments */
+  over: { below: number; above: number; from: number; to: number } | null;
   /** ground beside the road: height above the plane of the road at `offs` metres past the white line, n rows of offs.length, per side */
   offs: readonly number[]; side: Float64Array[];
   /** the quickest line for this game's car, offset to the left every 2 m (tools/spa/line.ts) */
@@ -60,8 +68,12 @@ export interface Survey {
   entry: { a: number; b: number; x: Float64Array; y: Float64Array; z: Float64Array } | null;
   pit: { s0: number; s1: number; s2: number; s3: number; box0: number; box1: number; wall0: number; wall1: number; laneD: number; boxD: number; garageD: number; wallD: number };
   land: { x0: number; z0: number; cell: number; w: number; h: number; y: Float64Array };
-  /** height of the woods, 5 m a step, 0 = open */
-  wood: { x0: number; z0: number; cell: number; w: number; h: number; tall: Uint8Array; spruce: Uint8Array };
+  /** the same in a fine mesh round the crossing */
+  patch: { x0: number; z0: number; cell: number; w: number; h: number; y: Float64Array } | null;
+  /** height of the woods, 5 m a step, 0 = open; `rows` = the same for single trees between the woods */
+  wood: { x0: number; z0: number; cell: number; w: number; h: number; tall: Uint8Array; spruce: Uint8Array; rows: Uint8Array | null };
+  /** still water: outlines like the car parks' */
+  ponds?: readonly (readonly number[])[];
   /** on the grid of the woods: 0 green, 1-2 worn, 3-4 mostly bare, 5-6 bare; even = sand-coloured, odd = grey */
   cover: Uint8Array;
   /** car parks and paddocks: outlines x z x z … in decimetres */
@@ -101,7 +113,7 @@ export function pack(a: ArrayLike<number>, scale: number): string {
 const cache: Partial<Record<SurveyId, Survey>> = {};
 export function surveyOf(id: SurveyId): Survey {
   const hit = cache[id]; if (hit) return hit;
-  const [D, line, plan] = id === 'interlagos' ? [INTERLAGOS_DATA, INTERLAGOS_LINE, INTERLAGOS_PLAN] as const : id === 'silverstone' ? [SILVERSTONE_DATA, SILVERSTONE_LINE, SILVERSTONE_PLAN] as const : id === 'monza' ? [MONZA_DATA, MONZA_LINE, MONZA_PLAN] as const : [SPA_DATA, SPA_LINE, SPA_PLAN] as const;
+  const [D, line, plan] = id === 'interlagos' ? [INTERLAGOS_DATA, INTERLAGOS_LINE, INTERLAGOS_PLAN] as const : id === 'silverstone' ? [SILVERSTONE_DATA, SILVERSTONE_LINE, SILVERSTONE_PLAN] as const : id === 'monza' ? [MONZA_DATA, MONZA_LINE, MONZA_PLAN] as const : id === 'suzuka' ? [SUZUKA_DATA, SUZUKA_LINE, SUZUKA_PLAN] as const : [SPA_DATA, SPA_LINE, SPA_PLAN] as const;
   const K = D.offs.length, n = D.n;
   const turn = (a: Float64Array) => { const o = new Float64Array(a.length); for (let k = 0; k < K; k++) for (let i = 0; i < n; i++) o[i * K + k] = a[k * n + i]; return o; };
   const runs = (s: string) => { const a = new Uint8Array(D.wood.w * D.wood.h), rle = unpack(s, 1, false); for (let i = 0, o = 0; i < rle.length; i += 2) { a.fill(rle[i], o, o + rle[i + 1]); o += rle[i + 1]; } return a; };
@@ -110,9 +122,10 @@ export function surveyOf(id: SurveyId): Survey {
   return (cache[id] = {
     id, stamp: `${D.x.length} ${D.x.slice(4000, 4040)} ${line.slice(300, 340)}`, plan, length: D.length, n, x: unpack(D.x, 1000), y: unpack(D.y, 1000), z: unpack(D.z, 1000), hw: unpack(D.hw, 100), cross: unpack(D.cross, 2000),
     wall: [unpack(D.wallL, 10), unpack(D.wallR, 10)], apron: [unpack(D.apronL, 10), unpack(D.apronR, 10)], run: [unpack(D.runL, 1), unpack(D.runR, 1)],
+    strip: 'stripL' in D ? [unpack(D.stripL, 10), unpack(D.stripR, 10)] : null, over: 'over' in D ? { below: D.over[0], above: D.over[1], from: D.over[2], to: D.over[3] } : null, patch: 'patch' in D ? { ...D.patch, y: unpack(D.patch.y, 20) } : null, ponds: 'ponds' in D ? D.ponds : undefined,
     line: unpack(line, 100), offs: D.offs, side: [turn(unpack(D.tabL, 20)), turn(unpack(D.tabR, 20))], pitD: unpack(D.pitD, 100), pitWall: unpack(D.pitWall, 100), loop: D.loop as unknown as [number, number], exit: { x: unpack(D.exit.x, 100), z: unpack(D.exit.z, 100) },
     entry: 'entry' in D ? { a: D.entry.a, b: D.entry.b, x: unpack(D.entry.x, 100), y: unpack(D.entry.y, 100), z: unpack(D.entry.z, 100) } : null,
-    pit: D.pit, land: { ...D.land, y: unpack(D.land.y, 8) }, wood: { x0: D.wood.x0, z0: D.wood.z0, cell: D.wood.cell, w: D.wood.w, h: D.wood.h, tall: wood, spruce }, cover: runs(D.wood.cover), lots: D.lots, meadows: 'meadows' in D ? D.meadows : undefined, far: { ...D.far, rings }, buildings: D.buildings, roads: D.roads,
+    pit: D.pit, land: { ...D.land, y: unpack(D.land.y, 8) }, wood: { x0: D.wood.x0, z0: D.wood.z0, cell: D.wood.cell, w: D.wood.w, h: D.wood.h, tall: wood, spruce, rows: 'rows' in D.wood ? runs(D.wood.rows) : null }, cover: runs(D.wood.cover), lots: D.lots, meadows: 'meadows' in D ? D.meadows : undefined, far: { ...D.far, rings }, buildings: D.buildings, roads: D.roads,
   });
 }
 

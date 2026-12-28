@@ -138,7 +138,7 @@ export class World {
       w.trash.push(m);
       return m;
     };
-    const road = material('flash-road', { RIBBON: '', ...(track.survey?.id === 'interlagos' ? { TRICOLOUR_KERBS: '' } : {}) });
+    const road = material('flash-road', { RIBBON: '', ...(track.survey?.id === 'interlagos' ? { TRICOLOUR_KERBS: '' } : {}), ...(track.survey?.strip ? { LAWN: '' } : {}) });
     const paint = material('flash-paint', { DECAL: '' }, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     const land = material('flash-land', { TERRAIN: '' });
     const add = (g: THREE.BufferGeometry, m: THREE.Material, name: string, order: number, receive = true) => {
@@ -160,7 +160,7 @@ export class World {
 
     const horizon = new THREE.ShaderMaterial({
       name: 'flash-horizon', vertexShader: HORIZON_VERT, fragmentShader: HORIZON_FRAG, fog: true, side: THREE.DoubleSide,
-      uniforms: { ...fogUniforms(), uNoise: { value: tex.noise }, uSunDir: u.uSunDir, uSunColor: u.uSunColor, uAmbSky: u.uAmbSky, uAmbGround: u.uAmbGround, uNight: { value: def01(track.def.night) }, uTime: u.uTime, uFade: { value: theme === 'city' ? 0.5 : theme === 'forest' ? 0.3 : theme === 'ardennes' ? 0.62 : theme === 'airfield' ? 0.5 : 0.42 } },
+      uniforms: { ...fogUniforms(), uNoise: { value: tex.noise }, uSunDir: u.uSunDir, uSunColor: u.uSunColor, uAmbSky: u.uAmbSky, uAmbGround: u.uAmbGround, uNight: { value: def01(track.def.night) }, uTime: u.uTime, uFade: { value: theme === 'city' ? 0.5 : theme === 'forest' ? 0.3 : theme === 'ardennes' ? 0.62 : theme === 'airfield' ? 0.5 : theme === 'satoyama' ? 0.66 : 0.42 } },
     });
     w.trash.push(horizon);
     add(buildHorizon(track, theme, params.rich), horizon, 'horizon', 20, false).frustumCulled = false;
@@ -282,7 +282,7 @@ export class World {
   mirrorPlane(index: number, camera: THREE.PerspectiveCamera, p: THREE.Vector3, n: THREE.Vector3): void {
     const t = this.track, q = this.smp;
     if (this.focusN > 0) p.copy(this.focus[Math.min(index, this.focusN - 1)]); else p.setFromMatrixPosition(camera.matrixWorld);
-    t.project(p.x, p.z, -1, q); t.at(q.s, 0, q);
+    t.project(p.x, p.z, -1, q, p.y); t.at(q.s, 0, q);
     const b = -Math.sin(q.bank); p.set(q.x, q.y, q.z);
     n.set(-(q.slope * q.tx + b * q.lx), 1, -(q.slope * q.tz + b * q.lz)).normalize();
   }
@@ -291,7 +291,7 @@ export class World {
     const e = camera.matrixWorld.elements, w = this.uniforms;
     u.uAir.value = this.lights.air; (u.uAirRect.value as THREE.Vector4).copy(this.lights.airRect); u.uNoise.value = this.noise;
     // level of the street a little way ahead of the lens
-    this.track.project(e[12] - e[8] * 30, e[14] - e[10] * 30, -1, this.smp);
+    this.track.project(e[12] - e[8] * 30, e[14] - e[10] * 30, -1, this.smp, e[13]);
     u.uGroundY.value = this.groundY = this.groundY + (this.smp.y - this.groundY) * (Math.abs(this.smp.y - this.groundY) > 3 ? 1 : 0.1);
     u.uDensity.value = this.look.mist * 0.2; u.uTime.value = w.uTime.value; u.uRain.value = w.uRain.value;
   }

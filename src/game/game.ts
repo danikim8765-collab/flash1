@@ -609,11 +609,14 @@ export class Game implements UIHost {
   private driven = 0;
   private activeViews: ViewSpec[] = []; private activeListeners: Listener[] = [];
 
+  private ghostAt = -1;
   private updateGhost(dt: number) {
     const s = this.session!, g = this.ghost!, c = s.cars[0], lp = s.laps[0];
     if (c.lap >= 0) g.capture(c, dt);
     const p = c.lap >= 0 ? g.at(lp.cur) : null;
-    if (p) p.y = s.track.project(p.x, p.z, -1).y;
+    // on a lap that runs over itself it stays on the road it came along
+    if (p && s.track.deck) { let q = s.track.project(p.x, p.z, this.ghostAt); if (Math.abs(q.d) > 50) q = s.track.project(p.x, p.z, -1); this.ghostAt = q.i; p.y = q.y; }
+    else if (p) p.y = s.track.project(p.x, p.z, -1).y; else this.ghostAt = -1;
     this.fleet!.setGhost(p);
   }
 

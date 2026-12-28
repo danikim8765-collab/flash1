@@ -2,7 +2,8 @@
  * The pictures on the cards of the missions and the licences, taken in the game itself: puts the cars in place, lets the world run for a moment and photographs it.
  *   npx vite --port 5200 &   node tools/stills.cjs [id,id] [--out public/stills] [--draft] [--q ultra]
  * A scene is a place on the road, the cars round it (metres ahead, metres to the left of the line, speed in km/h) and a camera seen from one of them.
- * `gp` names the circuit of an ordinary race (the pictures of the calendar, at-<circuit>, and of the start screen).
+ * `gp` names the circuit of an ordinary race (the pictures of the circuit picker and the calendar, at-<circuit>, and of the start screen).
+ * `teams` chooses who drives the cars after the player's own (cars[1], cars[2] ...), `clean` wipes smoke and skid marks that many frames before the picture (cars put on the road at speed smoke for a moment).
  * A lesson (`lesson`, `p`) is the instructor's own run, stopped p metres in; `practice` puts the car alone on a circuit.
  */
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
@@ -25,12 +26,12 @@ const SCENES = require('./stills.scenes.cjs');
     await p.waitForFunction(() => ['intro', 'race', 'demo'].includes(__game.state), null, { timeout: 240000 });
     const said = await p.evaluate(async ([q, src]) => {
       const g = __game, { placeShot, blankShot } = await import('/src/render/shot.ts'); g.loop0 = g.frame; g.frame = () => {}; g.bot = 1; if (!q.lesson) g.fastForward(.02); const s = g.session, L = s.track.length, R = g.engine.render, at = (x) => ((x % L) + L) % L;
-      const me = s.cars.find((c) => c.player === 0), rest = s.cars.filter((c) => c !== me), list = [me, ...rest]; if (q.lesson) { g.engine.render = () => {}; g.demo.again(); let k = 0; while (g.run.p < q.p && k++ < 9000) g.tick(1 / 60); q.run = 0; if (q.bare) g.marks.root.visible = false; } else s.tutor = null; if (!q.grid && !q.lesson) { s.phase = 'race'; s.lightsLit = 0; g.lights = 0; g.scenery.setLights(0); }
+      const me = s.cars.find((c) => c.player === 0), rest = s.cars.filter((c) => c !== me), picked = (q.teams ?? []).map((t) => { const i = rest.findIndex((c) => c.team.id === t); return i < 0 ? null : rest.splice(i, 1)[0]; }).filter(Boolean), list = [me, ...picked, ...rest]; if (q.gp) g.settings.racingLine = 'off'; if (q.lesson) { g.engine.render = () => {}; g.demo.again(); let k = 0; while (g.run.p < q.p && k++ < 9000) g.tick(1 / 60); q.run = 0; if (q.bare) g.marks.root.visible = false; } else s.tutor = null; if (!q.grid && !q.lesson) { s.phase = 'race'; s.lightsLit = 0; g.lights = 0; g.scenery.setLights(0); }
       if (!q.grid && !q.lesson) { s.time = Math.max(40, s.time); s.rolling = true; list.forEach((c, i) => { const w = q.cars[i]; s.launchDone[c.id] = true; const x = w ? at(q.s + w[0]) : at(q.s + L / 2 + i * 60); s.setCar(c.id, x, s.track.line[s.track.idx(x)] * (q.free ? 0 : 1) + (w ? w[1] : 0), (w ? w[2] : 150) / 3.6, L + q.s + (w ? w[0] : -L / 2)); if (w && w[3]) { c.compound = w[3]; } }); }
       if (q.wet !== undefined) { const w = s.weather; w.update = () => {}; w.rain = q.rain ?? 0; w.wet = q.wet; w.wetLine = q.wetLine ?? q.wet; w.cloud = q.cloud ?? .8; }
       const f = q.before ? new Function('g', 's', 'me', 'list', q.before) : null; if (f) f(g, s, me, list);
       g.engine.render = () => {}; const n = Math.round((q.run ?? .8) * 60), hold = q.hold ? new Function('g', 's', 'me', 'list', 'i', q.hold) : null;
-      for (let i = 0; i < n; i++) { if (hold) hold(g, s, me, list, i); if (i === n - 2) g.engine.render = R; g.tick(1 / 60); }
+      for (let i = 0; i < n; i++) { if (hold) hold(g, s, me, list, i); if (i === n - q.clean) g.fx.clear(); if (i === n - 2) g.engine.render = R; g.tick(1 / 60); }
       g.engine.render = R; const c = list[q.on ?? 0], cam = g.rigs[0].cam, shot = { ...blankShot(), ...q.shot }; let v = g.activeViews[0]; if (cam.view) cam.clearViewOffset(); placeShot(cam, shot, c.x, c.y, c.z, c.yaw); if (q.roll) cam.rotateZ(q.roll); cam.updateMatrixWorld(); v.camera = cam; v.ownCar = -1; v.cockpit = false; v.speed = q.blur ?? 40; v.wetLens = q.lens ?? 0;
       for (const G of g.guides) G.visible = false; g.engine.scene.traverse((o) => { if (o.name === 'guide-line') o.visible = false; });
       if (q.lesson) { g.engine.render = () => {}; const r = g.demo.rate; g.demo.rate = () => 1; g.tick(1 / 60); g.demo.rate = r; g.engine.render = R; v = g.activeViews[0]; v.camera = cam; v.ownCar = -1; v.cockpit = false; v.speed = q.blur ?? 40; v.wetLens = q.lens ?? 0; placeShot(cam, shot, c.x, c.y, c.z, c.yaw); if (q.roll) cam.rotateZ(q.roll); cam.updateMatrixWorld(); }

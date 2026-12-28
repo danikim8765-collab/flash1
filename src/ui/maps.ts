@@ -16,6 +16,8 @@ export interface CircuitMap {
   /** open-wing zones as point index ranges */
   drs: [number, number][];
   sectors: number[];
+  /** where the lap crosses over itself: the stretch of the upper road, as a point index range */
+  over?: [number, number];
   /** heaviest braking point: [point index, km/h in, km/h out] */
   stop: [number, number, number];
   box: [number, number, number, number];
@@ -40,16 +42,21 @@ export function outline(t: Track, hash: number): CircuitMap {
   return {
     id: t.def.id, hash, p, h, length: Math.round(t.length), ref: Math.round(t.refLap * 100) / 100, vmax: Math.round(vmax * 3.6),
     corners: t.corners.map((c) => { const i = t.idx(c.apex); return [c.number, at(c.apex), +(-t.lx[i] * c.dir).toFixed(2), +(-t.lz[i] * c.dir).toFixed(2), Math.round(c.speed * 3.6)]; }),
-    drs: t.drs.map((d) => [at(d.s0), at(d.s1)]), sectors: t.sectors.map(at), stop,
+    drs: t.drs.map((d) => [at(d.s0), at(d.s1)]), sectors: t.sectors.map(at), stop, ...(t.deck ? { over: [at(t.deck.above - 54), at(t.deck.above + 54)] as [number, number] } : {}),
     box: [Math.round(b.minX), Math.round(b.minZ), Math.round(b.maxX), Math.round(b.maxZ)],
   };
 }
 
 const cache = new Map<string, CircuitMap>();
+/** the outline if it is there already; null: it was not generated for the circuit as it is now (`make-maps.ts`), and mapOf has to build the whole track for it, half a second or more */
+export function mapReady(id: string): CircuitMap | null {
+  const had = cache.get(id); if (had) return had;
+  const hash = circuitHash(circuitById(id)), m = MAPS.find((q) => q.id === id && q.hash === hash) ?? null;
+  if (m) cache.set(id, m); return m;
+}
 export function mapOf(id: string): CircuitMap {
-  const def = circuitById(id), hash = circuitHash(def);
-  let m = cache.get(id) ?? MAPS.find((q) => q.id === id && q.hash === hash);
-  if (!m) m = outline(new Track(def), hash);
+  const had = mapReady(id); if (had) return had;
+  const def = circuitById(id), m = outline(new Track(def), circuitHash(def));
   cache.set(id, m);
   return m;
 }
@@ -72,7 +79,11 @@ export function mapSvg(id: string, o: { corners?: boolean; pad?: number; drs?: b
   const w = x1 - x0 + pad * 2, h = y1 - y0 + pad * 2, d = pathD(m.p);
   const dx = m.p[4] - m.p[0], dy = m.p[5] - m.p[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
   const sx = m.p[0], sy = m.p[1];
-  let s = `<svg class="map" viewBox="${x0 - pad} ${y0 - pad} ${w} ${h}" role="img" aria-label="${o.label ?? '서킷 지도'}"><path class="map__bed" d="${d}"/><path class="map__road" pathLength="1" d="${d}"/>`;
+  let s = `<svg class="map" viewBox="${x0 - pad} ${y0 - pad} ${w} ${h}" role="img" aria-label="${o.label ?? '서킷 지도'}"><path class="map__bed" d="${d}"/>`;
+  // the road below stops short of the one that crosses over it
+  const up = m.over ? pathD(m.p, m.over[0], m.over[1], false) : '';
+  if (up) s += `<mask id="over-${id}" maskUnits="userSpaceOnUse" x="${x0 - pad}" y="${y0 - pad}" width="${w}" height="${h}"><rect x="${x0 - pad}" y="${y0 - pad}" width="${w}" height="${h}" fill="#fff"/><path d="${up}" style="stroke:#000;stroke-width:50"/></mask><g mask="url(#over-${id})">`;
+  s += `<path class="map__road" pathLength="1" d="${d}"/>`; if (up) s += `</g><path class="map__up" d="${up}"/>`;
   if (o.drs !== false) for (const [a, b] of m.drs) s += `<path class="map__drs" d="${pathD(m.p, a, b, false)}"/>`;
   s += `<path class="map__start" d="M${sx - nx * 34} ${sy - ny * 34}L${sx + nx * 34} ${sy + ny * 34}"/>`;
   // direction of travel

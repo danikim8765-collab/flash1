@@ -25,6 +25,9 @@ uniform samplerCube uEnv; uniform float uEnvMaxLod;
 	#ifdef SURVEY
 		attribute vec4 aWide; varying vec4 vWide;     // half width, tarmac beyond the white line, paint on it, start of a service road
 	#endif
+	#ifdef LAWN
+		attribute float aStrip; varying float vStrip;  // metres past the white line to where the gravel begins behind a strip of grass
+	#endif
 #endif
 #ifdef DECAL
 	attribute vec4 aCol;
@@ -42,6 +45,9 @@ void main() {
 		vSD = aSD; vSurf = aSurf; vMisc = aMisc; vRef = aRef;
 		#ifdef SURVEY
 			vWide = aWide;
+		#endif
+		#ifdef LAWN
+			vStrip = aStrip;
 		#endif
 	#endif
 	#ifdef DECAL
@@ -90,6 +96,9 @@ uniform vec3 uGrassA, uGrassB, uSoil, uRock, uGravelC, uBandA, uBandB, uKerbA, u
 	varying vec4 vSD, vSurf, vRef, vMisc;
 	#ifdef SURVEY
 		varying vec4 vWide;
+		#ifdef LAWN
+			varying float vStrip;
+		#endif
 		#define HALF vWide.x
 	#else
 		#define HALF uHalf
@@ -266,6 +275,9 @@ void main() {
 		float past = min( min( edge, beyond - vWide.y ), vWide.w - ad );      // the tarmac goes on beyond the white line for as far as it really does
 		float grass = smoothstep( 0.42, 0.58, vSurf.r + jag * 0.7 ) * smoothstep( 0.02, 0.10, past + jag * 0.30 );
 		float gravel = smoothstep( 0.42, 0.58, vSurf.g + jag * 0.7 ) * smoothstep( 0.02, 0.10, past + jag * 0.24 );
+		#ifdef LAWN
+			float lawn = gravel * smoothstep( 0.0, 0.12, vStrip + jag * 0.6 - beyond ); grass = max( grass, lawn ); gravel -= lawn;
+		#endif
 		#ifdef ISLE
 			// where the pit lane runs through the grass beside the lap, only the lane itself is tarmac
 			float isle = step( 0.25, isPit ) * step( isPit, 0.75 ), strip = line( ad, abs( vRef.x ), 3.9, fd ) * step( 0.5, abs( vRef.x ) ) * step( 0.0, beyond );

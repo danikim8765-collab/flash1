@@ -30,7 +30,7 @@ export function prepareRibbon(track: Track): RibbonData {
       const cx = track.x[i], cz = track.z[i], nx = track.lx[i] * sg, nz = track.lz[i] * sg;
       const reach = wall[i] + 24;
       for (const j of pts) {
-        if (Math.abs(loopDelta(j * ds, i * ds, L)) < 60) continue;
+        if (Math.abs(loopDelta(j * ds, i * ds, L)) < 60 || track.apart(i, j)) continue;
         const rx = track.x[j] - cx, rz = track.z[j] - cz, lat = rx * nx + rz * nz;
         if (lat <= 0 || lat > reach * 2) continue;
         if (Math.abs(rx * track.tx[i] + rz * track.tz[i]) > 16) continue;
@@ -40,6 +40,8 @@ export function prepareRibbon(track: Track): RibbonData {
       if (track.def.water && track.waterAt(cx + nx * wall[i], cz + nz * wall[i]) < 60) for (let q = 0; q < e; q += 1.5) if (track.waterAt(cx + nx * (wall[i] + q), cz + nz * (wall[i] + q)) < track.def.water.half + 9) { e = q; break; }
       // … and short of a pit entry that runs outside the lap on its own strip
       if (track.cut && sg === track.pit.side && i * ds > track.cut.s0 - 60 && i * ds < track.cut.s1 + 60) { const c = track.cut; for (let q = 0; q < e; q++) { const px = cx + nx * (wall[i] + q), pz = cz + nz * (wall[i] + q); let near = 1e9; for (let k = 0; k < c.n; k++) near = Math.min(near, Math.hypot(c.x[k] - px, c.z[k] - pz)); if (near < 6) { e = q; break; } } }
+      // where the lap runs over itself the land comes right up to the barrier; on the bridge there is none
+      if (track.deck) e = track.onDeck(i) ? 0.4 : Math.min(e, lerp(24, 2.6, track.snug(i)));
       out[i] = track.inner === sg ? 0 : Math.max(0.4, e); out[(i + 1) % n] = out[i];
     }
     // keep neighbours close so the edge does not zigzag (minimum wins)
@@ -72,6 +74,8 @@ export class RibbonBuffers {
   uv: number[] = []; col: number[] = [];
   /** measured circuits: half width of the road, tarmac beyond the white line, how much of that is painted */
   wide: number[] = [];
+  /** … and where the gravel begins behind a strip of lawn */
+  strip: number[] = [];
   get count(): number { return this.pos.length / 3; }
   toGeometry(decal: boolean): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry(), n = this.count;
@@ -85,6 +89,7 @@ export class RibbonBuffers {
     g.setAttribute('aSurf', new THREE.BufferAttribute(u8(this.surf), 4, true));
     g.setAttribute('aMisc', new THREE.BufferAttribute(u8(this.misc), 4, true));
     if (this.wide.length) g.setAttribute('aWide', new THREE.Float32BufferAttribute(this.wide, 4));
+    if (this.strip.length) g.setAttribute('aStrip', new THREE.Float32BufferAttribute(this.strip, 1));
     if (decal) {
       g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
       g.setAttribute('aCol', new THREE.BufferAttribute(u8(this.col), 4, true));
@@ -117,7 +122,7 @@ export interface RoadChunk { geometry: THREE.BufferGeometry; s0: number; s1: num
 export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, straightStep: number): RoadChunk[] {
   const { n, ds, length: L } = track, chunks: RoadChunk[] = [];
   const count = Math.max(8, Math.round(L / chunkLen)), kink = track.def.halfWidth + 4;
-  const D: number[] = [], H: number[] = [], M: number[] = [], sv = track.survey;
+  const D: number[] = [], H: number[] = [], M: number[] = [], sv = track.survey, strip = track.survey?.strip ? true : false;
   for (let c = 0; c < count; c++) {
     const i0 = Math.round((c * n) / count), i1 = Math.round(((c + 1) * n) / count);
     // rows: every 2 m where it bends or has a kerb, coarser on plain straights
@@ -128,7 +133,7 @@ export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, st
       rows.push(i);
       const j = i % n, bend = Math.max(Math.abs(track.kappa[j]), Math.abs(track.kappa[(j + 2) % n]));
       const wmax = Math.max(track.wallL[j], track.wallR[j]);
-      const plain = bend * wmax < 0.05 && bend < 1 / 260 && Math.abs(track.wallL[j] - track.wallL[(j + 2) % n]) + Math.abs(track.wallR[j] - track.wallR[(j + 2) % n]) < 0.6;
+      const plain = !(track.deck && (track.snug(j) > 0.9)) && bend * wmax < 0.05 && bend < 1 / 260 && Math.abs(track.wallL[j] - track.wallL[(j + 2) % n]) + Math.abs(track.wallR[j] - track.wallR[(j + 2) % n]) < 0.6;
       i += Math.min(i1 - i, plain ? straightStep : bend < 1 / 90 ? Math.min(2, straightStep) : 1);
     }
     rows.push(i1);
@@ -167,7 +172,8 @@ export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, st
         const d = D[q], x = track.x[i] + track.lx[i] * d, z = track.z[i] + track.lz[i] * d;
         const flat = track.inner || sv ? track.topAt(i, d) : y0 + track.bankOffset(bank, d);
         let y: number;
-        if (isNaN(H[q])) {
+        if (isNaN(H[q]) && track.onDeck(i)) y = flat - (q === 0 || q === cols - 1 ? 0.12 : 0);
+        else if (isNaN(H[q])) {
           // blend the verge into the landscape; the last row dives under the terrain skin
           const ad = Math.abs(d), left = d > 0, wall = left ? track.wallL[i] : track.wallR[i], ext = data.ext[left ? 0 : 1][i];
           const g = track.groundHeight(x, z), last = q === 0 || q === cols - 1;
@@ -176,7 +182,8 @@ export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, st
           if (last) y = Math.min(y, g) - (ext < 20 ? lerp(0.05, 0.4, clamp01(ext / 20)) : 0.4);
         } else y = flat + H[q];
         b.pos.push(x, y, z);
-        pushAttribs(b, track, data, i, s, d, M[q]);
+        pushAttribs(b, track, data, i, s, d, track.onDeck(i) ? 0 : M[q]);
+        if (strip) b.strip.push(d > 0 ? track.stripL[i] : track.stripR[i]);
       }
     }
     // normals from the finished grid

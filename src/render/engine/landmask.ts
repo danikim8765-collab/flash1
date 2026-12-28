@@ -67,5 +67,5 @@ export function buildRoof(track: Track, near: number): THREE.BufferGeometry[] {
     if (!idx.length) continue;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aDist', new THREE.BufferAttribute(ad, 1)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere(); out.push(g);
   }
-  return joinTiles(out, 560);
+  return joinTiles(out, track.deck ? 1120 : 560); // a lap that crosses itself lies in a small place: nearly all of its woods are in view anyway
 }

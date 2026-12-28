@@ -828,12 +828,19 @@ export class RaceSession implements SessionLike {
       const spun = Math.abs(c.relYaw) > 1.45 && c.speed > 4;
       if (spun && this.spinT[i] <= 0) { this.spinT[i] = 6; this.events.emit('spinout', { car: i }); }
       this.spinT[i] -= dt;
-      if (c.player < 0 && this.time > 6) {
-        const slow = c.speed < 5 && !v.hold && c.pit.phase === 'none';
+      // on the way into the pits the car drives itself, so not even its driver can get it out of the gravel it was already in: onto the pit road with it
+      if (c.pit.phase === 'entry' && c.speed < 2 && c.throttle > 0.5 && this.isLoose(c)) { // (no throttle: it is only waiting in the queue)
+        if ((this.stuckT[i] += dt) > 4.5) {
+          this.stuckT[i] = 0; const t = this.track, R = t.pitRoad, k = this.roadAt[i], q = R ? { ...t.project(R.x[k], R.z[k], c.ti) } : null, dist = c.dist + (q ? loopDelta(q.s, c.s, t.length) : 0);
+          v.place(t, q ? q.s : c.s, q ? q.d : clamp(t.line[c.ti], -5, 5), 12); c.dist = dist; v.ghost = 2.5;
+        }
+      } else if (c.player < 0 && this.time > 6) {
+        // (who has asked for the pits may stand in the queue in front of them, but not in the gravel)
+        const slow = c.speed < 5 && !v.hold && (c.pit.phase === 'none' || (c.pit.phase === 'requested' && c.offTrack));
         this.stuckT[i] = slow || Math.abs(c.relYaw) > 2 ? this.stuckT[i] + dt : 0;
         // drivers sort out their own spins; the marshals only help when that has clearly failed
         if (this.stuckT[i] > 4.6) { this.stuckT[i] = 0; const keep = c.dist; v.place(this.track, c.s, clamp(this.track.line[c.ti], -5, 5), 14); c.dist = keep; v.ghost = 2.5; }
-      }
+      } else this.stuckT[i] = 0;
     }
   }
   /** take a car out of the race; it rolls to the side and disappears from play */

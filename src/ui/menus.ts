@@ -9,10 +9,12 @@ import { formatTime } from '../core/math';
 import { TEAMS, teamById } from '../data/teams';
 import { defaultPlayer } from '../sim/setup';
 import { CIRCUITS, YARD, circuitById } from '../track/circuits';
+import { creditOf } from '../data/venues';
 import type { Ctx } from './ctx';
 import type { SeasonState, Stage, UIHost } from './contract';
 import { div, el, lamps, raw, reducedMotion, setLamps, span, type Kid } from './dom';
 import { ICON, PIC, helmet, type IconName } from './icons';
+import { circuitsPage } from './circuits';
 import { mapOf, mapSvg } from './maps';
 import { crewRow } from './crew';
 import { nudge, roll } from './motion';
@@ -81,7 +83,7 @@ function firstPage(c: Ctx): Page {
 // ───────────────────────── the circuit: its outline hangs over the car in the garage, name and figures stand under it
 export class Venue {
   readonly el: HTMLElement;
-  private id = ''; private name = div('venue__name'); private ko = div('venue__ko'); /** where the measurements of a real place come from: their licences ask for it */ private src = el('a', 'venue__src', '지도 자료 © OpenStreetMap, SPW 외') as HTMLAnchorElement;
+  private id = ''; private name = div('venue__name'); private ko = div('venue__ko'); /** where the measurements of a real place come from: their licences ask for it */ private src = el('a', 'venue__src') as HTMLAnchorElement;
   private n = [0, 1, 2].map(() => document.createTextNode('')); private v = [0, 0, 0];
   constructor(private host: UIHost, private at: Stage, id: string) {
     const fact = (i: number, u: string) => span('fact', this.n[i], el('small', '', u));
@@ -94,7 +96,7 @@ export class Venue {
   show(id: string, way = 1) {
     if (id === this.id) return; this.id = id;
     const d = circuitById(id), m = mapOf(id), v = [m.length / 1000, m.corners.length, m.vmax];
-    this.el.className = 'venue poster--' + d.theme; this.name.textContent = d.name; this.ko.textContent = d.nameKo; this.src.hidden = !d.survey; if (d.survey === 'silverstone') this.src.textContent = '지도 자료 © OpenStreetMap, Environment Agency 외'; else this.src.textContent = '지도 자료 © OpenStreetMap, SPW 외';
+    this.el.className = 'venue poster--' + d.theme; this.name.textContent = d.name; this.ko.textContent = d.nameKo; const credit = creditOf(d); this.src.hidden = !credit; this.src.textContent = credit ?? '';
     v.forEach((x, i) => roll(this.n[i], x, (q) => (i ? String(Math.round(q)) : q.toFixed(3)), { from: this.v[i], ms: 520, delay: way ? 0 : 200 })); this.v = v;
     if (way) { nudge(this.name, way * 6); nudge(this.ko, way * 3); }
     this.host.stage(this.at, { circuit: id }); fit(this.name, 6.4);
@@ -105,7 +107,8 @@ export function optionList(rows: Row[]): { el: HTMLElement; sync(): void } { ret
 export const pic = (i: string, ...t: Kid[]) => span('picv', raw(i), ...t);
 const SKY: Record<WeatherMode, IconName> = { dry: 'sun', dynamic: 'drizzle', rain: 'rain', storm: 'storm' };
 export const skyValue = (v: WeatherMode) => pic(ICON[SKY[v]], WEATHER[v]);
-export const circuitRow = (c: Ctx, get: () => string, set: (v: string, way: -1 | 1) => void, yard = false): Row => choice(c.host, { label: yard ? '장소' : '서킷', values: (yard ? [YARD, ...CIRCUITS] : CIRCUITS).map((q) => q.id), wrap: true, get, set, show: (v) => circuitById(v).nameKo });
+/** `open` leads to the page with the pictures; the arrows still turn to the next one on the spot */
+export const circuitRow = (c: Ctx, get: () => string, set: (v: string, way: -1 | 1) => void, open: () => void, yard = false): Row => choice(c.host, { label: yard ? '장소' : '서킷', values: (yard ? [YARD, ...CIRCUITS] : CIRCUITS).map((q) => q.id), wrap: true, get, set, open, show: (v) => circuitById(v).nameKo });
 const lapRow = (c: Ctx, get: () => number, set: (v: number) => void): Row => choice(c.host, { label: '랩', values: LAPS, get, set, show: String });
 const skyRow = (c: Ctx, get: () => WeatherMode, set: (v: WeatherMode) => void): Row => choice(c.host, { label: '날씨', values: WEATHER_MODES, get, set, show: skyValue, aria: (v) => WEATHER[v] });
 /** alone on the road there are two kinds of day */
@@ -119,6 +122,12 @@ const teamRow = (c: Ctx, slot: 0 | 1, back: () => void): Row => {
   sync(); return { el: e, sync };
 };
 
+// ───────────────────────── where to: every mode asks on the same page, then goes on to its own set-up
+export const gpCircuits = (c: Ctx, length: RaceLength = c.profile.length): Page => circuitsPage(c, { title: gpName(length), at: c.profile.circuit, back: () => c.open(lengthsPage(c)), pick: (id) => { c.profile.circuit = id; c.save(); c.open(gpPage(c, length)); } });
+export const timeTrialCircuits = (c: Ctx): Page => circuitsPage(c, { title: '타임 어택', at: c.profile.ttCircuit, wet: c.profile.ttWet, back: () => c.main(), pick: (id) => { c.profile.ttCircuit = id; c.save(); c.open(timeTrialPage(c)); } });
+export const duelCircuits = (c: Ctx): Page => circuitsPage(c, { title: '2인 대결', at: c.profile.duel.circuit, back: () => c.main(), pick: (id) => { c.profile.duel.circuit = id; c.save(); c.open(duelPage(c)); } });
+const gpName = (l: RaceLength) => (l === 'full' ? '그랑프리' : LENGTH_NAME[l] + ' 그랑프리');
+
 // ───────────────────────── grand prix
 export function gpPage(c: Ctx, length: RaceLength = c.profile.length): Page {
   const { host, profile: p } = c, me = p.players[0], venue = new Venue(host, 'gp', p.circuit), fig = span('btn__x'), laps = () => lapsFor(length, mapOf(p.circuit).length, p.light);
@@ -129,7 +138,7 @@ export function gpPage(c: Ctx, length: RaceLength = c.profile.length): Page {
   });
   start.firstElementChild!.after(fig);
   const list = optionList([
-    circuitRow(c, () => p.circuit, (v, way) => { p.circuit = v; venue.show(v, way); again(); }),
+    circuitRow(c, () => p.circuit, (v, way) => { p.circuit = v; venue.show(v, way); again(); }, () => c.open(gpCircuits(c, length))),
     ...(length === 'light' ? [choice(host, { label: '랩', values: LIGHT, get: () => p.light, set: (v) => { p.light = v; again(); }, show: String })] : []),
     skyRow(c, () => p.weather, (v) => { p.weather = v; again(); }),
     levelRow(c, again),
@@ -139,8 +148,8 @@ export function gpPage(c: Ctx, length: RaceLength = c.profile.length): Page {
   host.showCar(me.teamId, me.seat); again();
   // only one Grand Prix can wait: whoever starts another one ought to know
   const lost = host.waiting('gp'), warn = lost ? div('lenf__w', `${circuitById(lost.circuitId).nameKo} ${lost.lap}/${lost.laps}랩 경기는 사라짐`) : null;
-  const e = page('setup setup--gp', length === 'full' ? '그랑프리' : LENGTH_NAME[length] + ' 그랑프리', [H_OK, H_BACK], div('setup__l', list.el, start), venue.el, warn);
-  return { id: 'gp', el: e, pane: [33.5, 0], depth: 2, first: () => start, back: () => c.open(lengthsPage(c)), start: () => start.click() };
+  const e = page('setup setup--gp', gpName(length), [H_OK, H_BACK], div('setup__l', list.el, start), venue.el, warn);
+  return { id: 'gp', el: e, pane: [33.5, 0], depth: 2, first: () => start, back: () => c.open(gpCircuits(c, length)), start: () => start.click() };
 }
 export const player = (c: Ctx, slot: 0 | 1): PlayerConfig => {
   const q = c.profile.players[slot];
@@ -219,12 +228,12 @@ export function timeTrialPage(c: Ctx): Page {
     host.startRace({ mode: 'timetrial', circuitId: p.ttCircuit, laps: 99, difficulty: host.settings.difficulty, weather: p.ttWet ? 'rain' : 'dry', grid: 1, cars: 1, players: [{ ...player(c, 0), compound: p.ttWet ? 'I' : 'S' }] });
   });
   const list = optionList([
-    circuitRow(c, () => p.ttCircuit, (v, way) => { p.ttCircuit = v; venue.show(v, way); again(); }),
+    circuitRow(c, () => p.ttCircuit, (v, way) => { p.ttCircuit = v; venue.show(v, way); again(); }, () => c.open(timeTrialCircuits(c))),
     skyRow2(c, () => p.ttWet, (v) => { p.ttWet = v; again(); }), modeRow(c, again), gearRow(c, again), steerRow(c, again),
   ]);
   fill(); host.showCar(me.teamId, me.seat);
   const e = page('setup setup--tt', '타임 어택', [H_OK, H_BACK], div('setup__l', list.el, medals, start), venue.el);
-  return { id: 'timetrial', el: e, pane: [33.5, 0], depth: 2, first: () => start, back: () => c.main(), start: () => start.click() };
+  return { id: 'timetrial', el: e, pane: [33.5, 0], depth: 2, first: () => start, back: () => c.open(timeTrialCircuits(c)), start: () => start.click() };
 }
 
 // ───────────────────────── duel
@@ -260,7 +269,7 @@ export function duelPage(c: Ctx, focus = -1): Page {
     host.startRace({ mode: 'duel', circuitId: d.circuit, laps: d.laps, difficulty: host.settings.difficulty, weather: d.weather, grid: d.ai ? Math.max(1, Math.round(d.ai / 2)) : 1, cars: d.ai + 2, players: [duelist(c, 0), duelist(c, 1)] });
   });
   const list = optionList([
-    circuitRow(c, () => d.circuit, (v, way) => { d.circuit = v; drawMap(); nudge(map, way * 3); again(); }),
+    circuitRow(c, () => d.circuit, (v, way) => { d.circuit = v; drawMap(); nudge(map, way * 3); again(); }, () => c.open(duelCircuits(c))),
     lapRow(c, () => d.laps, (v) => { d.laps = v; again(); }),
     skyRow(c, () => d.weather, (v) => { d.weather = v; again(); }),
     choice(host, { label: 'AI', values: [0, 4, 8, 12, 18], get: () => d.ai, set: (v) => { d.ai = v; again(); }, show: (v) => (v ? `${v}대` : '없음') }),
@@ -274,5 +283,5 @@ export function duelPage(c: Ctx, focus = -1): Page {
   const mid = div('duel__mid', map, list.el, start); map.dataset.in = 'd'; mid.addEventListener('focusin', () => host.stage('duel'));
   const e = page('duel', '2인 대결', [H_OK, H_BACK], l, mid, r);
   void focus;
-  return { id: 'duel', el: e, pane: [28, 28], depth: 2, first: () => start, back: () => c.main(), start: () => start.click() };
+  return { id: 'duel', el: e, pane: [28, 28], depth: 2, first: () => start, back: () => c.open(duelCircuits(c)), start: () => start.click() };
 }

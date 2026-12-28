@@ -43,15 +43,19 @@ function paintTiles(c: CanvasRenderingContext2D, r: Rng, theme: ThemeId) {
     }
     c.strokeStyle = dry ? '#9a8a4e' : '#8b9a4e'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, h / 2); c.lineTo(w * 0.97, h / 2); c.stroke();
   });
-  const lift = theme === 'coast' ? 1.28 : theme === 'river' ? 1.2 : 1;
+  const lift = theme === 'coast' ? 1.28 : theme === 'river' ? 1.2 : theme === 'satoyama' ? 1.16 : 1;
   const leaves = (n: string, cnt: number, size: number, col: (g: number) => string) => at(n, (w, h) => {
     for (let k = 0; k < cnt; k++) { const a = r.range(0, 6.28), d = Math.sqrt(r.next()) * w * 0.42, x = w / 2 + Math.cos(a) * d, y = h / 2 + Math.sin(a) * d * 0.92, g = (60 + r.next() * 62 + (1 - y / h) * 44) * lift; c.fillStyle = col(g); c.save(); c.translate(x, y); c.rotate(r.range(0, 6.28)); c.beginPath(); c.ellipse(0, 0, size * r.range(0.7, 1.2), size * 0.52, 0, 0, 7); c.fill(); c.restore(); }
   });
+  /** tufts of narrow blades hanging from thin twigs */
+  const bambooLeaves = () => at('birch', (w, h) => {
+    for (let k = 0; k < 95; k++) { const a = r.range(0, 6.28), d = Math.sqrt(r.next()) * w * 0.4, x = w / 2 + Math.cos(a) * d, y = h * 0.44 + Math.sin(a) * d * 0.9; for (let q = 0; q < 6; q++) { const g = 96 + r.next() * 84 + (1 - y / h) * 40, u = 1.57 + r.range(-0.95, 0.95), l = r.range(13, 24); c.strokeStyle = `rgb(${g * 0.86},${g},${g * 0.4})`; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(u) * l, y + Math.sin(u) * l); c.stroke(); } }
+  });
   leaves('leaf', 330, 10, (g) => `rgb(${g * 0.64},${g * 0.9},${g * 0.42})`);
-  if (theme === 'river') leaves('birch', 360, 8, (g) => `rgb(${Math.min(255, 150 + g * 0.72)},${96 + g * 0.72},${118 + g * 0.74})`); else leaves('birch', 230, 7, (g) => `rgb(${g * 0.86},${g * 1.04},${g * 0.38})`);
+  if (theme === 'river') leaves('birch', 360, 8, (g) => `rgb(${Math.min(255, 150 + g * 0.72)},${96 + g * 0.72},${118 + g * 0.74})`); else if (theme === 'satoyama') bambooLeaves(); else leaves('birch', 230, 7, (g) => `rgb(${g * 0.86},${g * 1.04},${g * 0.38})`);
   leaves('olive', 300, 8, (g) => `rgb(${g * 0.72},${g * 0.86},${g * 0.56})`);
   at('tuft', (w, h) => { // stalks leaning out from the root line
-    const c0 = theme === 'desert' ? [168, 138, 84] : theme === 'forest' || theme === 'river' || theme === 'ardennes' || theme === 'airfield' ? [98, 130, 54] : [126, 130, 66];
+    const c0 = theme === 'desert' ? [168, 138, 84] : theme === 'forest' || theme === 'river' || theme === 'ardennes' || theme === 'airfield' ? [98, 130, 54] : theme === 'satoyama' ? [112, 132, 56] : [126, 130, 66];
     for (let k = 0; k < 150; k++) { const x = w * 0.5 + r.range(-1, 1) * w * 0.3, lean = (x / w - 0.5) * 1.1 + r.range(-0.22, 0.22), l = h * r.range(0.45, 0.98) * (1 - Math.abs(x / w - 0.5) * 0.7), q = r.range(0.55, 1.2); c.strokeStyle = `rgb(${c0[0] * q},${c0[1] * q},${c0[2] * q})`; c.lineWidth = 5.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, h + 2); c.quadraticCurveTo(x + lean * l * 0.25, h - l * 0.6, x + lean * l * 0.9, h - l); c.stroke(); }
   });
   at('dense', (w, h) => { c.fillStyle = `rgb(${34 * lift},${52 * lift},${29 * lift})`; c.fillRect(-2, 20, w + 4, h); for (let k = 0; k < 900; k++) { const x = r.range(8, w - 8), y = 4 + (h - 4) * r.next() ** 0.8, g = (40 + r.next() * 44) * lift; c.strokeStyle = `rgb(${g * 0.6},${g},${g * 0.5})`; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y); c.lineTo(x + r.range(-3, 3), y - r.range(9, 20)); c.stroke(); } });
@@ -128,6 +132,31 @@ function cypress(g: Geo, r: Rng, low: boolean) {
   return H;
 }
 
+/** Japanese cedar: a bare red-brown trunk under a tall, narrow, lumpy crown */
+function sugi(g: Geo, r: Rng, low: boolean) {
+  const t = rect(TILES.dense), H = 18, seg = low ? 5 : 7, tiers = low ? 4 : 6, foot = 3.4;
+  g.paint('#6b4a38').ao(0.6, 0.95); g.cyl(0, -1, 0, 0.34, 0.16, foot + 5, 5, false);
+  for (let k = 0; k < tiers; k++) {
+    const f = k / tiers, y0 = foot + f * (H - foot) - (k ? 1.1 : 0), y1 = foot + ((k + 1) / tiers) * (H - foot), R0 = 2.7 * (1 - f) ** 0.72 + 0.35, R1 = k === tiers - 1 ? 0.05 : R0 * 0.42, rot = r.next() * 6, J = Array.from({ length: seg }, () => r.range(0.8, 1.16));
+    for (let i = 0; i < seg; i++) {
+      const a = rot + (i / seg) * 6.2832, b = rot + ((i + 1) / seg) * 6.2832, ja = J[i], jb = J[(i + 1) % seg]; g.paint('#ffffff');
+      const v = (an: number, q: number, y: number, u: number, w: number, s: number, ny: number) => g.vert(Math.sin(an) * q, y, Math.cos(an) * q, Math.sin(an), ny, Math.cos(an), u, w, s);
+      const A = v(a, R0 * ja, y0 - (ja - 1) * 2.4, t.u0, t.v0, 0.62 + f * 0.2, 0.25), B = v(b, R0 * jb, y0 - (jb - 1) * 2.4, t.u1, t.v0, 0.62 + f * 0.2, 0.25), C = v(b, R1, y1, t.u1, t.v1, 1.1, 0.9), D = v(a, R1, y1, t.u0, t.v1, 1.1, 0.9); g.tri(A, B, C); g.tri(A, C, D);
+    }
+  }
+  return H;
+}
+/** a clump of bamboo: thin culms leaning apart, their tops nodding under feathery leaves */
+function bamboo(g: Geo, r: Rng, low: boolean) {
+  const t = rect(TILES.birch), H = 12.5, n = low ? 4 : 7;
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * 6.2832 + r.range(-0.3, 0.3), R = r.range(0.3, 1.1), lean = r.range(0.8, 2.3), h = r.range(9.6, 12.2), sx = Math.sin(a), cz = Math.cos(a), at = (f: number): [number, number, number] => [sx * (R + lean * f * f), h * f - 0.5, cz * (R + lean * f * f)];
+    g.paint(k % 3 ? '#8d9a4e' : '#a9a45c').ao(0.7, 1); g.beam(...at(0), ...at(0.55), 0.1); if (!low) g.beam(...at(0.55), ...at(0.95), 0.07);
+    for (let q = 0; q < (low ? 3 : 5); q++) { const f = 0.42 + (q / (low ? 3 : 5)) * 0.62, [x, y, z] = at(Math.min(1, f)), s = r.range(2.3, 3.2) * (low ? 1.35 : 1) * (1.1 - f * 0.35), b = r.range(0, 6.28), hx = Math.cos(b) * s * 0.5, hz = Math.sin(b) * s * 0.5, d = 0.72 + f * 0.4; g.paint('#ffffff'); const A = g.vert(x - hx, y - s * 0.62, z - hz, sx, 0.6, cz, t.u0, t.v0, d * 0.82), B = g.vert(x + hx, y - s * 0.62, z + hz, sx, 0.6, cz, t.u1, t.v0, d * 0.82), C = g.vert(x + hx, y + s * 0.4, z + hz, sx, 0.9, cz, t.u1, t.v1, d * 1.1), D = g.vert(x - hx, y + s * 0.4, z - hz, sx, 0.9, cz, t.u0, t.v1, d * 1.1); g.tri(A, B, C); g.tri(A, C, D); }
+  }
+  return H;
+}
+
 /** paint the near geometry into its far card with affine textured triangles, so both match */
 function paintCard(c: CanvasRenderingContext2D, src: HTMLCanvasElement, g: Geo, b: Box, H: number, halfW: number) {
   const [X, Y, W, HH] = b, sx = (x: number) => X + W / 2 + (x / halfW) * (W / 2 - 2), sy = (y: number) => Y + HH - (y / H) * (HH - 3), tris: [number, number][] = [];
@@ -175,6 +204,12 @@ export function foliageFor(theme: ThemeId, spec: TierSpec): PlantSet {
     add('bush', 2.3, 170, (g, lo) => leafy(g, r, lo, 'leaf', { H: 3.6, trunk: '#5b4c3c', tr: 0.12, crownR: 2.0, crownH: 3.2, cy: 1.75, cards: 18, size: 1.9, bare: 0.4 }));
     add('conifer', 4.1, 200, (g, lo) => conifer(g, r, lo));
     add('hedge', 2.3, 100, (g, lo) => { for (let k = 0; k < (lo ? 1 : 3); k++) g.sub(lo ? 0 : (k - 1) * 1.25, 0, 0, k * 1.3, () => leafy(g, r, lo, 'leaf', { H: 2.5, trunk: '#5b4c3c', tr: 0.05, crownR: lo ? 1.7 : 1.15, crownH: 2.5, cy: 1.15, cards: lo ? 16 : 11, size: 1.5, bare: 0.2 })); return 2.5; });
+  } else if (theme === 'satoyama') { // the wooded hill behind a village: planted cedar, oaks in new leaf, evergreen domes, bamboo
+    add('sugi', 3.2, 170, (g, lo) => sugi(g, r, lo));
+    add('nara', 4.6, 270, (g, lo) => leafy(g, r, lo, 'leaf', { H: 11.5, trunk: '#6a5f52', tr: 0.26, crownR: 4.1, crownH: 7.6, cy: 7.3, cards: 34, size: 3.5, bare: 3 }));
+    add('kashi', 4.4, 250, (g, lo) => leafy(g, r, lo, 'olive', { H: 10.5, trunk: '#5a5046', tr: 0.32, crownR: 3.9, crownH: 7.8, cy: 6.2, cards: 36, size: 3.3, bare: 2 }));
+    add('take', 4.6, 230, (g, lo) => bamboo(g, r, lo));
+    add('bush', 1.7, 84, (g, lo) => leafy(g, r, lo, 'olive', { H: 2.2, trunk: '#5a5046', tr: 0.06, crownR: 1.45, crownH: 2.0, cy: 1.05, cards: 14, size: 1.4, bare: 0.2 }));
   } else if (theme === 'river') {
     add('willow', 4.3, 300, (g, lo) => willow(g, r, lo));
     add('cherry', 3.5, 250, (g, lo) => leafy(g, r, lo, 'birch', { H: 6.8, trunk: '#4d3a33', tr: 0.24, crownR: 3.1, crownH: 4.2, cy: 4.5, cards: 28, size: 2.7, bare: 1.8 }));

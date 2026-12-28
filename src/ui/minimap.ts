@@ -27,10 +27,15 @@ export class MiniMap {
     const line = (a: number, b: number) => { g.beginPath(); for (let i = a; i <= b; i += 5) { const q = i % t.n, x = t.x[q] * this.k + this.ox, y = t.z[q] * this.k + this.oy; if (i === a) g.moveTo(x, y); else g.lineTo(x, y); } };
     g.lineJoin = 'round'; g.lineCap = 'butt';
     line(0, t.n + 5); g.strokeStyle = 'rgba(11,13,17,.72)'; g.lineWidth = 7.5; g.stroke();
-    g.strokeStyle = wet > 0.12 ? (wet > 0.6 ? '#5aa9ff' : '#a9cdf2') : '#f7f6f2'; g.lineWidth = 3; g.stroke();
+    const tone = wet > 0.12 ? (wet > 0.6 ? '#5aa9ff' : '#a9cdf2') : '#f7f6f2'; g.strokeStyle = tone; g.lineWidth = 3; g.stroke();
     if (this.yellow >= 0) {
       const a = t.idx(t.sectors[this.yellow]), b = this.yellow < 2 ? t.idx(t.sectors[this.yellow + 1]) : t.n;
       line(a, b); g.strokeStyle = '#ffd21f'; g.lineWidth = 4.5; g.stroke();
+    }
+    if (t.deck) { // the road on the bridge lies over the other one: clear its bed, then draw it again
+      const r = 8 / this.k / t.ds, a = t.idx(t.deck.above), s = this.yellow < 0 ? -1 : t.deck.above - t.sectors[this.yellow], hot = s >= 0 && (this.yellow === 2 || t.deck.above < t.sectors[this.yellow + 1]);
+      line(Math.round(a - r), Math.round(a + r)); g.globalCompositeOperation = 'destination-out'; g.strokeStyle = '#000'; g.lineWidth = 7.5; g.stroke(); g.globalCompositeOperation = 'source-over';
+      g.strokeStyle = 'rgba(11,13,17,.72)'; g.stroke(); g.strokeStyle = hot ? '#ffd21f' : tone; g.lineWidth = hot ? 4.5 : 3; g.stroke();
     }
     if (t.inner) { g.fillStyle = '#ff7a45'; for (const c of yardCones(t)) { g.beginPath(); g.arc(c.x * this.k + this.ox, c.z * this.k + this.oy, 1.3, 0, 6.2832); g.fill(); } }
     const x = t.x[0] * this.k + this.ox, y = t.z[0] * this.k + this.oy, lx = t.lx[0] * 6, ly = t.lz[0] * 6;

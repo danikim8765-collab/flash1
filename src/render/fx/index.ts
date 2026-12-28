@@ -26,6 +26,7 @@ const PALETTE: Record<string, Palette> = {
   airfield: { dust: [0.46, 0.41, 0.31], gravel: [0.66, 0.58, 0.44], blade: [0.12, 0.2, 0.05], soil: [0.19, 0.14, 0.085] },
   forest: { dust: [0.38, 0.33, 0.25], gravel: [0.52, 0.49, 0.44], blade: [0.09, 0.17, 0.04], soil: [0.14, 0.1, 0.065] },
   ardennes: { dust: [0.40, 0.35, 0.26], gravel: [0.64, 0.58, 0.47], blade: [0.10, 0.19, 0.045], soil: [0.16, 0.115, 0.07] },
+  satoyama: { dust: [0.50, 0.42, 0.30], gravel: [0.60, 0.51, 0.39], blade: [0.17, 0.22, 0.05], soil: [0.24, 0.17, 0.105] },
   desert: { dust: [0.68, 0.5, 0.32], gravel: [0.7, 0.53, 0.35], blade: [0.3, 0.28, 0.12], soil: [0.42, 0.29, 0.17] },
 };
 const MAXV = 4;
@@ -171,7 +172,7 @@ export class RaceFx {
     (this.spk.mat.uniforms.uCamVel.value as THREE.Vector3).copy(v);
     if (this.rain.mesh.visible) {
       const u = this.rain.mat.uniforms, q = this.track.project(p.x, p.z, this.vHint[i], this.smp);
-      if (Math.abs(q.d) > 60) this.track.project(p.x, p.z, -1, q);
+      if (Math.abs(q.d) > 60) this.track.project(p.x, p.z, -1, q, p.y);
       this.vHint[i] = q.i;
       const f = this.vFwd[i], along = f.x * q.tx + f.z * q.tz;
       this.track.at(q.s + along * 11, q.d + (f.x * q.lx + f.z * q.lz) * 11, q);
@@ -475,7 +476,7 @@ export class RaceFx {
   /** two cars, or a car and a barrier: sparks from where they touch, dust, and bits of their paintwork. Everything grows with the blow */
   crash(e: Crash): void {
     const A = e.a, B = e.b, vx = B ? (A.vx + B.vx) / 2 : A.vx, vz = B ? (A.vz + B.vz) / 2 : A.vz, sy = Math.sin(A.yaw), cy = Math.cos(A.yaw), nx = cy * A.nx + sy * A.nz, nz = -sy * A.nx + cy * A.nz;
-    const T = this.spec, k = clamp01((e.force - 1) / 21), slide = clamp01(e.slide / 50), q = this.track.project(e.x, e.z, -1, this.smp), g = q.y, h = Math.max(0.05, e.y - g);
+    const T = this.spec, k = clamp01((e.force - 1) / 21), slide = clamp01(e.slide / 50), q = this.track.project(e.x, e.z, -1, this.smp, e.y), g = q.y, h = Math.max(0.05, e.y - g);
     const gx = q.tx * q.slope - q.lx * Math.sin(q.bank), gz = q.tz * q.slope - q.lz * Math.sin(q.bank), all = T.sparks / 2000;
     if (e.rub) return; // the grinding itself is drawn while it lasts
     const n = Math.round((3 + 34 * k + 230 * k * k + 46 * slide * Math.min(1, e.force / 3)) * all);
@@ -501,10 +502,10 @@ export class RaceFx {
     }
   }
   /** a part tears off */
-  torn(p: Piece, force: number): void { const g = this.track.project(p.x, p.z, p.ti, this.smp).y, big = p.mask & 16 ? 1.6 : p.mask & 96 ? 0.5 : 1; this.shards(p.x, p.y, p.z, p.vx * 0.8, p.vz * 0.8, 2 + force * 0.12, Math.round((5 + force * 0.4) * big * this.spec.rate), 0.07, p.car, g); }
+  torn(p: Piece, force: number): void { const g = this.track.project(p.x, p.z, p.ti, this.smp, p.y).y, big = p.mask & 16 ? 1.6 : p.mask & 96 ? 0.5 : 1; this.shards(p.x, p.y, p.z, p.vx * 0.8, p.vz * 0.8, 2 + force * 0.12, Math.round((5 + force * 0.4) * big * this.spec.rate), 0.07, p.car, g); }
   /** it hits the road: a few sparks if it is quick, or it goes to pieces under a wheel */
   clatter(p: Piece, speed: number, broken: boolean): void {
-    const q = this.track.project(p.x, p.z, p.ti, this.smp), g = q.y;
+    const q = this.track.project(p.x, p.z, p.ti, this.smp, p.y), g = q.y;
     if (broken) { this.shards(p.x, p.y + 0.1, p.z, p.vx, p.vz, 4.5, Math.round(22 * this.spec.rate), 0.13, p.car, g); return; }
     const v = Math.hypot(p.vx, p.vz); if (v < 5) return; const n = Math.round(Math.min(26, 2 + v * 0.35 + speed) * this.spec.sparks / 2000 * (Math.abs(q.d) < this.track.hw[q.i] + 1.5 ? 1 : 0));
     for (let i = 0; i < n; i++) this.spk.add(this.t, 0, p.x + sr(0.2), g + 0.03, p.z + sr(0.2), p.vx * rr(0.4, 1) + sr(1.6), rr(0.2, 2.6), p.vz * rr(0.4, 1) + sr(1.6), rr(0.12, 0.5), 0.03, 0, 0, rr(1.6, 4.5), rr(0.003, 0.007), rr(0.012, 0.03), rr(1, 2.4), rr(0.25, 0.5));
@@ -530,7 +531,7 @@ export class RaceFx {
 
   /** a cannon burst of paper; call it a few times from both sides of the finish line or podium */
   confetti(x: number, y: number, z: number): void {
-    const n = this.spec.confetti, g = this.track.project(x, z, -1, this.smp).y;
+    const n = this.spec.confetti, g = this.track.project(x, z, -1, this.smp, y).y;
     for (let i = 0; i < n; i++) {
       const a = rnd() * 6.283, o = rr(0.5, 5.5), c = PAPER[rnd() * PAPER.length | 0];
       this.parts.add(this.t, -rnd() * 0.25, x + sr(0.5), y + rr(0, 0.6), z + sr(0.5), Math.cos(a) * o, rr(7, 17), Math.sin(a) * o, rr(4.5, 8.5), rr(0.035, 0.07), rr(0.45, 0.85),

@@ -128,7 +128,7 @@ export class DamageModel {
       for (const c of this.cars) {
         const dx = p.x - c.x, dz = p.z - c.z; if (dx * dx + dz * dz > 9.5 || c.speed < 4 || c.retired) continue;
         const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), l = dx * cy - dz * sy, f = dx * sy + dz * cy;
-        if (Math.abs(l) > HW + p.h[0] * 0.5 || f > NOSE || f < TAIL || p.y - c.y > 0.7) continue;
+        if (Math.abs(l) > HW + p.h[0] * 0.5 || f > NOSE || f < TAIL || p.y - c.y > 0.7 || p.y - c.y < -3) continue; // (far below: it lies on the road under a bridge)
         const r = dice((this.past + this.log.length) * 31 + p.id), vx = c.u * sy + c.v * cy, vz = c.u * cy - c.v * sy, k = 0.35 + 0.5 * r(), side = (l > 0 ? 1 : -1) * (1 + 0.09 * c.speed) * (0.4 + r());
         const up = (1.2 + 0.05 * c.speed) * (0.5 + r()), w = 3 + c.speed * 0.22;
         if (p.kicks + 1 >= HURT.kicks) this.log.push({ t, k: 'gone', id: p.id });
@@ -289,7 +289,7 @@ export class DamageModel {
   }
   /** one step of a part on the road: gravity, air, and an impulse at every point that digs in */
   private tumble(p: Piece, dt: number) {
-    const g = this.track.project(p.x, p.z, p.ti, this.smp), h = p.h, q = p.q; p.ti = g.i; p.s = g.s; p.d = g.d;
+    const g = this.track.project(p.x, p.z, p.ti, this.smp, p.y), h = p.h, q = p.q; p.ti = g.i; p.s = g.s; p.d = g.d;
     const sb = Math.sin(g.bank), gx = g.tx * g.slope - g.lx * sb, gz = g.tz * g.slope - g.lz * sb, nl = 1 / Math.sqrt(1 + gx * gx + gz * gz), nx = -gx * nl, ny = nl, nz = -gz * nl;
     p.vy -= 9.81 * dt; const air = 1 - Math.min(0.5, (0.12 + 0.012 * Math.hypot(p.vx, p.vy, p.vz)) * dt); p.vx *= air; p.vy *= air; p.vz *= air; const spin = 1 - 0.5 * dt; p.wx *= spin; p.wy *= spin; p.wz *= spin;
     // axes of the box in the world

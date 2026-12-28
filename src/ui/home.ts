@@ -12,7 +12,7 @@ import { ICON, PIC } from './icons';
 import { lengthsPage } from './lengths';
 import { schoolPage } from './lessons';
 import { mapSvg } from './maps';
-import { duelPage, teamPage, timeTrialPage } from './menus';
+import { duelCircuits, teamPage, timeTrialCircuits } from './menus';
 import { missionsPage } from './missions';
 import type { Page } from './nav';
 import { H_OK, brand, page, purse, teamLogo, teamVar, tile } from './parts';
@@ -30,11 +30,11 @@ export function mainPage(c: Ctx): Page {
   const gp = T('gp', '그랑프리', raw(mapSvg(p.circuit, { corners: false, drs: false, pad: 60 })), () => c.open(lengthsPage(c)), 'tile--gp poster--' + circuitById(p.circuit).theme);
   const tiles = div('tiles', gp,
     T('season', '시즌', raw(PIC.cup), () => c.season()),
-    T('timetrial', '타임 어택', raw(PIC.watch), () => c.open(timeTrialPage(c)), '', tt ? formatTime(tt.best) : null),
+    T('timetrial', '타임 어택', raw(PIC.watch), () => c.open(timeTrialCircuits(c)), '', tt ? formatTime(tt.best) : null),
     T('school', '라이센스', raw(PIC.cone), () => c.open(schoolPage(c)), '', div('dots', ...LESSONS.map((l) => el('i', won[l.id]?.medal ?? '')))),
     T('school', '미션', raw(ICON.chequer), () => c.open(missionsPage(c)), '', `${Object.keys(host.career.missions).length}/${MISSIONS.length}`),
     T('garage', '차고', raw(PIC.gun), () => c.open(garagePage(c)), '', purse(host.career.credits)),
-    T('duel', '2인 대결', div('vs', span('', 'P1'), span('', 'P2')), () => c.open(duelPage(c))),
+    T('duel', '2인 대결', div('vs', span('', 'P1'), span('', 'P2')), () => c.open(duelCircuits(c))),
     div('tiles__s',
       teamVar(T('team', '팀', teamLogo(team), () => c.open(teamPage(c, 0, () => c.main())), 'tile--s tile--team'), team.id),
       T('settings', '설정', raw(PIC.sliders), () => c.settings(() => c.main()), 'tile--s'),

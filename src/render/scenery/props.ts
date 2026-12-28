@@ -85,7 +85,7 @@ export function buildBridge(st: Stage, s: number, theme: ThemeId, n: number) {
   const wl = site.wall(s, 1) + 3.2, wr = site.wall(s, -1) + 3.2, x0 = -wl, x1 = wr, cx = (x0 + x1) / 2, w = x1 - x0, H = 6.9, W = 4.4; // local +X = right of the road
   const g = st.cellAt(q.x, q.z); g.frame(q.x, q.y, q.z, yaw);
   for (const x of [x0, x1]) { const c = Math.cos(yaw), n2 = Math.sin(yaw); site.claimBox(q.x + c * x, q.z - n2 * x, yaw, 5, 7); }
-  const C = { river: ['#f1ece0', '#e8694a', '#b9b2a2'], coast: ['#f3eee3', '#e2572b', '#d9cfbb'], airfield: ['#dde1e3', '#1f4fa3', '#4a535c'], city: ['#2a2e3a', '#38c8ff', '#1b1e27'], forest: ['#7a5634', '#d8351f', '#4b3420'], desert: ['#d4b283', '#177a7d', '#a98456'], ardennes: ['#d9dcdc', '#b8362b', '#4a5157'] }[theme];
+  const C = { river: ['#f1ece0', '#e8694a', '#b9b2a2'], coast: ['#f3eee3', '#e2572b', '#d9cfbb'], airfield: ['#dde1e3', '#1f4fa3', '#4a535c'], city: ['#2a2e3a', '#38c8ff', '#1b1e27'], forest: ['#7a5634', '#d8351f', '#4b3420'], desert: ['#d4b283', '#177a7d', '#a98456'], ardennes: ['#d9dcdc', '#b8362b', '#4a5157'], satoyama: ['#eceeec', '#c8372f', '#596066'] }[theme];
   // deck
   g.paint(C[0], 0.75, 0, 0, 0.7).ao(0.85, 1); g.box(cx, H, 0, w + 2, 0.55, W, Face.All);
   g.paint(C[2], 0.8).ao(0.9, 1);

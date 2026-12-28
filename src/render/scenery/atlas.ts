@@ -333,6 +333,9 @@ export function addThemeTiles(a: Atlas, theme: ThemeId) {
       win('winA', '#ffffff', '#f7f7f3', null, '#8599a6'); win('winB', '#ffffff', '#f1efe8', null, '#93a5ae'); win('winC', '#ffffff', '#4a5158', null, '#a3b3bb');
       door('doorA', '#ffffff', '#1f3f6e'); door('doorB', '#ffffff', '#31543f');
       a.add('awning', 128, 32, (c, w, h) => { bg(c, w, h, '#f3f4f4'); c.fillStyle = '#1f4fa3'; for (let x = 0; x < w; x += 32) c.fillRect(x, -PAD, 16, h + 10); });
+    } else if (theme === 'satoyama') { // sliding windows in bronze and silver frames, plain front doors
+      win('winA', '#ffffff', '#d5d9da', null, '#9fb0b8'); win('winB', '#ffffff', '#5b5148', null, '#8d9ca3'); win('winC', '#ffffff', '#3a4146', null, '#a9b8be');
+      door('doorA', '#ffffff', '#4a382c'); door('doorB', '#ffffff', '#59626a');
     } else if (theme === 'ardennes') {
       win('winA', '#ffffff', '#f4f3ee', null, '#7f95a1'); win('winB', '#ffffff', '#e9e6de', '#5a2f28', '#8799a2'); win('winC', '#ffffff', '#3d444b', null, '#9fb0b8');
       door('doorA', '#ffffff', '#5a2f28'); door('doorB', '#ffffff', '#38424a');

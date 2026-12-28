@@ -5,7 +5,7 @@ import type { UIHost } from './contract';
 import type { Ctx } from './ctx';
 import { div, el, span } from './dom';
 import { mapOf } from './maps';
-import { gpPage } from './menus';
+import { gpCircuits } from './menus';
 import { nudge, pop } from './motion';
 import type { Focusable, Page } from './nav';
 import { H_BACK, H_OK, button, page, purse } from './parts';
@@ -32,7 +32,7 @@ export function lengthsPage(c: Ctx): Page {
   const cards = LENGTHS.map((l, i) => {
     const img = el('img', 'card__i') as HTMLImageElement; img.alt = ''; img.src = still(TEXT[l].pic, true); img.onerror = () => img.remove();
     const e = div('card f card--len', img, span('card__t', TEXT[l].time), span('card__n', LENGTH_NAME[l])); e.dataset.in = 'u'; e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', LENGTH_NAME[l]);
-    e.addEventListener('focus', () => point(i)); e.addEventListener('click', () => { host.uiSound('select'); p.length = l; c.save(); c.open(gpPage(c, l)); }); return e;
+    e.addEventListener('focus', () => point(i)); e.addEventListener('click', () => { host.uiSound('select'); p.length = l; c.save(); c.open(gpCircuits(c, l)); }); return e;
   });
   // a race that was left in the middle comes first
   const on = w ? resumeSlab(host, 'gp', () => c.open(lengthsPage(c))) : null, e = page('jobs lens', '그랑프리', [H_OK, H_BACK], text, purse(host.career.credits, 'purse--top'), on, div('deck deck--len', ...cards)); e.prepend(scene.el); if (host.perf?.().tier === 'low') e.classList.add('jobs--still');

@@ -149,10 +149,10 @@ export class TvDirector {
   cut() { this.cur = -1; this.blind = 0; }
   private look = 0; private blind = 0;
   /** is the line of sight inside the walls? Everything that can block a view (trees, houses, stands) stands behind them. */
-  private sees(q: { x: number; z: number }, p: THREE.Vector3): boolean {
+  private sees(q: { x: number; y: number; z: number }, p: THREE.Vector3): boolean {
     const t = this.track;
     for (let k = 1; k < 12; k++) {
-      const f = k / 12, r = t.project(q.x + (p.x - q.x) * f, q.z + (p.z - q.z) * f, -1, sight);
+      const f = k / 12, r = t.project(q.x + (p.x - q.x) * f, q.z + (p.z - q.z) * f, -1, sight, q.y + (p.y - q.y) * f);
       if ((r.d > t.wallL[r.i] + 0.8 || r.d < -t.wallR[r.i] - 0.8) && !t.inPitLane(r.s, r.d)) return false;
     }
     return true;
