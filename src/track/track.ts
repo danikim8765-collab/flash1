@@ -109,6 +109,11 @@ export class Track {
   readonly brakeZones: { s: number; corner: number; vIn: number; vOut: number }[] = [];
   /** reference lap time of the ideal line on dry medium tyres */
   readonly refLap: number;
+  /** the sides of the road that end at a barrier: both, but only the outside round an open yard */
+  readonly sides: readonly (1 | -1)[];
+  /** which side the yard is on, 0 when there is none, and the outline of its barrier: every point `r` away from the segment a-b */
+  readonly inner: 1 | -1 | 0 = 0;
+  readonly yard: { ax: number; az: number; bx: number; bz: number; r: number } | null = null;
   /** centre lines of the canals, smooth, in pieces of about 10 m */
   readonly canals: [x: number, z: number][][] = [];
   readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -160,6 +165,7 @@ export class Track {
     for (let i = 0; i < n; i++) {
       const k = this.kappa[i];
       let b = clamp(k * 260, -4.2, 4.2) * (def.street ? 0.35 : 1);
+      if (def.open) b = 0;
       if (def.bankOverrides) for (const [a, c, deg] of def.bankOverrides) if (i / n >= a && i / n <= c) b = deg * Math.sign(k || 1);
       this.bank[i] = (b * Math.PI) / 180;
     }
@@ -210,7 +216,10 @@ export class Track {
       l.push(at(v.length - 1)); this.canals.push(l);
     }
     this.solveCorners();
+    if (def.open) this.inner = this.corners[0].dir;
+    this.sides = this.inner ? [-this.inner as 1 | -1] : [1, -1];
     this.layoutSides();
+    if (this.inner) this.yard = this.outlineYard();
     solveRacingLine(this);
     this.refLap = this.speedProfile(this.line, 1, this.vRef, this.lineK);
     this.speedProfile(new Float32Array(n), 1, this.vMid);
@@ -270,7 +279,8 @@ export class Track {
    */
   project(x: number, z: number, hint = -1, out: TrackSample = blankSample()): TrackSample {
     const n = this.n;
-    let i = hint;
+    // the middle of a yard belongs to both straights: the last place says nothing about the nearest road
+    let i = this.inner ? -1 : hint;
     if (i < 0) {
       const gx = clamp(Math.floor((x - this.gx0) / this.cell), 0, this.gw - 1);
       const gz = clamp(Math.floor((z - this.gz0) / this.cell), 0, this.gh - 1);
@@ -282,10 +292,10 @@ export class Track {
         if (q < bd) { bd = q; bi = j; }
       }
       i = bi;
-    } else {
-      i = ((i % n) + n) % n;
+    } else i = ((i % n) + n) % n;
+    if (hint >= 0 || this.inner) {
       let bd = sq(this.x[i] - x) + sq(this.z[i] - z);
-      for (let guard = 0; guard < 80; guard++) {
+      for (let guard = this.inner ? -400 : 0; guard < 80; guard++) {
         const a = (i + 1) % n, b = (i + n - 1) % n;
         const da = sq(this.x[a] - x) + sq(this.z[a] - z), db = sq(this.x[b] - x) + sq(this.z[b] - z);
         if (da < bd && da <= db) { i = a; bd = da; } else if (db < bd) { i = b; bd = db; } else break;
@@ -346,6 +356,7 @@ export class Track {
   corridor(s: number, d: number, out: [number, number] = [0, 0]): [number, number] {
     const i = this.idx(s);
     out[0] = -this.wallR[i]; out[1] = this.wallL[i];
+    if (this.inner) out[this.inner > 0 ? 1 : 0] = this.inner * 1e6;
     if (this.pitWallAt(s)) {
       const p = this.pit, inPit = d * p.side > p.wallD;
       if (p.side > 0) { if (inPit) { out[0] = p.wallD + 0.3; } else out[1] = p.wallD - 0.3; }
@@ -455,10 +466,11 @@ export class Track {
     const { n, ds, def, length: L } = this;
     const street = def.street;
     // base verge
-    const baseWall = def.halfWidth + (street ? 2.4 : def.easy ? 8 : 13);
+    const baseWall = def.halfWidth + (street ? 2.4 : def.open ? 24 : def.easy ? 8 : 13);
     this.wallL.fill(baseWall); this.wallR.fill(baseWall);
     const verge = street ? Surface.Runoff : Surface.Grass;
     this.runL.fill(verge); this.runR.fill(verge);
+    if (this.inner) (this.inner > 0 ? this.runL : this.runR).fill(Surface.Asphalt);
 
     for (const c of this.corners) {
       const len = loopDelta(c.s1, c.s0, L) || 1;
@@ -480,7 +492,7 @@ export class Track {
           if (e > 0.25) outside.r[i] = def.easy ? Surface.Runoff : c.radius < 95 && def.theme !== 'desert' ? Surface.Gravel : Surface.Runoff;
         }
         // on a beginner's circuit cutting a corner costs nothing but time either
-        if (def.easy) for (let q = 0; q <= cnt; q++) if (Math.min(q / 26, (cnt - q) / 22) > 0.25) (c.dir > 0 ? this.runL : this.runR)[this.idx(from + q * ds)] = Surface.Runoff;
+        if (def.easy && !def.open) for (let q = 0; q <= cnt; q++) if (Math.min(q / 26, (cnt - q) / 22) > 0.25) (c.dir > 0 ? this.runL : this.runR)[this.idx(from + q * ds)] = Surface.Runoff;
       } else if (c.radius < 45) {
         const from = c.s0 - 30, to = c.s0 + len * 0.55, cnt = Math.round((to - from) / ds);
         for (let q = 0; q <= cnt; q++) {
@@ -526,7 +538,35 @@ export class Track {
       }
       gaussLoop(arr as Float32Array, 3);
     }
+    // the yard reaches to the line halfway to the road on its far side
+    if (this.inner) {
+      const arr = this.inner > 0 ? this.wallL : this.wallR; let mid = 1e9;
+      for (let i = 0; i < n; i++) mid = Math.min(mid, 1 / Math.max(1e-6, Math.abs(this.kappa[i])));
+      for (let i = 0; i < n; i++) {
+        let free = 1e9; const nx = this.lx[i] * this.inner, nz = this.lz[i] * this.inner;
+        // the circle that touches the road here and goes through another point of the road
+        for (let j = 0; j < n; j += 2) { const rx = this.x[j] - this.x[i], rz = this.z[j] - this.z[i], lat = rx * nx + rz * nz; if (lat > 1) free = Math.min(free, (rx * rx + rz * rz) / (2 * lat)); }
+        arr[i] = free + 0.4;
+      }
+    }
     gaussLoop(this.kerbL, 2); gaussLoop(this.kerbR, 2);
+  }
+
+  /** the barrier round the yard as a capsule, for whoever wants to know how much room is left ahead */
+  private outlineYard() {
+    const { minX, maxX, minZ, maxZ } = this.bounds, long = maxX - minX > maxZ - minZ, half = (long ? maxZ - minZ : maxX - minX) / 2, cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2, e = (long ? maxX - minX : maxZ - minZ) / 2 - half;
+    let out = 1e9; for (let i = 0; i < this.n; i++) out = Math.min(out, this.inner > 0 ? this.wallR[i] : this.wallL[i]);
+    return { ax: cx - (long ? e : 0), az: cz - (long ? 0 : e), bx: cx + (long ? e : 0), bz: cz + (long ? 0 : e), r: half + out };
+  }
+  /** metres to the barrier of the yard from x,z in the direction dx,dz (unit) */
+  room(x: number, z: number, dx: number, dz: number): number {
+    const y = this.yard; if (!y) return 1e9;
+    const ux = y.bx - y.ax, uz = y.bz - y.az, l = ux * ux + uz * uz; let at = 0;
+    for (let k = 0; k < 14; k++) {
+      const px = x + dx * at, pz = z + dz * at, t = clamp(((px - y.ax) * ux + (pz - y.az) * uz) / l, 0, 1), step = y.r - Math.hypot(px - y.ax - ux * t, pz - y.az - uz * t);
+      if (step < 0.5) break; at += step;
+    }
+    return at;
   }
 
   private paint(arr: Float32Array, a: number, b: number, v: number) {

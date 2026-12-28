@@ -3,7 +3,7 @@ import type { Compound, PlayerConfig, WeatherMode } from '../core/types';
 import { formatTime } from '../core/math';
 import { TEAMS, teamById } from '../data/teams';
 import { defaultPlayer } from '../sim/setup';
-import { CIRCUITS, circuitById } from '../track/circuits';
+import { CIRCUITS, YARD, circuitById } from '../track/circuits';
 import type { Ctx } from './ctx';
 import type { SeasonState, Stage, UIHost } from './contract';
 import { div, el, lamps, raw, reducedMotion, setLamps, span, type Kid } from './dom';
@@ -118,7 +118,7 @@ export function optionList(rows: Row[]): { el: HTMLElement; sync(): void } { ret
 export const pic = (i: string, ...t: Kid[]) => span('picv', raw(i), ...t);
 const SKY: Record<WeatherMode, IconName> = { dry: 'sun', dynamic: 'drizzle', rain: 'rain', storm: 'storm' };
 export const skyValue = (v: WeatherMode) => pic(ICON[SKY[v]], WEATHER[v]);
-export const circuitRow = (c: Ctx, get: () => string, set: (v: string, way: -1 | 1) => void): Row => choice(c.host, { label: '서킷', values: CIRCUITS.map((q) => q.id), wrap: true, get, set, show: (v) => circuitById(v).nameKo });
+export const circuitRow = (c: Ctx, get: () => string, set: (v: string, way: -1 | 1) => void, yard = false): Row => choice(c.host, { label: yard ? '장소' : '서킷', values: (yard ? [YARD, ...CIRCUITS] : CIRCUITS).map((q) => q.id), wrap: true, get, set, show: (v) => circuitById(v).nameKo });
 const lapRow = (c: Ctx, get: () => number, set: (v: number) => void): Row => choice(c.host, { label: '랩', values: LAPS, get, set, show: String });
 const skyRow = (c: Ctx, get: () => WeatherMode, set: (v: WeatherMode) => void): Row => choice(c.host, { label: '날씨', values: WEATHER_MODES, get, set, show: skyValue, aria: (v) => WEATHER[v] });
 /** alone on the road there are two kinds of day */

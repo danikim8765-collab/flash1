@@ -298,6 +298,8 @@ export interface RaceEvents {
   crash: Crash;
   partOff: { piece: Piece; force: number };
   /** a loose part hits the road or a car (speed in m/s); broken = there is nothing left of it */
+  /** a cone of the practice ground was run over */
+  cone: { x: number; y: number; z: number; car: number; speed: number };
   clatter: { piece: Piece; speed: number; broken: boolean };
   lockup: { car: number };
   spinout: { car: number };

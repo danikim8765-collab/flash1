@@ -71,7 +71,7 @@ export function planPads(edges: Record<1 | -1, Edge>, track: Track) {
 export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId, breathe: () => Promise<void>) {
   const { track, spec, atlas } = st, n = track.n, sty = STYLE[theme], base = Math.max(1, Math.round(spec.step / track.ds)), low = spec.tier === 'low', rng = st.site.rng;
   const white = atlas.get('white');
-  for (const side of [1, -1] as const) {
+  for (const side of track.sides) {
     const e = edges[side];
     // curvature of the barrier line decides the segment length
     let i = 0, uFence = 0, sinceAd = 0, ad = rng.int(0, AD_COUNT - 1), adRun = 0, adTotal = 0;
@@ -175,7 +175,7 @@ export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, them
 export function buildBoards(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId) {
   const { track, spec, atlas } = st, rng = st.site.rng, L = track.length, low = spec.tier === 'low';
   if (track.def.street) return;
-  for (const side of [1, -1] as const) {
+  for (const side of track.sides) {
     const e = edges[side];
     let s = rng.range(0, 30);
     while (s < L - 12) {

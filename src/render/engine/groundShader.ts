@@ -198,9 +198,12 @@ void main() {
 	vec2 lap = normalize( vRef.zw + vec2( 1e-6, 0.0 ) );
 	vec3 B = vec3( lap.x, 0.0, lap.y ), T = vec3( lap.y, 0.0, - lap.x );
 
-	vec4 lo = texture2D( uNoise, vec2( d * 0.031 + 0.17, s * 0.0137 ) );
-	vec4 mi = texture2D( uNoise, vec2( d * 0.163 + s * 0.021, s * 0.121 - d * 0.03 ) );
-	vec4 st = texture2D( uNoise, vec2( d * 0.205 + 0.3, s * 0.0083 ) );   // tyre-wide streaks drawn out along the lap
+	// inside a yard the lap runs together in the middle: the tarmac there is laid square to the world
+	float yard = step( 5e2, vRef.y ) * step( hw, ad );
+	vec2 g2 = mix( vec2( d, s ), vWP.zx, yard );
+	vec4 lo = texture2D( uNoise, vec2( g2.x * 0.031 + 0.17, g2.y * 0.0137 ) );
+	vec4 mi = texture2D( uNoise, vec2( g2.x * 0.163 + g2.y * 0.021, g2.y * 0.121 - g2.x * 0.03 ) );
+	vec4 st = texture2D( uNoise, vec2( g2.x * 0.205 + 0.3, g2.y * 0.0083 ) );   // tyre-wide streaks drawn out along the lap
 
 	vec4 rd = texture2D( uRoad, vec2( d * uRoadK.x + 0.5, s * uRoadK.y ) );
 	float stand = max( rd.b - 0.504, 0.0 ) * 2.02, swept = max( 0.5 - rd.b, 0.0 ) * 2.0;
@@ -246,7 +249,7 @@ void main() {
 	rough = 0.86 - inP * 0.05;
 	#ifndef CHEAP
 		// the stones in the tar, each with its own grey: only where they are bigger than a pixel
-		vec4 grit = texture( uDetail, vec3( vec2( d, s ) * 1.63 + 0.37, 0.0 ) );
+		vec4 grit = texture( uDetail, vec3( g2 * 1.63 + 0.37, 0.0 ) );
 		alb *= 1.0 + ( grit.b - 0.5 ) * 0.85 * ( 1.0 - smoothstep( 0.006, 0.05, px1 ) );
 	#endif
 
@@ -324,7 +327,7 @@ void main() {
 		#ifdef CHEAP
 			alb = mix( alb, vec3( 0.020, 0.019, 0.018 ), min( drift * 1.2, 0.7 ) );
 		#else
-			vec2 cq = vec2( d, s ) * vec2( 23.0, 17.0 ), ci = floor( cq ), cf = cq - ci - 0.5;
+			vec2 cq = g2 * vec2( 23.0, 17.0 ), ci = floor( cq ), cf = cq - ci - 0.5;
 			float h = hash11( dot( ci, vec2( 0.731, 0.417 ) ) + 3.1 ), hr = 0.16 + 0.30 * fract( h * 37.0 );
 			vec2 co = cf - ( vec2( fract( h * 71.0 ), fract( h * 193.0 ) ) - 0.5 ) * 0.5; co = vec2( co.x + co.y * ( h - 0.5 ), co.y * ( 0.55 + 0.5 * fract( h * 11.0 ) ) );
 			float r2 = length( co ), bit = ( 1.0 - smoothstep( hr * 0.75, hr, r2 ) ) * step( fract( h * 5.7 ), drift * 1.9 );
@@ -365,7 +368,7 @@ void main() {
 
 	// ---- landscape inside the fence
 	float cLayer = 1.0, cBump = 0.5, mud = 0.0;
-	vec2 duv = vec2( d, s ) * 0.5;
+	vec2 duv = g2 * 0.5;
 	if ( offroad > 0.001 ) {
 		vec4 lw4 = textureLod( uNoise, vWP.xz * 0.0063, 0.0 ), mw4 = mi;
 		float mown = 1.0 - smoothstep( 0.2, 0.7, vMisc.z );

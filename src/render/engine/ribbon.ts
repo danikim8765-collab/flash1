@@ -38,7 +38,7 @@ export function prepareRibbon(track: Track): RibbonData {
       }
       // the verge stops at the quay, and on a bridge right behind the barrier
       if (track.def.water && track.waterAt(cx + nx * wall[i], cz + nz * wall[i]) < 60) for (let q = 0; q < e; q += 1.5) if (track.waterAt(cx + nx * (wall[i] + q), cz + nz * (wall[i] + q)) < track.def.water.half + 9) { e = q; break; }
-      out[i] = Math.max(0.4, e); out[(i + 1) % n] = out[i];
+      out[i] = track.inner === sg ? 0 : Math.max(0.4, e); out[(i + 1) % n] = out[i];
     }
     // keep neighbours close so the edge does not zigzag (minimum wins)
     for (let pass = 0; pass < 2; pass++) {
@@ -96,12 +96,13 @@ export function pushAttribs(b: RibbonBuffers, track: Track, data: RibbonData, i:
   const pit = track.inPitRange(s, track.pit.s0 - 20, track.pit.s3 + 20) && d * track.pit.side > 0;
   b.sd.push(s, d, track.line[i], k);
   // grass · gravel · painted band · pit apron (plain asphalt)
-  b.surf.push(run === Surface.Grass ? 1 : 0, run === Surface.Gravel ? 1 : 0, run === Surface.Runoff && !pit ? 1 : 0, pit ? 1 : 0);
+  const open = track.inner !== 0 && d * track.inner > 0;
+  b.surf.push(run === Surface.Grass ? 1 : 0, run === Surface.Gravel ? 1 : 0, run === Surface.Runoff && !pit ? 1 : 0, pit || open ? 1 : 0);
   b.misc.push(data.brake[i], data.drive[i], natural, data.skirt[left ? 0 : 1][i] / 3);
   // direction of the lap, interpolated between samples: reflections must turn smoothly through a bend
   // (its length carries the curvature: 1 + 8 κ, left bends longer)
   const j = (i + 1) % track.n, f = clamp01(s / track.ds - i), kl = 1 + 8 * clamp(lerp(track.kappa[i], track.kappa[j], f), -0.06, 0.06);
-  b.ref.push(pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, left ? track.wallL[i] : track.wallR[i], lerp(track.tx[i], track.tx[j], f) * kl, lerp(track.tz[i], track.tz[j], f) * kl);
+  b.ref.push(pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, open ? 1e3 : left ? track.wallL[i] : track.wallR[i], lerp(track.tx[i], track.tx[j], f) * kl, lerp(track.tz[i], track.tz[j], f) * kl);
 }
 
 export interface RoadChunk { geometry: THREE.BufferGeometry; s0: number; s1: number }
@@ -145,6 +146,7 @@ export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, st
         const inner = hw + k + 0.04;
         put(Math.max(inner, Math.min(kink, wall)), 0, 0);
         put(Math.max(inner, wall), 0, 0);
+        if (track.inner === sg) { for (let q = 0; q < 3; q++) put(wall, 0, 0); return; }
         put(wall + e1, 0, 0.5);
         put(wall + e2, NaN, 1);
         put(wall + e3, NaN, 1);

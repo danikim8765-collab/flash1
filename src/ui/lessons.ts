@@ -2,13 +2,13 @@
 import type { CarState, SessionLike } from '../core/types';
 import { clamp, formatTime } from '../core/math';
 import { LESSONS, SCHOOL, planOf, type Lesson, type LessonMedal, type LessonRun, type Plan, type Trace } from '../sim/school';
-import { circuitById } from '../track/circuits';
+import { circuitById, YARD } from '../track/circuits';
 import { Track } from '../track/track';
 import type { LessonReport, SchoolRecords } from './contract';
 import type { Ctx } from './ctx';
 import { Cls, Flag, Txt, div, el, lamps, raw, span, type Kid } from './dom';
 import { keyOr, type KeySet } from './coach';
-import { mapSvg } from './maps';
+import { mapSvg, yardSvg } from './maps';
 import { PIC } from './icons';
 import { Venue, circuitRow, optionList, player, skyRow2 } from './menus';
 import type { Page } from './nav';
@@ -77,13 +77,20 @@ export function schoolPage(c: Ctx, focus = at): Page {
     e.addEventListener('focus', () => show(l)); e.addEventListener('mouseenter', () => e.focus({ preventScroll: true })); e.addEventListener('click', () => go(l));
     return e;
   });
-  const free = div('lrow lrow--free f', span('lrow__k', '자유 연습'), raw(PIC.cone, 'lrow__pic')); free.tabIndex = 0; free.setAttribute('role', 'button');
+  const place = (name: string, pic: string, first: boolean, map: () => string, focus_: string, f: () => void) => {
+    const e = div('lrow lrow--free' + (first ? ' lrow--first' : '') + ' f', span('lrow__k', name), raw(pic, 'lrow__pic')); e.tabIndex = 0; e.setAttribute('role', 'button');
+    e.addEventListener('focus', () => { at = focus_; side.replaceChildren(raw(map(), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', name), div('lsn__goal', cap('R'), '되감기')); });
+    e.addEventListener('mouseenter', () => e.focus({ preventScroll: true })); e.addEventListener('click', f); return e;
+  };
+  // the open ground needs no choices: one press and the car stands on it
+  const yard = place(YARD.nameKo, PIC.cone, true, yardSvg, 'yard', () => { at = 'yard'; host.uiSound('start'); host.startRace(practiceRequest(c, YARD.id, 'dry')); });
+  const free = place('자유 연습', PIC.wheel, false, () => mapSvg(c.profile.practice.circuit, { pad: 60 }), 'free', () => { host.uiSound('select'); c.open(practicePage(c)); });
   free.addEventListener('focus', () => { at = 'free'; side.replaceChildren(raw(mapSvg(c.profile.practice.circuit, { pad: 60 }), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', '자유 연습'), div('lsn__goal', cap('R'), '되감기')); });
   free.addEventListener('mouseenter', () => free.focus({ preventScroll: true })); free.addEventListener('click', () => { host.uiSound('select'); c.open(practicePage(c)); });
   host.showCar(c.profile.players[0].teamId, c.profile.players[0].seat); host.stage('school');
-  const e = page('setup lsn', '스쿨', [H_OK, H_BACK], div('lsn__l', ...rows, free), div('lsn__r', side, txt));
-  const i = focus === 'free' ? -1 : Math.max(0, LESSONS.findIndex((l) => l.id === (focus || next?.id)));
-  return { id: 'school', el: e, pane: [104, 0, 0.8], depth: 2, first: () => (i < 0 ? free : rows[i]), back: () => { at = ''; c.main(); } };
+  const e = page('setup lsn', '스쿨', [H_OK, H_BACK], div('lsn__l', ...rows, yard, free), div('lsn__r', side, txt));
+  const i = focus === 'free' || focus === 'yard' ? -1 : Math.max(0, LESSONS.findIndex((l) => l.id === (focus || next?.id)));
+  return { id: 'school', el: e, pane: [104, 0, 0.8], depth: 2, first: () => (i >= 0 ? rows[i] : focus === 'yard' ? yard : free), back: () => { at = ''; c.main(); } };
 }
 const lessonRequest = (c: Ctx, l: Lesson) => ({ mode: 'school' as const, lesson: l.id, circuitId: SCHOOL, laps: 99, difficulty: c.host.settings.difficulty, weather: l.weather, grid: 1, cars: 1, players: [player(c, 0)] });
 function ladder(l: Lesson, r: { medal: LessonMedal } | null): HTMLElement {
@@ -92,11 +99,12 @@ function ladder(l: Lesson, r: { medal: LessonMedal } | null): HTMLElement {
 }
 
 // ───────────────────────── free practice
+const practiceRequest = (c: Ctx, circuitId: string, weather: 'dry' | 'rain') => ({ mode: 'practice' as const, circuitId, laps: 99, difficulty: c.host.settings.difficulty, weather, grid: 1, cars: 1, players: [{ ...player(c, 0), compound: weather === 'rain' ? 'I' as const : 'M' as const }] });
 export function practicePage(c: Ctx): Page {
   const { host, profile: p } = c, venue = new Venue(host, 'timetrial', p.practice.circuit), again = () => { c.save(); list.sync(); };
-  const start = goButton('스타트', () => { host.uiSound('start'); host.startRace({ mode: 'practice', circuitId: p.practice.circuit, laps: 99, difficulty: host.settings.difficulty, weather: p.practice.weather, grid: 1, cars: 1, players: [{ ...player(c, 0), compound: p.practice.weather === 'rain' ? 'I' : 'M' }] }); });
+  const start = goButton('스타트', () => { host.uiSound('start'); host.startRace(practiceRequest(c, p.practice.circuit, p.practice.weather === 'rain' ? 'rain' : 'dry')); });
   const list = optionList([
-    circuitRow(c, () => p.practice.circuit, (v, way) => { p.practice.circuit = v; venue.show(v, way); again(); }),
+    circuitRow(c, () => p.practice.circuit, (v, way) => { p.practice.circuit = v; venue.show(v, way); again(); }, true),
     skyRow2(c, () => p.practice.weather === 'rain', (v) => { p.practice.weather = v ? 'rain' : 'dry'; again(); }), modeRow(c, again), gearRow(c, again), steerRow(c, again),
   ]);
   host.showCar(p.players[0].teamId, p.players[0].seat);
@@ -191,7 +199,10 @@ export function lessonFigure(run: LessonRun): [text: string, cls: string] {
 /** free practice: laps of today and the one key that matters */
 export class PracticePanel {
   readonly el: HTMLElement; private list = div('ttp__laps'); private best = new Txt(span('ttp__v')); private b = -1;
-  constructor(private s: SessionLike, private c: CarState, reset: string[]) { this.el = div('ttp lsp', div('ttp__h', s.track.def.nameKo), div('ttp__m ttp__m--me', span('ttp__k', '베스트'), this.best.el), this.list, div('lsp__r', keyOr(reset, 'Back'), '되감기')); this.best.set('-'); }
+  constructor(private s: SessionLike, private c: CarState, reset: string[]) { this.el = div('ttp lsp', div('ttp__h', s.track.def.nameKo), div('ttp__m ttp__m--me', span('ttp__k', s.track.inner ? '최고 속도' : '베스트'), this.best.el), this.list, div('lsp__r', keyOr(reset, 'Back'), '되감기')); this.best.set('-'); }
   lap(n: number, t: number, valid: boolean, best: boolean) { const r = div('ttp__l' + (best ? ' best' : '') + (valid ? '' : ' void'), span('ttp__n', String(n)), span('ttp__v', formatTime(t))); this.list.prepend(r); if (best) for (const q of this.list.children) if (q !== r) q.classList.remove('best'); while (this.list.children.length > 6) this.list.lastChild!.remove(); }
-  update() { const b = this.s.laps[this.c.id].best; if (b !== this.b) { this.b = b; this.best.set(b > 0 ? formatTime(b) : '-'); } }
+  update() {
+    // in the yard there are no laps: the one figure is how fast it went
+    if (this.s.track.inner) { const v = Math.round(this.c.speed * 3.6); if (v > this.b && this.c.speed > 3) { this.b = v; this.best.set(`${v} km/h`); } return; }
+    const b = this.s.laps[this.c.id].best; if (b !== this.b) { this.b = b; this.best.set(b > 0 ? formatTime(b) : '-'); } }
 }

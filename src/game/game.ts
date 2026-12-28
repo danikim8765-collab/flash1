@@ -7,6 +7,7 @@ import { CarFleet, preloadCars } from '../render/car/index';
 import { Engine, type ViewSpec, type World } from '../render/engine/engine';
 import { RaceFx } from '../render/fx/index';
 import { GuideLine } from '../render/guide';
+import { Cones } from '../render/cones';
 import { LessonMarks } from '../render/marks';
 import { buildScenery, type Scenery } from '../render/scenery/index';
 import { RaceEngineer } from '../sim/engineer';
@@ -59,7 +60,7 @@ export class Game implements UIHost {
   private engineers: RaceEngineer[] = []; private guides: GuideLine[] = [];
   private ghost: GhostRecorder | null = null;
   /** driving school: the lesson being driven, its paint on the road, and the way back in free practice */
-  run: LessonRun | null = null; rewind: Rewind | null = null; private marks: LessonMarks | null = null;
+  run: LessonRun | null = null; rewind: Rewind | null = null; private marks: LessonMarks | null = null; private cones: Cones | null = null;
   private report: LessonReport | null = null; private doneT = 0; private coachPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, dist: 0 }; private coachOn = false;
   private request: StartRequest | null = null;
   private seasonState: SeasonState | null = loadSeason();
@@ -290,7 +291,7 @@ export class Game implements UIHost {
       this.orbits = []; this.shown = [null, null]; this.blends.forEach((b) => b.stop());
       if (solo) session.beginStart();
       this.run = lesson ? new LessonRun(session, lesson) : null; this.marks = this.run ? new LessonMarks(track, this.engine.scene, this.run) : null;
-      this.rewind = req.mode === 'practice' ? new Rewind(session) : null;
+      this.rewind = req.mode === 'practice' ? new Rewind(session) : null; this.cones = track.inner ? new Cones(this.engine.scene, session, this.engine.tier !== 'low') : null;
       this.ghost = tt ? new GhostRecorder() : null;
       if (this.ghost) this.ghost.best = load<TimeRecord>(ttKey(req.circuitId, req.weather))?.ghost ?? null;
       this.wire(session); this.scenery!.setLights(0); this.scenery!.setFlag('none');
@@ -354,7 +355,7 @@ export class Game implements UIHost {
   private endRace(keepScreen = false) {
     this.unhook.forEach((f) => f()); this.unhook = [];
     this.audio.stopRace(); this.fleet?.dispose(); this.fx?.dispose(); this.guides.forEach((g) => g.dispose());
-    this.run?.dispose(); this.marks?.dispose(); this.run = null; this.marks = null; this.rewind = null; this.report = null; this.coachOn = false; this.ghost = null;
+    this.run?.dispose(); this.marks?.dispose(); this.cones?.dispose(); this.cones = null; this.run = null; this.marks = null; this.rewind = null; this.report = null; this.coachOn = false; this.ghost = null;
     this.fleet = null; this.fx = null; this.guides = []; this.session?.events.clear(); this.session = null; this.replay = null; this.rigs = []; this.engineers = []; this.activeViews.length = 0;
     if (!keepScreen) this.ui.hideAll();
   }
@@ -475,6 +476,7 @@ export class Game implements UIHost {
     else s.update(dt);
     if (this.ghost && st === 'race') this.updateGhost(dt);
     if (this.run) { this.updateCoach(); this.marks!.update(); }
+    this.cones?.update(dt);
 
     // cars first: onboard cameras ride on this frame's body pose, not the last one
     this.fleet!.update(dt, s.weather, s.track.def.night, s.damage);

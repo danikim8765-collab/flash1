@@ -49,15 +49,16 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   // order matters: things that claim ground first
   planPads(edges, track);
   buildPit(st, edges, theme);
-  const bridges = planBridges(st, tier === 'low' ? 1 : 2);
+  const bridges = track.def.open ? [] : planBridges(st, tier === 'low' ? 1 : 2);
   bridges.forEach((s, i) => buildBridge(st, s, theme, i));
   await pause(0.3);
-  placeStands(st, edges, theme, bridges);
+  // a practice ground has no spectators and nobody who watches the clock
+  const open = track.def.open;
+  if (!open) placeStands(st, edges, theme, bridges);
   await pause(0.4);
-  buildGantry(st, edges, theme);
-  buildMarshals(st, edges);
+  if (!open) { buildGantry(st, edges, theme); buildMarshals(st, edges); }
   buildSignage(st, edges);
-  buildService(st, edges, theme);
+  if (!open) buildService(st, edges, theme);
   await pause(0.45);
   const plants = foliageFor(theme, spec);
   await pause(0.5);
@@ -67,7 +68,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   buildBoards(st, edges, theme);
   buildRoadside(st, theme);
   // clusters of people along the fences
-  if (tier !== 'low') for (const c of track.corners) for (const side of [1, -1] as const) if (!site.pitSide(c.s1, side, 30)) standing(st, edges[side], c.s1 + 20, 70, track.def.street ? 1.0 : 2.8, track.def.street ? 0.5 : 0.35);
+  if (tier !== 'low' && !open) for (const c of track.corners) for (const side of [1, -1] as const) if (!site.pitSide(c.s1, side, 30)) standing(st, edges[side], c.s1 + 20, 70, track.def.street ? 1.0 : 2.8, track.def.street ? 0.5 : 0.35);
   await pause(0.85);
   const crowdTex = mats.own(crowdTexture(theme));
   if (plants) { mats.own(plants.texture); for (const k of Object.values(plants.kinds)) st.own(k.geo); }

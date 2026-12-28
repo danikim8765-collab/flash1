@@ -31,7 +31,7 @@ export function buildSignage(st: Stage, edges: Edges) {
     }
   }
   for (const c of track.corners) {
-    const s = mod(c.s0 - 14, L); let side = c.dir as 1 | -1; if (st.site.pitSide(s, side, 6)) side = -side as 1 | -1;
+    const s = mod(c.s0 - 14, L); let side = (track.inner ? -track.inner : c.dir) as 1 | -1; if (st.site.pitSide(s, side, 6)) side = -side as 1 | -1;
     const i = track.idx(s), e = edges[side], g = st.nearAt(s), y0 = 2.05; facing(g, st, e, i, (e.pad[i] ? 1.4 : 0) + (street ? 0.02 : 1.45), 0.3);
     g.paint('#23262b', 0.7).ao(0.8, 1); if (street) g.box(0, 1.05, -0.06, 0.1, y0 - 0.9, 0.1, 15); else for (const x of [-1.1, 1.1]) g.box(x, -0.4, -0.06, 0.08, y0 + 0.6, 0.08, 15); g.box(0, y0 - 0.03, -0.05, 2.9, 0.78, 0.06, Face.Sides | Face.T);
     g.paint('#ffffff', 0.5, 0, night ? 0.9 : 0.1, 0.1).ao(1, 1); g.panel(0, y0, 0, 2.84, 0.71, atlas.get(`corner${c.number}`));

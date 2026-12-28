@@ -29,7 +29,7 @@ function kerbNear(t: Track, i: number, side: number, m: number) { let k = 0; con
 function verge(st: Stage, look: Look) {
   const { track: t, site, spec, atlas } = st, rng = site.rng, low = spec.tier === 'low', L = t.length, p = blankSample();
   const grass = (i: number, side: number) => side0(t, i, side).run === Surface.Grass;
-  for (const side of [1, -1] as const) {
+  for (const side of t.sides) {
     // ── marker posts: every 12 m on the straights, every 8 m through fast corners ──
     let n = 0;
     for (let s = 6; s < L - 4;) {

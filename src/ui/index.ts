@@ -91,7 +91,7 @@ export class UI {
   }
   private view(slot: number, split: Split, help: boolean) {
     const s = this.session as HudSession, first = this.ctx.profile.done[UI.kind(s)] === 0;
-    return new HudView(this.host, s, slot, split, this.ctx.profile, help && first, this.root.dataset.device === 'pad');
+    return new HudView(this.host, s, slot, split, this.ctx.profile, (help && first) || !!s.track.inner, this.root.dataset.device === 'pad');
   }
   private static kind = (s: SessionLike) => (s.config.mode === 'duel' ? 'duel' : isRace(s.config.mode) ? 'race' : 'tt');
   /** lay the running HUD out for another split; safe to call at any time, does nothing unless two players are racing */

@@ -172,8 +172,8 @@ export class RaceSession implements SessionLike {
     this.vehicles.forEach((v, i) => {
       const g = RaceSession.gridSlot(this.track, i);
       if (!this.racing) {
-        // flying start from the last corner
-        v.place(this.track, this.track.length - 330, this.track.line[this.track.idx(this.track.length - 330)], 62);
+        // flying start from the last corner; in the yard one sets off when one likes
+        if (this.track.inner) v.place(this.track, this.track.length - 30, 0, 0); else v.place(this.track, this.track.length - 330, this.track.line[this.track.idx(this.track.length - 330)], 62);
       } else v.place(this.track, g.s, g.d, 0);
       v.st.dist = loopDelta(v.st.s, 0, this.track.length); v.st.lap = -1;
       v.hold = this.racing;
@@ -366,6 +366,7 @@ export class RaceSession implements SessionLike {
    * the middle of the road is a good deal tighter, and that is where people who are new to this drive.
    */
   private help(v: Vehicle) {
+    if (this.track.inner) { this.helpInYard(v); return; }
     const c = v.st, a = v.assists, t = this.track, q = v.ctl; if (a.guide > 0) this.keepOn(v, a.guide); if (!a.autoGas && !a.autoBrake) return;
     const gas = this.gasIn[c.id], brake = this.brakeIn[c.id]; q.throttle = gas; q.brake = brake;
     if (v.hold) return; // still on the grid
@@ -377,6 +378,21 @@ export class RaceSession implements SessionLike {
       const room = safe * lerp(HELP.line, HELP.gas, away) - c.u, bend = Math.abs(c.ay) / v.maxLat(Math.max(8, c.u), this.weather.wetLine);
       q.throttle = Math.max(gas, clamp01(0.3 + room * 0.5) * (1 - 0.85 * smoothstep(HELP.bend, 0.98, bend)));
     }
+    if (q.brake > 0.05) q.throttle = 0;
+  }
+
+  /** no road, no corner: go as fast as there is room to stop, slower the more the wheel is turned */
+  private helpInYard(v: Vehicle) {
+    const c = v.st, a = v.assists, q = v.ctl, t = this.track; if (c.pit.phase !== 'none' && c.pit.phase !== 'requested') return;
+    const gas = this.gasIn[c.id], brake = this.brakeIn[c.id], hand = this.steerIn[c.id], dir = c.yaw + Math.atan2(c.v, Math.max(4, c.u)), room = t.room(c.x, c.z, Math.sin(dir), Math.cos(dir)), grip = v.maxLat(30, this.weather.wetLine) / v.maxLat(30, 0);
+    q.steer = hand;
+    // nobody at the wheel and the barrier coming: turn to where there is more room
+    const near = a.guide * (1 - smoothstep(0.15, 0.5, Math.abs(hand))) * (1 - smoothstep(24 + c.u * 1.1, 44 + c.u * 1.6, room));
+    if (near > 0) { const l = t.room(c.x, c.z, Math.sin(dir + 0.7), Math.cos(dir + 0.7)), r = t.room(c.x, c.z, Math.sin(dir - 0.7), Math.cos(dir - 0.7)); q.steer = lerp(hand, l >= r ? 1 : -1, near); }
+    if (!a.autoGas && !a.autoBrake) return;
+    const turn = Math.abs(q.steer), free = 9 + Math.sqrt(2 * 13 * grip * Math.max(0, room - 34)), safe = lerp(free, Math.min(free, 30 * Math.sqrt(grip)), smoothstep(0.25, 0.9, turn)), over = c.u - safe * (a.autoBrake ? 1 : 1.25);
+    q.throttle = gas; q.brake = over > 0 ? Math.max(brake, clamp01(over * 0.22)) : brake;
+    if (a.autoGas) q.throttle = Math.max(gas, clamp01((safe - c.u) * 0.25));
     if (q.brake > 0.05) q.throttle = 0;
   }
 
@@ -418,7 +434,9 @@ export class RaceSession implements SessionLike {
       if (drsOn) for (const z of this.track.drs) {
         const into = mod(c.s - z.detect, L), zoneIn = mod(z.s0 - z.detect, L), zoneOut = mod(z.s1 - z.detect, L);
         if (into < 25) this.drsArm[i] = this.solo || (this.gapAheadOf(i) < 1.0);
-        if (into >= zoneIn && into <= zoneOut && this.drsArm[i]) left = Math.max(left, zoneOut - into, 0.1);
+        // in the yard one may turn into the straight from anywhere
+        const on = this.track.inner ? Math.abs(c.d) < this.track.hw[c.ti] + 1 && Math.abs(c.relYaw) < 0.4 : this.drsArm[i];
+        if (into >= zoneIn && into <= zoneOut && on) left = Math.max(left, zoneOut - into, 0.1);
       }
       c.drsLeft = c.pit.phase === 'lane' ? 0 : left; c.drsAllowed = c.drsLeft > 0;
     }
@@ -526,6 +544,7 @@ export class RaceSession implements SessionLike {
   // ───────────────────────── timing
   private timing(i: number, a: number, b: number, dt: number) {
     const c = this.cars[i], L = this.track.length, lp = this.laps[i];
+    if (this.track.inner) return; // nobody keeps the time in the yard
     if (b <= a) { lp.cur = c.lap >= 0 && !c.finished ? this.time - this.lapStart[i] : lp.cur; return; }
     const f = (x: number) => this.time - dt * ((b - x) / (b - a)); // time at distance x
     // gap marks
@@ -678,7 +697,7 @@ export class RaceSession implements SessionLike {
   // ───────────────────────── rules
   private limits(i: number, dt: number) {
     const c = this.cars[i];
-    if (c.player < 0 || c.finished || this.config.mode === 'school') return;
+    if (c.player < 0 || c.finished || this.config.mode === 'school' || this.track.inner) return;
     const off = c.offTrack && (c.pit.phase === 'none' || c.pit.phase === 'requested');
     if (off && c.speed > 20) {
       this.offT[i] += dt;

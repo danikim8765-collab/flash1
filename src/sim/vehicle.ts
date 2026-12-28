@@ -128,6 +128,11 @@ export class Vehicle {
     this.locate(track);
   }
 
+  /** the same anywhere in the world, looking anywhere */
+  pose(track: Track, x: number, z: number, yaw: number, speed: number) {
+    const p = track.project(x, z, -1, this.smp); this.place(track, p.s, p.d, speed); const c = this.st; c.x = x; c.z = z; c.yaw = yaw; c.r = 0; this.locate(track);
+  }
+
   /** grip of each axle right now (without load), exposed for AI and UI */
   axleMu(front: boolean, wetHere: number): number {
     const c = this.st, a = front ? 0 : 2;
@@ -210,7 +215,7 @@ export class Vehicle {
     c.boosting = want;
     // one zone, one opening. The automatic brake dabs to hold a speed, and the wing used to flap along with it: a dab does not count, and after real braking the wing rests
     const braking = c.brake >= (as.autoBrake ? 0.3 : 0.05); this.wingRest = !c.drsAllowed ? 0 : braking ? DRS_REST : Math.max(0, this.wingRest - dt);
-    c.drsOpen = c.drsAllowed && !braking && (q.drs || c.drsOpen || (as.autoDrs && this.wingRest <= 0 && c.drsLeft > c.u * DRS_WORTH));
+    c.drsOpen = c.drsAllowed && !braking && (q.drs || c.drsOpen || (as.autoDrs && this.wingRest <= 0 && c.u > 14 && c.drsLeft > c.u * DRS_WORTH));
     // gearbox
     if (as.autoGear) {
       const ratio = c.u / GEAR_TOP[c.gear];

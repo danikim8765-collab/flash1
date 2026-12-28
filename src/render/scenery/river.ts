@@ -19,7 +19,7 @@ export async function dressRiver(st: Stage, edges: Record<1 | -1, Edge>, P: Plan
   const leaf = (k: number): [number, number, number] => [k * 0.98, k * 1.02, k * 0.86], pink = (k: number): [number, number, number] => [0.5 + k * 0.55, 0.48 + k * 0.5, 0.5 + k * 0.52];
   const offRoad = (x: number, z: number, r: number) => site.free(x, z, r, Occ.Road | Occ.Verge);
 
-  props(st);
+  props(st); if (track.inner) { await yard(st, P, breathe); return; }
   for (const s of crossings(st)) roadBridge(st, s);
   const banks = quays(st, low); await breathe();
 
@@ -92,6 +92,35 @@ export async function dressRiver(st: Stage, edges: Record<1 | -1, Edge>, P: Plan
   for (let k = 0; k < (low ? 16 : 60); k++) { const s = rng.next() * L, side = rng.chance(0.5) ? 1 : -1, q = track.at(s, side * (site.wall(s, side) + rng.range(6, 60))); if (!site.free(q.x, q.z, 2)) continue; const r = rng.range(0.5, 1.5); rock(st.cellAt(q.x, q.z), q.x, site.ground(q.x, q.z) - 0.3, q.z, r, r * 0.8, rng.pick(['#aaa598', '#97938a', '#bdb8aa']), rng); }
   balloons(st, low ? 1 : 3, [['#e8694a', '#fff6e4'], ['#1f8a70', '#ffd9df'], ['#f2c230', '#fff6e4']]);
   void edges;
+}
+
+/** round the practice ground: a double row of cherry trees and lanterns behind the barrier, a village on the rise, fields and woods */
+async function yard(st: Stage, P: PlantSet, breathe: () => Promise<void>) {
+  const { track, site, spec, atlas } = st, rng = site.rng, low = spec.tier === 'low', K = P.kinds, dn = Math.min(1, spec.density), L = track.length, b = track.bounds, side = track.sides[0];
+  const leaf = (k: number): [number, number, number] => [k * 0.98, k * 1.02, k * 0.86], pink = (k: number): [number, number, number] => [0.5 + k * 0.55, 0.48 + k * 0.5, 0.5 + k * 0.52];
+  for (let s = 6; s < L; s += low ? 40 : 20) { if (site.pitSide(s, side, 20)) continue; const q = track.at(s, side * (site.wall(s, side) + 2.4)); st.prop('lantern', q.x, Math.max(q.y - 0.4, site.ground(q.x, q.z)), q.z, Math.atan2(q.lx * side, q.lz * side)); }
+  const hearts: [V2, number][] = [[[-620, -210], 20], [[-300, -300], 24], [[60, -290], 22], [[400, -300], 24], [[690, -60], 20], [[640, 230], 20], [[-700, 90], 20], [[-540, 290], 18], [[330, 330], 18], [[-60, 340], 16]];
+  for (const [[X, Z], size] of hearts) {
+    const a0 = rng.range(-0.3, 0.3), co = Math.cos(a0), si = Math.sin(a0), n = Math.round(size * (low ? 0.5 : 0.6 + 0.4 * dn)); let made = 0;
+    for (let k = 1; k < n * 6 && made < n; k++) {
+      const r = 7.6 * Math.sqrt(k), t = k * 2.39996, u = r * Math.cos(t) * 1.4, v = Math.round((r * Math.sin(t)) / 15) * 15, x = X + co * u + si * v, z = Z - si * u + co * v, w = rng.range(8, 13), d = rng.range(6.2, 8), a = a0 + (rng.chance(0.2) ? Math.PI / 2 : 0) + rng.range(-0.05, 0.05);
+      if (!site.freeBox(x, z, a, w / 2 + 0.8, d / 2 + 0.8)) continue; const [lo, hi] = site.footing(x, z, a, w / 2, d / 2); if (hi - lo > 3) continue;
+      site.claimBox(x, z, a, w / 2 + 0.3, d / 2 + 0.3); hanok(st, st.cellAt(x, z), atlas, x, z, a, w, d, low || roadside(track, x, z) > 110 ? 0 : 1, rng.chance(0.14) ? 2 : 1); made++;
+    }
+    for (let k = 0; k < (low ? 5 : 14); k++) { const t = rng.range(0, 6.28), r = rng.range(8, 62), x = X + Math.cos(t) * r, z = Z + Math.sin(t) * r; if (site.free(x, z, 2.9)) { const c = rng.chance(0.5); st.plant(c ? K.cherry : K.pine, x, site.ground(x, z) - 0.15, z, rng.range(0.7, 1.05), rng.range(0, 6.28), (c ? pink : leaf)(rng.range(0.86, 1.1))); } }
+  }
+  await breathe();
+  let made = 0;
+  for (let k = 0; k < 700 && made < (low ? 12 : Math.round(16 + 16 * dn)); k++) {
+    const s = rng.next() * L, q = track.at(s, side * (site.wall(s, side) + rng.range(40, 190))), yaw = Math.round(rng.range(0, 6)) * 0.52, w = rng.range(34, 60), d = rng.range(24, 40);
+    for (const f of [1, 0.7]) if (site.freeBox(q.x, q.z, yaw, (w * f) / 2 + 1, (d * f) / 2 + 1)) { site.claimBox(q.x, q.z, yaw, (w * f) / 2, (d * f) / 2); vineyard(st, q.x, q.z, yaw, w * f, d * f, low || roadside(track, q.x, q.z) > 105, 0, made % 3 ? ['#e0bd1c', '#d6b024', '#e8c833'] : ['#43702f', '#4c7a33']); made++; break; }
+  }
+  await breathe();
+  band(st, [K.cherry], { step: low ? 15 : 9.5, rows: 1, from: 6.5, gap: 1, r: 3, scale: [0.85, 1.15], tint: pink, keep: (s) => noise2(s / 210, 4.4, 5) > 0.4 });
+  band(st, [K.willow], { step: low ? 18 : 12, rows: 1, from: 7.5, gap: 1, r: 3, scale: [0.85, 1.15], tint: leaf, keep: (s) => noise2(s / 210, 4.4, 5) < 0.36 });
+  band(st, [K.leafy, K.leafy, K.pine, K.cherry], { step: low ? 22 : 13, rows: 2, from: 17, gap: 11, r: 3, scale: [0.7, 1.2], tint: leaf, keep: (_s, _side, row, x, z) => noise2(x / 60, z / 60, 8 + row) > 0.6 });
+  field(st, [K.leafy, K.leafy, K.pine], { pitch: low ? 26 : 15.5 / Math.sqrt(0.55 + 0.45 * dn), r: 3, scale: [0.8, 1.45], tint: leaf, keep: (x, z) => { const o = Math.max(b.minX - x, x - b.maxX, b.minZ - z, z - b.maxZ); return noise2(x / 95, z / 95, 21) + Math.min(0.5, Math.max(-0.2, (o - 90) / 420)) > 0.7; } });
+  balloons(st, low ? 1 : 3, [['#e8694a', '#fff6e4'], ['#1f8a70', '#ffd9df'], ['#f2c230', '#fff6e4']]);
 }
 
 interface Bank { p: V2; /** away from the water */ n: V2; /** local +Z looks away from the water */ yaw: number; k: number }

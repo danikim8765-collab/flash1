@@ -183,7 +183,7 @@
 .sft__tip.up .sft__up, .sft__tip.dn .sft__dn, .sft__tip.no .sft__no { display: flex; } .sft__tip.no .sft__no { background: var(--signal); color: var(--ink); padding: 0 .9rem; }
 
 /* driving school */
-.hud--school .tim, .hud--school .sky, .hud--school .mini, .hud--school .tyrbox { display: none; }
+.hud--yard .tim, .hud--school .tim, .hud--school .sky, .hud--school .mini, .hud--school .tyrbox { display: none; }
 .lsp { padding-bottom: 0; } .lsp .ttp__h { padding-bottom: .25rem; font-size: 1.15rem; font-weight: 900; } .lsp__goal { padding: 0 .6rem .6rem; color: #d3d8df; font-size: .98rem; line-height: 1.2; font-weight: 700; letter-spacing: -.04em; } .ttp__v--ko { font-family: var(--lat); font-weight: 800; }
 .lsp__r { display: flex; align-items: center; gap: .5rem; margin-top: .4rem; padding: .5rem .6rem; background: var(--ink2); font-weight: 700; font-size: .92rem; letter-spacing: -.03em; }
 .shfs { margin-top: .4rem; padding: .35rem 0; background: var(--ink2); } .shf { display: grid; grid-template-columns: 2.4rem 1rem 1fr; align-items: center; gap: .4rem; height: 1.35rem; padding: 0 .6rem; font-weight: 700; font-size: .86rem; } .shf__g { font: 700 .86rem/1 var(--lat); } .shf i { width: .8rem; height: .8rem; border-radius: 50%; background: var(--ink3); }

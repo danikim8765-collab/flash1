@@ -32,6 +32,8 @@ export interface CircuitDef {
   water?: { half: number; bank: number; lines: [x: number, z: number][][] };
   /** made for a first drive: no gravel, paved run-off on both sides of every corner */
   easy?: boolean;
+  /** a practice ground: everything inside the loop is tarmac to drive on as one likes, nothing is timed or counted */
+  open?: boolean;
   /** probability that a 'dynamic' weather race sees rain */
   rainChance: number;
   sun: { azimuth: number; elevation: number };
@@ -229,4 +231,24 @@ export const CIRCUITS: CircuitDef[] = [
   },
 ];
 
-export const circuitById = (id: string) => CIRCUITS.find((c) => c.id === id) ?? CIRCUITS[0];
+/** the practice ground beside the village: a loop of road round a yard as big as an airfield. Not a circuit to race on, so it is in no list */
+export const YARD: CircuitDef = {
+  id: 'yard',
+  name: 'YARD',
+  nameKo: '훈련장',
+  theme: 'river',
+  verts: [[-450, 130, 126], [450, 130, 126], [450, -130, 126], [-450, -130, 126]],
+  startEdge: 0, startFrac: 0.42,
+  halfWidth: 11,
+  elevation: [[0, 2.2]],
+  pitSide: -1, pitEntry: 250, pitExit: 270,
+  street: false, easy: true, open: true,
+  cornerNames: ['앞마당', '뒷마당'],
+  terrain: { amp: 10, scale: 280 },
+  rainChance: 0,
+  sun: { azimuth: 128, elevation: 40 },
+  night: false,
+  laps: 5,
+  medals: [0, 0, 0],
+};
+export const circuitById = (id: string) => CIRCUITS.find((c) => c.id === id) ?? (id === YARD.id ? YARD : CIRCUITS[0]);

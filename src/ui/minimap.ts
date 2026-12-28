@@ -1,4 +1,5 @@
 /** Circuit map on a small canvas. The road is painted once per state, only the dots move. */
+import { yardCones } from '../track/yard';
 import type { SessionLike } from '../core/types';
 import { el } from './dom';
 
@@ -31,6 +32,7 @@ export class MiniMap {
       const a = t.idx(t.sectors[this.yellow]), b = this.yellow < 2 ? t.idx(t.sectors[this.yellow + 1]) : t.n;
       line(a, b); g.strokeStyle = '#ffd21f'; g.lineWidth = 4.5; g.stroke();
     }
+    if (t.inner) { g.fillStyle = '#ff7a45'; for (const c of yardCones(t)) { g.beginPath(); g.arc(c.x * this.k + this.ox, c.z * this.k + this.oy, 1.3, 0, 6.2832); g.fill(); } }
     const x = t.x[0] * this.k + this.ox, y = t.z[0] * this.k + this.oy, lx = t.lx[0] * 6, ly = t.lz[0] * 6;
     g.beginPath(); g.moveTo(x - lx, y - ly); g.lineTo(x + lx, y + ly); g.strokeStyle = '#ff3d14'; g.lineWidth = 2.5; g.stroke();
   }

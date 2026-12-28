@@ -4,6 +4,7 @@ import { mod } from '../../core/math';
 import { TEAMS } from '../../data/teams';
 import { RaceSession } from '../../sim/session';
 import { Surface, type Track } from '../../track/track';
+import { YARD_WORDS, yardPlan } from '../../track/yard';
 import { pushAttribs, RibbonBuffers, type RibbonData } from './ribbon';
 
 const AW = 2048, AH = 1024;
@@ -44,6 +45,7 @@ export class DecalAtlas {
     put('nameKo', 4, 800, 1000, 200, () => text(track.def.nameKo, 1000, 200, 800, 1.1));
     // speed slashes: the championship's own mark, five bars that lean forward
     put('slashes', 1430, 360, 600, 200, () => { for (let i = 0; i < 5; i++) { const x = 20 + i * 112, w = 30 + i * 13; g.beginPath(); g.moveTo(x, 200); g.lineTo(x + 70, 0); g.lineTo(x + 70 + w, 0); g.lineTo(x + w, 200); g.fill(); } });
+    if (track.inner) YARD_WORDS.forEach((w, i) => put('yard:' + w, 1430 + (i % 2) * 304, 580 + (i >> 1) * 136, 296, 130, () => text(w, 296, 130, 800)));
     const px = g.getImageData(0, 0, AW, AH).data, d = new Uint8Array(AW * AH);
     for (let i = 0; i < d.length; i++) d[i] = px[i * 4];
     const t = (this.texture = new THREE.DataTexture(d, AW, AH, THREE.RedFormat, THREE.UnsignedByteType));
@@ -138,6 +140,23 @@ export function buildDecals(track: Track, data: RibbonData, atlas: DecalAtlas, s
     const nm = names[k++ % names.length], r = atlas.rects[nm], h = Math.min(5, room - 6.4), len = Math.min(34, (h * r.w) / r.h), d0 = hw + kb + 5.7, sgn = left ? 1 : -1;
     // image x along the track: for a run-off on the left the letters' top points away from the road
     quad(nm, s - len / 2, s + len / 2, sgn * (d0 + h), sgn * d0, W, 0.82, left ? -1 : 1);
+  }
+  if (track.inner) {
+    const y = yardPlan(), side = track.inner, YEL: [number, number, number] = [0.98, 0.74, 0.12];
+    for (const w of y.words) quad('yard:' + w.name, w.s, w.s + w.w * 0.44, w.d * side + w.w / 2, w.d * side - w.w / 2, W, 0.92);
+    for (const [s, d] of y.arrows) quad('arrow', s, s + 6.5, d * side + 1.9, d * side - 1.9, YEL, 0.92);
+    for (const [s0, d0, s1, d1] of y.lines) quad('solid', s0, s1, Math.max(d0 * side, d1 * side), Math.min(d0 * side, d1 * side), W, 0.9);
+    // where an exercise begins there is a bright bar, and the two ends of the yard carry the championship's own signs
+    for (const [s, d] of y.arrows) { quad('solid', s + 8.4, s + 9.6, d * side + 6, d * side - 6, [1, 0.24, 0.06], 0.92); quad('solid', s + 10, s + 10.3, d * side + 6, d * side - 6, W, 0.9); }
+    quad('FLASH', 292, 322, 125 * side + 105, 125 * side - 105, W, 0.2); quad('slashes', -330, -290, 128 * side + 60, 128 * side - 60, [0.16, 0.72, 0.52], 0.5);
+    for (const r of y.rings) {
+      const n = 72, b = bufs[0], base = b.count, q = atlas.rects.solid, u = (q.x + q.w / 2) / AW, v = (q.y + q.h / 2) / AH;
+      for (let i = 0; i <= n; i++) for (const e of [-0.5, 0.5]) {
+        const a = (i / n) * Math.PI * 2, s = r.s + Math.cos(a) * (r.r + e * r.w), d = (r.d + Math.sin(a) * (r.r + e * r.w)) * side; track.at(s, d, smp);
+        b.pos.push(smp.x, smp.y + 0.008, smp.z); b.nor.push(0, 1, 0); pushAttribs(b, track, data, smp.i, mod(s, L), d, 0); b.uv.push(u, v); b.col.push(...YEL, 0.9);
+      }
+      for (let i = 0; i < n; i++) { const a = base + i * 2; if (side > 0) b.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); else b.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
   }
   // the title across the front straight
   if (!track.def.street) quad('FLASH', 40, 58, hw - 1.2, -hw + 1.2, W, 0.16);

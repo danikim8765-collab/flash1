@@ -89,7 +89,7 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
     for (const car of me) {
       const st = s.standings.find((q) => q.car === car.id)!, tt = !isRace(s.config.mode);
       if (s.config.mode === 'school') { info.push(div('pause__me', span('pause__v', lessonById(s.config.lesson).name))); continue; }
-      info.push(teamVar(div('pause__me', span('stand__bar'), span('pause__code', car.driver.code), tt ? span('pause__v', formatTime(s.laps[car.id].best)) : span('pause__v', `P${st.pos}`), span('pause__s', tt ? '' : `${Math.min(s.config.laps, Math.max(1, car.lap + 1))}/${s.config.laps}랩`)), car.team.id));
+      info.push(teamVar(div('pause__me', span('stand__bar'), span('pause__code', car.driver.code), tt ? s.track.inner ? null : span('pause__v', formatTime(s.laps[car.id].best)) : span('pause__v', `P${st.pos}`), span('pause__s', tt ? '' : `${Math.min(s.config.laps, Math.max(1, car.lap + 1))}/${s.config.laps}랩`)), car.team.id));
     }
   }
   const e = page('pause', '일시정지', [H_OK, [['Esc'], 'B', '계속']], div('pause__info', ...info), list);

@@ -2,7 +2,7 @@
 import type { Compound, PlayerConfig, WeatherMode } from '../core/types';
 import { defaultPlayer } from '../sim/setup';
 import { TEAMS } from '../data/teams';
-import { CIRCUITS } from '../track/circuits';
+import { CIRCUITS, YARD } from '../track/circuits';
 
 export interface Profile {
   players: [PlayerConfig, PlayerConfig];
@@ -20,13 +20,15 @@ export interface Profile {
   done: { race: number; duel: number; tt: number };
   /** timing tower: the cars that matter to me, or always the whole field */
   tower: 'short' | 'full';
+  /** 2: opened since the first circuit became Beodeulnae and practice got its own ground. Everybody is shown the new places once */
+  v: number;
 }
 const KEY = 'flash-one/ui';
 export const LAPS = [3, 5, 8, 12, 20];
 export function loadProfile(): Profile {
   const base: Profile = {
     players: [defaultPlayer(0), defaultPlayer(1)], circuit: CIRCUITS[0].id, laps: 5, weather: 'dynamic', grid: 0,
-    ttCircuit: CIRCUITS[0].id, ttWet: false, practice: { circuit: CIRCUITS[0].id, weather: 'dry' }, duel: { circuit: CIRCUITS[0].id, laps: 3, weather: 'dry', ai: 8 }, seasonLaps: 5, seasonTyre: { round: 0, c: 'M' }, way: false, done: { race: 0, duel: 0, tt: 0 }, tower: 'short',
+    ttCircuit: CIRCUITS[0].id, ttWet: false, practice: { circuit: CIRCUITS[0].id, weather: 'dry' }, duel: { circuit: CIRCUITS[0].id, laps: 3, weather: 'dry', ai: 8 }, seasonLaps: 5, seasonTyre: { round: 0, c: 'M' }, way: false, done: { race: 0, duel: 0, tt: 0 }, tower: 'short', v: 2,
   };
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Profile> | null;
@@ -35,8 +37,9 @@ export function loadProfile(): Profile {
       p.players = [0, 1].map((i) => ({ ...base.players[i], ...(s.players?.[i] ?? {}) })) as Profile['players'];
       p.done = { ...base.done, ...(s.done ?? {}) };
       p.seasonTyre = { ...base.seasonTyre, ...(s.seasonTyre ?? {}) };
+      if (!s.v) { p.circuit = p.ttCircuit = p.duel.circuit = base.circuit; p.practice.circuit = base.practice.circuit; p.v = base.v; }
       const ok = (id: string) => CIRCUITS.some((c) => c.id === id);
-      if (!ok(p.circuit)) p.circuit = base.circuit; if (!ok(p.ttCircuit)) p.ttCircuit = base.circuit; if (!ok(p.practice.circuit)) p.practice.circuit = base.circuit; if (!ok(p.duel.circuit)) p.duel.circuit = base.circuit;
+      if (!ok(p.circuit)) p.circuit = base.circuit; if (!ok(p.ttCircuit)) p.ttCircuit = base.circuit; if (!ok(p.practice.circuit) && p.practice.circuit !== YARD.id) p.practice.circuit = base.circuit; if (!ok(p.duel.circuit)) p.duel.circuit = base.circuit;
       for (const q of p.players) if ((q.teamId as string) === 'vantor') q.teamId = 'valdren';
       for (const q of p.players) if (!TEAMS.some((t) => t.id === q.teamId)) q.teamId = 'mirae';
       return p;

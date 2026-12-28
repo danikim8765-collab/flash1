@@ -1,5 +1,6 @@
 /** Circuit outlines for menus (pre-generated) and helpers to draw them. */
-import { circuitById, type CircuitDef } from '../track/circuits';
+import { circuitById, YARD, type CircuitDef } from '../track/circuits';
+import { yardPlan } from '../track/yard';
 import { Track } from '../track/track';
 import { MAPS } from './gen/maps';
 
@@ -79,6 +80,17 @@ export function mapSvg(id: string, o: { corners?: boolean; pad?: number; drs?: b
   s += `<path class="map__dir" d="M${ax - (dx / l) * 50 - nx * 0} ${ay - (dy / l) * 50}L${ax + (dx / l) * 40} ${ay + (dy / l) * 40}M${ax + (dx / l) * 14 - nx * 20} ${ay + (dy / l) * 14 - ny * 20}L${ax + (dx / l) * 40} ${ay + (dy / l) * 40}L${ax + (dx / l) * 14 + nx * 20} ${ay + (dy / l) * 14 + ny * 20}"/>`;
   if (o.corners !== false) for (const [n, i, ox, oy] of m.corners) s += `<text class="map__n" x="${m.p[i * 2] + ox * 52}" y="${m.p[i * 2 + 1] + oy * 52}" dy=".35em">${n}</text>`;
   return s + '</svg>';
+}
+
+/** The practice ground from above: the loop, its cones and what each corner of it is for. */
+export function yardSvg(): string {
+  const m = mapOf(YARD.id), y = yardPlan(), pad = 46, [x0, y0, x1, y1] = m.box, X = (s: number) => m.p[0] + s, Y = (d: number) => m.p[1] - d;
+  let s = `<svg class="map ymap" viewBox="${x0 - pad} ${y0 - pad} ${x1 - x0 + pad * 2} ${y1 - y0 + pad * 2}" role="img" aria-label="${YARD.nameKo}"><path class="ymap__in" d="${pathD(m.p)}"/><path class="map__bed" d="${pathD(m.p)}"/><path class="map__road" pathLength="1" d="${pathD(m.p)}"/>`;
+  for (const [a, b] of m.drs) s += `<path class="map__drs" d="${pathD(m.p, a, b, false)}"/>`;
+  for (const r of y.rings) s += `<circle class="ymap__r" cx="${X(r.s)}" cy="${Y(r.d)}" r="${r.r}"/>`;
+  for (const [a, d] of y.cones) s += `<circle class="ymap__c" cx="${X(a).toFixed(1)}" cy="${Y(d).toFixed(1)}" r="3.6"/>`;
+  for (const [t, a, d] of [['슬라롬', 4, 70], ['원 돌기', -147, 155], ['S자', 117, 100], ['급제동', 60, 188]] as const) s += `<text class="ymap__t" x="${X(a)}" y="${Y(d)}" dy=".35em">${t}</text>`;
+  return s + `<path class="map__start" d="M${X(0)} ${Y(-26)}V${Y(26)}"/></svg>`;
 }
 
 /** Elevation profile, 0..1 wide, with sector marks. */

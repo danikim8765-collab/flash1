@@ -300,7 +300,7 @@ export class HudView {
     this.wrong = new Flag(wrong, 'on'); this.hint = new Flag(hint, 'on');
     if (tt) { const t = new Txt(span('bigd__t')); const b = div('bigd', t.el); this.bigD = { t, c: new Cls(b) }; }
     if (this.rew) { const t = new Txt(span('sch__t')), b = div('sch__b', t.el); this.back = { on: new Flag(b, 'on'), t }; }
-    this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (run ? ' hud--school' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
+    this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (s.track.inner ? ' hud--yard' : '') + (run ? ' hud--school' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
       this.wing.rails, div('hud__l', this.tower?.el ?? this.ttp!.el, this.flag, this.map.el), div('hud__rt', this.tim.el, this.sky.el, this.rad.el), div('hud__rb', this.tyr.el, this.clu.el),
       div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.brst.el, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.strip ?? null, this.stop, this.l3.el, slot === 0 ? this.hands : null), this.light.el, this.wing.el, this.big, this.brst.rim), car.team.id);
     this.mode = new Cls(this.el); this.handOn = new Flag(this.el, 'hand'); this.padOn = new Flag(this.el, 'pad'); this.device();
@@ -424,11 +424,11 @@ export class HudView {
     const p = c.pit.phase, inPit = p === 'lane' || p === 'box' || p === 'release' || p === 'exit';
     this.stopOn.set(inPit);
     if (inPit) { if (p === 'lane') { this.stopS.set('피트 레인'); this.stopT.set(''); setLamps(this.stopL, 0); } else if (p === 'box') { this.stopS.set(COMPOUNDS[c.pit.next].nameKo); setLamps(this.stopL, Math.min(4, Math.floor((c.pit.t / Math.max(1, c.pit.total)) * 4.6))); } else setLamps(this.stopL, 4); }
-    const free = p === 'none' || p === 'requested', back = racing && Math.abs(c.relYaw) > 2 && c.speed > 4 && free;
+    const free = p === 'none' || p === 'requested', back = racing && !s.track.inner && Math.abs(c.relYaw) > 2 && c.speed > 4 && free;
     this.wrongT = back ? this.wrongT + dt : 0; this.wrong.set(this.wrongT > 0.9);
     this.stuckT = racing && s.time > 5 && c.speed < 3 && free ? this.stuckT + dt : 0;
     // the same conditions as RaceSession.resetCar: never offer a key that would do nothing
-    const works = racing && free && s.time >= 5 && (c.speed <= 10 || c.offTrack || Math.abs(c.relYaw) >= 1);
+    const works = racing && free && s.time >= 5 && (s.track.inner ? s.track.room(c.x, c.z, Math.sin(c.yaw), Math.cos(c.yaw)) < 7 : c.speed <= 10 || c.offTrack || Math.abs(c.relYaw) >= 1);
     this.hint.set(works && (this.stuckT > 1.6 || this.wrongT > 2.5));
     if (!racing || !isRace(s.config.mode)) return;
     // position call-out, once the change has settled

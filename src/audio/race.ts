@@ -64,7 +64,7 @@ export class RaceAudio {
       if (this.human(e.car)) S.play(e.pos <= 3 ? 'st:win' : 'st:finish', ui, { gain: e.pos <= 3 ? 0.85 : 0.7, keep: true });
     });
     on('radio', (e) => this.radio.push(e));
-    on('crash', (e) => this.impact(e, fx)); on('partOff', (e) => this.torn(e, fx)); on('clatter', (e) => this.clatter(e, fx));
+    on('crash', (e) => this.impact(e, fx)); on('partOff', (e) => this.torn(e, fx)); on('clatter', (e) => this.clatter(e, fx)); on('cone', (e) => this.cone(e, fx));
   }
 
   /** how loud and from which side a place on the track is heard; a followed car's own noises are right here */
@@ -94,6 +94,12 @@ export class RaceAudio {
   private torn(e: RaceEvents['partOff'], dest: AudioNode) {
     const p = e.piece; if (!this.listen(p.x, p.y, p.z, p.car, -1)) return; const mirror = (p.mask & 96) !== 0, big = (p.mask & 16) !== 0;
     this.shots.play('snap', dest, { gain: this.near * (mirror ? 0.3 : big ? 0.72 : 0.55), rate: (mirror ? 1.7 : big ? 0.78 : 1.05) * (0.95 + Math.random() * 0.1), pan: this.side, at: this.ctx.currentTime + 0.03, keep: !mirror });
+  }
+  /** hollow plastic: a light knock, higher than anything that falls off a car */
+  private cone(e: RaceEvents['cone'], dest: AudioNode) {
+    if (!this.listen(e.x, e.y, e.z, e.car, -1)) return; const v = Math.min(1, e.speed / 40);
+    this.shots.play('clat2', dest, { gain: this.near * (0.28 + 0.4 * v), rate: 0.62 + 0.12 * Math.random(), pan: this.side });
+    this.shots.play(`tap${Math.random() < 0.5 ? 0 : 1}`, dest, { gain: this.near * (0.15 + 0.4 * v), rate: 1.5 + 0.2 * Math.random(), pan: this.side });
   }
   private clatter(e: RaceEvents['clatter'], dest: AudioNode) {
     const p = e.piece, v = Math.min(1, e.speed / 8); if (!this.listen(p.x, p.y, p.z, -1, -1)) return; const mirror = (p.mask & 96) !== 0, big = (p.mask & 16) !== 0;
