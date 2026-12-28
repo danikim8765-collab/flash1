@@ -218,8 +218,9 @@ export class Game implements UIHost {
   resumeRace(slot: Slot) { const k = kept(slot); if (!k) { drop(slot); this.ui.toast('저장된 경기를 열 수 없음'); return; } this.inSeason = slot === 'season'; void this.begin(k.req, k); }
   resume() { if (!this.paused) return; this.paused = false; this.input.clear(); this.input.driving = this.state === 'race' || this.state === 'intro'; this.audio.setPaused(false); this.ui.hidePause(); }
   restart() {
-    if (!this.request) return;
+    if (!this.request || this.state === 'loading') return;
     if (this.run) { this.relesson(); return; }
+    this.keeper?.done();
     // help switched on in the pause menu must survive "start again"
     for (const p of this.request.players) p.assists = { ...this.settings.assists };
     if (this.request.mode !== 'season' && this.request.mode !== 'mission') this.request.difficulty = this.settings.difficulty;
@@ -273,6 +274,7 @@ export class Game implements UIHost {
     this.run!.restart();
   }
   skip() {
+    if (this.paused) return;
     if (this.state === 'intro') this.toGrid();
     else if (this.state === 'replay') { this.clip++; this.startClip(); }
   }
@@ -452,7 +454,7 @@ export class Game implements UIHost {
   }
   private endRace(keepScreen = false) {
     this.unhook.forEach((f) => f()); this.unhook = []; this.finale.stop();
-    this.keeper = null; this.wait = 0; this.ui.countdown(0);
+    this.keeper?.detach(); this.keeper = null; this.wait = 0; this.ui.countdown(0);
     this.audio.stopRace(); this.fleet?.dispose(); this.fx?.dispose(); this.guides.forEach((g) => g.dispose());
     this.run?.dispose(); this.marks?.dispose(); this.cones?.dispose(); this.cones = null; this.run = null; this.demo = null; this.marks = null; this.rewind = null; this.report = null; this.coachOn = false; this.ghost = null;
     this.fleet = null; this.fx = null; this.guides = []; this.session?.events.clear(); this.session = null; this.replay = null; this.rigs = []; this.engineers = []; this.activeViews.length = 0;

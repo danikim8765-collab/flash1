@@ -1,3 +1,4 @@
+import { LIGHT_PIT_SPEED } from '../data/lengths';
 import { CAR, G } from '../sim/spec';
 import { clamp, fbm2, lerp, loopDelta, mod, smoothstep } from '../core/math';
 import type { CircuitDef } from './circuits';
@@ -446,7 +447,7 @@ export class Track {
   pitWallAt(s: number) { return this.inPitRange(s, this.pit.wall0, this.pit.wall1); }
 
   /** the way through the pits of a measured circuit as points in the world, 2 m apart, with the speed each can be driven at: its exit leaves the road's side for a while, so a distance along the road does not say where on it a car is */
-  pitRoad: { x: Float32Array; z: Float32Array; v: Float32Array; s1: number; s2: number; n: number } | null = null;
+  pitRoad: { x: Float32Array; z: Float32Array; v: Float32Array; light: Float32Array; s1: number; s2: number; n: number } | null = null;
   private buildPitRoad(sv: Survey) {
     const X: number[] = [], Z: number[] = [], P = this.pit, L = this.length, p = blankSample(), a = P.s0 - 60, end = L + 100;
     const put = (x: number, z: number) => { const n = X.length; if (n && Math.hypot(x - X[n - 1], z - Z[n - 1]) < 1.2) return; X.push(x); Z.push(z); };
@@ -463,9 +464,13 @@ export class Track {
       v[q] = Math.min(90, Math.sqrt(7 / Math.max(k, 1e-4)));
     }
     const near = (s: number) => { this.at(s, P.side * this.pitPathD(s), p); let b = 0, bd = 1e18; for (let q = 0; q < n; q++) { const e = sq(x[q] - p.x) + sq(z[q] - p.z); if (e < bd) { bd = e; b = q; } } return b; };
-    s1 = near(P.s1); s2 = near(P.s2); for (let q = s1 - 2; q <= s2; q++) v[q] = Math.min(v[q], P.speedLimit - 0.4);
-    for (let q = n - 2; q >= 0; q--) v[q] = Math.min(v[q], Math.sqrt(v[q + 1] ** 2 + 2 * 22 * 2));
-    this.pitRoad = { x, z, v, s1, s2, n };
+    s1 = near(P.s1); s2 = near(P.s2);
+    const light = v.slice();
+    for (const [speeds, limit] of [[v, P.speedLimit], [light, LIGHT_PIT_SPEED]] as const) {
+      for (let q = s1 - 2; q <= s2; q++) speeds[q] = Math.min(speeds[q], limit - 0.4);
+      for (let q = n - 2; q >= 0; q--) speeds[q] = Math.min(speeds[q], Math.sqrt(speeds[q + 1] ** 2 + 2 * 22 * 2));
+    }
+    this.pitRoad = { x, z, v, light, s1, s2, n };
   }
 
   /** Allowed lateral corridor for a car centre at (s,d): [min,max] of d. Handles the pit wall. */

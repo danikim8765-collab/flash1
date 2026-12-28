@@ -5,6 +5,9 @@ export const LENGTHS: RaceLength[] = ['full', 'half', 'light'];
 export const RACE_KM = 305;
 /** a light race is one of these */
 export const LIGHT = [3, 5] as const;
+export const isLightRace = ({ mode, laps }: { mode: string; laps: number }) =>
+  (mode === 'gp' || mode === 'season' || mode === 'duel') && LIGHT.some(n => n === laps);
+export const LIGHT_PIT_SPEED = 130 / 3.6;
 export type LightLaps = (typeof LIGHT)[number];
 export const fullLaps = (metres: number) => Math.ceil((RACE_KM * 1000) / metres);
 export const lapsFor = (l: RaceLength, metres: number, light: number = 5) => (l === 'full' ? fullLaps(metres) : l === 'half' ? Math.ceil(fullLaps(metres) / 2) : light);

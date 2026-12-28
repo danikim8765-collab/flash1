@@ -379,6 +379,7 @@ export interface SessionLike {
   readonly cars: CarState[];
   readonly weather: WeatherState;
   readonly config: RaceConfig;
+  readonly pitSpeed: number;
   readonly phase: RacePhase;
   readonly time: number; // race clock, 0 at lights out
   readonly standings: Standing[]; // sorted by position

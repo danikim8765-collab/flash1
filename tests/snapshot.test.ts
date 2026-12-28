@@ -60,6 +60,7 @@ describe('a race written down and read again', () => {
     expect(k.now()).toBe(false); a.s.beginStart(); drive(a, 70); expect(k.now()).toBe(true);
     expect(waiting('gp')).toMatchObject({ circuitId: 'marea', laps: 30, pos: a.s.posOf(a.s.playerCar(0)!.st.id) }); expect(waiting('season')).toBeNull(); lookAgain();
     const doc = kept('gp')!, b = wake(doc.cfg); expect(fits(doc, track)).toBe(true); await revive(doc, b.s, [b.e]); expect(picture(b.s)).toEqual(picture(a.s));
+    k.detach(); expect(k.now()).toBe(false); expect(waiting('gp')).toEqual(doc.info);
     k.done(); expect(waiting('gp')).toBeNull(); expect(load('race/gp')).toBeNull(); expect(k.now()).toBe(false);
   }, 60000);
 

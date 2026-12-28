@@ -53,8 +53,10 @@ export class Keeper {
     this.ok = (often && saveOften(key(this.slot), doc)) || save(key(this.slot), doc) || save(key(this.slot), { ...doc, ground: null }); if (this.ok) seen.set(this.slot, info);
     return this.ok;
   }
+  /** A pending ground compression must not write this race back after leaving. */
+  detach() { this.over = true; }
   /** the race has its result: nothing to go back to any more */
-  done() { this.over = true; drop(this.slot); }
+  done() { this.detach(); drop(this.slot); }
 }
 
 /** the race goes on where it was left; `s` and its engineers are fresh from the same configuration */

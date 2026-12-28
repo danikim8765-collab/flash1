@@ -39,7 +39,9 @@ export function tempGrip(t: number): number {
   return 1 - 0.085 * Math.min(1.6, x * x);
 }
 /** Extra wear when a tread is used in the wrong conditions. */
-export function wearCondition(c: Compound, wet: number): number {
+export function wearCondition(c: Compound, wet: number, light = false): number {
+  // Keep the dry grip penalty, but let even rain tyres last a sprint.
+  if (light && (c === 'I' || c === 'W')) return 1 + 0.4 * (1 - smoothstep(0.03, 0.4, wet));
   if (c === 'I') return 1 + 2.2 * (1 - smoothstep(0.03, 0.16, wet));
   if (c === 'W') return 1 + 4 * (1 - smoothstep(0.1, 0.4, wet));
   return 1 - 0.55 * smoothstep(0.02, 0.3, wet);
