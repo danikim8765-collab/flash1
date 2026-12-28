@@ -687,7 +687,7 @@ export class Game implements UIHost {
     const ctl: Controls = { steer: 0, throttle: 0, brake: 0, boost: false, drs: false, shift: 0 };
     for (let t = 0; t < seconds; t += 1 / 60) {
       for (let i = 0; i < s.config.players.length; i++) { if ((s.phase === 'race' || s.phase === 'finished') && this.bot) this.drive(i, ctl); s.setControls(i, ctl); }
-      s.update(1 / 60); this.replay?.capture(1 / 60); for (const e of this.engineers) e.update(1 / 60);
+      s.update(1 / 60); this.replay?.capture(1 / 60); for (const e of this.engineers) e.update(1 / 60); this.keeper?.tick(1 / 60);
       if (this.ghost) this.updateGhost(1 / 60);
     }
   }

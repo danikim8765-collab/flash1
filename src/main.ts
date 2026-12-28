@@ -1,4 +1,6 @@
+import { recover } from './game/docs';
 import { Game } from './game/game';
+import { openVault } from './game/vault';
 import { defaultPlayer } from './sim/setup';
 import type { LessonId } from './sim/school';
 import type { Compound, WeatherMode } from './core/types';
@@ -15,6 +17,8 @@ const probe = document.createElement('canvas').getContext('webgl2');
 if (!probe) fail('이 브라우저에서는 WebGL2를 쓸 수 없어요. 크롬이나 엣지 최신 버전에서, 하드웨어 가속을 켜고 다시 열어 주세요.');
 else {
   probe.getExtension('WEBGL_lose_context')?.loseContext();
+  // what a crash has kept from reaching the browser's own store comes back first
+  await openVault().then(recover);
   const game = new Game(canvas, root);
   void game.start().then(() => document.getElementById('boot')?.remove());
   // test hooks: ?auto=gp&c=hanbit&w=rain&laps=3&bot=0.95&skip=20&cam=tcam
