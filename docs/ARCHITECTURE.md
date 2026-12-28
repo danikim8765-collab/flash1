@@ -187,7 +187,8 @@ Load time to first race ≤ ~4 s of CPU on a laptop; build heavy things in slice
 ## Gears by hand
 - `SHIFT` in `src/sim/vehicle.ts` holds every number. The automatic is the default and must not change: manual rules run only when `!assists.autoGear`, so AI cars and automatic players stay numerically the same (`npx tsx tools/gears.ts`, `tests/school.test.ts`).
 - An upshift is graded into `CarState.shiftGrade` (`clean` = fifth lamp lit, not yet stuck on the limiter). Clean shifts keep the drive; early and late ones lose it. A downshift the engine would not survive waits 0.2 s, then is refused (`denyT = 0`).
-- Goal: good hands gain 0.2 to 0.5 s a lap, careless ones lose about 1 to 2 s. Lamps use `revsOf(car)`, not `rpm`, because wheelspin must not light them.
+- The way down needs nobody: at `SHIFT.drop` the gear goes in by itself, but it never undoes a change up before the car has slowed. It comes late on purpose, so a driver who changes down first still gets more into the battery. `assists.autoDown: false` turns it off; the two lessons about gears do.
+- Goal: good hands gain 0.2 to 0.5 s a lap, careless ones (late on the way up) lose that again. Lamps use `revsOf(car)`, not `rpm`, because wheelspin must not light them.
 
 ## The first circuit and the practice ground (`src/track/circuits.ts`, `src/track/yard.ts`)
 - `CIRCUITS[0]` is what a new player gets: **Beodeulnae** (`beodeul`, theme `river`), 20 m wide, nine open corners, `easy: true`. Tests ask an easy circuit for smaller differences, never for none. The other four are as they were.
@@ -262,3 +263,6 @@ While a race is built, our own car drives round the chosen circuit and the pictu
 - `grade()` writes the verdict: what cost most first, always in metres, seconds or km/h, and something that went right if anything did.
 - Check difficulty with `npx tsx tools/school.ts [lesson]`: simulated students with human reaction times on keys. Gold must be possible, a beginner should get something on most lessons.
 - Screens: `src/ui/lessons.ts` (`dev/ui.html?screen=school|practice|lesson&l=brake&at=roll|drive|done`). In the real game: `?auto=school&l=brake&bot=0.95`. Best results are in localStorage `flash-one/school`.
+
+## The flying start (`src/sim/flying.ts`)
+- Time attack and free practice begin on the move. `flyingStart` reads the place off the road: up to 330 m before the line, on the racing line and along it, where a car that nobody steers rolls over the line on asphalt, as fast as a lap comes through there in this weather. Nothing is written down per circuit. Where the line lies in a bend it takes the nearest piece of road before it that leaves time to take the wheel. `tests/start.test.ts` tries every circuit and moves the line all the way round each of them.

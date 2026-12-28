@@ -48,7 +48,7 @@
 .tile__live { position: absolute; left: 1.1rem; top: 1.05rem; font: 800 1.2rem/1 var(--lat); letter-spacing: -.03em; color: #c9cfd8; }
 .tile__lamp { position: absolute; right: 1rem; top: 1rem; width: .9rem; height: .9rem; border-radius: 50%; background: var(--signal); scale: 0; }
 .tile:focus { color: var(--ink); translate: 0 -.7rem; transition: color .07s linear, translate .32s var(--snap); } .tile:focus .tile__pic { scale: 1.09; transition: scale .34s var(--snap); } .tile:focus .tile__live { color: #4a525e; } .tile:focus .tile__lamp { scale: 1; transition: scale .3s var(--snap) .05s; }
-.tile--gp { background: var(--field); } .tile--gp .tile__pic { height: 100%; } .tile--gp .tile__pic > span { display: block; width: 100%; height: 8.6rem; } .tile--gp .tile__k { font-size: 2.3rem; }
+.tile--gp { background: var(--field); } .tile--gp .tile__pic { height: 100%; } .tile--gp .tile__pic > span { display: block; width: 100%; height: 8.6rem; }
 .tile--gp .map__dir, .tile--gp .map__bed { display: none; } .tile--gp .map__road { stroke-width: 30; } .tile--gp:focus .map__road { stroke: var(--ink); }
 .tile--s { grid-template: 1fr / 2.6rem 1fr; align-items: center; gap: .8rem; padding: 0 1.1rem; } .tile--s .tile__pic :is(.logo, .pic, svg) { width: 2.4rem; height: 2.4rem; } .tile--s .tile__k { font-size: 1.4rem; } .tile--s:focus { translate: 0; } .tile--s .tile__lamp { top: calc(50% - .45rem); } .tile--team:focus .logo { background: var(--ink); box-shadow: 0 0 0 .3rem var(--ink); }
 .vs { display: flex; align-items: center; gap: .5rem; font: 900 3rem/.8 var(--lat); font-stretch: 100%; letter-spacing: -.07em; } .vs span:last-child { color: var(--signal); }
@@ -342,15 +342,21 @@
 /* the season's calendar, one poster per round */
 .tour { position: absolute; left: 36.5rem; right: 4rem; bottom: 5.1rem; height: 11.6rem; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .35rem; } .tour__c { position: relative; background: var(--field); } .tour__m { position: absolute; inset: .8rem .6rem 2.8rem; }
 .tour__n { position: absolute; left: .7rem; bottom: 1rem; font-weight: 900; font-size: 1.05rem; line-height: 1; letter-spacing: -.06em; white-space: nowrap; } .tour .map__dir, .tour .map__bed { display: none; } .tour .map__road { stroke-width: 26; }
-.main .tiles {grid-template-columns:1.7fr repeat(6,1fr) 1.1fr}
+.main .tiles {grid-template-columns:2.15fr repeat(6,1fr) 1.1fr}
 .main .tile:not(.tile--s) {padding-inline:.82rem}
-.main .tile:not(.tile--gp) .tile__k {font-size:1.37rem}
+.main .tile .tile__k {font-size:1.37rem}
 .main .tile__pic :is(.ico,.pic) {width:4.2rem;height:4.2rem}
 .main .tile--s .tile__pic :is(.ico,.pic) {width:2rem;height:2rem}
 :is(.bindings)>.scr__title {position:absolute;left:4rem;top:3.1rem}
 .main .vs {font-size:2.1rem;gap:.25rem}
 .main .tile--s {padding:0 .6rem;gap:.4rem}
 .main .tile__live {font-size:1rem;left:.78rem}
-.main .tile--gp .tile__k {font-size:1.95rem}
+.main .tile--season .tile__k {font-size:2.5rem}
+.main .tile--season .tile__pic {position:absolute;inset:0;scale:1}
+.main .tile--season .tile__pic>span,.main .cup {display:block;width:100%;height:100%}
+.main .tile--season .tile__k {grid-row:2;position:relative}
+.main .tile--season .tile__lamp {background:var(--flash)}
+.cup__bars {fill:var(--signal)}
+.main .tile--gp .map__road {stroke-width:48}
 .main .tile__pic {min-width:0;grid-template-columns:minmax(0,1fr)}
 .main .tile__pic>span {min-width:0}

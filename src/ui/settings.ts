@@ -29,7 +29,7 @@ export function presetAssists(i: number, now: Assists): Assists {
 }
 export function gearRow(c: Ctx, again: () => void): Row {
   const { host } = c;
-  return choice(host, { label: '기어', values: [true, false], get: () => host.settings.assists.autoGear, set: (v) => { host.updateSettings({ assists: { ...host.settings.assists, autoGear: v } }); again(); }, show: (v) => (v ? '자동' : '수동') });
+  return choice(host, { label: '기어', values: [true, false], get: () => host.settings.assists.autoGear, set: (v) => { host.updateSettings({ assists: { ...host.settings.assists, autoGear: v } }); again(); }, show: (v) => (v ? '자동' : '수동, 내림은 자동') });
 }
 
 /** how much the car does by itself: a name, and pictures of what is left to the player */
@@ -51,7 +51,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
   const pick = <T>(label: string, values: readonly T[], get: () => T, set: (v: T) => void, show: (v: T) => string) => choice(host, { label, values, get, set, show });
   const S = (label: string, min: number, max: number, step: number, k: 'renderScale' | 'motionBlur' | 'cameraShake' | 'fov' | 'keySteer' | 'mouseSteer' | 'master' | 'engine' | 'sfx' | 'ambience' | 'music', show = pct) => slider(host, { label, min, max, step, get: () => host.settings[k], set: (v) => put({ [k]: v }), show });
   const T = (label: string, k: 'dynamicRes' | 'shadows' | 'postfx' | 'radioVoice') => toggle(host, { label, get: () => host.settings[k], set: (v) => put({ [k]: v }) });
-  const A = (label: string, k: 'autoGas' | 'autoBrake' | 'autoGear' | 'autoDrs' | 'abs') => toggle(host, { label, get: () => host.settings.assists[k], set: (v) => { asst({ [k]: v }); syncAll(); } });
+  const A = (label: string, k: 'autoGas' | 'autoBrake' | 'autoDrs' | 'abs') => toggle(host, { label, get: () => host.settings.assists[k], set: (v) => { asst({ [k]: v }); syncAll(); } });
   const AS = (label: string, step: number, k: 'guide' | 'steer' | 'stability') => slider(host, { label, min: 0, max: 1, step, get: () => host.settings.assists[k], set: (v) => { asst({ [k]: v }); syncAll(); }, show: pct });
   const groups: { name: string; keys: (keyof Settings)[]; help?: (keyof Assists)[]; rows: Row[] }[] = [
     { name: '그래픽', keys: ['quality', 'renderScale', 'dynamicRes', 'targetFps', 'shadows', 'postfx', 'motionBlur', 'cameraShake', 'fov'], rows: [
@@ -61,7 +61,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
       T('그림자', 'shadows'), T('광원 효과', 'postfx'), S('모션 블러', 0, 1, 0.05, 'motionBlur'), S('카메라 흔들림', 0, 1, 0.05, 'cameraShake'), S('시야각', 60, 100, 2, 'fov', (v) => `${v}°`),
     ] },
     { name: '어시스트', keys: ['steerBy', 'racingLine', 'difficulty'], help: ['autoGas', 'autoBrake', 'autoGear', 'autoDrs', 'guide'], rows: [
-      modeRow(c, () => syncAll()), steerRow(c, () => syncAll()), A('자동 가속', 'autoGas'), A('자동 브레이크', 'autoBrake'), A('자동 기어', 'autoGear'), A('자동 DRS', 'autoDrs'), AS('트랙 유지', 0.1, 'guide'),
+      modeRow(c, () => syncAll()), steerRow(c, () => syncAll()), A('자동 가속', 'autoGas'), A('자동 브레이크', 'autoBrake'), gearRow(c, () => syncAll()), A('자동 DRS', 'autoDrs'), AS('트랙 유지', 0.1, 'guide'),
       pick('레이싱 라인', ['off', 'corners', 'full'] as const, () => host.settings.racingLine, (v) => put({ racingLine: v }), (v) => ({ off: '끔', corners: '코너', full: '전체' })[v]),
       pick('난이도', [0, 1, 2, 3] as const, () => host.settings.difficulty, (v) => put({ difficulty: v }), difficultyName),
     ] },

@@ -26,6 +26,8 @@ export const SHIFT = {
   limit: 0.13,
   /** a downshift goes in once the engine survives it; asked for up to `wait` seconds early it is kept, earlier than that refused */
   max: 1.04, wait: 0.2,
+  /** nobody has to change down: it happens by itself once the lower gear would turn no faster than this. Late, so that hands which are quicker still fill the battery better */
+  drop: 0.72,
   /** extra power right after a clean shift, and how fast it fades (1/s) */
   bonus: 0.12, fade: 0.8,
 };
@@ -133,6 +135,8 @@ export class Vehicle {
 
   /** manual gearbox: time on the limiter in this gear, a downshift waiting for the revs to fall, and turbo pressure kept by clean shifts */
   private limT = 0; private downT = 0; private song = 0;
+  /** the speed of the last change up: until the car is slower than that nothing undoes it */
+  private upU = 99;
   private tyreFx = [0, 0];
   private pitchV = 0; private rollV = 0;
   /** how far each axle's body stands above (+) or below its rest height over the road, how fast it moves, and what that does to the load, N */
@@ -154,15 +158,15 @@ export class Vehicle {
   }
 
   /** Put the car on the track facing along it. */
-  place(track: Track, s: number, d: number, speed = 0) {
+  place(track: Track, s: number, d: number, speed = 0, yaw?: number) {
     const c = this.st, p = track.at(s, d, this.smp);
     c.x = p.x; c.z = p.z; c.y = p.y;
-    c.yaw = Math.atan2(p.tx, p.tz);
-    c.u = speed; c.v = 0; c.r = speed * p.kappa; c.speed = speed;
+    c.yaw = yaw ?? Math.atan2(p.tx, p.tz);
+    c.u = speed; c.v = 0; c.r = yaw === undefined ? speed * p.kappa : 0; c.speed = speed;
     c.ti = p.i; c.s = p.s; c.d = d; c.relYaw = 0;
     c.ax = c.ay = 0; c.steerAngle = 0; c.lock[0] = c.lock[1] = 0; c.spin = 0;
     c.gear = this.autoGearFor(speed); c.rpm = CAR.idle;
-    this.settle();
+    this.upU = 99; this.settle();
     this.locate(track);
   }
 
@@ -272,7 +276,7 @@ export class Vehicle {
   private shift(dir: number) {
     this.st.gear += dir; this.st.shiftT = 0; this.st.shiftDir = dir; this.st.shiftGrade = '';
   }
-  /** gears by hand: up whenever asked, down as soon as the engine can take it */
+  /** gears by hand: up whenever asked, down as soon as the engine can take it, and by itself once the revs have fallen */
   private manual(dt: number) {
     const c = this.st, q = this.ctl, x = this.gearRatio(c.gear);
     this.limT = x > 0.995 && c.throttle > 0.4 ? this.limT + dt : 0;
@@ -283,13 +287,14 @@ export class Vehicle {
       if (c.gear < 8) {
         // out of the pits, off the grid or off the throttle nobody is judging
         const grade = c.throttle < 0.5 || this.hold ? '' : this.limT > SHIFT.limit ? 'late' : x >= SHIFT.clean ? 'clean' : x >= SHIFT.ok ? 'ok' : 'early';
-        this.shift(1); c.shiftGrade = grade; if (grade === 'clean') this.song = 1; this.limT = 0;
+        this.shift(1); this.upU = c.u; c.shiftGrade = grade; if (grade === 'clean') this.song = 1; this.limT = 0;
       }
     } else if (q.shift < 0) { q.shift = 0; if (c.gear > 1) this.downT = SHIFT.wait; }
     if (this.downT > 0) {
       if (c.gear > 1 && this.gearRatio(c.gear - 1) < SHIFT.max) { if (c.shiftT > 0.05) { this.shift(-1); this.downT = 0; } }
       else if ((this.downT -= dt) <= 0) { this.downT = 0; c.denyT = 0; }
     }
+    if (this.assists.autoDown !== false && c.gear > 1 && !this.hold && c.shiftT > 0.1 && c.u < this.upU - 1.5 && this.gearRatio(c.gear - 1) < SHIFT.drop) { this.shift(-1); this.downT = 0; }
     // anti-stall: at walking pace the clutch opens and first goes in by itself
     if (c.u < 6 && c.gear > 1 && !this.hold && c.throttle > 0.1) this.shift(-1);
   }
