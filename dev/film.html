@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>loading film</title><style>body{margin:0;background:#111}canvas{display:block;width:100vw;height:100vh}</style><script type="module">
+import { FilmStage } from '/src/film/film.ts';
+const q = new URLSearchParams(location.search), c = document.createElement('canvas'); document.body.append(c); c.width = +(q.get('w') ?? 1280); c.height = Math.round(c.width * 9 / 16);
+const gl = c.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true }); const t0 = performance.now(), f = new FilmStage(gl, q.get('q') ?? 'medium');
+await Promise.all(['900 20px "Flash Latin"', '800 20px "Flash Korean"'].map((x) => document.fonts.load(x, '미래'))); f.loadCar(); const t1 = performance.now(); f.place(q.get('c') ?? 'beodeul'); const t2 = performance.now(); f.paint((q.get('t') ?? 'mirae').split(',').map((team, seat) => ({ team, seat }))); while (!f.compiled()) await new Promise((r) => setTimeout(r, 20)); const t3 = performance.now(); f.size(c.width, c.height);
+f.start({ rain: +(q.get('r') ?? 0), shot: null }); const o = { act: 0, kmh: 0, x: 0, shot: {} };
+window.film = f; window.info = { car: t1 - t0, place: t2 - t1, paint: t3 - t2 };
+window.go = (sec, x, dt = 1 / 30) => { f.progress = x; for (let t = 0; t < sec; t += dt) f.step(dt, o); f.draw(); gl.finish(); return o; }; go(0.03, 0); window.ready = true;
+</script>

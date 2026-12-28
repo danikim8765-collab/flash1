@@ -23,7 +23,8 @@ import { UI, type UIHost } from '../ui/index';
 import { MEDAL_NAME } from '../ui/text';
 import type { LessonReport, SchoolRecords, SeasonState, StartRequest } from '../ui/contract';
 import { CamBlend, CameraRig, IntroCamera, OrbitView, TvDirector } from './cameras';
-import { blankShot, readShot, type Shot } from '../render/shot';
+import { blankShot, placeShot, readShot, type Shot } from '../render/shot';
+import { Film } from '../film/index';
 import { easeOut } from '../core/spring';
 import { GhostRecorder } from './ghost';
 import { Replay, type Highlight } from './replay';
@@ -49,7 +50,7 @@ export class Game implements UIHost {
   session: RaceSession | null = null; fleet: CarFleet | null = null; fx: RaceFx | null = null;
   rigs: CameraRig[] = []; tv: TvDirector | null = null; intro: IntroCamera | null = null;
   /** after the flag: a camera walking round the car, one per player */
-  private orbits: OrbitView[] = []; private blends = [new CamBlend(), new CamBlend()];
+  private orbits: OrbitView[] = []; private blends = [new CamBlend(), new CamBlend()]; private filmCam = new THREE.PerspectiveCamera();
   /** the camera each view had on the last frame, so the next one can take over from it */
   private shown: (THREE.PerspectiveCamera | null)[] = [null, null];
   /** 1 right after a hard cut, runs down to 0: the picture is torn sideways for a blink */
@@ -67,6 +68,8 @@ export class Game implements UIHost {
   private seasonState: SeasonState | null = loadSeason();
   private seasonRace = false;
   private showroom: Showroom | null = null;
+  /** the loading film: made ready while somebody is still choosing, so that it is there the moment a race is chosen */
+  private film = new Film(() => (this.engine.tier === 'low' || this.engine.tier === 'medium' ? this.engine.tier : 'high')); private filmFor = { circuit: '', team: 'mirae', seat: 0, t: 0 };
   private views: ViewSpec[] = [];
   private listeners: Listener[] = [];
   private last = 0; private clock = 0; private smoothDt = 1 / 60;
@@ -84,7 +87,7 @@ export class Game implements UIHost {
     this.hudLevel = this.settings.hud; this.steering();
     this.engine = new Engine(canvas, this.settings);
     this.audio = new AudioEngine(this.settings);
-    this.ui = new UI(uiRoot, this);
+    this.ui = new UI(uiRoot, this); this.ui.root.insertBefore(this.film.el, this.ui.veil.el.nextSibling);
     for (let i = 0; i < 2; i++) {
       this.views.push({ camera: new THREE.PerspectiveCamera(), rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0 });
       this.listeners.push({ carId: -1, mode: 'chase', pos: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, 1), pan: 0 });
@@ -143,8 +146,11 @@ export class Game implements UIHost {
   uiSound(kind: Parameters<AudioEngine['ui']>[0]) { this.audio.ui(kind); }
   /** lens and sound of a burst, in step with its graphics */
   punch(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost') { this.rigs[slot]?.punch({ gain: 78, loss: -46, record: 92, boost: 62 }[kind]); if (kind === 'gain' || kind === 'loss') this.audio.ui(kind); }
-  showCar(teamId: string, seat: 0 | 1) { this.showroom?.show(teamId, seat); }
-  stage(...a: Parameters<UIHost['stage']>) { if (this.state === 'menu') this.showroom?.stage(...a); }
+  showCar(teamId: string, seat: 0 | 1) { this.showroom?.show(teamId, seat); const f = this.filmFor; f.team = teamId; f.seat = seat; f.t = 0; }
+  stage(...a: Parameters<UIHost['stage']>) {
+    if (this.state !== 'menu') return; this.showroom?.stage(...a);
+    const f = this.filmFor, s = this.seasonState; f.t = 0; f.circuit = a[1]?.circuit ?? (a[0] === 'hub' && s ? s.rounds[s.round] ?? '' : a[0] === 'school' ? SCHOOL : f.circuit);
+  }
   private steering() { const i = this.input, s = this.settings; i.quick = s.keySteer; i.mouse = s.steerBy === 'mouse'; i.mouseQuick = s.mouseSteer; }
   wheel() { return this.input.hands; }
   boostKey(slot: number) { return this.input.boost[slot]; }
@@ -185,7 +191,7 @@ export class Game implements UIHost {
     const mode = this.request?.mode, s = this.session, car = s ? s.playerCar(0)?.st ?? s.cars[0] : null, cam = this.shown[0];
     // the car stays where it is on the screen, the garage comes up round it
     const seen = car && cam && this.state !== 'loading' ? readShot(cam, car.x, car.y, car.z, car.yaw, blankShot()) : null, at = seen && seen.r < 14 && Math.hypot(seen.tx, seen.tz) < 8 ? seen : null;
-    if (seen && !this.leaving) this.hold(); else this.ui.veil.drop();
+    if (seen && !this.leaving) this.hold(); else this.ui.veil.drop(); this.film.drop();
     this.leaving = 0; this.token++; this.paused = false; this.audio.setPaused(false); this.endRace(); this.state = 'menu'; this.input.driving = false; this.input.expect(false); this.engine.setSplit(1);
     this.audio.music('menu'); this.ui.showMenu(this.seasonRace ? 'season' : mode === 'school' || mode === 'practice' ? 'school' : 'main');
     if (at) { at.r = clamp(at.r, 5, 9.4); at.el = clamp(at.el, 0.03, 0.5); this.showroom?.from(at); this.reveal = () => this.ui.veil.melt(420); }
@@ -242,29 +248,33 @@ export class Game implements UIHost {
     if (lesson) { req.circuitId = SCHOOL; req.weather = lesson.weather; req.cars = lesson.kind === 'pass' ? 2 : 1; req.players = [{ ...req.players[0], compound: lesson.compound }]; }
     for (const p of req.players) p.assists = this.assistsFor(req.mode, p.assists, req.lesson);
     const stale = () => token !== this.token, garage = this.state === 'menu' && !!this.showroom?.shot, again = !garage && !!this.session && req.circuitId === this.session.config.circuitId && req.mode === this.session.config.mode && req.mode !== 'school';
+    // the car on its way round the chosen circuit, unless the same race just starts over: that is ready before a film could say anything
+    const film = !again && Film.ok() && (garage || this.worldKey !== req.circuitId + this.engine.tier) ? this.film : null; if (film) film.want(req.circuitId, req.players.map((p) => ({ team: p.teamId, seat: p.seat }))); else this.film.drop();
+    const stage = (p: number, label: string) => { this.ui.setLoading(p, label); film?.set(p); };
     this.request = req; let from: Shot | null = null; this.input.expect(req.players.length === 1);
     if (garage) {
       // out of the garage: the camera swings in behind the car while the loading graphics slide over it
       this.state = 'loading'; this.leaving = 0.001; this.showroom!.depart(); this.audio.music('none'); this.input.driving = false;
-      this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name });
+      this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name }, film);
       while (this.leaving && this.leaving < 0.64 && !stale()) await nextFrame();
       if (stale()) return;
       this.hold({ drift: 1.14, ms: 14000 }); from = { ...this.showroom!.shot! }; this.leaving = 0; this.endRace(true);
     } else {
       this.hold({ drift: 1.06, ms: 9000 }); this.endRace(); this.state = 'loading'; this.audio.music('none'); this.input.driving = false;
-      this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name });
+      this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name }, film);
     }
+    film?.play(req.weather === 'rain' || req.weather === 'storm' ? 1 : 0, from, this.worldKey === req.circuitId + this.engine.tier);
     await nextFrame(); await nextFrame();
     try {
       this.engine.settle();
       const key = req.circuitId + this.engine.tier;
       if (this.worldKey !== key) {
         this.scenery?.dispose(); this.scenery = null; this.world = null; this.worldKey = '';
-        this.ui.setLoading(0.04, '노면을 까는 중'); await nextFrame();
+        stage(0.04, '노면을 까는 중'); await nextFrame();
         this.track = new Track(circuitById(req.circuitId)); this.refTimes.set(req.circuitId, this.track.refLap);
-        const world = await this.engine.loadWorld(this.track, (p, label) => this.ui.setLoading(0.06 + p * 0.44, label));
+        const world = await this.engine.loadWorld(this.track, (p, label) => stage(0.06 + p * 0.44, label));
         this.world = world;
-        const sc = await buildScenery(this.track, this.engine.tier, world, (p) => this.ui.setLoading(0.5 + p * 0.3, '관중 입장'));
+        const sc = await buildScenery(this.track, this.engine.tier, world, (p) => stage(0.5 + p * 0.3, '관중 입장'));
         this.scenery = sc;
         world.setReflectedLights(sc.lights);
         this.engine.scene.add(sc.group);
@@ -272,7 +282,7 @@ export class Game implements UIHost {
         if (stale()) return;
       }
       const track = this.track!, world = this.world!;
-      this.ui.setLoading(0.82, '차량 배치'); await nextFrame();
+      stage(0.82, '차량 배치'); await nextFrame();
       const cfg: RaceConfig = {
         mode: req.mode as GameMode, circuitId: req.circuitId, laps: solo ? 999 : req.laps, difficulty: req.difficulty, weather: req.weather,
         cars: tt || req.mode === 'practice' ? 1 : Math.max(req.cars, req.players.length), grid: req.grid, players: req.players, seed: (Math.random() * 2 ** 31) | 0,
@@ -280,7 +290,7 @@ export class Game implements UIHost {
       };
       const session = (this.session = new RaceSession(track, cfg));
       if (solo) for (const v of session.vehicles) v.st.temp.fill(98);
-      await preloadCars(session.cars, this.engine.tier, (p) => this.ui.setLoading(0.82 + p * 0.05, '차량 배치'));
+      await preloadCars(session.cars, this.engine.tier, (p) => stage(0.82 + p * 0.05, '차량 배치'));
       if (stale()) return;
       this.fleet = new CarFleet(this.engine.scene, session.cars, this.engine.tier); this.fleet.attachTrack(track, this.world?.street);
       world.bindGround(session.ground); this.fx = new RaceFx(this.engine.scene, track, session.cars, this.engine.tier, world, session.ground);
@@ -297,9 +307,9 @@ export class Game implements UIHost {
       if (this.ghost) this.ghost.best = load<TimeRecord>(ttKey(req.circuitId, req.weather))?.ghost ?? null;
       this.wire(session); this.scenery!.setLights(0); this.scenery!.setFlag('none');
       this.input.duel = req.players.length > 1; this.engine.setSplit(req.players.length); this.scenery!.setDuel(req.players.length > 1);
-      this.ui.setLoading(0.88, '엔진 예열'); await nextFrame();
+      stage(0.88, '엔진 예열'); await nextFrame();
       await this.audio.startRace(session);
-      this.ui.setLoading(0.94, '포메이션 랩'); await nextFrame();
+      stage(0.94, '포메이션 랩'); await nextFrame();
       if (stale()) return;
       // draw once with everything on stage so shaders compile behind the loading screen
       this.fleet.update(1 / 60, session.weather, track.def.night, session.damage); this.updateActors(1 / 60);
@@ -307,19 +317,23 @@ export class Game implements UIHost {
       await this.engine.compile(this.rigs[0].cam);
       if (stale()) return;
       this.rehearse(session);
-      this.ui.setLoading(1, '출발 준비'); await nextFrame(); await nextFrame();
+      stage(1, '출발 준비'); await nextFrame(); await nextFrame();
       if (stale()) return;
       this.last = performance.now(); this.resultsShown = false; this.ttRecord = false; this.lights = 0;
       const veil = this.ui.veil, me = session.playerCar(0)?.st ?? session.cars[0];
+      // the race's camera takes over from the film's: the car stays where it is on the screen, the world round it becomes the real one
+      const seen = film?.visible && film.shot ? { ...film.shot } : null, melt = () => { this.film.melt(); };
+      if (seen) { from = seen; veil.drop(); } else this.film.drop();
       // the held picture has crept closer by now: start the new camera from exactly what it shows
-      if (from) { const z = veil.zoom; from.fov = (2 * Math.atan(Math.tan((from.fov * Math.PI) / 360) / z) * 180) / Math.PI; from.x *= z; from.y *= z; }
+      if (from && !seen) { const z = veil.zoom; from.fov = (2 * Math.atan(Math.tan((from.fov * Math.PI) / 360) / z) * 180) / Math.PI; from.x *= z; from.y *= z; }
       if (solo) {
-        this.state = 'race'; this.input.driving = true; this.ui.startHud(session, null); this.run?.restart(); this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1;
+        this.state = 'race'; this.input.driving = true; this.ui.startHud(session, null); this.run?.restart();
+        if (seen) { this.rigs[0].update(me, 1 / 60, this.fleet!, false); placeShot(this.filmCam, seen, me.x, me.y, me.z, me.yaw); this.blends[0].start(this.filmCam, me, 0.7); this.reveal = melt; } else { this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1; }
       } else if (again) { this.toGrid(); this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1; }
-      else { this.intro = new IntroCamera(track, me, from); this.state = 'intro'; this.input.driving = true; this.ui.showIntro(session); this.audio.ui('sweep'); this.reveal = from ? () => veil.melt(520) : () => veil.slash(1, 420); }
+      else { this.intro = new IntroCamera(track, me, from); this.state = 'intro'; this.input.driving = true; this.ui.showIntro(session); this.audio.ui('sweep'); this.reveal = seen ? melt : from ? () => veil.melt(520) : () => veil.slash(1, 420); }
     } catch (err) {
       console.error(err);
-      if (!stale()) { this.ui.veil.drop(); this.ui.toast('불러오기 실패, 화질을 낮춰 주세요'); this.quitToMenu(); }
+      if (!stale()) { this.film.drop(); this.ui.veil.drop(); this.ui.toast('불러오기 실패, 화질을 낮춰 주세요'); this.quitToMenu(); }
     }
   }
   /**
@@ -455,8 +469,13 @@ export class Game implements UIHost {
     const e = this.engine; if (!e.struggling || !(this.state === 'race' || this.state === 'after' ? e.crawling : this.state !== 'loading')) return;
     if (e.lowerTier()) { this.fx?.setTier(e.tier); this.ui.toast('화질 자동 조절'); }
   }
+  /** while somebody is choosing, the film for what they are looking at is put together on its own thread */
+  private warmFilm(dt: number) {
+    const f = this.filmFor; f.t += dt; if (f.t < 0.9 || !Film.ok()) return; f.t = -1e9;
+    const p = this.ui.profile, page = this.ui.page; const at = page === 'duel' ? p.duel.circuit : ['gp', 'timetrial', 'season', 'school', 'practice'].includes(page) ? f.circuit || p.circuit : p.circuit; this.film.want(at, page === 'duel' ? p.players.map((q) => ({ team: q.teamId, seat: q.seat })) : [{ team: f.team, seat: f.seat }]);
+  }
   tick(dt: number) {
-    this.clock += dt; this.tuneQuality(dt);
+    this.clock += dt; this.tuneQuality(dt); if (this.state === 'menu') this.warmFilm(dt);
     const s = this.session, st = this.state;
     if (st === 'menu' || st === 'loading' || !s || !this.world) {
       this.input.poll(dt, this.speeds);

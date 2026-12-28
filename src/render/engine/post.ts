@@ -1,7 +1,7 @@
 /** Post chain: contact shade and lit mist from the depth buffer (air.ts), a small bloom pyramid, and one merged composite (lens rain, speed blur, edge AA, sharpen, shade, mist, bloom, glare, tone curve, grade, vignette, grain). */
 import * as THREE from 'three';
 import { AirPasses } from './air';
-import { FILMIC_GLSL } from './shared';
+import { FILMIC_GLSL } from './filmic';
 
 const FS_VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }`;
 

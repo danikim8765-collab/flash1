@@ -1,4 +1,5 @@
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
+import type { Film } from '../film/index';
 import '../styles/fonts.css';
 import '../styles/base.css';
 import '../styles/menu.css';
@@ -77,11 +78,13 @@ export class UI {
     this.dropHud(); this.dropReplay(); this.session = null;
     this.open(screen === 'season' ? seasonPage(this.ctx) : screen === 'school' ? schoolPage(this.ctx) : mainPage(this.ctx));
   }
-  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string }): void {
+  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string }, film: Film | null = null): void {
     this.dropHud(); this.dropReplay();
-    const l = new Loading(circuitId, cfg);
+    const l = new Loading(circuitId, cfg, !!film); if (film) { film.onFirst = () => l.roll(); film.onTick = (act, kmh, x) => l.tick(act, kmh, x); film.onLost = () => l.plain(); }
     this.open({ id: 'loading', el: l.el }); this.loading = l;
   }
+  get profile() { return this.ctx.profile; }
+  get page() { return this.nav_.page?.id ?? ''; }
   setLoading(p: number, label: string): void { this.loading?.set(p, label); }
   showIntro(session: SessionLike): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(introPage(this.ctx, session)); }
 
