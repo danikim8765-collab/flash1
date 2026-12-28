@@ -1,3 +1,4 @@
+import { MissionRun } from '../sim/mission';
 import { keyName, layoutOf } from '../input/bindings';
 /**
  * Race HUD, styled as a TV graphics package. Two rails: the race on the left (tower, map), my car on the right
@@ -303,7 +304,7 @@ export class HudView {
     if (this.rew) { const t = new Txt(span('sch__t')), b = div('sch__b', t.el); this.back = { on: new Flag(b, 'on'), t }; }
     this.el = teamVar(div(`hud hud--${split ?? 'single'} hud--s${slot}` + (tt ? ' hud--tt' : '') + (s.track.inner ? ' hud--yard' : '') + (run ? ' hud--school' : '') + (s.config.mode === 'duel' ? ' hud--duel' : ''),
       this.wing.rails, div('hud__l', this.tower?.el ?? this.ttp!.el, this.flag, this.map.el), div('hud__rt', this.tim.el, this.sky.el, this.rad.el), div('hud__rb', this.tyr.el, this.clu.el),
-      div('hud__c', this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.brst.el, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.boost ?? null, this.coach?.strip ?? null, this.stop, this.l3.el, slot === 0 ? this.hands : null), this.light.el, this.wing.el, this.big, this.brst.rim), car.team.id);
+      div('hud__c', s.tutor instanceof MissionRun ? this.job.el : null, this.lights, this.coach?.go ?? null, this.bigD ? (this.bigD.c.el as HTMLElement) : null, this.les?.top ?? null, this.back ? div('sch', this.back.on.el as HTMLElement) : null, this.ntc.el, this.launch, this.brst.el, wrong, hint), div('hud__b', this.les?.cue ?? null, this.les?.keys ?? null, this.coach?.brake ?? null, this.coach?.boost ?? null, this.coach?.strip ?? null, this.stop, this.l3.el, slot === 0 ? this.hands : null), this.light.el, this.wing.el, this.big, this.brst.rim), car.team.id);
     this.mode = new Cls(this.el); this.handOn = new Flag(this.el, 'hand'); this.padOn = new Flag(this.el, 'pad'); this.device();
     if (!duel) { const f = () => { this.pad = false; this.padOn.set(false); }; window.addEventListener('keydown', f); this.off.push(() => window.removeEventListener('keydown', f)); }
     this.pb = s.laps[car.id].best; this.listen(); this.said = this.shownPos = this.st.pos; this.tim.place(this.st.pos, false); this.clock = s.time;
@@ -322,6 +323,7 @@ export class HudView {
   private device() { const duel = this.s.config.mode === 'duel', g = padOf(duel, this.slot); if (duel) this.pad = !!g; else if (g && padBusy(g)) this.pad = true; else if (!g) this.pad = false; this.padOn.set(this.pad); }
   private prime() { const n = this.now; this.tower?.update(n); this.tim.update(n); this.tyr.update(this.st, n); this.sky.update(); this.slow(n, 0); }
   /** take over from a view that was laid out for another screen split */
+  private job=new Txt(div('jobStatus'));
   adopt(o: HudView): this {
     this.now = o.now; this.clock = o.clock; this.said = o.said; this.lastCall = o.lastCall; this.battleAt = o.battleAt;
     this.tim.adopt(o.tim); this.shownPos = o.shownPos; this.tim.place(o.shownPos, false); this.pb = o.pb; this.map.yellow = o.map.yellow; this.flagT.set(o.flag.textContent ?? ''); this.flagOn.set(o.flagOn.on);
@@ -392,6 +394,10 @@ export class HudView {
 
   update(dt: number) {
     // messages age with the race, even when it ran on while nothing was drawn
+    if (this.s.tutor instanceof MissionRun) {
+      const run=this.s.tutor;
+      this.job.set(run.status+'   ·   남은 시간 '+Math.max(0,run.mission.times[2]-run.time).toFixed(1)+'초');
+    }
     const s = this.s, ran = s.time - this.clock; this.clock = s.time;
     const now = (this.now += ran > dt ? ran : dt), k = this.tick++, c = this.car, h = this.host.settings.hud;
     this.mode.set(h === 'full' ? '' : 'hud-' + h);

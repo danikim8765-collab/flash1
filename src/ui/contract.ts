@@ -13,7 +13,7 @@ export interface ResultsExtra {
   points: number[]; season: SeasonState | null; newRecord: boolean; medal: 'gold' | 'silver' | 'bronze' | null; canReplay: boolean;
   gained: { slot: number; from: number; to: number }[];
 }
-export interface StartRequest { mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
+export interface StartRequest { mission?:string; mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
 /** best result per lesson; only lessons with a medal are in here */
 export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score: number }>>;
 export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null }

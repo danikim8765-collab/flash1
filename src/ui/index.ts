@@ -1,3 +1,5 @@
+import { missionsPage,missionResults } from './missions';
+import type { MissionRun } from '../sim/mission';
 import '../styles/award.css';
 import { award } from './award';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
@@ -76,9 +78,9 @@ export class UI {
 
   /** opening titles; any key goes on to the main menu */
   showTitle(): void { this.dropHud(); this.dropReplay(); this.open(titlePage(this.ctx)); }
-  showMenu(screen: 'main' | 'season' | 'school' = 'main'): void {
+  showMenu(screen: 'main' | 'season' | 'school' | 'missions' = 'main'): void {
     this.dropHud(); this.dropReplay(); this.session = null;
-    this.open(screen === 'season' ? seasonPage(this.ctx) : screen === 'school' ? schoolPage(this.ctx) : mainPage(this.ctx));
+    this.open(screen === 'missions' ? missionsPage(this.ctx) : screen === 'season' ? seasonPage(this.ctx) : screen === 'school' ? schoolPage(this.ctx) : mainPage(this.ctx));
   }
   showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string }, film: Film | null = null): void {
     this.dropHud(); this.dropReplay();
@@ -150,6 +152,12 @@ export class UI {
   showLesson(session: SessionLike, report: LessonReport): void { this.dropHud(); this.dropReplay(); this.session = session; const m=report.run.result!.medal, verdict=()=>this.open(lessonResults(this.ctx,session,report));
     if (m) this.open(award(this.ctx,m,report.run.lesson.name+(report.earned?' 라이센스 취득':' · 기록 도전'),report.earned,verdict));
     else verdict(); }
+  showMission(run:MissionRun,earned:number) {
+    this.dropHud(); this.dropReplay();
+    const m=run.result!.medal, verdict=()=>this.open(missionResults(this.ctx,run,earned));
+    if (m) this.open(award(this.ctx,m,run.mission.name+' · 미션 성공',earned,verdict));
+    else verdict();
+  }
   showReplayBar(label: string | null): void {
     if (label === null) { if (this.replay_) { this.dropReplay(); if (this.nav_.page?.id === 'replay') this.open(null); } return; }
     if (!this.replay_) {

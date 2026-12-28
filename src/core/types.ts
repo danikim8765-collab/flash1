@@ -200,7 +200,7 @@ export interface PitState {
 // ───────────────────────── race ─────────────────────────
 
 /** practice: alone on any circuit, with rewind. school: one short lesson (sim/school.ts) */
-export type GameMode = 'gp' | 'season' | 'timetrial' | 'duel' | 'practice' | 'school';
+export type GameMode = 'gp' | 'season' | 'timetrial' | 'duel' | 'practice' | 'school' | 'mission';
 export type Difficulty = 0 | 1 | 2 | 3; // 입문 / 보통 / 프로 / 레전드
 export type WeatherMode = 'dry' | 'dynamic' | 'rain' | 'storm';
 

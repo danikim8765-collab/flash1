@@ -390,3 +390,25 @@
 .demoInfo {font:800 1.45rem var(--lat);white-space:pre;text-align:center}
 .demoTime {margin-top:1.5rem;background:#333943}
 .demoTime i {display:block;height:.24rem;background:var(--signal);transform-origin:left}
+
+.main .tiles {grid-template-columns:1.7fr repeat(6,1fr) 1.1fr}
+.main .tile:not(.tile--s) {padding-inline:.82rem}
+.main .tile:not(.tile--gp) .tile__k {font-size:1.37rem}
+.main .tile__pic :is(.ico,.pic) {width:4.2rem;height:4.2rem}
+.main .tile--s .tile__pic :is(.ico,.pic) {width:2rem;height:2rem}
+.bank {position:absolute;right:4rem;top:3rem;color:var(--gold);font:900 1.5rem var(--lat)}
+.jobList,.jobDetail,.jobStart {position:absolute;left:4rem;top:7rem;width:24rem}
+.jobDetail,.jobStart {left:33rem;right:5rem;top:3rem;width:auto}
+.jobStart {top:auto;bottom:5.2rem}
+.jobMap,.jobMap svg {display:block;width:100%;height:10rem}
+.jobList .jobRow {margin-bottom:.2rem;width:100%;justify-content:space-between;font-size:1.33rem}
+.jobBest,.jobHint {font-size:1rem;color:var(--mute)}
+.jobRow:focus .jobBest {color:inherit}
+.jobDetail .briefHow {margin:.85rem 0 .45rem}
+.jobPay {display:flex;gap:.25rem;margin:1rem 0}
+.jobPay>div {flex:1;display:grid;gap:.24rem;background:var(--ink);font:800 1.23rem var(--lat);padding:.7rem 1rem}
+.jobPay span {font-size:.94rem}
+.jobPay .gold {color:var(--gold)}
+.jobPay .silver {color:var(--silver)}
+.jobPay .bronze {color:var(--bronze)}
+.jobStatus {background:var(--ink);border-left:.26rem solid var(--signal);font:800 1rem var(--lat);padding:.5rem 1rem;color:var(--gold)}
