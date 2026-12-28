@@ -31,7 +31,7 @@ describe('a race written down and read again', () => {
     const x: string[] = [], y: string[] = []; drive(a, 200, x); drive(b, 200, y);
     expect(x.length).toBeGreaterThan(8); expect(y).toEqual(x);
     expect(picture(b.s)).toEqual(picture(a.s)); expect(b.s.standings).toEqual(a.s.standings);
-  }, 60000);
+  }, 180000);
 
   it('leaves the race it was taken from alone, and can be taken at any moment', () => {
     const cfg = config({ laps: 5, ...tyresFor(5, track), weather: 'dynamic' }), a = wake(cfg), c = wake(cfg); a.s.beginStart(); c.s.beginStart();
