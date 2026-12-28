@@ -330,7 +330,7 @@ export class Game implements UIHost {
       this.rehearse(session);
       stage(1, '출발 준비'); await nextFrame(); await nextFrame();
       if (stale()) return;
-      this.last = performance.now(); this.resultsShown = false; this.ttRecord = false; this.lights = 0;
+      this.lens.fill(0); this.last = performance.now(); this.resultsShown = false; this.ttRecord = false; this.lights = 0;
       const veil = this.ui.veil, me = session.playerCar(0)?.st ?? session.cars[0];
       // the race's camera takes over from the film's: the car stays where it is on the screen, the world round it becomes the real one
       const seen = film?.visible && film.shot ? { ...film.shot } : null, melt = () => { this.film.melt(); };

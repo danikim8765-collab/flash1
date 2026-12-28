@@ -90,6 +90,7 @@ export class RaceSession implements SessionLike {
     const gr = (this.ground = new Ground(track));
     // a lesson finds the same road every time; beginners feel half of it. A short race must show as much in the end as a long one
     gr.bite = config.mode === 'school' ? 0 : this.solo ? 1 : [0.6, 0.9, 1, 1][config.difficulty]; gr.evolve = config.mode !== 'timetrial' && config.mode !== 'school';
+    gr.rain=this.weather.rain; gr.wet=this.weather.wet; gr.wetLine=this.weather.wetLine;
     gr.rate = this.racing ? clamp(2.2 / Math.max(1, config.cars * config.laps), 0.02, 0.06) : 0.05;
     this.env = {
       ground: gr,

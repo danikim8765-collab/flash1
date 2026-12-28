@@ -43,7 +43,7 @@ export class Loading {
   set(p: number, label: string) {
     this.p = Math.max(this.p, p); this.el.setAttribute('aria-label', label);
     if (this.road) this.road.style.strokeDashoffset = String(1 - Math.min(1, this.p));
-    if (this.film) { this.fill(this.act < 0 ? this.p : 0); return; }
+    if (this.film) { this.fill(this.act < 0 || this.p>=1 ? this.p : 0); return; }
     setLamps(this.l, this.p >= 1 ? 0 : Math.min(5, Math.floor(this.p * 5 + 0.35)));
     this.el.classList.toggle('done', this.p >= 1);
   }
@@ -58,7 +58,7 @@ export class Loading {
     this.stage.replaceChildren(e); if (old) { this.stage.append(old); old.className = 'act__in out'; old.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(3rem)', opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).onfinish = () => old.remove(); }
     e.animate([{ clipPath: 'polygon(0 0, 0 0, -14% 100%, -14% 100%)', transform: 'translateX(-2.4rem)' }, { clipPath: 'polygon(0 0, 114% 0, 100% 100%, -14% 100%)', transform: 'none' }], { duration: 380, delay: old ? 70 : 0, easing: GLIDE, fill: 'backwards' });
   }
-  plain() { this.film = false; this.el.classList.remove('load--film', 'rolling'); this.el.querySelector('.load__txt')!.append(this.el.querySelector('.load__sub')!); fit(this.el.querySelector('.load__name')!, 9); this.set(this.p, '준비 중'); }
+  plain() { if (!this.film) return; this.film = false; this.el.classList.remove('load--film', 'rolling'); this.el.querySelector('.load__txt')!.append(this.el.querySelector('.load__sub')!); fit(this.el.querySelector('.load__name')!, 9); this.set(this.p, '준비 중'); }
 }
 
 // ───────────────────────── fly-by

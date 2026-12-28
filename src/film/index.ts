@@ -51,7 +51,7 @@ export class Film {
     }
     if (key !== this.key) { this.key = key; this.ready = false; this.send({ t: 'want', circuit, cars }); }
   }
-  private lost() { const f = this.playing ? this.onLost : null; this.drop(); f?.(); }
+  private lost() { const f = this.onLost; this.drop(); f?.(); }
   private news(m: FilmNews) {
     if (m.t === 'no') { console.info('loading film:', m.why); broken = true; this.lost(); return; }
     if (m.t === 'ready') this.ready = true;
@@ -60,7 +60,7 @@ export class Film {
     else if (m.t === 'tick') { this.shot = m.shot; this.onTick?.(m.act, m.kmh, m.x); }
   }
   /** `from`: the picture that is on the screen now, as seen from the car; the film's camera starts there. `quick`: the circuit is still standing, so there is little to load */
-  play(rain: number, from: Shot | null, quick: boolean): boolean { if (!this.worker) return false; this.shot = null; this.playing = true; this.el.getAnimations().forEach((a) => a.cancel()); this.send({ t: 'play', rain, shot: from, quick }); return true; }
+  play(rain: number, from: Shot | null, quick: boolean): boolean { if (!this.worker) { this.lost(); return false; } this.shot = null; this.playing = true; this.el.getAnimations().forEach((a) => a.cancel()); this.send({ t: 'play', rain, shot: from, quick }); return true; }
   /** how far the loading is, 0..1. The five acts are spread over the time things take, not over their number */
   set(p: number) { if (!this.playing) return; let i = 1; while (i < PACE.length - 1 && p > PACE[i][0]) i++; const [a, x] = PACE[i - 1], [b, y] = PACE[i]; this.send({ t: 'x', x: x + (y - x) * Math.min(1, Math.max(0, (p - a) / (b - a))) }); }
   /** is there a picture to dissolve from? */
