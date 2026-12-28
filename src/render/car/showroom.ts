@@ -7,6 +7,8 @@ import { teamById } from '../../data/teams';
 import type { QualityTier } from '../../core/types';
 import { CAR } from '../../sim/spec';
 import { ATLAS, ISL } from './layout';
+import { HEAD } from './body';
+import { Part } from './mesh';
 import { blobTexture, bodyData, dashTexture, finishOf, livery, loadFonts, wheelData, wheelTextures } from './assets';
 import { bodyMaterial, streetUniforms, toGeometry, wheelMaterial, type CarUniforms } from './material';
 import { WHEEL_HW } from './wheel';
@@ -30,6 +32,12 @@ function coverSplit(g: THREE.BufferGeometry): { rest: THREE.BufferAttribute; cov
 function noseOnly(g: THREE.BufferGeometry): THREE.BufferAttribute {
   const p = g.attributes.position, ix = g.index!, a: number[] = []; for (let i = 0; i < ix.count; i += 3) if (Math.min(p.getZ(ix.getX(i)), p.getZ(ix.getX(i + 1)), p.getZ(ix.getX(i + 2))) > 2.40) a.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
   return new THREE.BufferAttribute(new (p.count > 65535 ? Uint32Array : Uint16Array)(a), 1);
+}
+/** the driver without the car: helmet, neck and shoulders */
+function driverOnly(g: THREE.BufferGeometry): THREE.BufferAttribute {
+  const q = g.attributes.aPart, ix = g.index!, a: number[] = [], is = (i: number) => { const p = Math.round(q.getX(i) * 255); return p === Part.Head || p === Part.Torso; };
+  for (let i = 0; i < ix.count; i += 3) if (is(ix.getX(i))) a.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
+  return new THREE.BufferAttribute(new (g.attributes.position.count > 65535 ? Uint32Array : Uint16Array)(a), 1);
 }
 const share = (g: THREE.BufferGeometry, index: THREE.BufferAttribute) => { const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(index); return o; };
 
@@ -61,7 +69,9 @@ export class ShowroomCar {
     this.disposables.push(all, bg, cg, wg, bm, wm, t); this.pose(0, null);
   }
   /** a spare nose in the same paint, for the stand in the workshop */
-  spare(): THREE.Object3D { const g = share(this.all, noseOnly(this.all)), m = new THREE.InstancedMesh(g, this.body.material, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.frustumCulled = false; this.disposables.push(g, m); return m; }
+  spare(): THREE.Object3D { return this.only(noseOnly(this.all)); }
+  driver(): THREE.Object3D { return this.only(driverOnly(this.all)); }
+  private only(ix: THREE.BufferAttribute): THREE.Object3D { const g = share(this.all, ix), m = new THREE.InstancedMesh(g, this.body.material, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.frustumCulled = false; this.disposables.push(g, m); return m; }
   /** new paint runs over the car from the nose to the tail, with a wet edge of light */
   private brushed(m: THREE.MeshStandardMaterial) {
     const base = m.onBeforeCompile, key = m.customProgramCacheKey();
@@ -161,6 +171,8 @@ export interface ShowroomScene {
   setCircuit(c: CircuitShape | null): void;
   /** a push through the lights: start pressed, team changed */
   surge(k: number): void;
+  /** the driver before a studio wall: the picture on the licence. null until somebody sits in the car */
+  portrait(): { scene: THREE.Scene; camera: THREE.PerspectiveCamera } | null;
   update(dt: number): void;
   dispose(): void;
 }
@@ -261,11 +273,23 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     car.update(dt); pose();
   };
   pose();
+  let studio: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; wall: THREE.CanvasTexture } | null = null;
+  const portrait = () => {
+    if (!cur || pend) return null;
+    if (!studio) {
+      const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(16.5, 16 / 9, .1, 20), c = document.createElement('canvas'); c.width = 512; c.height = 288; const wallT = new THREE.CanvasTexture(c); wallT.colorSpace = THREE.SRGBColorSpace;
+      const a = new THREE.DirectionalLight('#fff4e4', 2.6), b = new THREE.DirectionalLight('#d8e6ff', 5), d = new THREE.DirectionalLight('#ffffff', 2.4); a.position.set(2.2, 1.9, 3); b.position.set(-2.6, 1.6, -1.6); d.position.set(2.8, 1.2, -2); a.target.position.set(...HEAD); b.target.position.set(...HEAD); d.target.position.set(...HEAD);
+      s.add(car.driver(), a, b, d, a.target, b.target, d.target); s.background = wallT; s.environment = env.texture; s.environmentIntensity = 1.05; s.userData = { exposure: .8, bloom: .03, vignette: 0, contrast: 1.04, saturation: 1.02 };
+      cam.position.set(HEAD[0] + .74, HEAD[1] + .05, HEAD[2] + 1.36); cam.lookAt(HEAD[0], HEAD[1] - .03, HEAD[2]); cam.updateMatrixWorld(); studio = { scene: s, camera: cam, wall: wallT };
+    }
+    const c = studio.wall.image as HTMLCanvasElement, g = c.getContext('2d')!, k = '#' + car.color.getHexString(), f = g.createRadialGradient(256, 120, 10, 256, 140, 260); g.fillStyle = '#10141a'; g.fillRect(0, 0, 512, 288); f.addColorStop(0, k); f.addColorStop(1, 'rgba(12,15,20,1)'); g.globalAlpha = .82; g.fillStyle = f; g.fillRect(0, 0, 512, 288); g.globalAlpha = 1;
+    studio.wall.needsUpdate = true; studio.camera.aspect = camera.aspect; studio.camera.updateProjectionMatrix(); return studio;
+  };
   return {
     scene, camera, car, setTeam, update,
     setShop(on, p = null, l) { want = on; part = p; if (l) lv = l; if (shop) shop.show(part, lv); else if (on && inside) build(); }, prepareShop() { build(); }, get shop() { return shop; }, setShot: (s, cut, w) => { if (cut) rig.cut(s); else rig.to(s, w ?? 6.4); }, shot: rig.now,
     get sweep() { return rig.spin / (2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)); },
-    setCircuit: (c) => light.show(c), surge: (k) => { surge = Math.max(surge, k); },
-    dispose() { shop?.dispose(); car.dispose(); env.dispose(); rt.dispose(); wallG.dispose(); wallM.dispose(); floorG.dispose(); floorM.dispose(); light.dispose(); key.shadow.map?.dispose(); },
+    portrait, setCircuit: (c) => light.show(c), surge: (k) => { surge = Math.max(surge, k); },
+    dispose() { studio?.wall.dispose(); shop?.dispose(); car.dispose(); env.dispose(); rt.dispose(); wallG.dispose(); wallM.dispose(); floorG.dispose(); floorM.dispose(); light.dispose(); key.shadow.map?.dispose(); },
   };
 }

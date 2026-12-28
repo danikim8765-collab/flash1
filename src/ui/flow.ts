@@ -89,6 +89,7 @@ export function pausePage(c: Ctx, s: SessionLike | null, again: () => void): Pag
   const { host } = c; let armed: HTMLElement | null = null; const at = s ? (lastRow.get(s) ?? 0) : 0, alone = s?.config.mode === 'school' || s?.config.mode === 'practice';
   const rows: [string, () => void, string?][] = [
     ['계속', () => host.resume()],
+    ...(s?.config.mode === 'school' ? [['시범', () => host.showDemo()] as [string, () => void]] : []),
     ['설정', () => { if (s) lastRow.set(s, 1); c.settings(again); }],
     ['조작', () => { if (s) lastRow.set(s, 2); c.controls(again); }],
     ['도움말', () => { if (s) lastRow.set(s, 3); c.help(again); }],

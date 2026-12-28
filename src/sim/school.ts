@@ -200,33 +200,63 @@ export class LessonRun implements Tutor {
   /** road position of a point of the lesson */
   at(p: number) { return mod(this.w.s0 + p, this.s.track.length); }
 
+  /** the instructor drives it all himself, before the pupil's eyes; over and over, until somebody takes the wheel */
+  show = false;
+  demo() { this.show = true; this.reset(this.lesson.kind === 'shift' ? 0.6 : 1.4); this.s.events.emit('lesson', { phase: 'roll' }); }
+  /** what he is doing right now, and how close it is to the moment that matters (0..1): there the picture slows down */
+  get act(): { kind: Cue | 'turn' | 'up'; peak: number } {
+    const c = this.v.st, p = this.p, id = this.lesson.id, near = (at: number, a: number, b: number) => (at < 0 ? 0 : clamp(Math.min((p - at + a) / 6, (at + b - p) / 8), 0, 1));
+    if (this.phase === 'done') return { kind: '', peak: 0 };
+    if (this.lesson.kind === 'shift') { const g = this.t - this.shiftAt; return { kind: g < 0.42 ? 'up' : '', peak: this.shifts.length < 4 && g < 0.2 ? 0.8 : 0 }; }
+    if (id === 'pass' && c.boosting) return { kind: 'boost', peak: this.boosted < 0.4 ? 0.8 : 0 };
+    if (id === 'line') { let k = 0; for (const g of this.gates) k = Math.max(k, near(g.p, 7, 7)); return { kind: c.brake > 0.2 ? 'brake' : k ? 'turn' : '', peak: k * 0.8 }; }
+    if (id === 'exit') return { kind: p >= this.gasP && this.gasP > 0 ? 'gas' : c.brake > 0.2 ? 'brake' : '', peak: near(this.gasP, 7, 12) };
+    const down = id === 'down' && this.t - this.shiftAt < 0.3 && c.gear < 8; return { kind: down ? 'down' : c.brake > 0.2 ? 'brake' : '', peak: near(this.brakeP, 8, 14) };
+  }
+  private shiftAt = -9;
+
   /** try again (or for the first time): instant, nothing is loaded */
   restart() {
-    const judged = !!this.result; this.reset(); this.tries++; this.said = 0;
+    const judged = !!this.result; this.show = false; this.reset(); this.tries++; this.said = 0;
     this.s.events.emit('lesson', { phase: 'roll' });
     this.s.events.emit('radio', { player: 0, text: this.tries === 1 ? this.lesson.say : !judged ? '처음부터 다시.' : AGAIN[(this.tries - 2) % AGAIN.length], tone: 'info' });
   }
   private said = 0;
-  private reset() {
-    const s = this.s, t = s.track, u = this.coach.u0, back = u * ROLL, s0 = this.at(-back), base = 10 * t.length;
+  private reset(roll = ROLL) {
+    const s = this.s, t = s.track, u = this.coach.u0, back = u * roll, s0 = this.at(-back), base = 10 * t.length;
     s.time = 30; // no first-lap manners from the other car
     s.damage.reset();
     s.setCar(this.v.st.id, s0, t.line[t.idx(s0)], u, base - back);
-    if (this.rival) { const r = this.rival, q = this.at(-back + PREY.gap); r.st.compound = 'M'; r.perf.power = PREY.power; s.setCar(r.st.id, q, t.line[t.idx(q)], u, base - back + PREY.gap); r.st.battery = 0.04; s.armDrs(this.v.st.id, true); }
+    if (this.rival) { const r = this.rival, q = this.at(-back + (this.show ? 24.5 : PREY.gap)); r.st.compound = 'M'; r.perf.power = PREY.power; s.setCar(r.st.id, q, t.line[t.idx(q)], u, base - back + (this.show ? 24.5 : PREY.gap)); r.st.battery = 0.04; s.armDrs(this.v.st.id, true); }
     this.base = base; this.phase = 'roll'; this.t = 0; this.p = -back; this.delta = NaN; this.cue = ''; this.result = null; this.me.clear();
     this.shifts.length = 0; this.denied = 0; this.out = this.touched = false; this.wall = 0; this.passed = -1; this.inTow = this.boosted = 0; this.stuck = 0; this.lastGear = this.v.st.gear; this.wasDeny = 9;
-    for (const g of this.gates) g.state = 'open';
+    for (const g of this.gates) g.state = 'open'; this.shiftAt = -9; this.aside = 0;
   }
+  private aside = 0; private way = 0;
   private base = 0;
 
-  drives(v: Vehicle) { return this.phase === 'roll' || (v === this.v && this.phase === 'done'); }
+  drives(v: Vehicle) { return this.phase === 'roll' || (v === this.v && this.show) || (v === this.v && this.phase === 'done'); }
   /** the instructor at the wheel: rolling in, and taking the car home afterwards */
   drive(v: Vehicle, _dt: number) {
     const c = v.st, t = this.s.track, wet = this.s.weather.wetLine;
+    if (this.show && this.phase === 'drive') { this.teach(v); return; }
     v.ctl.steer = steerToward(v, t, (i) => t.line[i], wet); v.ctl.boost = false; v.ctl.drs = false;
     const home = this.phase === 'done', want = home ? Math.min(this.coach.profile[t.idx(c.s + c.u * 0.12)] * 0.8, 62) : this.coach.u0, ped = pedalToward(v, want, true);
     v.ctl.throttle = clamp(ped, 0, home ? 0.8 : 1); v.ctl.brake = clamp(-ped, 0, 1);
     if (!v.assists.autoGear) v.ctl.shift = Math.sign(v.autoGearFor(c.u) - c.gear);
+  }
+
+  /** the lesson, the way it is meant */
+  private teach(v: Vehicle) {
+    const c = v.st, t = this.s.track, l = this.lesson, prof = this.coach.profile, wet = this.s.weather.wetLine; let on = false;
+    if (this.rival) {
+      // into the slipstream, then the battery and out to the side; back on the line once past
+      const gap = this.rival.st.dist - c.dist, near = gap < 11.5 && gap > -9, r = this.rival.st; if (!near) this.way = 0; else if (!this.way) this.way = r.d > 0 ? -1 : 1;
+      const want = near ? r.d + 3.3 * this.way - t.line[t.idx(c.s)] : 0; on = gap < 24 && this.p < this.brakeP - 30; this.aside += clamp(want - this.aside, -0.036, 0.036);
+    }
+    v.ctl.steer = steerToward(v, t, (i) => clamp(t.line[i] + this.aside, -t.hw[i] + 1.3, t.hw[i] - 1.3), wet); v.ctl.boost = on; v.ctl.drs = on;
+    const ped = pedalToward(v, l.kind === 'shift' ? 120 : prof[t.idx(c.s + c.u * 0.06)]); v.ctl.throttle = Math.max(0, ped); v.ctl.brake = Math.max(0, -ped);
+    if (!v.assists.autoGear) coachShift(v);
   }
 
   after(dt: number) {
@@ -243,12 +273,13 @@ export class LessonRun implements Tutor {
     this.me.put(p, this.t, c); this.delta = p > 0 ? this.t - r.timeAt(p) : NaN;
     if (c.offTrack) this.out = true;
     for (let i = 0; i < this.gates.length; i++) { const g = this.gates[i]; if (g.state === 'open' && p >= g.p) { g.state = Math.abs(c.d - g.d) < g.half ? 'hit' : 'miss'; this.s.events.emit('gate', { index: i, ok: g.state === 'hit' }); } }
-    if (c.gear > this.lastGear) this.shifts.push({ gear: this.lastGear, grade: c.shiftGrade }); this.lastGear = c.gear;
+    if (c.gear !== this.lastGear) this.shiftAt = this.t; if (c.gear > this.lastGear) this.shifts.push({ gear: this.lastGear, grade: c.shiftGrade }); this.lastGear = c.gear;
     if (c.denyT < this.wasDeny) this.denied++; this.wasDeny = c.denyT;
     if (this.rival) {
       if (this.passed < 0 && c.dist > this.rival.st.dist + 1) this.passed = p; else if (this.passed >= 0 && c.dist < this.rival.st.dist - 2) this.passed = -1;
       if (c.tow > 0.45) this.inTow += dt; if (c.boosting) this.boosted += dt;
     }
+    if (this.show) { this.cue = ''; if (p >= w.span) { this.phase = 'done'; this.s.events.emit('lesson', { phase: 'shown' }); } return; }
     this.cue = this.pointer();
     if (p >= w.span) { this.t -= (p - w.span) / Math.max(5, c.u); this.finish(true); } else if (this.t > r.time * 1.8 + 9) this.finish(false);
   }

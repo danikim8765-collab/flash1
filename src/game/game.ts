@@ -1,6 +1,7 @@
 import { dress, rim } from '../data/look';
 import { MissionRun, missionById } from '../sim/mission';
 import { loadCareer, licenseResult, missionResult } from './career';
+import { DemoFilm } from './demo';
 import { Finale } from './finale';
 import { Trophy } from '../render/trophy/medal';
 import { fit } from '../render/trophy/shape';
@@ -38,10 +39,10 @@ import { Replay, type Highlight } from './replay';
 import { applyRace, createSeason, pointsFor, seasonCredits } from './season';
 import { Showroom } from './showroom';
 import { meanStop } from '../data/crew';
-import { COMPOUNDS } from '../data/teams';
+import { COMPOUNDS, teamById } from '../data/teams';
 import { load, loadSeason, loadSettings, medalFor, medalTimes, save, ttKey, type Medal, type TimeRecord } from './store';
 
-type State = 'menu' | 'loading' | 'intro' | 'race' | 'after' | 'results' | 'replay';
+type State = 'menu' | 'loading' | 'intro' | 'demo' | 'race' | 'after' | 'results' | 'replay';
 const TYRES: Compound[] = ['S', 'M', 'H', 'I', 'W'];
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
@@ -164,6 +165,7 @@ export class Game implements UIHost {
     const f = this.filmFor, s = this.seasonState; f.t = 0; f.circuit = a[1]?.circuit ?? (a[0] === 'hub' && s ? s.rounds[s.round] ?? '' : a[0] === 'school' ? SCHOOL : f.circuit);
   }
   fitPart(at: Parameters<UIHost['stage']>[0]) { this.showroom?.fit(at); }
+  portrait() { return (this.state === 'menu' ? this.showroom?.portrait() : this.showroom?.photo?.c) ?? null; }
   stopWatch() { return this.showroom?.watch() ?? null; }
   private steering() { const i = this.input, s = this.settings; i.quick = s.keySteer; i.mouse = s.steerBy === 'mouse'; i.mouseQuick = s.mouseSteer; }
   wheel() { return this.input.hands; }
@@ -227,6 +229,14 @@ export class Game implements UIHost {
     const s = this.session!, from = this.shown[Math.max(0, c.player)] ?? this.rigs[i]?.cam; const o = (this.orbits[i] ??= new OrbitView(s.track));
     if (from) o.take(from, c); o.to({ az: 0.62, el: 0.1, r: 7.4, fov: 40, ty: 0.55 }, w);
   }
+  /** the instructor's run on the real road; somebody takes the wheel with `takeWheel` */
+  private demo: DemoFilm | null = null;
+  showDemo() {
+    const run = this.run; if (!run) return; const from = this.state; this.paused = false; this.audio.setPaused(false); this.input.clear(); this.input.driving = false; this.finale.stop(); this.orbits = [];
+    if (from !== 'loading') this.cut(-1, 300);
+    this.state = 'demo'; this.demo = new DemoFilm(run, () => this.settings); this.demo.again(); this.ui.showDemo(this.session!, run);
+  }
+  takeWheel() { if (this.state !== 'demo') return; this.demo = null; this.cut(1, 300, true); this.shown[0] = null; this.relesson(); }
   /** the same lesson again, at once: only the car goes back */
   private relesson() {
     const fresh = this.state !== 'race'; this.paused = false; this.audio.setPaused(false); this.input.clear(); this.input.driving = true; this.state = 'race';
@@ -303,6 +313,8 @@ export class Game implements UIHost {
         mode: req.mode as GameMode, circuitId: req.circuitId, laps: solo ? 999 : req.laps, difficulty: req.difficulty, weather: req.weather,
         cars: tt || req.mode === 'practice' ? 1 : Math.max(req.cars, req.players.length), grid: req.grid, players: req.players, seed: (Math.random() * 2 ** 31) | 0,
         tyreWear: solo ? 0 : wearForLaps(req.laps), damage: !solo, lesson: lesson?.id,
+        // the one to be passed never wears the pupil's own colours
+        field: lesson ? [teamById(req.players[0].teamId === 'aurelio' ? 'solveig' : 'aurelio').drivers[0].id] : undefined,
       };
       const session = (this.session = new RaceSession(track, cfg));
       if (mission) new MissionRun(session, mission);
@@ -350,8 +362,8 @@ export class Game implements UIHost {
       // the held picture has crept closer by now: start the new camera from exactly what it shows
       if (from && !seen) { const z = veil.zoom; from.fov = (2 * Math.atan(Math.tan((from.fov * Math.PI) / 360) / z) * 180) / Math.PI; from.x *= z; from.y *= z; }
       if (flying) {
-        this.state = 'race'; this.input.driving = true; this.ui.startHud(session, null); this.run?.restart();
-        if (seen) { this.rigs[0].update(me, 1 / 60, this.fleet!, false); placeShot(this.filmCam, seen, me.x, me.y, me.z, me.yaw); this.blends[0].start(this.filmCam, me, 0.7); this.reveal = melt; } else { this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1; }
+        if (this.run) this.showDemo(); else { this.state = 'race'; this.input.driving = true; this.ui.startHud(session, null); }
+        if (seen && this.run) { this.demo!.update(me, 0, 0, this.fleet!); this.reveal = melt; } else if (seen) { this.rigs[0].update(me, 1 / 60, this.fleet!, false); placeShot(this.filmCam, seen, me.x, me.y, me.z, me.yaw); this.blends[0].start(this.filmCam, me, 0.7); this.reveal = melt; } else { this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1; }
       } else if (again) { this.toGrid(); this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1; }
       else { this.intro = new IntroCamera(track, me, from); this.state = 'intro'; this.input.driving = true; this.ui.showIntro(session); this.audio.ui('sweep'); this.reveal = seen ? melt : from ? () => veil.melt(520) : () => veil.slash(1, 420); }
     } catch (err) {
@@ -400,7 +412,7 @@ export class Game implements UIHost {
   private endRace(keepScreen = false) {
     this.unhook.forEach((f) => f()); this.unhook = []; this.finale.stop();
     this.audio.stopRace(); this.fleet?.dispose(); this.fx?.dispose(); this.guides.forEach((g) => g.dispose());
-    this.run?.dispose(); this.marks?.dispose(); this.cones?.dispose(); this.cones = null; this.run = null; this.marks = null; this.rewind = null; this.report = null; this.coachOn = false; this.ghost = null;
+    this.run?.dispose(); this.marks?.dispose(); this.cones?.dispose(); this.cones = null; this.run = null; this.demo = null; this.marks = null; this.rewind = null; this.report = null; this.coachOn = false; this.ghost = null;
     this.fleet = null; this.fx = null; this.guides = []; this.session?.events.clear(); this.session = null; this.replay = null; this.rigs = []; this.engineers = []; this.activeViews.length = 0;
     if (!keepScreen) this.ui.hideAll();
   }
@@ -427,6 +439,7 @@ export class Game implements UIHost {
     h.push(on('lesson', (e) => {
       if (e.phase === 'roll') { this.rigs.forEach((r) => r.reset()); this.fx?.clear(); this.fleet?.setGhost(null); this.coachOn = false; this.report = null; }
       else if (e.phase === 'done') this.lessonDone();
+      else if (e.phase === 'shown' && this.demo) this.demo.over = 0;
     }));
     h.push(on('finish', (e) => { if (e.pos === 1 && s.config.mode !== 'mission') { const c = s.cars[e.car]; this.fx?.confetti(c.x, c.y, c.z); } }));
     h.push(on('lap', (e) => { if (s.config.mode === 'timetrial' && this.slotOf(e.car) === 0) this.timeTrialLap(e.time, e.valid); }));
@@ -521,15 +534,17 @@ export class Game implements UIHost {
 
     // world; the finale stretches time
     const real = dt; if (this.finale.on) dt *= this.finale.step(dt, this.driven); this.driven = s.cars[Math.max(0, s.playerCar(0)?.st.id ?? 0)].speed * dt;
+    if (this.demo && st === 'demo') dt *= this.demo.rate(real);
     if (st === 'replay') this.updateReplay(dt);
     else if (st !== 'intro') { s.update(dt); this.replay?.capture(dt); for (const e of this.engineers) e.update(dt); }
     else s.update(dt);
     if (this.ghost && st === 'race') this.updateGhost(dt);
-    if (this.run) { this.updateCoach(); this.marks!.update(); }
+    if (this.run) { if (st !== 'demo') this.updateCoach(); this.marks!.update(); }
     this.cones?.update(dt);
 
     // cars first: onboard cameras ride on this frame's body pose, not the last one
     this.fleet!.update(dt, s.weather, s.track.def.night, s.damage);
+    if (this.demo && st === 'demo') { if (this.demo.over > 1.15) { this.cut(1, 380, true); this.demo.again(); this.fleet!.update(0, s.weather, s.track.def.night, s.damage); } this.demo.update(s.playerCar(0)!.st, dt, real, this.fleet!); }
     this.updateCameras(this.finale.on ? Math.min(real, Math.max(dt, real * 0.55)) : dt);
     this.updateActors(dt);
     this.engine.render(this.activeViews, dt); this.unveil();
@@ -567,6 +582,7 @@ export class Game implements UIHost {
       const view = this.views[i], ls = this.listeners[i];
       let cam: THREE.PerspectiveCamera, car = st === 'after' || st === 'results' ? this.star() : s.playerCar(i)?.st ?? s.cars[0], mode: CameraMode = 'tv';
       if (st === 'intro') { if (this.intro!.update(dt)) this.toGrid(); if (this.state === 'intro') cam = this.intro!.cam; else { this.rigs[0].update(car, dt, this.fleet!, false); cam = this.blends[0].apply(this.rigs[0].cam, car, dt); } }
+      else if (st === 'demo') { cam = this.demo!.cam; mode = this.demo!.mode; }
       else if (st === 'replay') { this.tv!.shift = 0; car = s.cars[this.clips[this.clip]?.car ?? 0]; this.tv!.update(car, dt); cam = this.tv!.cam; }
       else if (st === 'race' && !car.finished && car.player >= 0) { const rig = this.rigs[i]; rig.update(car, dt, this.fleet!, this.input.look[i], split && horiz); cam = this.input.look[i] ? rig.cam : this.blends[i].apply(rig.cam, car, dt); mode = rig.mode; }
       else {
@@ -639,7 +655,7 @@ export class Game implements UIHost {
       const run = s.tutor, r = run.result!, won = r.medal ? missionResult(this.career, run.mission, r.medal, r) : null;
       this.finish(r.medal, !!won?.best); this.ui.showMission(run, won);
     } else if (this.state === 'race' && this.run?.phase === 'done') {
-      const x = this.report!; this.fleet!.setGhost(null); this.finish(x.run.result!.medal, x.best); this.ui.showLesson(s, x);
+      const x = this.report!; this.fleet!.setGhost(null); this.finish(x.run.result!.medal, x.best, x.card); this.ui.showLesson(s, x);
     } else if (this.run || s.tutor instanceof MissionRun) { /* the finale has it */
     } else if (this.state === 'race' && isRace(s.config.mode)) {
       const humans = s.cars.filter((c) => c.player >= 0);
@@ -650,9 +666,9 @@ export class Game implements UIHost {
     }
   }
   /** across the line in a mission or a lesson: nobody drives any more, the picture goes on */
-  private finish(medal: Medal, best: boolean) {
+  private finish(medal: Medal, best: boolean, card: '' | 'card' | 'up' = '') {
     this.state = 'results'; this.input.driving = false; this.tvT = 0; this.tvCar = 0; const c = this.star(), from = this.shown[0] ?? this.rigs[0].cam, o = (this.orbits[0] ??= new OrbitView(this.session!.track));
-    o.take(from, c, true); this.blends[0].stop(); this.finale.start(medal, best, matchMedia('(prefers-reduced-motion: reduce)').matches, this.session!.track.def.night);
+    o.take(from, c, true); this.blends[0].stop(); this.finale.start(medal, best, matchMedia('(prefers-reduced-motion: reduce)').matches, this.session!.track.def.night, card);
   }
   skipFinale() { this.finale.skip(); }
   private lastExtra: Parameters<UI['showResults']>[1] | null = null;

@@ -72,6 +72,16 @@ export class Showroom {
   /** a race is chosen: in behind the car, at once */
   depart(): void { this.circuit = null; this.hang(); this.at = STAGES.launch; this.place = 'launch'; this.enter(); this.room?.setShot(this.at, false, 7.2); this.room?.surge(1); }
 
+  /** the last picture taken */
+  photo: { key: string; c: HTMLCanvasElement } | null = null;
+  /** the picture for the licence, taken in the studio next door. Drawn on the canvas between two frames, so nobody sees it happen */
+  portrait(): HTMLCanvasElement | null {
+    const key = this.team + this.seat + JSON.stringify(this.look); if (this.photo?.key === key) return this.photo.c; const q = this.room?.portrait(); if (!q || !this.view) return null;
+    const e = this.engine, v: ViewSpec = { scene: q.scene, camera: q.camera, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0 }; e.render([v], 0); e.render([v], 0);
+    const from = e.renderer.domElement, c = document.createElement('canvas'), h = from.height, w = Math.min(from.width, h * PHOTO); c.width = Math.round(PHOTO * 560); c.height = 560; const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(from, (from.width - w) / 2, 0, w, h, 0, 0, c.width, c.height);
+    e.render([this.view], 0); this.photo = { key, c }; return c;
+  }
+
   /** throw the scene away; the next update builds a fresh one */
   invalidate(): void { this.room?.dispose(); this.room = null; }
 
@@ -98,5 +108,7 @@ export class Showroom {
     this.view = { scene: r.scene, camera: r.camera, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0, whip: this.whip };
   }
 }
+/** width of the licence picture over its height */
+export const PHOTO = 0.78;
 const GLOW = { river: '#36d6a4', coast: '#23c4dd', city: '#8a5bff', forest: '#4fd684', desert: '#ff7a3a', ardennes: '#e6b823' } as const;
 export { STAGES };

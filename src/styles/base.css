@@ -61,9 +61,9 @@ html { font-size: clamp(9.5px, min(1.25vw, 2.2222vh), 40px); }
 .leaving * { pointer-events: none !important; }
 
 /* the cursor: a white slab that travels. It comes into a row on the side it was sent from and leaves on the other */
-:is(.opt, .btn, .trow, .seat, .tile, .tab, .lrow, .fld) { position: relative; overflow: clip; isolation: isolate; transition: color .07s linear; }
-:is(.opt, .btn, .trow, .seat, .tile, .tab, .lrow, .fld)::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--flash); opacity: 0; }
-:is(.opt, .btn, .trow, .seat, .tile, .tab, .lrow):focus::before, .fld:focus-within::before { opacity: 1; animation: slabIn .2s var(--out); }
+:is(.opt, .btn, .trow, .seat, .tile, .tab, .fld) { position: relative; overflow: clip; isolation: isolate; transition: color .07s linear; }
+:is(.opt, .btn, .trow, .seat, .tile, .tab, .fld)::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--flash); opacity: 0; }
+:is(.opt, .btn, .trow, .seat, .tile, .tab):focus::before, .fld:focus-within::before { opacity: 1; animation: slabIn .2s var(--out); }
 .lost::before { opacity: 1 !important; animation: slabOut .17s var(--out) both !important; }
 @keyframes slabIn { from { transform: translate(calc(var(--dx, 1) * -101%), calc(var(--dy, 0) * -101%)); } }
 @keyframes slabOut { to { transform: translate(calc(var(--dx, 1) * 101%), calc(var(--dy, 0) * 101%)); } }

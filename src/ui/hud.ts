@@ -59,7 +59,7 @@ class Notices {
 /** the speed ribbon ends here, km/h */
 const VMAX = 350;
 /** Speed, gear, revs, pedals, battery, wing. Runs every frame. */
-class Cluster {
+export class Cluster {
   readonly el: HTMLElement;
   private rev = lamps(5, 'clu__rev'); private revN = -1; private cut: Flag;
   private gear = new Txt(span('clu__gear')); private spd = new Txt(span('clu__spd')); private unit = new Txt(span('clu__unit'));

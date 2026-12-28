@@ -4,21 +4,19 @@ import { keyName } from '../input/bindings';
 /** Driving school: the page with the lessons, the verdict after each run, free practice, and what the HUD shows while a lesson is driven. */
 import type { CarState, SessionLike } from '../core/types';
 import { clamp, formatTime } from '../core/math';
-import { LESSONS, SCHOOL, planOf, type Lesson, type LessonMedal, type LessonRun, type Plan, type Trace } from '../sim/school';
+import { LESSONS, SCHOOL, type Lesson, type LessonMedal, type LessonRun, type Trace } from '../sim/school';
 import { circuitById, YARD } from '../track/circuits';
-import { Track } from '../track/track';
 import type { LessonReport, SchoolRecords } from './contract';
 import type { Ctx } from './ctx';
 import { Cls, Flag, Txt, div, el, lamps, raw, span, type Kid } from './dom';
 import { keyOr, type KeySet } from './coach';
-import { mapSvg, yardSvg } from './maps';
-import { PIC } from './icons';
 import { Venue, circuitRow, optionList, player, skyRow2 } from './menus';
 import type { Page } from './nav';
-import { bigMedal, H_BACK, H_OK, button, cap, goButton, page, teamVar, type Hint } from './parts';
+import { H_BACK, H_OK, button, cap, goButton, page, purse, teamVar } from './parts';
+import { bestOf, prize, scenesPage, type SceneItem } from './scenes';
+import { licensePage, licenseTile, stamping } from './license';
 import { finalePage, type FinaleView } from './finale';
 import { gearRow, modeRow, steerRow } from './settings';
-import { MEDAL_NAME } from './text';
 
 const MEDALS = ['gold', 'silver', 'bronze'] as const;
 const secs = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`;
@@ -31,122 +29,26 @@ export function nextLesson(all: SchoolRecords, from?: string): Lesson | null {
   return order.find((l) => !all[l.id]) ?? (from ? (LESSONS[i] ?? null) : null);
 }
 
-// ───────────────────────── the corner, drawn from the real road and the instructor's own run
-let road: Track | null = null; const plans = new Map<string, Plan>();
-const planFor = (l: Lesson): Plan => { let p = plans.get(l.id); if (!p) { const wet=l.weather==='rain'; p=planOf((road ??= new Track(circuitById(SCHOOL))),l,wet ? .5 : 0,wet ? .44 : 0); plans.set(l.id, p); } return p; };
-const MW = 760, MH = 380;
-export function lessonMap(l: Lesson): string {
-  const { w, coach, brakeP, gasP, gates } = planFor(l), t = road!, r = coach.trace, L = t.length, step = 4, A = -30, B = w.span + 30;
-  const pt = (p: number, d: number): [number, number] => { const i = t.idx((((w.s0 + p) % L) + L) % L); return [t.x[i] + t.lx[i] * d, t.z[i] + t.lz[i] * d]; };
-  const line: [number, number][] = [], left: [number, number][] = [], right: [number, number][] = [], hw = (p: number) => t.hw[t.idx((((w.s0 + p) % L) + L) % L)];
-  for (let p = A; p <= B; p += step) { left.push(pt(p, hw(p))); right.push(pt(p, -hw(p))); }
-  for (let p = 0; p <= w.span; p += step) line.push(pt(p, r.d[r.k(p)]));
-  // turned so that it fills the frame and is driven upwards or to the right, the way one reads a corner
-  const all = [...left, ...right], [ax, az] = pt(A, 0), [bx, bz] = pt(A + 60, 0); let best = -1, cs = 1, sn = 0, k = 1, ox = 0, oy = 0;
-  for (let deg = 0; deg < 360; deg += 6) {
-    const c = Math.cos((deg * Math.PI) / 180), s = Math.sin((deg * Math.PI) / 180), dx = (bx - ax) * c - (bz - az) * s, dy = (bx - ax) * s + (bz - az) * c;
-    if (dy > 12 || dx < -30) continue;
-    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, z] of all) { const X = x * c - z * s, Y = x * s + z * c; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
-    const q = Math.min((MW - 120) / (x1 - x0), (MH - 70) / (y1 - y0)); if (q > best) { best = q; cs = c; sn = s; k = q; ox = MW / 2 - (k * (x0 + x1)) / 2; oy = MH / 2 - (k * (y0 + y1)) / 2; }
-  }
-  const M = ([x, z]: [number, number]): [number, number] => [ox + k * (x * cs - z * sn), oy + k * (x * sn + z * cs)], f = (q: [number, number]) => { const [x, y] = M(q); return `${x.toFixed(1)} ${y.toFixed(1)}`; };
-  const path = (a: [number, number][]) => a.map((q, i) => (i ? 'L' : 'M') + f(q)).join(''), part = (a: number, b: number) => line.slice(Math.round(a / step), Math.round(b / step) + 1);
-  // a line across the road with its name beside it, on the outside of the corner
-  const side = w.corner ? -w.corner.dir : 1;
-  const cross = (p: number, cls: string, name: string) => { const [x, y] = M(pt(p, side * (hw(p) + 26 / k))), [u] = M(pt(p, 0)); return `<path class="lmap__x ${cls}" d="M${f(pt(p, hw(p) + 5 / k))}L${f(pt(p, -hw(p) - 5 / k))}"/>${name ? `<text class="lmap__t ${cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" dy=".35em" text-anchor="${Math.abs(x - u) < 9 ? 'middle' : x < u ? 'end' : 'start'}">${name}</text>` : ''}`; };
-  let s = `<svg class="lmap" viewBox="0 0 ${MW} ${MH}" role="img" aria-label="${l.name} 구간"><path class="lmap__road" d="${path(left)}${path(right.reverse()).replace('M', 'L')}Z"/><path class="lmap__line" d="${path(line)}"/>`;
-  if (brakeP > 0) { let e = brakeP; while (e < w.apex && r.brk[r.k(e)] > 0.12) e += GAP2; s += `<path class="lmap__brk" d="${path(part(brakeP, e))}"/>`; }
-  if (gasP > 0 && l.id === 'exit') s += `<path class="lmap__gas" d="${path(part(gasP, w.span))}"/>`;
-  if (brakeP > 0) s += cross(brakeP, 'brk', '브레이크'); if (gasP > 0 && l.id === 'exit') s += cross(gasP, 'gas', '가속');
-  for (const g of gates) s += `<path class="lmap__gate" d="M${f(pt(g.p, g.d - Math.max(g.half, 9 / k)))}L${f(pt(g.p, g.d + Math.max(g.half, 9 / k)))}"/>`;
-  if (w.corner && l.kind !== 'pass') { const [x, y] = M(pt(w.apex, -side * (hw(w.apex) + 24 / k))); s += `<text class="lmap__n" x="${x.toFixed(1)}" y="${y.toFixed(1)}" dy=".35em" text-anchor="middle">${w.corner.number}</text>`; }
-  const [hx, hy] = M(pt(0, r.d[0])), [tx, ty] = M(pt(14, r.d[0])), a = Math.atan2(ty - hy, tx - hx) * (180 / Math.PI);
-  return s + cross(w.span, 'end', '') + `<path class="lmap__car" transform="translate(${hx.toFixed(1)} ${hy.toFixed(1)}) rotate(${a.toFixed(1)})" d="M13 0L-9 9L-4 0L-9 -9Z"/></svg>`;
-}
-const GAP2 = 4;
-
-// ───────────────────────── lesson list
+// ───────────────────────── the lessons, each one a scene from the road it is about
 let at = '';
-export function schoolPage(c: Ctx, focus = at): Page {
-  const { host } = c, all = host.lessons(), next = nextLesson(all), side = div('lsn__map'), txt = div('lsn__txt');
-  const go = (l: Lesson) => { at = l.id; host.uiSound('select'); c.open(briefing(c,l)); };
-  const show = (l: Lesson) => {
-    const r = all[l.id]; at = l.id;
-    side.replaceChildren(raw(lessonMap(l), 'lsn__svg'));
-    txt.replaceChildren(el('h2', 'lsn__name', l.name), div('lsn__goal', l.goal), ladder(l, r ?? null), div('licPay',r?'취득 완료 · 기록 도전':'최초 취득  +'+licensePay+' CR'));
-  };
-  const rows = LESSONS.map((l, i) => {
-    const r = all[l.id], e = div('lrow f' + (r ? ' lrow--' + r.medal : ''), span('lrow__no', String(i + 1)), span('lrow__k', l.name), span('lrow__v', r ? scoreText(l, r.score) : ''), span('lrow__m'));
-    e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', `${l.name}${r ? ` ${MEDAL_NAME[r.medal!]}` : ''}`);
-    e.addEventListener('focus', () => show(l)); e.addEventListener('mouseenter', () => e.focus({ preventScroll: true })); e.addEventListener('click', () => go(l));
-    return e;
-  });
-  const place = (name: string, pic: string, first: boolean, map: () => string, focus_: string, f: () => void) => {
-    const e = div('lrow lrow--free' + (first ? ' lrow--first' : '') + ' f', span('lrow__k', name), raw(pic, 'lrow__pic')); e.tabIndex = 0; e.setAttribute('role', 'button');
-    e.addEventListener('focus', () => { at = focus_; side.replaceChildren(raw(map(), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', name), div('lsn__goal', cap(keyName('reset')), '되감기')); });
-    e.addEventListener('mouseenter', () => e.focus({ preventScroll: true })); e.addEventListener('click', f); return e;
-  };
-  // the open ground needs no choices: one press and the car stands on it
-  const yard = place(YARD.nameKo, PIC.cone, true, yardSvg, 'yard', () => { at = 'yard'; host.uiSound('start'); host.startRace(practiceRequest(c, YARD.id, 'dry')); });
-  const free = place('자유 연습', PIC.wheel, false, () => mapSvg(c.profile.practice.circuit, { pad: 60 }), 'free', () => { host.uiSound('select'); c.open(practicePage(c)); });
-  free.addEventListener('focus', () => { at = 'free'; side.replaceChildren(raw(mapSvg(c.profile.practice.circuit, { pad: 60 }), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', '자유 연습'), div('lsn__goal', cap(keyName('reset')), '되감기')); });
-  free.addEventListener('mouseenter', () => free.focus({ preventScroll: true })); free.addEventListener('click', () => { host.uiSound('select'); c.open(practicePage(c)); });
-  host.showCar(c.profile.players[0].teamId, c.profile.players[0].seat); host.stage('school');
-  const e = page('setup lsn', '라이센스', [H_OK, H_BACK], div('lsn__l', ...rows, yard, free), div('lsn__r', side, txt));
-  const i = focus === 'free' || focus === 'yard' ? -1 : Math.max(0, LESSONS.findIndex((l) => l.id === (focus || next?.id)));
-  return { id: 'school', el: e, pane: [104, 0, 0.8], depth: 2, first: () => (i >= 0 ? rows[i] : focus === 'yard' ? yard : free), back: () => { at = ''; c.main(); } };
+export const lessonFacts = (l: Lesson) => [circuitById(SCHOOL).nameKo, l.corner ? l.corner + '번 코너' : '스타트 직선', l.weather === 'rain' ? '비' : ''].filter(Boolean);
+export function lessonPrize(l: Lesson, r: { medal: LessonMedal; score: number } | null): HTMLElement[] {
+  const won = r?.medal ? MEDALS.indexOf(r.medal) : 9, word = l.kind === 'shift' ? '퍼펙트 변속' : l.kind === 'pass' ? '' : '교관과 차이';
+  return [...(word ? [div('prz prz--k', word)] : []), ...MEDALS.map((k, i) => prize(k, l.kind === 'pass' ? ['직선 추월', '코너 추월', '접촉 추월'][i] : need(l, i), null, i >= won)), r?.medal && l.kind !== 'pass' ? bestOf(scoreText(l, r.score)) : r?.medal ? null : div('prz prz--pay', div('prz__x', purse(licensePay, 'prz__t'), span('prz__k', '첫 취득')))].filter((e) => !!e) as HTMLElement[];
 }
-const why = {
-  brake:'직선에서 먼저 속도를 줄여야 코너에서 차가 바깥으로 밀리지 않아요.',
-  line:'큰 원을 그리면 덜 꺾고도 빨리 돌아요. 세 게이트의 가운데를 연결하세요.',
-  exit:'코너를 빠져나갈 때 붙인 속도가 다음 직선 끝까지 이어져요.',
-  pass:'앞차 뒤에서는 공기 저항이 줄어요. 가까워지면 옆으로 나와 추월하세요.',
-  up:'너무 늦게 올리면 엔진 회전이 한계에 걸려 가속이 끊겨요.',
-  down:'낮은 기어로 코너를 나가야 바로 가속할 수 있어요.',
-  wet:'빗길에서는 타이어가 미끄러져 멈추는 데 더 긴 거리가 필요해요.',
-};
-function briefing(c:Ctx,l:Lesson):Page {
-  const {host}=c, r=planFor(l).coach.trace, record=host.lessons()[l.id];
-  const start=goButton('시험 시작',()=>{ host.uiSound('start'); host.startRace(lessonRequest(c,l)); });
-  const map=raw(lessonMap(l),'demoMap'), line=map.querySelector<SVGPathElement>('.lmap__line')!;
-  const marker=map.querySelector('.lmap__car')!, length=line.getTotalLength();
-  const rival=l.id==='pass' ? marker.cloneNode(true) as SVGPathElement : null;
-  if (rival) { marker.before(rival); rival.style.fill='var(--rain)'; }
-  const info=div('demoInfo'), timer=el('i'), rule=l.kind==='shift'?'정확한 변속 3회 이상':l.kind==='pass'?'앞차보다 먼저 구간 통과':
-    (l.kind==='gates'?'게이트 2개 이상 · ':'')+(r.time+l.medals[2]).toFixed(2)+'초 안에 완주';
-  const keys=[['가속',keyName('up')],['제동',keyName('down')],['조향',keyName('left')+' '+keyName('right')]];
-  if (l.id==='pass') keys.push(['배터리',keyName('boost')]);
-  if (!(l.assists.autoGear??host.settings.assists.autoGear)) keys.push(['업',keyName('gearUp')],['다운',keyName('gearDown')]);
-  const e=page('brief','라이센스',[H_OK,H_BACK],
-    div('briefText',div('careerTag','TEST  0'+(LESSONS.indexOf(l)+1)+'   /   07'),el('h2','lsn__name',l.name),
-      div('briefWhy',why[l.id]),div('briefHow',l.say),div('briefKeys',...keys.map(([name,key])=>span('',cap(key),name))),
-      div('briefRule','통과 · '+rule),div('licPay',record?'취득 완료 · 기록 도전':'최초 취득  +'+licensePay+' CR'),start),
-    div('demo',div('careerTag','주행 시범   /   출발 신호부터 직접 가속'),map,info,div('demoTime',timer)));
-  let raf=0, t0=performance.now();
-  const place=(m:Element,p:number,offset=0)=>{
-    const a=line.getPointAtLength(length*p), b=line.getPointAtLength(length*p+3);
-    m.setAttribute('transform','translate('+a.x+' '+a.y+') rotate('+Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI+') translate(0 '+offset+')');
-  };
-  const animate=(now:number)=>{
-    const t=Math.min(.995,((now-t0)%7000)/6200);
-    let i=0; while (i<r.last && r.t[i]<t*r.time) i++;
-    const p=Math.min(.99,i/r.last), braking=r.brk[i]>.15;
-    place(marker,p);
-    if (rival) place(rival,.107+.73*p,Math.min(1,Math.max(0,(p-.15)*9))*24);
-    const shifted=r.gear[i]!==r.gear[Math.max(0,i-6)];
-    const action=rival && p>.17 && p<.52?keyName('boost')+' 배터리':shifted&&l.id==='up'?keyName('gearUp')+' 기어 업':shifted&&l.id==='down'?keyName('gearDown')+' 기어 다운':braking?keyName('down')+' 브레이크':r.thr[i]>.2?keyName('up')+' 가속':'페달 떼기';
-    info.textContent=action+'    /    '+r.gear[i]+'단    /    '+Math.round(3.6*r.u[i])+' km/h';
-    info.style.color=braking?'#ff744c':'var(--green)'; timer.style.transform='scaleX('+t+')';
-    raf=requestAnimationFrame(animate);
-  };
-  animate(t0);
-  return {id:'brief',el:e,depth:3,pane:[105,0,.93],first:()=>start,start:()=>start.click(),back:()=>c.open(schoolPage(c,l.id)),leave:()=>cancelAnimationFrame(raf)};
+export function schoolPage(c: Ctx, focus = at): Page {
+  const { host } = c, all = host.lessons(), next = nextLesson(all), back = () => { at = ''; c.main(); };
+  const lessons = LESSONS.map((l): SceneItem => ({ id: l.id, name: l.name, group: 0, circuitId: SCHOOL, medal: all[l.id]?.medal, facts: lessonFacts(l), goal: l.goal, prize: () => lessonPrize(l, all[l.id] ?? null), press: () => { host.uiSound('start'); host.startRace(lessonRequest(c, l)); } }));
+  const rewind = () => [div('prz prz--k', cap(keyName('reset'), true), '되감기')];
+  return scenesPage(c, {
+    id: 'school', title: '라이센스', ok: '선택', groups: [{ name: '시험' }, { name: '연습', count: false }], at: focus || next?.id || LESSONS[0].id, moved: (id) => { at = id; }, top: licenseTile(c, () => c.open(licensePage(c, () => c.open(schoolPage(c))))), back,
+    items: [...lessons,
+      // the open ground needs no choices: one press and the car stands on it
+      { id: 'yard', name: YARD.nameKo, group: 1, circuitId: YARD.id, facts: ['아무 데나'], goal: '마음껏 돌고 미끄러지기', prize: rewind, press: () => { host.uiSound('start'); host.startRace(practiceRequest(c, YARD.id, 'dry')); } },
+      { id: 'free', name: '자유 연습', group: 1, circuitId: c.profile.practice.circuit, facts: ['모든 서킷'], goal: '혼자 달리기', prize: rewind, press: () => { host.uiSound('select'); c.open(practicePage(c)); } }],
+  });
 }
 const lessonRequest = (c: Ctx, l: Lesson) => ({ mode: 'school' as const, lesson: l.id, circuitId: SCHOOL, laps: 99, difficulty: c.host.settings.difficulty, weather: l.weather, grid: 1, cars: 1, players: [player(c, 0)] });
-function ladder(l: Lesson, r: { medal: LessonMedal } | null): HTMLElement {
-  const won = r?.medal ? MEDALS.indexOf(r.medal) : 9;
-  return div('lsn__medals', ...MEDALS.map((k, i) => div(`medal medal--${k}` + (i >= won ? ' on' : ''), span('medal__lamp'), span('medal__n', need(l, i)))));
-}
 
 // ───────────────────────── free practice
 const practiceRequest = (c: Ctx, circuitId: string, weather: 'dry' | 'rain') => ({ mode: 'practice' as const, circuitId, laps: 99, difficulty: c.host.settings.difficulty, weather, grid: 1, cars: 1, players: [{ ...player(c, 0), compound: weather === 'rain' ? 'I' as const : 'M' as const }] });
@@ -167,12 +69,15 @@ export function practicePage(c: Ctx): Page {
 export function lessonFinale(c: Ctx, s: SessionLike, x: LessonReport): FinaleView {
   const { host } = c, run = x.run, l = run.lesson, r = run.result!, next = nextLesson(host.lessons(), l.id), won = !!r.medal;
   const again = () => { host.uiSound('start'); host.restart(); }, list = () => { host.uiSound('back'); at = l.id; host.quitToMenu(); };
-  const on = next ? button(next.name, () => { at = next.id; host.quitToMenu(); c.open(briefing(c, next)); }, 'btn--main') : button('미션', () => { host.uiSound('select'); host.quitToMenu(); c.open(missionsPage(c)); }, 'btn--main');
+  const on = next ? button(next.name, () => { at = next.id; host.uiSound('start'); host.startRace(lessonRequest(c, next)); }, 'btn--main') : button('미션', () => { host.uiSound('select'); host.quitToMenu(); c.open(missionsPage(c)); }, 'btn--main');
   const study = l.kind === 'pass' ? null : button('분석', () => { host.uiSound('select'); c.open(analysis(c, s, x, () => c.open(view.page))); });
+  // a slot on the licence that was empty, or held a lesser medal, is filled before our eyes
+  const card = r.medal && x.card ? stamping(c, l.id, x.before, r.medal) : undefined;
   const view: FinaleView = finalePage(c, {
+    card,
     tier: r.medal, what: l.name + ' 라이센스', best: won && x.best && !!x.before, earned: x.earned, reason: won ? undefined : r.title,
     figure: won ? (l.kind === 'time' || l.kind === 'gates' ? { label: '교관과 차이', value: r.score, show: secs, from: r.score + 1.6 } : { label: l.kind === 'shift' ? '퍼펙트 시프트' : '추월', text: scoreText(l, r.score) }) : null,
-    tips: won ? undefined : r.advice, acts: [...(won ? [on, button('다시', again)] : [button('다시', again, 'btn--main')]), ...(study ? [study] : []), button('목록', list)], back: list, again,
+    tips: won ? undefined : r.advice, acts: [...(won ? [on, button('다시', again)] : [button('다시', again, 'btn--main'), button('시범', () => { host.uiSound('start'); host.showDemo(); })]), ...(study ? [study] : []), button('목록', list)], back: list, again,
   });
   return view;
 }

@@ -328,7 +328,7 @@ export interface RaceEvents {
   finish: { car: number; pos: number };
   sessionEnd: object;
   /** driving school: the instructor rolls in, hands over, takes the car back */
-  lesson: { phase: 'roll' | 'count' | 'drive' | 'done'; n?: number; medal?: 'gold' | 'silver' | 'bronze' | null };
+  lesson: { phase: 'roll' | 'count' | 'drive' | 'done' | 'shown'; n?: number; medal?: 'gold' | 'silver' | 'bronze' | null };
   gate: { index: number; ok: boolean };
 }
 

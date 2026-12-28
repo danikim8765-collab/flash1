@@ -16,7 +16,7 @@ export interface ResultsExtra {
 export interface StartRequest { mission?:string; mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
 /** best result per lesson; only lessons with a medal are in here */
 export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score: number }>>;
-export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null }
+export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null; /** the medal is new on the licence, and perhaps the class as well */ card: '' | 'card' | 'up' }
 export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss' | 'medal' | 'lamp' | 'out' | 'best' | 'coin';
 /** places in the garage to look at the car from, one per screen */
 export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'engine' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
@@ -25,6 +25,8 @@ export interface UIHost {
   readonly settings: Settings;
   updateSettings(patch: Partial<Settings>): void;
   startRace(cfg: StartRequest): void;
+  /** in a lesson: watch the instructor drive it, and take over from him */
+  showDemo(): void; takeWheel(): void;
   resume(): void; restart(): void; quitToMenu(): void; skip(): void; watchReplay(): void;
   /** the compound is for the next round only; without it the season's own player settings count */
   nextSeasonRace(compound?: Compound): void;
@@ -33,6 +35,8 @@ export interface UIHost {
   stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void;
   /** the part that was just bought goes on the car */
   fitPart(at: Stage): void;
+  /** the driver, photographed for the licence; null while there is no garage to take it in */
+  portrait(): HTMLCanvasElement | null;
   /** the watch on the crew's practice stop in the garage */
   stopWatch(): { t: number; run: boolean; done: boolean } | null;
   /** something the player should feel: a camera punch in time with the graphics */

@@ -6,6 +6,7 @@ import type { FinaleView } from './finale';
 import '../styles/finale.css';
 import '../styles/garage.css';
 import '../styles/missions.css';
+import '../styles/license.css';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
 import type { Film } from '../film/index';
 import '../styles/fonts.css';
@@ -20,7 +21,9 @@ import { div, reducedMotion, span } from './dom';
 import { HudView, type HudSession, type Split } from './hud';
 import { Loading, ReplayBar, introPage, pausePage, resultsPage } from './flow';
 import { mainPage, seasonPage, titlePage } from './menus';
+import { demoPage, type DemoPage } from './demo';
 import { lessonFinale, schoolPage } from './lessons';
+import type { LessonRun } from '../sim/school';
 import { Nav, type NavDir, type Page } from './nav';
 import { Veil, enter, leave, motionVars, recall, type Way } from './motion';
 import { loadProfile, saveProfile } from './profile';
@@ -122,7 +125,7 @@ export class UI {
     old.forEach((v) => v.dispose());
     this.layer.hud.dataset.split = split; this.layer.hud.replaceChildren(...this.views.map((v) => v.el));
   }
-  updateHud(dt: number): void { for (const v of this.views) v.update(dt); if (this.views.length) this.afterFlag(); }
+  updateHud(dt: number): void { if (this.dem && this.nav_.page === this.dem.page) this.dem.update(dt); for (const v of this.views) v.update(dt); if (this.views.length) this.afterFlag(); }
   /** once nobody is driving any more the picture is one TV frame: a duel folds into a single view for the winner of the two */
   private flagged = false;
   private afterFlag() {
@@ -161,6 +164,9 @@ export class UI {
   private fin: FinaleView | null = null;
   showLesson(session: SessionLike, report: LessonReport): void { this.dropHud(); this.dropReplay(); this.session = session; this.fin = lessonFinale(this.ctx, session, report); this.open(this.fin.page); }
   showMission(run: MissionRun, won: Parameters<typeof missionFinale>[2]): void { this.dropHud(); this.dropReplay(); this.fin = missionFinale(this.ctx, run, won); this.open(this.fin.page); }
+  /** the instructor drives; the page only says what he does */
+  private dem: DemoPage | null = null;
+  showDemo(session: SessionLike, run: LessonRun): void { this.dropHud(); this.dropReplay(); this.session = session; this.dem = demoPage(this.ctx, run); this.open(this.dem.page); }
   finaleBeat(b: Beat, quick = false): void { this.fin?.beat(b, quick); }
   showReplayBar(label: string | null): void {
     if (label === null) { if (this.replay_) { this.dropReplay(); if (this.nav_.page?.id === 'replay') this.open(null); } return; }

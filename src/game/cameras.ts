@@ -255,6 +255,8 @@ export class OrbitView {
     // `right`: stand on that side of the car, so that it runs from left to right through the picture; not inside a wall though
     this.side = right ? (this.track.wallR[this.track.idx(c.s)] + c.d > 3.4 ? -1 : 1) : c.d > 0 ? -1 : 1;
   }
+  /** stand there at once */
+  cut(s: Partial<Shot>, c: CarState) { this.yaw = c.yaw; this.y = c.y; this.side = this.track.wallR[this.track.idx(c.s)] + c.d > this.track.wallL[this.track.idx(c.s)] - c.d ? -1 : 1; const g = { ...blankShot(), ...s }; g.az *= this.side; this.rig.cut(g); }
   jolt = 0;
   /** az is given for the side with more room */
   to(s: Partial<Shot>, w: number) { const g = { ...blankShot(), ...s }; g.az *= this.side; this.rig.to(g, w); }

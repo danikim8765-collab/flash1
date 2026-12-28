@@ -91,4 +91,22 @@ describe('rewinding in free practice', () => {
     drive(100); expect(s.laps[0].best).toBeGreaterThan(60); // the next one does
   });
 });
+
+describe('the demonstration', () => {
+  it('is shown by the instructor himself, clean and without a mark, as often as one likes', () => {
+    for (const l of LESSONS) {
+      const run = lessonSession(l.id); let shown = 0, off = 0; run.s.events.on('lesson', (e) => { if (e.phase === 'shown') shown++; });
+      for (let turn = 1; turn <= 2; turn++) {
+        run.demo(); for (let k = 0; k < 120 * 40 && shown < turn; k++) { run.s.step(1 / 120); if (run.v.st.offTrack) off++; expect(run.act.peak).toBeGreaterThanOrEqual(0); expect(run.act.peak).toBeLessThanOrEqual(1); }
+        expect(shown).toBe(turn); expect(run.result).toBeNull();
+      }
+      expect(off).toBe(0); if (l.kind === 'time') expect(Math.abs(run.t - run.coach.trace.time)).toBeLessThan(0.9);
+      if (l.kind === 'pass') { expect(run.touched).toBe(false); expect(run.passed).toBeGreaterThan(0); expect(run.passed).toBeLessThan(run.brakeP); }
+      if (l.kind === 'gates') expect(run.gates.every((g) => g.state === 'hit')).toBe(true);
+      if (l.kind === 'shift') expect(run.shifts.filter((q) => q.grade === 'clean').length).toBe(run.shifts.length);
+      // and then the wheel is the pupil's
+      run.restart(); expect(run.show).toBe(false); expect(run.phase).toBe('roll');
+    }
+  }, 30000);
+});
 void LessonRun;

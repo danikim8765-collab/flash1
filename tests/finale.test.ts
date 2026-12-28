@@ -27,4 +27,11 @@ describe('finale', () => {
     expect(beats).toEqual(['open', 'name', 'time', 'acts']); expect(trophy.on).toBe(false); expect(f.grade.sat).toBeLessThan(0.3); f.stop(); expect(f.grade.sat).toBe(1);
   });
   it('keeps still when motion is not wanted', () => { const { f, beats } = setup(); f.start('bronze', true, true, false); expect(beats).toEqual(['open', 'name!', 'time!', 'best!', 'pay!', 'acts!']); });
+  it('puts the medal into the licence before anything is paid', () => {
+    for (const card of ['card', 'up'] as const) {
+      const { f, beats, sounds, trophy } = setup(); f.start('gold', false, false, false, card); for (let i = 0; i < 60 * 8; i++) f.step(1 / 60, 1);
+      expect(beats).toEqual(['open', 'name', 'time', 'card', 'stamp', 'pay', 'acts']); expect(trophy.on).toBe(false); expect(f.done).toBe(true); expect(sounds.filter((s) => s === 'slam')).toHaveLength(2);
+    }
+    const { f, beats, trophy } = setup(); f.start('bronze', false, false, false, 'card'); f.step(0.3, 1); f.skip(); expect(beats.slice(1)).toEqual(['name!', 'time!', 'card!', 'stamp!', 'pay!', 'acts!']); expect(trophy.on).toBe(false);
+  });
 });
