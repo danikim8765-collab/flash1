@@ -236,6 +236,8 @@ export interface RaceConfig {
   /** tyre wear multiplier already scaled so a stint feels right for the race length */
   tyreWear: number;
   damage: boolean;
+  /** who else is there: driver ids in the order of the grid. Otherwise a mix of quick and slow */
+  field?: string[];
   /** driving school: which lesson */
   lesson?: string;
 }

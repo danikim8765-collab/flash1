@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { MISSIONS, MissionRun, payout } from '../src/sim/mission';
+import { AGAIN, CUT, MISSIONS, MissionRun, medalOf, missionById, payout, ranks, scoreOf } from '../src/sim/mission';
 import { RaceSession } from '../src/sim/session';
-import { defaultPlayer, makeRaceConfig } from '../src/sim/setup';
+import { defaultPlayer, makeRaceConfig, missionConfig } from '../src/sim/setup';
 import { circuitById } from '../src/track/circuits';
 import { Track } from '../src/track/track';
-import { newCareer, upgrade } from '../src/game/career';
+import { missionResult, newCareer, upgrade } from '../src/game/career';
 import { createSeason, seasonCredits } from '../src/game/season';
 import { dress } from '../src/data/look';
 import { TEAMS } from '../src/data/teams';
 
 const track = new Track(circuitById('beodeul'));
 function job(id: string) {
-  const m = MISSIONS.find((m) => m.id === id)!;
-  const session = new RaceSession(track, makeRaceConfig({ ...m, mode: 'mission', seed: 274 }));
+  const m = missionById(id);
+  const session = new RaceSession(m.circuitId === 'beodeul' ? track : new Track(circuitById(m.circuitId)), missionConfig(m, defaultPlayer()));
   return new MissionRun(session, m);
 }
 function finish(run: MissionRun, seconds = 50) {
@@ -39,18 +39,18 @@ describe('mission objectives', () => {
     a.dist = 80;
     c.pit.phase = 'none';
     r.after(0.1);
-    expect(r.status).toContain('2 / 3');
+    expect(r.live.pips).toEqual([2, 3]);
     d.dist = 80;
     r.car.offTrack = true;
     r.after(0.1);
     r.car.offTrack = false;
     r.after(0.1);
-    expect(r.status).toContain('2 / 3');
+    expect(r.live.pips).toEqual([2, 3]);
     d.dist = 110;
     r.after(0.1);
     d.dist = 80;
     r.after(0.1);
-    expect(r.status).toContain('목표 달성');
+    expect(r.live.pips).toEqual([3, 3]);
     expect(r.result).toBeNull();
     expect(finish(r)).toBe('gold');
   });
@@ -139,14 +139,20 @@ describe('garage', () => {
   });
 });
 
-it('pays for target duration and restores full rewards after a different win', () => {
+it('pays in full for a better medal and only a part for one that is there', () => {
   for (const m of MISSIONS) {
-    const gold = payout(m, 'gold');
-    expect(payout(m, 'gold', m.id)).toBeLessThanOrEqual(gold * .25 + 1);
-    expect(payout(m, 'gold', 'other')).toBe(gold);
-    expect(gold / m.times[0]).toBeLessThan(3.2);
+    const [g, s, b] = ranks.map((r) => payout(m, r));
+    expect(g).toBeGreaterThan(s); expect(s).toBeGreaterThan(b);
+    expect(payout(m, 'gold', 'silver')).toBe(g);
+    expect(payout(m, 'silver', 'gold')).toBeLessThanOrEqual(s * AGAIN + 5);
+    // nobody gets rich by driving the short ones over and over
+    expect(payout(m, 'gold', 'gold') / m.span).toBeLessThan(1.1);
   }
-  expect(payout(MISSIONS[1], 'bronze')).toBeGreaterThan(payout(MISSIONS[0], 'bronze'));
+  const c = newCareer(null, {}), m = missionById('podium');
+  expect(missionResult(c, m, 'silver', { time: 190, score: 2 })).toMatchObject({ earned: payout(m, 'silver'), best: false });
+  expect(missionResult(c, m, 'gold', { time: 195, score: 1 })).toMatchObject({ earned: payout(m, 'gold'), best: true });
+  expect(missionResult(c, m, 'bronze', { time: 180, score: 3 })).toMatchObject({ earned: payout(m, 'bronze', 'gold'), best: false });
+  expect(c.missions.podium).toBe('gold'); expect(c.times.podium).toBe(1);
 });
 
 it('rewards completed season laps and the player’s classified points only', () => {
@@ -161,4 +167,41 @@ it('rewards completed season laps and the player’s classified points only', ()
   expect(seasonCredits(race, points)).toBe(250);
   car.retired = true;
   expect(seasonCredits(race, points)).toBe(0);
+});
+
+describe('races with a twist', () => {
+  it('most of them are against others, on every circuit, in three steps', () => {
+    expect(MISSIONS.filter((m) => m.cars > 1).length).toBeGreaterThanOrEqual(11);
+    expect(new Set(MISSIONS.map((m) => m.circuitId)).size).toBe(6);
+    expect(new Set(MISSIONS.map((m) => m.id)).size).toBe(MISSIONS.length);
+    for (const t of [0, 1, 2]) expect(MISSIONS.filter((m) => m.tier === t)).toHaveLength(5);
+  });
+  it('medals follow whatever is measured', () => {
+    expect(medalOf(missionById('podium'), 2)).toBe('silver'); expect(medalOf(missionById('podium'), 4)).toBeNull();
+    expect(medalOf(missionById('traffic'), 99)).toBe('gold'); expect(medalOf(missionById('traffic'), 0)).toBeNull();
+    expect(medalOf(missionById('ace'), 0.2)).toBe('silver');
+    expect(scoreOf(missionById('traffic'), { time: 60, score: 9 })).toBeLessThan(scoreOf(missionById('traffic'), { time: 60, score: 8 }));
+  });
+  it('rolls in together and hands over after the countdown', () => {
+    const r = job('traffic'), s = r.session, me = s.playerCar(0)!, gap = s.cars.map((c) => c.dist - r.car.dist);
+    s.beginStart(); expect(s.phase).toBe('race'); expect(r.drives(me)).toBe(true); expect(r.count).toBe(3);
+    for (let i = 0; i < 120 * 2.9; i++) s.step(1 / 120);
+    s.cars.forEach((c, i) => expect(Math.abs(c.dist - r.car.dist - gap[i])).toBeLessThan(6));
+    for (let i = 0; i < 30; i++) s.step(1 / 120);
+    expect(r.drives(me)).toBe(false); expect(r.time).toBeGreaterThan(0); expect(r.car.speed).toBeGreaterThan(45);
+  });
+  it('breaks the wing before the hand-over, and that costs grip', () => {
+    const r = job('wound'), s = r.session; s.beginStart(); for (let i = 0; i < 120 * 3; i++) s.step(1 / 120);
+    expect(r.car.wingDamage).toBeGreaterThan(0.7); expect([...r.car.dmg.part].some((p) => p >= 1)).toBe(true); expect(r.standing.pos).toBe(1);
+  });
+  it('the knockout takes the last one out every time the clock runs down, and the player ends it', () => {
+    const r = job('survive'), s = r.session, step = (t: number) => { s.time += t; r.after(t); };
+    s.time = 1; s.phase = 'race'; const before = s.standings.map((q) => q.car);
+    step(CUT.first); expect([...r.out]).toEqual([before.filter((id) => id !== r.car.id).at(-1)]); expect(s.cars[[...r.out][0]].retired).toBe(true); expect(r.result).toBeNull();
+    const q = s.standings, me = q.findIndex((x) => x.car === r.car.id), run = q.filter((x) => !s.cars[x.car].retired).length; q.splice(run - 1, 0, ...q.splice(me, 1)); q.forEach((x, i) => (x.pos = i + 1));
+    step(CUT.every); expect(r.result).toMatchObject({ medal: null, score: run });
+  });
+  it('the dash ends at the first corner, not at the flag', () => {
+    const r = job('launch'); r.car.lap = 0; r.car.dist = r.mission.to! + 1; r.session.time = 12; r.standing.pos = 2; r.after(1 / 120); expect(r.result?.medal).toBe('gold');
+  });
 });

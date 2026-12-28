@@ -2,7 +2,7 @@ import { CREW, crewLevel, toolsOf } from '../data/crew';
 import { coatOf } from '../data/look';
 import type { Lesson, LessonResult } from '../sim/school';
 import { beats } from '../sim/school';
-import { payout, ranks, type Mission, type MissionMedal } from '../sim/mission';
+import { payout, ranks, scoreOf, type Mission, type MissionMedal, type MissionResult } from '../sim/mission';
 import type { SchoolRecords, SeasonState } from '../ui/contract';
 import { load, save, type Medal } from './store';
 
@@ -19,9 +19,8 @@ export interface Career {
   second: Look;
   owned: string[];
   licenses: SchoolRecords;
-  lastMissionWin?: string;
   missions: Record<string, NonNullable<Medal>>;
-  /** best time per mission, s */
+  /** the record per mission, lower is better: seconds, a place, or minus what is counted */
   times: Record<string, number>;
 }
 export function newCareer(season: SeasonState | null, licenses: SchoolRecords): Career {
@@ -55,14 +54,13 @@ export function licenseResult(c: Career, l: Lesson, r: LessonResult) {
   }
   return { before, best, earned };
 }
-/** books a mission that was won. The first medal always counts, later ones only when they are better */
-export function missionResult(c: Career, m: Mission, medal: MissionMedal, time: number) {
-  const old = c.missions[m.id], was = c.times[m.id], best = !(was <= time);
+/** books a mission that was won. A better medal pays in full, one that is there already only a part */
+export function missionResult(c: Career, m: Mission, medal: MissionMedal, r: Pick<MissionResult, 'time' | 'score'>) {
+  const old = c.missions[m.id], was = c.times[m.id], now = scoreOf(m, r), best = !(was <= now), earned = payout(m, medal, old);
   if (!old || ranks.indexOf(medal) < ranks.indexOf(old)) c.missions[m.id] = medal;
-  if (best) c.times[m.id] = time;
-  const earned = payout(m, medal, c.lastMissionWin);
-  c.lastMissionWin = m.id; c.credits += earned; save('career', c);
-  return { earned, best, before: was ?? 0 };
+  if (best) c.times[m.id] = now;
+  c.credits += earned; save('career', c);
+  return { earned, best: best && was !== undefined, before: was ?? 0 };
 }
 export function upgrade(c: Career, k: Upgrade) {
   const price = prices[k][c.levels[k]];

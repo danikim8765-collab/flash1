@@ -1,6 +1,7 @@
 import { stock } from '../game/career';
 import { garagePage } from './garage';
 import { missionsPage } from './missions';
+import { MISSIONS } from '../data/missions';
 import { keyName, layoutOf } from '../input/bindings';
 /** Title, main menu, race set-up screens. */
 import type { Compound, PlayerConfig, WeatherMode } from '../core/types';
@@ -88,7 +89,7 @@ export function mainPage(c: Ctx): Page {
     T('season', '시즌', raw(PIC.cup), () => c.season(), '', s && !s.done ? `${s.round + 1}/${s.rounds.length}` : null),
     T('timetrial', '타임 어택', raw(PIC.watch), () => c.open(timeTrialPage(c)), '', tt ? formatTime(tt.best) : null),
     T('school', '라이센스', raw(PIC.cone), () => c.open(schoolPage(c)), '', div('dots', ...LESSONS.map((l) => el('i', won[l.id]?.medal ?? '')))),
-    T('school','미션',raw(ICON.chequer),()=>c.open(missionsPage(c))),
+    T('school', '미션', raw(ICON.chequer), () => c.open(missionsPage(c)), '', `${Object.keys(host.career.missions).length}/${MISSIONS.length}`),
     T('garage','차고',raw(PIC.gun),()=>c.open(garagePage(c)),'',purse(host.career.credits)),
     T('duel', '2인 대결', div('vs', span('', 'P1'), span('', 'P2')), () => c.open(duelPage(c))),
     div('tiles__s',

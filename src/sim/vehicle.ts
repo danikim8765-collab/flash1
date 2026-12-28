@@ -112,6 +112,8 @@ export class Vehicle {
   launch = 1;
   /** hard speed cap (pit limiter), m/s; Infinity = off */
   limiter = Infinity;
+  /** how much of what it can do a computer driver asks of this car, and the speed they are content with */
+  pace = 1; cap = Infinity;
   /** true while the car is held (grid, pit box) */
   hold = false;
   private wingRest = 0;

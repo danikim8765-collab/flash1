@@ -20,6 +20,8 @@ export interface Page {
   leave?: () => void;
   /** how far the dark panes reach in from the left and the right edge (rem), and how solid they are */
   pane?: [left: number, right: number, solid?: number];
+  /** covers the whole screen with a picture of its own: the 3D behind it need not be drawn */
+  full?: boolean;
   /** how deep in the menus: decides which way screens slide */
   depth?: number;
 }

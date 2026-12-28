@@ -5,6 +5,7 @@ import type { Beat } from '../game/finale';
 import type { FinaleView } from './finale';
 import '../styles/finale.css';
 import '../styles/garage.css';
+import '../styles/missions.css';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
 import type { Film } from '../film/index';
 import '../styles/fonts.css';
@@ -92,6 +93,8 @@ export class UI {
   }
   get profile() { return this.ctx.profile; }
   get page() { return this.nav_.page?.id ?? ''; }
+  /** a picture lies over everything, and it has finished moving in */
+  get covered() { return !!this.nav_.page?.full && performance.now() - this.nav_.shownAt > 1200; }
   setLoading(p: number, label: string): void { this.loading?.set(p, label); }
   showIntro(session: SessionLike): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(introPage(this.ctx, session)); }
 

@@ -41,6 +41,8 @@ export function purse(n: number, cls = ''): HTMLElement & { set(n: number, roll?
   const t = document.createTextNode(n.toLocaleString('en-US')), e = span('purse ' + cls, raw(ICON.coin), span('purse__n', t)); let now = n;
   return Object.assign(e, { set(v: number, rolling = false) { if (rolling && v !== now) { roll(t, v, (q) => Math.round(q).toLocaleString('en-US'), { from: now, ms: 520 }); pop(e, 1.16, 300); } else t.data = v.toLocaleString('en-US'); now = v; } });
 }
+/** a medal the size of a coin; null = the place where one could be */
+export const disc = (k: 'gold' | 'silver' | 'bronze' | null, cls = '') => { const e = span('disc disc--' + (k ?? 'none') + ' ' + cls); if (k) e.setAttribute('aria-label', MEDAL_NAME[k]); return e; };
 /** what is left for the player to do, as pictures: the wheel always, then the brake, the gas and the gears */
 export const hands = (a: Assists, cls = 'hands') => span(cls, raw(PIC.wheel), a.autoBrake ? null : raw(PIC.brake), a.autoGas ? null : raw(PIC.gas), a.autoGear ? null : raw(PIC.gate));
 
