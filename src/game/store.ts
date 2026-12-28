@@ -2,10 +2,9 @@ import type { SeasonState } from '../ui/contract';
 import type { PlayerConfig, Settings } from '../core/types';
 import { PLAYER_ASSISTS } from '../sim/vehicle';
 import type { CircuitDef } from '../track/circuits';
+import { load } from './docs';
+export { forget, load, save } from './docs';
 
-const NS = 'flash-one/';
-export function load<T>(k: string): T | null { try { const v = localStorage.getItem(NS + k); return v ? (JSON.parse(v) as T) : null; } catch { return null; } }
-export function save(k: string, v: unknown) { try { localStorage.setItem(NS + k, JSON.stringify(v)); } catch { /* storage full or blocked: play on without saving */ } }
 
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto', renderScale: 1, dynamicRes: true, targetFps: 60, shadows: true, postfx: true, motionBlur: 0.45, cameraShake: 0.6, fov: 72,
