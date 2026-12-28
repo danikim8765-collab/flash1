@@ -35,3 +35,4 @@ export class UI {
 Default driving keys. Read current bindings from `src/input/bindings.ts` for in-game labels.
 - 1P: `W/S` or `↑/↓` throttle/brake, `A/D` or `←/→` steer, `Shift` battery boost, `Space` DRS (auto by default), `P` pit request, `1–5` tyre for the stop (S M H I W), `C` camera, `V` look back, `R` back to track, `Q/E` shift down/up (manual), `Esc` pause, `H` HUD.
 - 2P split: P1 = `W A S D`, `Left Shift` boost, `Q` pit request, `Z` cycle tyre, `Tab`-free. P2 = arrow keys, `/` boost (`;` and `L` do the same; no Shift, see `input.ts`), `Enter` pit request, `.` cycle tyre. Gamepads: RT/LT pedals, left stick, A boost, X pit, Y camera, B look back, D-pad left/right tyre.
+- An empty battery goes out once and stays out while the key is held. It comes back when the key has been up in between, or by itself with 5 % in it, a good second (`BATTERY` in `src/sim/vehicle.ts`). The same for every player, key and pad.

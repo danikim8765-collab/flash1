@@ -22,18 +22,17 @@ export const still = (id: string, small = false) => `${import.meta.env.BASE_URL}
 /** what a medal takes and what it brings */
 export const prize = (k: Rank | null, big: string, small: Kid, won = false) => div('prz' + (won ? ' is-won' : ''), disc(k), div('prz__x', span('prz__t', big), small));
 export const bestOf = (big: string) => div('prz prz--me', div('prz__x', span('prz__t', big), span('prz__k', '베스트')));
+/** a figure in a black box, the same as the prizes of a mission */
+export const box = (big: Kid, small: Kid, cls = '') => div('prz box ' + cls, div('prz__x', span('prz__t', big), span('prz__k', small)));
 /** the lettering that stands on the picture */
 export const brief = (facts: string[], name: string, goal: Kid, prizes: HTMLElement[]) => ({ facts: div('brf__f', ...facts.map((t) => span('', t))), name: el('h2', 'brf__n', name), goal: div('brf__g', goal), prize: div('brf__p', ...prizes) });
 
-/** a picture as large as the screen; the next one is drawn in over it along the slant, from the side one is heading for. '' = no picture, the garage behind it shows */
+/** a picture as large as the screen; the next one is drawn in over it along the slant, from the side one is heading for */
 export class Scene {
   readonly el = div('scene scene--open'); private at = ''; private n = 0; private since = 0;
-  /** the picture has settled: nothing behind it needs to be drawn */
-  get covers() { return !!this.at && performance.now() - this.since > 700; }
   show(src: string, way: 1 | -1) {
     if (src === this.at) return; this.at = src; const my = ++this.n, o = { duration: 460, easing: GLIDE, fill: 'both' as const }, slide = (win: Element, a: number, b: number) => { win.animate([{ transform: `translateX(${a * 112}%) skewX(-12deg)` }, { transform: `translateX(${b * 112}%) skewX(-12deg)` }], o); win.firstElementChild!.animate([{ transform: `skewX(12deg) translateX(${-a * 92}%)` }, { transform: `skewX(12deg) translateX(${-b * 92}%)` }], o); };
-    this.el.classList.toggle('scene--open', !src);
-    if (!src) { const old = [...this.el.children]; for (const e of old) if (!reducedMotion()) slide(e, 0, -way); setTimeout(() => old.forEach((e) => e.remove()), reducedMotion() ? 0 : 470); return; }
+    this.el.classList.remove('scene--open');
     const img = el('img', 'scene__i') as HTMLImageElement; img.alt = ''; img.decoding = 'async'; img.src = src;
     const put = () => {
       if (my !== this.n) return; const win = div('scene__w', div('scene__s', img)), old = [...this.el.children], fresh = !this.since; this.since = performance.now(); this.el.append(win);
@@ -45,9 +44,9 @@ export class Scene {
 }
 
 export function scenesPage(c: Ctx, o: { id: string; title: string; ok: string; groups: { name: string; count?: boolean }[]; items: SceneItem[]; at: string; moved: (id: string) => void; top?: Kid; back: () => void }): Page {
-  const { host } = c, { items } = o, me = c.profile.players[0], scene = new Scene(), box = div('brf'), reel = div('reel__in'); let now = Math.max(0, items.findIndex((q) => q.id === o.at)), first = true;
+  const { host } = c, { items } = o, me = c.profile.players[0], scene = new Scene(), text = div('brf'), reel = div('reel__in'); let now = Math.max(0, items.findIndex((q) => q.id === o.at)), first = true;
   const fill = (i: number, way: 1 | -1) => {
-    const q = items[i], b = brief(q.facts, q.name, q.goal, q.prize()); box.replaceChildren(b.facts, b.name, b.goal, b.prize);
+    const q = items[i], b = brief(q.facts, q.name, q.goal, q.prize()); text.replaceChildren(b.facts, b.name, b.goal, b.prize);
     if (!first) { nudge(b.name, way * 2.4); nudge(b.goal, way * 1.6); [...b.prize.children].forEach((e, k) => pop(e, 1.12, 260 + k * 60)); } first = false;
   };
   const slide = (e: HTMLElement) => { const view = reel.parentElement!.clientWidth, x = Math.max(Math.min(0, view - reel.scrollWidth), Math.min(0, view * 0.42 - e.offsetLeft - e.offsetWidth / 2)); reel.style.transform = `translateX(${x}px)`; };
@@ -63,7 +62,7 @@ export function scenesPage(c: Ctx, o: { id: string; title: string; ok: string; g
     return e;
   });
   o.groups.forEach((g, k) => { const of = items.map((q, i) => (q.group === k ? i : -1)).filter((i) => i >= 0), won = of.filter((i) => items[i].medal).length; reel.append(div('reel__g', div('reel__t', g.name, g.count === false ? null : span('reel__c', won + '/' + of.length)), div('reel__r', ...of.map((i) => cards[i])))); });
-  const e = page('jobs', o.title, [[['Enter'], 'A', o.ok] as Hint, H_BACK], box, div('reel', reel), o.top); e.prepend(scene.el);
+  const e = page('jobs', o.title, [[['Enter'], 'A', o.ok] as Hint, H_BACK], text, div('reel', reel), o.top); e.prepend(scene.el);
   // where every frame counts the picture hangs still
   if (host.perf?.().tier === 'low') e.classList.add('jobs--still');
   host.showCar(me.teamId, me.seat); host.stage('school');
