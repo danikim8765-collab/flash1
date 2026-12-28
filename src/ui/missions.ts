@@ -40,9 +40,9 @@ export function missionsPage(c: Ctx): Page {
         div('jobHint', m.hint),
         div(
           'jobPay',
-          ...ranks.map((r, j) => div(r, span('', MEDAL_NAME[r]), formatTime(m.times[j]), span('', '+' + payout(m, r) + ' CR'))),
+          ...ranks.map((r, j) => div(r, span('', MEDAL_NAME[r]), formatTime(m.times[j]), span('', '+' + payout(m, r, wallet.lastMissionWin) + ' CR'))),
         ),
-        div('jobHint', '페널티 포함 제한 시간 · 통과할 때마다 지급'),
+        div('jobHint', wallet.lastMissionWin === m.id ? '연속 보상 25% · 다른 미션 성공 시 복원' : '페널티 포함 제한 시간 · 연속 성공 시 다음 보상 25%'),
       );
     });
     return row;

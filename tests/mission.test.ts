@@ -138,3 +138,13 @@ describe('garage', () => {
     expect(red.power).toBe(team.power);
   });
 });
+
+it('pays for target duration and restores full rewards after a different win', () => {
+  for (const m of MISSIONS) {
+    const gold = payout(m, 'gold');
+    expect(payout(m, 'gold', m.id)).toBeLessThanOrEqual(gold * .25 + 1);
+    expect(payout(m, 'gold', 'other')).toBe(gold);
+    expect(gold / m.times[0]).toBeLessThan(3.2);
+  }
+  expect(payout(MISSIONS[1], 'bronze')).toBeGreaterThan(payout(MISSIONS[0], 'bronze'));
+});

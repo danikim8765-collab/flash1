@@ -624,7 +624,9 @@ export class Game implements UIHost {
       if (r.medal) {
         const old=this.career.missions[run.mission.id];
         if (!old||ranks.indexOf(r.medal)<ranks.indexOf(old)) this.career.missions[run.mission.id]=r.medal;
-        earned=payout(run.mission,r.medal); this.career.credits+=earned; save('career',this.career);
+        earned = payout(run.mission, r.medal, this.career.lastMissionWin);
+        this.career.lastMissionWin = run.mission.id;
+        this.career.credits += earned; save('career',this.career);
       }
       this.audio.stopRace(); this.ui.showMission(run,earned);
     } else if (this.run) {

@@ -110,7 +110,12 @@ export const MISSIONS: Mission[] = [
 ];
 export const ranks = ['gold', 'silver', 'bronze'] as const;
 export type MissionMedal = (typeof ranks)[number];
-export const payout = (m: Mission, medal: MissionMedal) => [100, 160, 230][m.tier] + [80, 40, 0][ranks.indexOf(medal)];
+// Fixed target time rewards longer events without rewarding slow driving.
+export function payout(m: Mission, medal: MissionMedal, lastWin?: string) {
+  const rate = [1.2, 1.35, 1.5][m.tier];
+  const grade = [1.5, 1.25, 1][ranks.indexOf(medal)];
+  return Math.round(m.times[1] * rate * grade * (lastWin === m.id ? 0.25 : 1));
+}
 export interface MissionResult {
   medal: MissionMedal | null;
   reason: string;

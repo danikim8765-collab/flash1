@@ -27,6 +27,7 @@ export interface Career {
   second: Look;
   owned: string[];
   licenses: SchoolRecords;
+  lastMissionWin?: string;
   missions: Record<string, NonNullable<Medal>>;
 }
 export function newCareer(season: SeasonState | null, licenses: SchoolRecords): Career {
