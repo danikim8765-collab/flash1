@@ -27,6 +27,7 @@ export interface StreetLight { uNeon: THREE.IUniform; uPool: THREE.IUniform; uSt
 export interface WorldStats { road: number; decals: number; terrain: number; triangles: number }
 
 export class World {
+  terrainHeight?: (x: number, z: number) => number;
   readonly group = new THREE.Group();
   private readonly ground = new THREE.Group();
   readonly sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -113,6 +114,13 @@ export class World {
     const decals = buildDecals(track, data, atlas, 400);
     await step(0.56, '지형 올리는 중');
     const tiles = buildTerrain(track, params.terrainNear, params.terrainFar);
+    if (track.def.theme === 'paulista') w.terrainHeight = (x, z) => {
+      for (const tile of tiles) {
+        const y = tile.heightAt?.(x, z);
+        if (y !== undefined) return y;
+      }
+      return track.groundHeight(x, z);
+    };
     await step(0.74, '지형 올리는 중');
 
     const mask = track.survey ? landMask(track) : null; if (mask) w.trash.push(mask.texture);

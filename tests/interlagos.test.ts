@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import { Mesh, Raycaster, Vector3 } from 'three';
+import { buildTerrain } from '../src/render/engine/landscape';
+import { TIER_PARAMS } from '../src/render/engine/quality';
 import { buildRibbon, prepareRibbon } from '../src/render/engine/ribbon';
 import { calendar } from '../src/data/calendar';
 import { fullLaps } from '../src/data/lengths';
@@ -28,6 +30,25 @@ it('runs anticlockwise through the S and climbs out of the last slow turn', () =
     expect(t.kappa[t.idx(apex)] * dir, String(apex)).toBeGreaterThan(0);
     expect(t.surfaceAt(apex, dir * (t.hw[t.idx(apex)] + 0.6)), String(apex)).toBe(Surface.Kerb);
   }
+});
+
+it.each(['low', 'medium'] as const)('anchors the banks to the actual %s terrain triangles', tier => {
+  const params = TIER_PARAMS[tier], tiles = buildTerrain(t, params.terrainNear, params.terrainFar);
+  const meshes = tiles.map(tile => new Mesh(tile.geometry));
+  const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0), 0, 200);
+  const ground = (x: number, z: number) => {
+    ray.ray.origin.set(x, 120, z);
+    const hit = ray.intersectObjects(meshes, false)[0];
+    const height = tiles.map(tile => tile.heightAt?.(x, z)).find(y => y !== undefined);
+    expect(height).toBeCloseTo(hit.point.y, 3);
+    return hit.point.y;
+  };
+  const floor = ground(322, -102);
+  for (const [x, z] of [[-213, -171], [344, 537], [239, -938], [982, 135]])
+    expect(ground(x, z)).toBeGreaterThan(floor + 14);
+  expect(ground(823, -151)).toBeLessThan(0);
+  for (const [x, z] of [[648, -151], [998, -151], [823, -491], [823, 189]]) expect(ground(x, z)).toBeGreaterThan(0);
+  for (const mesh of meshes) { mesh.geometry.dispose(); mesh.material.dispose(); }
 });
 
 it('keeps both wheels on paving on the left through the S to the back straight', () => {

@@ -45,7 +45,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   await atlas.finish(step);
   await pause(0.15);
   const mats = new Mats(spec, atlas, world, track.def.night ? 1 : theme === 'desert' ? 0.5 : 0, { river: '#a9b8b4', coast: '#aeb6ba', airfield: '#aab2b2', city: '#8f98a8', forest: '#9aa39f', desert: '#b5a694', ardennes: '#a4ada9', paulista: '#92adb0', satoyama: '#93b0a8' }[theme]);
-  const site = new Site(track, 1000 + track.def.id.length * 77 + track.def.name.charCodeAt(0));
+  const site = new Site(track, 1000 + track.def.id.length * 77 + track.def.name.charCodeAt(0), world.terrainHeight);
   const st = new Stage(track, spec, atlas, mats, site);
   const edges = { 1: new Edge(track, 1), [-1]: new Edge(track, -1) } as Record<1 | -1, Edge>;
   await pause(0.2);

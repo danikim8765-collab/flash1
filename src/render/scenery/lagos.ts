@@ -150,7 +150,8 @@ export async function dressLagos(st: Stage, edges: Edges, plants: PlantSet, brea
     if (y < 0.6 || !site.free(x, z, radius)) return;
     if (x > 95 && x < 320 && z > 75 && z < 300 && species !== 'bush') return;
     site.claim(x, z, radius * 0.73);
-    st.plant(plants.kinds[species], x, y - 0.24, z, scale, r.range(0, 6.28), [v * r.range(0.61, 1.09), v, v * 0.81], 0, r.range(0.91, 1.18));
+    const base = Math.min(y, site.terrainHeight?.(x, z) ?? y);
+    st.plant(plants.kinds[species], x, base - 0.24, z, scale, r.range(0, 6.28), [v * r.range(0.61, 1.09), v, v * 0.81], 0, r.range(0.91, 1.18));
   }
   // Keep the middle of the bowl open. Tall groves on the banks and behind
   // the stands, with low scrub along the downhill sight lines.
