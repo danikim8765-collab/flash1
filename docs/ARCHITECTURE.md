@@ -197,8 +197,11 @@ Load time to first race ≤ ~4 s of CPU on a laptop; build heavy things in slice
 ## Showing DRS (`src/ui/wing.ts`, `RaceSession`, `Vehicle`)
 The wing shuts by itself, at the end of the zone or with the first real braking. `CarState.drsLeft` is the metres to that end, 0 where it may not open. `Wing` shows the state in two places that need no searching: a plate under the car whose bar runs out exactly where the wing shuts, and green rails at both borders of the view for as long as it is open. Shutting has its own look and sound, and the plate says so for 1.1 s. `tests/controls.test.ts` and `npx tsx tools/drs.ts` check when it opens and shuts.
 
-## Season pit crew (`src/data/crew.ts`)
-Every season race brings tools (4 for a win down to 1), full sets at 2, 5, 8 and 11 take 0.15 s off the stop, at most 0.6 s of about 2.35 s, never under 1.7 s. The time lost by driving through the pit lane stays, so when to stop still matters. `PlayerConfig.crew` is read in `season` only: a duel, a grand prix and all AI cars stop with the same dice. `tests/crew.test.ts`.
+## Licenses, missions and garage
+- `src/game/career.ts` stores the wallet, license and mission bests, upgrades and two looks in `flash-one/career`. The initial load carries over `school` medals and converts the saved season's crew progress once. New license bests still update the legacy key. The season, time trials and ghosts keep their storage keys.
+- `MissionRun` in `src/sim/mission.ts` observes a regular race after each simulation step. The terminal result is latched. The race-to-results transition grants CR before the skippable presentation. A new attempt can earn CR again. A license pays once per test.
+- `RaceSession` only applies upgrades to human drivers in season and mission. Crew saves up to 0.60 s with a 1.70 s floor. Power and tyre wear are limited to +1.5% and −6%. Pit lane travel, repairs and delays remain. See `tests/crew.test.ts` and `tests/mission.test.ts`.
+- `src/input/bindings.ts` owns the driving layouts in `flash-one/keys`. Use the same bindings in prompts and input. P1 and P2 share one conflict group. Menu navigation is independent.
 
 ## Loading film (`src/film`)
 While a race is built, our own car drives round the chosen circuit and the picture is finished in five acts: shapes, materials, a road that mirrors, light, grade. A slanted edge brings each act in. In a duel both cars drive.
