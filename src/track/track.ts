@@ -130,6 +130,8 @@ export class Track {
   readonly vMid: Float32Array;
   readonly corners: Corner[] = [];
   readonly pit: PitLane;
+  /** Barrier opening along the garage frontage, relative to the finish line. */
+  readonly garageOpening: { from: number; to: number };
   /** three equal-ish sectors: start s of S1,S2,S3 */
   readonly sectors: [number, number, number];
   /** drag-reduction zones [detection s, start s, end s] */
@@ -250,6 +252,11 @@ export class Track {
     for (let t = 0; t < 10; t++) pit.boxS.push(mod(sv ? lerp(loopDelta(sv.pit.box0, 0, L), sv.pit.box1, t / 9) : lerp(boxStart, boxEnd, t / 9), L));
     if (sv) { const { s0, s1, s2, s3, wall0, wall1, wallD, laneD, boxD, garageD } = sv.pit; Object.assign(pit, { s0, s1, s2, s3, wall0, wall1, wallD, laneD, boxD, garageD }); }
     this.pit = pit;
+    const boxes = pit.boxS, halfBay = mod(boxes[1] - boxes[0], L) / 2;
+    this.garageOpening = {
+      from: Math.max(this.rel(mod(boxes[0] - halfBay, L)), this.rel(pit.s1 + 6)),
+      to: Math.min(this.rel(mod(boxes[boxes.length - 1] + halfBay, L)), this.rel(pit.s2 - 4)),
+    };
 
     for (const v of def.water?.lines ?? []) {
       const at = (i: number) => v[clamp(i, 0, v.length - 1)], l: [number, number][] = [];
@@ -529,6 +536,14 @@ export class Track {
       const p = this.pit, w = this.pitWallD(s), inPit = d * p.side > w;
       if (p.side > 0) { if (inPit) { out[0] = w + 0.3; } else out[1] = w - 0.3; }
       else { if (inPit) { out[1] = -w - 0.3; } else out[0] = -w + 0.3; }
+      // The surveyed approach narrows across the first Valfagne box. Where
+      // the rendered barrier ends, the garage face is the actual outer limit.
+      if (inPit && this.survey && this.wallAt(i, p.side) < p.garageD) {
+        const u = this.rel(s);
+        if (u >= this.garageOpening.from && u <= this.garageOpening.to) {
+          if (p.side > 0) out[1] = p.garageD; else out[0] = -p.garageD;
+        }
+      }
       // At a detached exit the main road barrier turns in before the pit wall ends.
       if (inPit && this.survey?.exit.x.length && this.inPitRange(s, p.s2, p.wall1)) {
         const outer = Math.max(this.wallAt(i, p.side), this.pitD[i] + 3.7);

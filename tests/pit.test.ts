@@ -69,3 +69,38 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
     expect(Math.max(...stats.map(a => a.peak))).toBeGreaterThan(limit - 4);
   }, 60000);
 }
+
+// Keep the mixed player/AI checks above. A full AI grid has a different box
+// order, including a stopped queue behind the first Valfagne box (seed 1).
+for (const def of CIRCUITS) for (const limit of [130, 80]) {
+  it(`${def.id} services all 20 AI cars on one pit call at ${limit} km/h`, () => {
+    const t = new Track(def, limit === 130);
+    const race = new RaceSession(t, makeRaceConfig({
+      circuitId: def.id, laps: limit === 130 ? 3 : fullLaps(t.length),
+      players: [], cars: 20, weather: 'dry', seed: 1, grid: 1,
+    }));
+    expect(race.cars).toHaveLength(20);
+    race.roll(race.cars.map(({ id }) => {
+      const s = t.pit.s0 - 36 - 10 * id, i = t.idx(s);
+      return { id, s, dist: s, d: t.line[i], speed: Math.min(35, t.vRef[i] * 0.94) };
+    }));
+    const events = race.cars.map(() => [] as string[]);
+    race.events.on('wall', ({ car }) => {
+      const c = race.cars[car], u = t.rel(c.s);
+      if (c.pit.phase === 'lane' && u >= t.garageOpening.from && u <= t.garageOpening.to) {
+        events[car].push('wall at garage');
+      }
+    });
+    race.events.on('pitEntry', ({ car }) => events[car].push('entry-' + race.cars[car].lap));
+    race.events.on('pitStop', ({ car, compound }) => events[car].push(compound));
+    race.events.on('pitExit', ({ car }) => events[car].push('exit'));
+    for (const c of race.cars) race.requestPit(c.id, true, 'H');
+    race.beginStart();
+    for (let k = 0; k < 150 * 120 && events.some(e => !e.includes('exit')); k++) race.step(1 / 120);
+    for (const c of race.cars) {
+      expect(events[c.id], `car ${c.id} in ${c.pit.phase} at ${Math.round(c.s)} m`).toEqual(['entry-0', 'H', 'exit']);
+      expect(c.pit.stops).toBe(1);
+      expect(c.compound).toBe('H');
+    }
+  }, 60000);
+}
