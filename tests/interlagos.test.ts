@@ -66,13 +66,31 @@ it('enters the rotating championship calendar', () => {
 });
 
 it.each([3, fullLaps(t.length)])('services all 20 cars called together in a %i-lap GP', laps => {
-  const race = new RaceSession(t, makeRaceConfig({ circuitId, cars: 20, laps, seed: 3, weather: 'dry',
-    difficulty: 1, players: humanPlayers('m'), ...tyresFor(laps, t) }));
+  const track = new Track(circuitById(circuitId), laps === 3);
+  const race = new RaceSession(track, makeRaceConfig({ circuitId, cars: 20, laps, seed: 3, weather: 'dry',
+    difficulty: 1, players: humanPlayers('m'), ...tyresFor(laps, track) }));
   expect(race.light).toBe(laps === 3);
   expect(race.long).toBe(laps === 71);
+  expect(track.pitLimitKmh).toBe(laps === 3 ? 130 : 80);
+  expect(race.cars).toHaveLength(20);
   const hands = humanHooks('m'), walls: number[] = [], returned = new Set<number>();
+  const events = race.cars.map(() => [] as string[]);
+  const offPavement = new Set<number>();
+  let peak = 0, inside = 0;
+  race.events.on('pitEntry', ({ car }) => {
+    events[car].push('entry');
+    peak = Math.max(peak, ++inside);
+  });
+  race.events.on('pitStop', ({ car, compound }) => events[car].push(compound));
   race.events.on('wall', e => { if (!returned.has(e.car)) walls.push(e.car); });
-  race.events.on('pitExit', e => returned.add(e.car));
+  race.events.on('pitExit', ({ car }) => {
+    events[car].push('exit');
+    inside--;
+    returned.add(car);
+    const c = race.cars[car];
+    expect(Math.abs(c.d)).toBeLessThan(track.half(track.idx(c.s)));
+    expect(c.speed).toBeGreaterThan(8);
+  });
   race.roll(race.cars.map((c, i) => ({ id: c.id, s: 3580 - i * 12, d: 0, speed: 48, dist: 3580 - i * 12 })));
   race.beginStart();
   const want = race.cars.map(c => c.compound === 'M' ? 'S' : 'M');
@@ -80,10 +98,18 @@ it.each([3, fullLaps(t.length)])('services all 20 cars called together in a %i-l
   for (let k = 0; k < 150 * 120 && returned.size < 20; k++) {
     hands.before?.(race, 1 / 120);
     race.step(1 / 120);
+    for (const c of race.cars) {
+      if (!events[c.id].length || returned.has(c.id)) continue;
+      if (c.surf.includes(Surface.Grass) || c.surf.includes(Surface.Gravel)) offPavement.add(c.id);
+    }
   }
+  expect(peak).toBe(20);
+  expect(inside).toBe(0);
+  expect([...offPavement]).toEqual([]);
   expect(walls).toEqual([]);
   expect(returned.size).toBe(20);
   for (const c of race.cars) {
+    expect(events[c.id]).toEqual(['entry', want[c.id], 'exit']);
     expect(c.pit.stops).toBe(1);
     expect(c.compound).toBe(want[c.id]);
     expect(c.pit.phase).toBe('none');
