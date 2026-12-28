@@ -96,7 +96,7 @@ describe('parts on the model of the car', () => {
       for (let i = 0; i < d.part.length / 4; i++) {
         const k = d.part[i * 4 + 2] + 256 * d.part[i * 4 + 3]; if (!k) continue; const slot = d.part[i * 4 + 1];
         for (let v = 0; v < SHAPES; v++) {
-          const o = ((k - 1) * SHAPES + v) * MORPH, p = m.subarray(o, o + 3); expect(Math.abs(p[0]) < 1.02 && p[1] > .02 && p[1] < 1.02 && Math.abs(p[2]) < 2.95).toBe(true);
+          const o = ((k - 1) * SHAPES + v) * MORPH, p = m.subarray(o, o + 3); expect(Math.abs(p[0]) < 1.001 && p[1] > .02 && p[1] < 1.02 && Math.abs(p[2]) < 2.95).toBe(true);
           const far = Math.hypot(p[0] - d.position[i * 3], p[1] - d.position[i * 3 + 1], p[2] - d.position[i * 3 + 2]), key = `${slot}/${v + 1}`; moved.set(key, Math.max(moved.get(key) ?? 0, far));
         }
       }
