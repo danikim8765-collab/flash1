@@ -24,7 +24,7 @@ import { Rewind } from '../sim/rewind';
 import { LESSONS, LessonRun, SCHOOL, lessonById, type Lesson } from '../sim/school';
 import { RaceSession } from '../sim/session';
 
-import { missionConfig, wearForLaps } from '../sim/setup';
+import { missionConfig, tyresFor } from '../sim/setup';
 import { circuitById } from '../track/circuits';
 import { Track } from '../track/track';
 import { UI, type UIHost } from '../ui/index';
@@ -36,7 +36,7 @@ import { Film } from '../film/index';
 import { easeOut } from '../core/spring';
 import { GhostRecorder } from './ghost';
 import { Replay, type Highlight } from './replay';
-import { applyRace, createSeason, pointsFor, seasonCredits } from './season';
+import { applyRace, createSeason, pointsFor, raceCredits } from './season';
 import { Showroom } from './showroom';
 import { meanStop } from '../data/crew';
 import { COMPOUNDS, teamById } from '../data/teams';
@@ -312,7 +312,7 @@ export class Game implements UIHost {
       const cfg: RaceConfig = mission ? missionConfig(mission, req.players[0]) : {
         mode: req.mode as GameMode, circuitId: req.circuitId, laps: solo ? 999 : req.laps, difficulty: req.difficulty, weather: req.weather,
         cars: tt || req.mode === 'practice' ? 1 : Math.max(req.cars, req.players.length), grid: req.grid, players: req.players, seed: (Math.random() * 2 ** 31) | 0,
-        tyreWear: solo ? 0 : wearForLaps(req.laps), damage: !solo, lesson: lesson?.id,
+        ...(solo ? { tyreWear: 0 } : tyresFor(req.laps, track)), damage: !solo, lesson: lesson?.id,
         // the one to be passed never wears the pupil's own colours
         field: lesson ? [teamById(req.players[0].teamId === 'aurelio' ? 'solveig' : 'aurelio').drivers[0].id] : undefined,
       };
@@ -682,12 +682,9 @@ export class Game implements UIHost {
       if (this.seasonRace && this.seasonState && !this.seasonState.done) {
         applyRace(this.seasonState, s, points);
         save('season', this.seasonState);
-        earned = seasonCredits(s, points);
-        if (earned) {
-          this.career.credits += earned;
-          save('career', this.career);
-        }
       }
+      earned = raceCredits(s, points);
+      if (earned) { this.career.credits += earned; save('career', this.career); }
       this.lastExtra = {
         earned, points, season: this.seasonRace ? this.seasonState : null, newRecord: this.ttRecord, medal: s.config.mode === 'timetrial' && s.laps[0].best > 0 ? medalFor(s.laps[0].best, this.medalTimes(s.track.def.id)) : null, canReplay: !!this.replay && this.replay.highlights.length > 0,
         gained: s.config.players.map((_, slot) => { const v = s.playerCar(slot)!, st = s.standings.find((q) => q.car === v.st.id)!; return { slot, from: st.startPos, to: st.pos }; }),

@@ -19,6 +19,10 @@ export function compoundGrip(c: Compound, wet: number): number {
   const w = Math.pow(wet, 1.3);
   return TYRES[c].base * (1 - (0.5 * (1 - Math.exp(-w * 3.2))) / 0.9592);
 }
+/** with the slicks closer together (gap < 1): what a compound's grip changes by */
+export const gapGrip = (c: Compound, gap: number) => (gap === 1 || c === 'I' || c === 'W' ? 1 : (1 + (TYRES[c].base - 1) * gap) / TYRES[c].base);
+/** and by what its wear does: a hard that lasts an hour would end the question of when to stop */
+export const gapWear = (c: Compound, gap: number) => (gap === 1 || c === 'I' || c === 'W' ? TYRES[c].wear : 1 + (TYRES[c].wear - 1) * (0.35 + 0.65 * gap));
 /** The compound with the most grip for a wetness, considering slick life only by `slick`. */
 export function idealCompound(wet: number, slick: Compound = 'M'): Compound {
   let best: Compound = slick, g = compoundGrip(slick, wet);

@@ -5,7 +5,9 @@ import { CREW, cleanStop } from '../data/crew';
 import { TYRE_LIFE_PERCENT } from './spec';
 import { TEAMS, teamById } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
+import { isLong } from '../data/lengths';
 import { createAiDriver, type AiDriver } from './ai/driver';
+import { StintMath, type PitOptions } from './ai/strategy';
 import { solveCarContacts } from './collision';
 import { DamageModel, carTouch, noseFirst, spotOf, wallTouch } from './damage';
 import { pedalToward, steerAt, steerToward } from './follow';
@@ -60,6 +62,8 @@ export class RaceSession implements SessionLike {
   readonly solo: boolean;
   /** grid, start lights, pit stops and a flag at the end */
   readonly racing: boolean;
+  /** a race that is decided in the pits as well */
+  readonly long: boolean;
 
   private lightHold = 1;
   private react: number[] = [];
@@ -87,7 +91,7 @@ export class RaceSession implements SessionLike {
   constructor(track: Track, config: RaceConfig) {
     this.track = track; this.config = config;
     this.solo = config.mode === 'timetrial' || config.mode === 'practice'; this.racing = !this.solo && config.mode !== 'school';
-    this.rng = new Rng(config.seed);
+    this.rng = new Rng(config.seed); this.long = this.racing && isLong(config.laps, track.length);
     // a time trial has no distance (laps = 999): plan the sky for ten minutes
     const est = !this.racing ? 600 : Math.max(60, config.laps * track.refLap * 1.07);
     this.weather = new Weather(config.weather, track.def.rainChance, est, config.seed);
@@ -143,7 +147,7 @@ export class RaceSession implements SessionLike {
       if (p) driver = { ...driver, id: `player${e.player}`, code: p.code.toUpperCase().slice(0, 3), first: '', last: p.name, nameKo: p.name };
       const st = makeCarState(i, driver, team, e.player, p ? p.compound : 'M');
       const v = new Vehicle(st, p ? { ...p.assists } : { ...AI_ASSISTS });
-      v.perf.power = team.power; v.perf.aero = team.aero;
+      v.perf.power = team.power; v.perf.aero = team.aero; v.tyreGap = cfg.tyreGap ?? 1;
       if (cfg.mode === 'duel' || !this.racing) { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
       if (p && (cfg.mode==='season'||cfg.mode==='mission')) {
         v.exitLevel=clamp(p.power??0,0,3);
@@ -239,7 +243,17 @@ export class RaceSession implements SessionLike {
     const toBox = inLane ? 5 : (mod(t.pit.s0 - c.s, t.length) / t.length) * ref + 12;
     const wet = (w.expectLine(this.time, toBox + 0.3 * ref) + w.expectLine(this.time, toBox + 0.75 * ref)) / 2;
     const left = (this.config.laps - Math.max(0, c.lap)) / this.config.laps;
+    // with a second stop still to come the distance decides, not the taste for softs
+    if (this.long && c.lap < this.config.laps - 1) { const o = this.pitPlan(id); if (wet < 0.08 && o.nowCmp !== 'I' && o.nowCmp !== 'W') return o.nowCmp; }
     return idealCompound(wet, left < 0.45 ? 'S' : left < 0.75 ? 'M' : 'H');
+  }
+  private math: StintMath | null = null;
+  /** the crew's arithmetic for one car: when to stop, for what, and what each choice costs. The object is reused: read it at once */
+  pitPlan(id: number, trust = 0.9): PitOptions {
+    const v = this.vehicles[id], c = v.st, m = (this.math ??= new StintMath(this)), wl = this.weather.wetLine, run = c.tyreLaps + clamp01(c.s / this.track.length);
+    // how hard this driver really is on their tyres shows after two laps
+    const rate = run > 2 && wl < 0.03 ? clamp(Math.max(...c.wear) / (run * m.wearPerLap(c.compound, wl)), 0.6, 1.7) : 1;
+    return m.options(v, trust, lerp(1, rate, smoothstep(2, 6, run)));
   }
   private adviseT: number[] = [];
   /** cars whose driver chose the next tyre by hand */
@@ -475,7 +489,7 @@ export class RaceSession implements SessionLike {
     const c = v.st, p = c.pit, t = this.track, L = t.length, pl = t.pit;
     if (c.player >= 0 && !this.picked[c.id] && !c.finished && this.racing && (p.phase === 'none' || p.phase === 'requested' || p.phase === 'entry' || p.phase === 'lane')
       && (this.adviseT[c.id] = (this.adviseT[c.id] ?? 0) - dt) <= 0) {
-      this.adviseT[c.id] = 0.5;
+      this.adviseT[c.id] = this.long ? 2 : 0.5;
       // until the driver picks a tyre, the crew has the sensible one ready: P alone must never fit slicks just before the rain
       const best = this.adviseTyre(c.id);
       if (best !== p.next) { p.next = best; if (p.phase !== 'none') this.events.emit('pitRequest', { car: c.id, on: true, compound: best }); }

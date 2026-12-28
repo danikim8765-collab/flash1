@@ -235,6 +235,8 @@ export interface RaceConfig {
   seed: number;
   /** tyre wear multiplier already scaled so a stint feels right for the race length */
   tyreWear: number;
+  /** how far apart the slicks are in grip, 1 = as in a sprint */
+  tyreGap?: number;
   damage: boolean;
   /** who else is there: driver ids in the order of the grid. Otherwise a mix of quick and slow */
   field?: string[];

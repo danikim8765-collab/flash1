@@ -5,7 +5,8 @@ import { defaultPlayer, makeRaceConfig, missionConfig } from '../src/sim/setup';
 import { circuitById } from '../src/track/circuits';
 import { Track } from '../src/track/track';
 import { missionResult, newCareer, upgrade } from '../src/game/career';
-import { createSeason, seasonCredits } from '../src/game/season';
+import { payFor } from '../src/data/lengths';
+import { createSeason, raceCredits } from '../src/game/season';
 import { dress } from '../src/data/look';
 import { TEAMS } from '../src/data/teams';
 
@@ -155,18 +156,21 @@ it('pays in full for a better medal and only a part for one that is there', () =
   expect(c.missions.podium).toBe('gold'); expect(c.times.podium).toBe(1);
 });
 
-it('rewards completed season laps and the player’s classified points only', () => {
+it('pays for the distance driven and the classified points, in a season race and in a Grand Prix alone', () => {
   const race = new RaceSession(track, makeRaceConfig({ mode: 'season', circuitId: 'beodeul', laps: 5, grid: 2, cars: 2 }));
-  const car = race.playerCar(0)!.st;
-  const points = [25, 18];
+  const car = race.playerCar(0)!.st, points = [25, 18], ref = track.refLap;
   car.lap = 5;
-  expect(seasonCredits(race, points)).toBe(0);
+  expect(raceCredits(race, points)).toBe(payFor(5, ref, 0));
   car.finished = true;
-  expect(seasonCredits(race, points)).toBe(229);
+  expect(raceCredits(race, points)).toBe(payFor(5, ref, 18));
   race.standings.reverse();
-  expect(seasonCredits(race, points)).toBe(250);
-  car.retired = true;
-  expect(seasonCredits(race, points)).toBe(0);
+  expect(raceCredits(race, points)).toBe(payFor(5, ref, 25));
+  // out on lap three: the two laps are paid, the result is not
+  car.retired = true; car.lap = 2;
+  expect(raceCredits(race, points)).toBe(payFor(5, ref, 0, 2));
+  race.config.mode = 'duel'; expect(raceCredits(race, points)).toBe(0);
+  // an hour pays like an hour: ten times six minutes
+  expect(payFor(50, 80, 10) / payFor(5, 80, 10)).toBeGreaterThan(9); expect(payFor(50, 80, 10) / payFor(5, 80, 10)).toBeLessThan(11);
 });
 
 describe('races with a twist', () => {

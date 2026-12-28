@@ -1,4 +1,5 @@
 import type { Difficulty, PlayerConfig } from '../core/types';
+import { payFor } from '../data/lengths';
 import { TEAMS } from '../data/teams';
 import type { RaceSession } from '../sim/session';
 import { CIRCUITS } from '../track/circuits';
@@ -22,12 +23,12 @@ export function pointsFor(session: RaceSession): number[] {
   });
 }
 
-/** Only the player's completed, classified drive pays. Points include fastest lap. */
-export function seasonCredits(session: RaceSession, points: number[]): number {
-  const car = session.playerCar(0)?.st;
-  if (session.config.mode !== 'season' || !car?.finished || car.retired) return 0;
-  const index = session.standings.findIndex(s => s.car === car.id);
-  return 35 * Math.min(car.lap, session.config.laps) + 3 * (points[index] ?? 0);
+/** What the race pays the player: a season race or a Grand Prix driven alone, by its length and the result. Points include the fastest lap. */
+export function raceCredits(session: RaceSession, points: number[]): number {
+  const car = session.playerCar(0)?.st, cfg = session.config;
+  if ((cfg.mode !== 'season' && cfg.mode !== 'gp') || cfg.players.length !== 1 || !car) return 0;
+  const index = session.standings.findIndex(s => s.car === car.id), laps = Math.min(cfg.laps, Math.max(0, car.lap));
+  return payFor(cfg.laps, session.track.refLap, car.finished && !car.retired ? points[index] ?? 0 : 0, laps);
 }
 
 export function applyRace(season: SeasonState, session: RaceSession, points: number[]) {

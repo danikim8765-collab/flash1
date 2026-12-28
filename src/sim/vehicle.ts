@@ -4,7 +4,7 @@ import { Surface, blankSample, type Track } from '../track/track';
 import { makeDamage } from './damage';
 import { tyreState, type Ground } from './ground';
 import { CAR, EXIT_POWER_PERCENT, G } from './spec';
-import { TYRES, compoundGrip, tempGrip, wearCondition, wearGrip } from './tyres';
+import { TYRES, compoundGrip, gapGrip, gapWear, tempGrip, wearCondition, wearGrip } from './tyres';
 
 /** slip angle (rad) at which each axle peaks */
 export const PEAK_F = 0.118;
@@ -100,6 +100,8 @@ export class Vehicle {
   assists: Assists;
   /** performance multipliers: engine power, downforce, tyre friction */
   wearRate = 1;
+  /** how far apart the slicks are in grip (RaceConfig.tyreGap) */
+  tyreGap = 1;
   exitLevel = 0;
   enginePowerAt(speed: number) {
     if (!this.exitLevel) return this.perf.power;
@@ -168,7 +170,7 @@ export class Vehicle {
     const t = (tempGrip(c.temp[a]) + tempGrip(c.temp[a + 1])) / 2;
     // the dirtier of the two decides less than the one that carries the load, and nobody knows which that will be: the middle
     const q = this.bite * (1 - (tyreState(c.dirt[a], c.pick[a], c.flat[a]) + tyreState(c.dirt[a + 1], c.pick[a + 1], c.flat[a + 1])) / 2);
-    return CAR.mu * this.perf.grip * compoundGrip(c.compound, wetHere) * wearGrip(w) * t * (1 - q);
+    return CAR.mu * this.perf.grip * compoundGrip(c.compound, wetHere) * gapGrip(c.compound, this.tyreGap) * wearGrip(w) * t * (1 - q);
   }
   wetHere(env: StepEnv): number {
     if (env.ground && this.film >= 0) return this.film;
@@ -546,7 +548,7 @@ export class Vehicle {
       const rate = (eq > c.temp[i] ? 0.17 * sp.warm : 0.075) * (0.35 + Math.min(1, v * 1.4));
       c.temp[i] = damp(c.temp[i], eq, rate, dt);
       const hot = 1 + 1.6 * smoothstep(112, 145, c.temp[i]);
-      c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * this.wearRate * sp.wear * cond * hot * work * 0.0021);
+      c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * this.wearRate * gapWear(c.compound, this.tyreGap) * cond * hot * work * 0.0021);
       // a locked wheel grinds one spot flat, on a dry road within a second
       const stuck = c.lock[ax] - 0.35; if (stuck > 0 && c.surf[i] < Surface.Grass) c.flat[i] = Math.min(1, c.flat[i] + dt * stuck * Math.min(1.2, v) * 0.85 * (1 - 0.85 * smoothstep(0.05, 0.35, wet)));
     }
