@@ -63,6 +63,8 @@ export interface Survey {
   cover: Uint8Array;
   /** car parks and paddocks: outlines x z x z … in decimetres */
   lots: readonly (readonly number[])[];
+  /** fields people park on: cars, but no hard ground */
+  meadows?: readonly (readonly number[])[];
   /** skyline: rings of n points round cx,cz */
   far: { n: number; cx: number; cz: number; rings: { h: Float64Array; r: Float64Array }[] };
   /** [kind, height dm, ground dm, x z x z … dm] */
@@ -107,7 +109,7 @@ export function surveyOf(id: SurveyId): Survey {
     wall: [unpack(D.wallL, 10), unpack(D.wallR, 10)], apron: [unpack(D.apronL, 10), unpack(D.apronR, 10)], run: [unpack(D.runL, 1), unpack(D.runR, 1)],
     line: unpack(line, 100), offs: D.offs, side: [turn(unpack(D.tabL, 20)), turn(unpack(D.tabR, 20))], pitD: unpack(D.pitD, 100), pitWall: unpack(D.pitWall, 100), loop: D.loop as unknown as [number, number], exit: { x: unpack(D.exit.x, 100), z: unpack(D.exit.z, 100) },
     entry: 'entry' in D ? { a: D.entry.a, b: D.entry.b, x: unpack(D.entry.x, 100), y: unpack(D.entry.y, 100), z: unpack(D.entry.z, 100) } : null,
-    pit: D.pit, land: { ...D.land, y: unpack(D.land.y, 8) }, wood: { x0: D.wood.x0, z0: D.wood.z0, cell: D.wood.cell, w: D.wood.w, h: D.wood.h, tall: wood, spruce }, cover: runs(D.wood.cover), lots: D.lots, far: { ...D.far, rings }, buildings: D.buildings, roads: D.roads,
+    pit: D.pit, land: { ...D.land, y: unpack(D.land.y, 8) }, wood: { x0: D.wood.x0, z0: D.wood.z0, cell: D.wood.cell, w: D.wood.w, h: D.wood.h, tall: wood, spruce }, cover: runs(D.wood.cover), lots: D.lots, meadows: 'meadows' in D ? D.meadows : undefined, far: { ...D.far, rings }, buildings: D.buildings, roads: D.roads,
   });
 }
 

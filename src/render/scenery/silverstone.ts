@@ -328,7 +328,7 @@ function carParks(st: Stage) {
   const near = (l: readonly number[]) => { let x = 0, z = 0; for (let i = 0; i < l.length; i += 2) { x += l[i]; z += l[i + 1]; } x /= l.length * 5; z /= l.length * 5; const q = track.project(x, z, -1, p); return Math.hypot(x - track.x[q.i], z - track.z[q.i]); };
   // hardstandings near the lap that the map does not call car parks: outside the hangar straight, inside it, behind the far corner
   for (const r of [[2250, 5400, 2900, 4300, 3150, 4420, 2500, 5520], [4950, 1200, 6200, 1150, 6250, 2050, 5050, 2100], [600, 5300, 1000, 4450, 1330, 4600, 930, 5450], [-1600, 9550, 600, 9400, 600, 9700, -1600, 9850], [4700, -7600, 4950, -7600, 5000, -6400, 4760, -6400]]) fill(r, 0.7);
-  for (const lot of track.survey!.lots.slice().sort((a, b) => near(a) - near(b))) if (lot.length >= 6) fill(lot, 0.7);
+  for (const lot of [...track.survey!.lots, ...(track.survey!.meadows ?? [])].sort((a, b) => near(a) - near(b))) if (lot.length >= 6) fill(lot, 0.7);
 }
 
 /** hawthorn along the lanes and field edges, with an oak left standing here and there */

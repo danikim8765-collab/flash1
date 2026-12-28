@@ -248,9 +248,13 @@ near = distance_transform_edt(rim > 0, return_distances=False, return_indices=Tr
 flat = lambda g, tol: [int(round(v * 10)) for q in np.array(g.simplify(tol).exterior.coords)[:-1] for v in (q[0], -q[1])]
 one = lambda g: poly(g).geom_type == 'Polygon'
 LOTS = [flat(poly(g), 1.2) for (c,), g in inf if c == 'parking' and one(g) and poly(g).area > 60 and fine.query(np.array(g.centroid.coords[0]))[0] < 430]
+def meadow(q):       # a car park for one weekend a year: a field that the satellite sees green
+    p = Polygon(np.array(q).reshape(-1, 2) / 10); a, b, c, d = p.bounds; X, Z = np.meshgrid(np.arange(a + 5, c, 10), np.arange(b + 5, d, 10)); m = [p.contains(Point(u, v)) for u, v in zip(X.ravel(), Z.ravel())]
+    return sum(m) > 20 and float(np.median(veg[np.clip((Z.ravel()[m] - z0) / WC, 0, wh - 1).astype(int), np.clip((X.ravel()[m] - x0) / WC, 0, ww - 1).astype(int)])) > .5
+MEADOWS = [q for q in LOTS if meadow(q)]; LOTS = [q for q in LOTS if q not in MEADOWS]
 CAMP = [flat(poly(g), 2) for (c,), g in use if c == 'camp_site' and one(g) and fine.query(np.array(g.centroid.coords[0]))[0] < 700]
 HEDGE = [[int(round(v * 10)) for q in np.array(g.simplify(1.5).coords) for v in (q[0], -q[1])] for (c,), g in inf if c == 'hedge' and g.geom_type == 'LineString' and g.length > 12 and fine.query(np.array(g.centroid.coords[0]))[0] < 620]
-print(len(LOTS), 'car parks', len(CAMP), 'camp sites', len(HEDGE), 'hedges', round(sum(g.length for (c,), g in inf if c == 'hedge')))
+print(len(LOTS), 'car parks', len(MEADOWS), 'on grass', len(CAMP), 'camp sites', len(HEDGE), 'hedges', round(sum(g.length for (c,), g in inf if c == 'hedge')))
 
 # ───────────── 7. start the lap at the start line and write
 r = int(round(START * K / 4)); ro = lambda a: np.roll(a, -r, axis=0); at = lambda sv: round((sv * K - r * 4) % OFFICIAL, 1)
@@ -266,7 +270,7 @@ C2 = ro(C); f = {
     'n': n, 'length': OFFICIAL, 'x': pack(C2[:, 0] * 1000), 'z': pack(-C2[:, 1] * 1000), 'y': pack(ro(y) * 1000), 'hw': pack(ro(HW) * 100), 'cross': pack(ro(cross) * 2000),
     **{f'{k}{nm}': pack(ro(d[k]) * m) for nm, d in side.items() for k, m in (('wall', 10), ('apron', 10), ('run', 1))}, 'pitD': pack(ro(pitD) * 100), 'pitWall': pack(ro(dwall) * 100), 'loop': [0, 0],
     'exit': {'x': '', 'z': ''}, 'entry': {'a': int((A_ - r) % n), 'b': int((B_ - r) % n), 'x': pack(E[:, 0] * 100), 'z': pack(-E[:, 1] * 100), 'y': pack(EY * 100)}, 'offs': EO.tolist(), 'tabL': pack(ro(tab['L']).T * 20), 'tabR': pack(ro(tab['R']).T * 20),
-    'land': {'x0': x0, 'z0': z0, 'cell': CELL, 'w': tw, 'h': th, 'y': pack(LANDH * 8)}, 'wood': {'x0': x0, 'z0': z0, 'cell': WC, 'w': ww, 'h': wh, 'rle': runs(WOOD + 8 * SPRUCE), 'cover': runs(COVER), 'rows': runs(ROW)}, 'lots': LOTS, 'camps': CAMP, 'hedges': HEDGE,
+    'land': {'x0': x0, 'z0': z0, 'cell': CELL, 'w': tw, 'h': th, 'y': pack(LANDH * 8)}, 'wood': {'x0': x0, 'z0': z0, 'cell': WC, 'w': ww, 'h': wh, 'rle': runs(WOOD + 8 * SPRUCE), 'cover': runs(COVER), 'rows': runs(ROW)}, 'lots': LOTS, 'meadows': MEADOWS, 'camps': CAMP, 'hedges': HEDGE,
     'far': {'n': AZ, 'cx': round(cx, 1), 'cz': round(cz, 1), 'h': pack(FAR), 'r': pack(FARR / 10)}, 'buildings': BL, 'roads': RD,
     'pit': {'s0': at(5312), 's1': at(5884), 's2': at(338), 's3': at(604), 'box0': at(66), 'box1': at(314), 'wall0': at(5834), 'wall1': at(456), 'laneD': LANE, 'boxD': BOX, 'garageD': GARAGE, 'wallD': WALL},
 }

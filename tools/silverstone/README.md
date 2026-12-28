@@ -61,9 +61,9 @@ Speeds in km/h, over the same stretches of road. The lap from the game's start l
 | into 1 | fastest | 298 | 303 | −2 % |
 | 1 Abbey | slowest | 265 | 299 | −11 % |
 | 2 Farm | slowest | 285 | 298 | −4 % |
-| 3 Village | slowest | 106 | 116 | −8 % |
+| 3 Village | slowest | 107 | 116 | −8 % |
 | 4 Loop | slowest | 74 | 90 | −18 % |
-| 5 Aintree | slowest | 178 | 187 | −5 % |
+| 5 Aintree | slowest | 183 | 187 | −2 % |
 | Wellington straight | fastest | 324 | 315 | +3 % |
 | 6 Brooklands | slowest | 134 | 172 | −22 % |
 | 7 Luffield | slowest | 103 | 116 | −11 % |
@@ -75,14 +75,14 @@ Speeds in km/h, over the same stretches of road. The lap from the game's start l
 | 12 Becketts 2 | slowest | 268 | 265 | +1 % |
 | 13 Becketts 3 | slowest | 183 | 223 | −18 % |
 | 14 Chapel | slowest | 229 | 244 | −6 % |
-| Hangar straight | fastest | 330 | 325 | +2 % |
+| Hangar straight | fastest | 330 | 325 | +1 % |
 | 15 Stowe | slowest | 193 | 240 | −20 % |
 | 16 Vale | slowest | 101 | 107 | −5 % |
-| 17-18 Club | slowest | 122 | 123 | 0 % |
-| start to sector 2 | seconds | 27.70 | 26.42 | +1.3 s |
+| 17-18 Club | slowest | 123 | 123 | 0 % |
+| start to sector 2 | seconds | 27.59 | 26.42 | +1.2 s |
 | sector 2 | seconds | 36.72 | 34.40 | +2.3 s |
-| sector 3 to the start | seconds | 26.53 | 25.05 | +1.5 s |
-| Lap | | 1:30.949 | 1:25.819 | +5.1 s |
+| sector 3 to the start | seconds | 26.54 | 25.05 | +1.5 s |
+| Lap | | 1:30.850 | 1:25.819 | +5.0 s |
 
 The straights, Copse, Maggotts and the slowest corners are within a few per cent. The game's car has less grip than a real one between about 130 and 260 km/h, on every circuit, and that
 is where the five seconds go: Brooklands, Stowe and the end of Becketts. The road was not bent to hide it.
