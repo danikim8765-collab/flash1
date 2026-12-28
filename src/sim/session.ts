@@ -676,6 +676,8 @@ export class RaceSession implements SessionLike {
         this.events.emit('lap', { car: i, lap: lapNow, time, best, fastest, valid });
       } else c.lap = lapNow;
       this.lapStart[i] = tx; this.secStart[i] = tx;
+      // against the clock every lap begins alike, whatever the one before was worth
+      if (this.config.mode === 'timetrial') c.battery = 1;
       lp.sectors = [0, 0, 0]; lp.sector = 0; lp.valid = !c.offTrack; this.curLap[i].fill(0);
       if (this.racing) {
         if (c.lap > this.leaderLap) { this.leaderLap = c.lap; if (c.lap === this.config.laps - 1) this.events.emit('finalLap', {}); }
