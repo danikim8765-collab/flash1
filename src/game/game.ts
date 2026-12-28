@@ -171,7 +171,10 @@ export class Game implements UIHost {
     if (this.state !== 'menu') return; this.showroom?.stage(...a);
     const f = this.filmFor, s = this.season(); f.t = 0; f.circuit = a[1]?.circuit ?? (a[0] === 'hub' && s ? s.rounds[s.round] ?? '' : a[0] === 'school' ? SCHOOL : f.circuit);
   }
-  fitPart(at: Parameters<UIHost['stage']>[0]) { this.showroom?.fit(at); }
+  fitPart(at: Parameters<UIHost['stage']>[0]) { this.showroom?.fit(at); this.showroom?.bench.spin(); }
+  partPhoto(id: string, el: HTMLElement) { this.showroom?.bench.photo(id, el); }
+  partTurn(id: string | null, el?: HTMLElement) { this.showroom?.bench.turn(id, el); }
+  partsSoon(ids: string[]) { this.showroom?.bench.prepare(ids); }
   tryKit(kit: Kit | null) { this.showroom?.tryOn(kit); }
   teamNow(id: string, next = false): saga.Strength { const st = this.tale, t = teamById(id); return (st && (next || st.phase === 'sign' ? saga.nextField(st) : saga.fieldNow(st))[id]) || { power: t.power, aero: t.aero, level: 0 }; }
   portrait() { return (this.state === 'menu' ? this.showroom?.portrait() : this.showroom?.photo?.c) ?? null; }
@@ -315,7 +318,7 @@ export class Game implements UIHost {
       this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name }, film);
       while (this.leaving && this.leaving < 0.64 && !stale()) await nextFrame();
       if (stale()) return;
-      this.hold({ drift: 1.14, ms: 14000 }); from = { ...this.showroom!.shot! }; this.leaving = 0; this.endRace(true);
+      this.hold({ drift: 1.14, ms: 14000 }); from = { ...this.showroom!.shot! }; this.leaving = 0; this.endRace(true); this.showroom!.bench.close();
     } else {
       this.hold({ drift: 1.06, ms: 9000 }); this.endRace(); this.state = 'loading'; this.audio.music('none'); this.input.driving = false;
       this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name }, film);
@@ -560,7 +563,7 @@ export class Game implements UIHost {
     const s = this.session, st = this.state;
     if (st === 'menu' || st === 'loading' || !s || !this.world) {
       this.input.poll(dt, this.speeds);
-      if ((st === 'menu' || this.leaving) && this.showroom) { if (this.leaving) this.leaving += dt; const v = this.showroom.update(dt); if (!this.ui.covered) this.engine.render([v], dt); this.unveil(); }
+      if ((st === 'menu' || this.leaving) && this.showroom) { if (this.leaving) this.leaving += dt; const v = this.showroom.update(dt); if (!this.ui.covered) this.engine.render([v], dt); if (st === 'menu') this.showroom.bench.update(dt); this.unveil(); }
       this.audio.update(dt, []); return;
     }
     const P = s.config.players.length;

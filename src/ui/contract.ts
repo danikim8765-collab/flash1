@@ -51,6 +51,9 @@ export interface UIHost {
   teamNow(id: string, next?: boolean): Strength;
   /** the part that was just bought goes on the car */
   fitPart(at: Stage): void;
+  /** the parts of the garage in three dimensions. partPhoto: a picture of this one goes into `el` as soon as there is one, what is in there stays until then.
+   *  partTurn: this one turns in `el` from now on, null = none does. partsSoon: they may be wanted next, get them ready while nobody waits */
+  partPhoto(id: string, el: HTMLElement): void; partTurn(id: string | null, el?: HTMLElement): void; partsSoon(ids: string[]): void;
   /** the driver, photographed for the licence; null while there is no garage to take it in */
   portrait(): HTMLCanvasElement | null;
   /** the watch on the crew's practice stop in the garage */

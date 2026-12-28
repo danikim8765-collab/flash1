@@ -10,12 +10,13 @@ import * as THREE from 'three';
 import { bend, Kit, S, type V3 } from './kit';
 
 const both = (f: (s: 1 | -1) => void) => { f(1); f(-1); };
-export function unitGeometry(engine: number): THREE.BufferGeometry {
+/** `bare`: off the car, without the tray and the bulkhead */
+export function unitGeometry(engine: number, bare = false): THREE.BufferGeometry {
   const k = new Kit(), L = [0, 1, 2, 2, 3][engine], steel = '#8f949b', alu = '#b9bec6', black = '#101216';
   k.shade(.05, .5, .35);
   // tray and bulkhead: what the unit is bolted to
-  k.step = 0; k.use('#0c0d10', .55, .1).box(0, .055, -1.0, .60, .02, 1.75, .004).box(0, .38, -.235, .62, .56, .02, .006);
-  k.use(L > 1 ? '#d9a441' : '#20242b', L > 1 ? .28 : .5, L > 1 ? 1 : .2); for (let i = 0; i < 5; i++) k.box(-.22 + i * .11, .45, -.252, .102, .36, .012, .005);
+  k.step = 0; if (!bare) k.use('#0c0d10', .55, .1).box(0, .055, -1.0, .60, .02, 1.75, .004).box(0, .38, -.235, .62, .56, .02, .006);
+  if (!bare) k.use(L > 1 ? '#d9a441' : '#20242b', L > 1 ? .28 : .5, L > 1 ? 1 : .2); if (!bare) for (let i = 0; i < 5; i++) k.box(-.22 + i * .11, .45, -.252, .102, .36, .012, .005);
   // gearbox: a carbon case with ribs, the pick-ups of the suspension
   k.use('#17191d', .34, .25); const sec = [[-1.0, .165, .44], [-1.25, .135, .38], [-1.55, .105, .33], [-1.92, .085, .30]];
   for (let i = 1; i < sec.length; i++) { const [z0, w0, h0] = sec[i - 1], [z1, w1, h1] = sec[i], y = .13, a: V3[] = [[-w0, y, z0], [w0, y, z0], [w0, y + h0, z0], [-w0, y + h0, z0]], b: V3[] = [[-w1, y, z1], [w1, y, z1], [w1, y + h1, z1], [-w1, y + h1, z1]]; k.quad(a[3], a[2], b[2], b[3]); k.quad(a[2], a[1], b[1], b[2]); k.quad(a[0], a[3], b[3], b[0]); }

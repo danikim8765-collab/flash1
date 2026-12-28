@@ -25,6 +25,10 @@ const WORK: Record<Upgrade, Work> = {
 };
 const TRIM: Record<Trim, { name: string; pic: string }> = { paint: { name: '차체', pic: PIC.spray }, wheel: { name: '휠', pic: PIC.rim }, helmet: { name: '헬멧', pic: '' } };
 let mem = 'engine', where = '';
+/** a part in its cell: the drawing until there is a picture of the real thing */
+const view = (c: Ctx, id: string) => { const e = raw(partPic(id), 'p3 p3--' + id.replace(/\d/, '')); c.host.partPhoto(id, e); return e; };
+/** it turns while the cursor is on its cell */
+const turns = (c: Ctx, cell: HTMLElement, pic: HTMLElement, id: () => string) => { cell.addEventListener('focus', () => c.host.partTurn(id(), pic)); cell.addEventListener('blur', () => c.host.partTurn(null)); };
 const levels = (n: number, all: number) => div('lvl', ...Array.from({ length: all }, (_, i) => el('i', i < n ? 'on' : '')));
 const chip = (c: Coat, own: string, cls = 'swatch') => { const e = span(cls); e.style.setProperty('--c', c.id || own); if (c.finish) e.classList.add('is-' + c.finish); return e; };
 
@@ -40,8 +44,8 @@ export function garagePage(c: Ctx, back: () => void = c.main): Page {
   const T = (key: string, at: Stage, name: string, pic: HTMLElement, live: HTMLElement | null, open: () => Page, cls = '') => {
     const e = tile(name, pic, () => { mem = key; host.uiSound('select'); c.open(open()); }, cls, live ?? undefined); e.addEventListener('focus', () => host.stage(at)); if (key === mem) first = e; return e;
   };
-  const own: Record<Trim, string> = { paint: team.primary, wheel: team.accent, helmet: team.drivers[me.seat].helmet[0] }, slots = new Map<Slot, { pic: HTMLElement; live: HTMLElement; tile: HTMLElement }>();
-  const parts = div('tiles tiles--six', ...SLOTS.map((k) => { const pic = raw(''), live = span('pname'), e = T(k, STAGE_OF[k], SLOT_NAME[k], pic, live, () => slotPage(c, k, back)); slots.set(k, { pic, live, tile: e }); return e; }));
+  const own: Record<Trim, string> = { paint: team.primary, wheel: team.accent, helmet: team.drivers[me.seat].helmet[0] }, slots = new Map<Slot, { pic: HTMLElement; live: HTMLElement; id: string }>();
+  const parts = div('tiles tiles--six', ...SLOTS.map((k) => { const pic = view(c, career.kit[k]), live = span('pname'), e = T(k, STAGE_OF[k], SLOT_NAME[k], pic, live, () => slotPage(c, k, back)); turns(c, e, pic, () => career.kit[k]); slots.set(k, { pic, live, id: career.kit[k] }); return e; }));
   const rest = div('tiles tiles--slim',
     ...(Object.keys(WORK) as Upgrade[]).map((k) => T(k, WORK[k].stage, WORK[k].name, raw(WORK[k].pic), levels(career.levels[k], prices[k].length), () => workPage(c, k, back), 'tile--slim')),
     ...(Object.keys(TRIM) as Trim[]).map((k) => T(k, k, TRIM[k].name, k === 'helmet' ? raw(helmet(career.look.helmet || own.helmet, '#f7f6f2')) : raw(TRIM[k].pic), chip(coatOf(k, career.look[k]) ?? COATS[k][0], own[k]), () => trimPage(c, k, back), 'tile--slim')));
@@ -52,7 +56,7 @@ export function garagePage(c: Ctx, back: () => void = c.main): Page {
   const sync = (pops = false) => {
     const best = bestKit(where, career.parts), g = lapGain(where, buildOf(career.kit, room)), h = lapGain(where, buildOf(best, room)), done = same(best, career.kit);
     now.textContent = secs(g) + '초'; now.className = 'fitb__v ' + (g < -0.005 ? 'is-good' : g > 0.005 ? 'is-bad' : ''); fitText.textContent = done ? '장착 중' : secs(h) + '초'; auto.classList.toggle('is-done', done); if (pops) pop(now, 1.3, 320);
-    for (const [k, e] of slots) { const id = career.kit[k], old = e.live.textContent, n = partById(id)!.name; e.pic.innerHTML = partPic(id); e.live.textContent = n; e.live.classList.toggle('is-stock', id.endsWith('0')); if (pops && old !== n) pop(e.pic, 1.3, 380); }
+    for (const [k, e] of slots) { const id = career.kit[k], fresh = e.id !== id; e.live.textContent = partById(id)!.name; e.live.classList.toggle('is-stock', id.endsWith('0')); if (fresh) { e.id = id; host.partPhoto(id, e.pic); if (pops) pop(e.pic.parentElement!, 1.2, 380); } }
   };
   sync(); host.showCar(me.teamId, me.seat); host.tryKit(null);
   const row = div('fitb', bar.el, span('fitb__now', span('fitb__k', '지금'), now), auto);
@@ -77,7 +81,7 @@ function slotPage(c: Ctx, k: Slot, home: () => void): Page {
     for (const m of maps) { const g = lapGain(m.id, buildOf({ [k]: p.id }, room)); m.v.textContent = secs(g); m.v.className = 'cg__v ' + (g < -0.02 ? 'is-good' : g > 0.02 ? 'is-bad' : ''); }
   };
   const cells = list.map((p, i) => {
-    const foot = div('pc__f'), e: Focusable = div('pc f', raw(partPic(p.id), 'pc__p'), span('pc__n', p.name), foot); e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', p.name);
+    const foot = div('pc__f'), pic = view(c, p.id), e: Focusable = div('pc f', div('pc__p', pic), span('pc__n', p.name), foot); turns(c, e, pic, () => p.id); e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', p.name);
     e.addEventListener('focus', () => { if (at === i && timer) return; at = i; tell(); clearTimeout(timer); timer = window.setTimeout(() => host.tryKit({ ...career.kit, [k]: p.id }), 45); });
     e.addEventListener('click', () => {
       if (career.kit[k] === p.id) { nudge(e, 0, -.4); return; } const had = hasPart(career, p.id);

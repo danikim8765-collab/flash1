@@ -80,6 +80,10 @@ export class ShowroomCar {
   }
   /** a spare nose in the same paint, for the stand in the workshop */
   spare(): THREE.Object3D { return this.only(noseOnly(this.all)); }
+  /** the paint that is on right now, for the parts on the bench */
+  paint() { const n = this.size * this.size * 4, k = this.wipe.value.z; return { data: (this.array.image as { data: Uint8Array }).data.subarray(k * n, (k + 1) * n), size: this.size, finish: this.coats[k].value, primary: this.two[0], accent: this.two[1] }; }
+  /** changes with the paint, empty while there is none */
+  get coat(): string { return this.team; } private two: [string, string] = ['#fff', '#fff'];
   driver(): THREE.Object3D { return this.only(driverOnly(this.all)); }
   private only(ix: THREE.BufferAttribute): THREE.Object3D { const g = share(this.all, ix), m = new THREE.InstancedMesh(g, this.body.material, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.frustumCulled = false; this.disposables.push(g, m); return m; }
   /** new paint runs over the car from the nose to the tail, with a wet edge of light */
@@ -130,7 +134,7 @@ if (wet > 0.01 && kind != 4.0)`);
   setTeam(teamId: string, seat: 0 | 1, look?: Look, brush = false): void {
     const t = dress(teamById(teamId), look), key = teamId + JSON.stringify(look);
     if (key !== this.team) {
-      const n = brush && this.team ? 1 - this.wipe.value.z : this.wipe.value.z; this.team = key; (this.array.image as { data: Uint8Array }).data.set(livery({ team: t, drivers: [t.drivers[0], t.drivers[1]] }, this.size, false), n * this.size * this.size * 4); this.array.addLayerUpdate(n); this.array.needsUpdate = true;
+      const n = brush && this.team ? 1 - this.wipe.value.z : this.wipe.value.z; this.team = key; this.two = [t.primary, t.accent]; (this.array.image as { data: Uint8Array }).data.set(livery({ team: t, drivers: [t.drivers[0], t.drivers[1]] }, this.size, false), n * this.size * this.size * 4); this.array.addLayerUpdate(n); this.array.needsUpdate = true;
       this.coats[n].value.copy(finishOf(t)); this.color.set(t.ui); this.rims[0].setRGB(this.wc.getX(0), this.wc.getY(0), this.wc.getZ(0)); this.rims[1].set(rim(t, look)); this.wipe.value.z = n;
       if (brush) { this.wipe.value.set(3.3, 1, n); this.brush.value.set(look?.paint || t.primary).lerp(new THREE.Color('#fff'), .35); this.rimT = 0; } else { this.wipe.value.set(-9, 0, n); this.rimT = 9; this.setRims(1); }
     }
@@ -150,7 +154,7 @@ if (wet > 0.01 && kind != 4.0)`);
 const TUBES = [-5.6, -2.8, 0, 2.8, 5.6];
 
 /** softbox set rendered once into the scene's environment */
-function studioEnv(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+export function studioEnv(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const s = new THREE.Scene(), geos: THREE.BufferGeometry[] = [], mats: THREE.Material[] = [];
   const box = (w: number, h: number, p: [number, number, number], look: [number, number, number], c: [number, number, number]) => { const g = new THREE.PlaneGeometry(w, h), m = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); m.color.setRGB(...c); const q = new THREE.Mesh(g, m); q.position.set(...p); q.lookAt(...look); s.add(q); geos.push(g); mats.push(m); };
   const room = new THREE.SphereGeometry(40, 24, 16), rm = new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec3 d; void main(){ vec3 n = normalize(d); float up = clamp(n.y, 0.0, 1.0), dn = clamp(-n.y, 0.0, 1.0); gl_FragColor = vec4(mix(vec3(0.050, 0.056, 0.068), vec3(0.018), up) * (1.0 - 0.6 * dn), 1.0); }' });

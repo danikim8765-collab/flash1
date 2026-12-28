@@ -15,8 +15,9 @@ const norm = (a: V3): V3 => { const l = Math.hypot(...a) || 1; return [a[0] / l,
 const C = new THREE.Color(), TAU = Math.PI * 2;
 
 export class Kit {
-  private p: number[] = []; private n: number[] = []; private c: number[] = []; private m: number[] = []; private t: number[] = []; private f: number[] = [];
-  private rgb: V3 = [1, 1, 1]; private rough = .5; private metal = 0; private kind: number = S.plain; private mat = new THREE.Matrix4(); private nm = new THREE.Matrix3(); private v = new THREE.Vector3(); private flip = false;
+  /** everything about a corner in a row: place, normal, colour, surface, picture, step */
+  private d = new Float32Array(ROW * 24000); private count = 0;
+  private rgb: V3 = [1, 1, 1]; private rough = .5; private metal = 0; private kind: number = S.plain; private mat = new THREE.Matrix4(); private nm = new THREE.Matrix3(); private flip = false;
   /** which move of the fitting this part belongs to, and how much light its lower end gets */
   step = 0; /** the boxes that follow have no back: from behind you look through them */
   wall = false; private dim: [number, number, number] = [0, 0, 1];
@@ -29,8 +30,11 @@ export class Kit {
   /** darker from y1 down to y0, where it stands on the floor or behind something */
   shade(y0: number, y1: number, low: number): this { this.dim = [y0, y1, low]; return this; }
   private put(p: V3, n: V3, u: number, v: number) {
-    const q = this.v.set(...p).applyMatrix4(this.mat); this.p.push(q.x, q.y, q.z); const [a, b, k] = this.dim, ao = b > a ? k + (1 - k) * Math.min(1, Math.max(0, (q.y - a) / (b - a))) : 1;
-    q.set(...n).applyMatrix3(this.nm).normalize(); this.n.push(q.x, q.y, q.z); this.c.push(...this.rgb); this.m.push(this.rough, this.metal, this.kind, ao); this.t.push(u, v); this.f.push(this.step);
+    if ((this.count + 1) * ROW > this.d.length) { const q = new Float32Array(this.d.length * 2); q.set(this.d); this.d = q; }
+    const d = this.d, o = this.count++ * ROW, e = this.mat.elements, N = this.nm.elements, [x, y, z] = p, [a, b, c] = n, k = this.dim, h = e[1] * x + e[5] * y + e[9] * z + e[13];
+    d[o] = e[0] * x + e[4] * y + e[8] * z + e[12]; d[o + 1] = h; d[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+    const nx = N[0] * a + N[3] * b + N[6] * c, ny = N[1] * a + N[4] * b + N[7] * c, nz = N[2] * a + N[5] * b + N[8] * c, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; d[o + 3] = nx / l; d[o + 4] = ny / l; d[o + 5] = nz / l;
+    d[o + 6] = this.rgb[0]; d[o + 7] = this.rgb[1]; d[o + 8] = this.rgb[2]; d[o + 9] = this.rough; d[o + 10] = this.metal; d[o + 11] = this.kind; d[o + 12] = k[1] > k[0] ? k[2] + (1 - k[2]) * Math.min(1, Math.max(0, (h - k[0]) / (k[1] - k[0]))) : 1; d[o + 13] = u; d[o + 14] = v; d[o + 15] = this.step;
   }
   tri(a: V3, b: V3, c: V3, na: V3, nb: V3, nc: V3, ta: readonly number[] = O2, tb: readonly number[] = O2, tc: readonly number[] = O2) {
     this.put(a, na, ta[0], ta[1]); if (this.flip) { this.put(c, nc, tc[0], tc[1]); this.put(b, nb, tb[0], tb[1]); } else { this.put(b, nb, tb[0], tb[1]); this.put(c, nc, tc[0], tc[1]); }
@@ -81,12 +85,16 @@ export class Kit {
     }
     return this;
   }
-  get tris() { return this.p.length / 9; }
-  build(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry(), a = (k: string, v: number[], s: number) => g.setAttribute(k, new THREE.Float32BufferAttribute(v, s));
-    a('position', this.p, 3); a('normal', this.n, 3); a('aC', this.c, 3); a('aM', this.m, 4); a('aT', this.t, 2); a('aF', this.f, 1); g.computeBoundingSphere(); return g;
-  }
+  get tris() { return this.count / 3; }
+  /** all corners in a row, sixteen numbers each: what a worker can hand over */
+  rows(): Float32Array<ArrayBuffer> { return this.d.slice(0, this.count * ROW); }
+  build(): THREE.BufferGeometry { const g = fromRows(this.rows()); g.computeBoundingSphere(); return g; }
 }
+export function fromRows(d: Float32Array): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(), all = new THREE.InterleavedBuffer(d, ROW), a = (k: string, at: number, s: number) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(all, s, at));
+  a('position', 0, 3); a('normal', 3, 3); a('aC', 6, 3); a('aM', 9, 4); a('aT', 13, 2); a('aF', 15, 1); return g;
+}
+const ROW = 16;
 const O2 = [0, 0] as const, FULL: Rect = [0, 0, 1, 1], SIGNS = [-1, 1] as const;
 /** a smooth line through a few points */
 export function bend(p: V3[], k = 6): V3[] { return new THREE.CatmullRomCurve3(p.map((q) => new THREE.Vector3(...q)), false, 'centripetal').getPoints((p.length - 1) * k).map((q) => [q.x, q.y, q.z]); }

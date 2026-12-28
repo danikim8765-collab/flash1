@@ -6,7 +6,8 @@ import { blankShot, mixShot, type Shot } from '../render/shot';
 import { circuitById } from '../track/circuits';
 import type { Stage } from '../ui/contract';
 import { mapOf } from '../ui/maps';
-import { kitCode, stockKit, type Kit } from '../data/parts';
+import { kitCode, SLOTS, stockKit, type Kit } from '../data/parts';
+import { Bench } from './bench';
 import type { ShopLevels, ShopPart, StopWatch } from '../render/workshop/workshop';
 
 const shot = (o: Partial<Shot>): Shot => ({ ...blankShot(), fov: 26, ty: .8, ...o });
@@ -65,7 +66,9 @@ export class Showroom {
   kit: () => Kit = stockKit; private trying: Kit | null = null;
   tryOn(kit: Kit | null): void { this.trying = kit; this.enter(); }
 
-  constructor(private engine: Engine) {}
+  /** the parts in the cells */
+  readonly bench: Bench;
+  constructor(private engine: Engine) { this.bench = new Bench(engine, () => this.room?.car ?? null); }
 
   show(team: string, seat: 0 | 1, look?: Look): void { const same = team === this.team && this.place in SHOP; this.look = look; this.team = team; this.seat = seat; this.room?.setTeam(team, seat, look, same); }
   /** swing over to a screen's place. `toward` leans part of the way to another one: what the cursor is pointing at */
@@ -103,7 +106,7 @@ export class Showroom {
     if (!this.room || this.tier !== this.engine.tier) this.build();
     const r = this.room!, el = this.engine.renderer.domElement;
     r.camera.aspect = Math.max(0.5, el.clientWidth / Math.max(1, el.clientHeight));
-    if (this.ahead > 0 && (this.ahead -= dt) <= 0) r.prepareShop();
+    if (this.ahead > 0 && (this.ahead -= dt) <= 0) { r.prepareShop(); const k = this.kit(); this.bench.prepare(SLOTS.map((s) => k[s])); }
     r.update(dt);
     // the room smears past a quick swing, the car in the middle of it does not
     this.whip.x = Math.max(-.12, Math.min(.12, r.sweep * .02)); this.whip.cx = .5 + r.shot.x / 2;
