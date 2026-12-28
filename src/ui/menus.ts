@@ -1,3 +1,4 @@
+import { stock } from '../game/career';
 import { garagePage } from './garage';
 import { missionsPage } from './missions';
 import { keyName, layoutOf } from '../input/bindings';
@@ -345,7 +346,8 @@ function championPage(c: Ctx, s: SeasonState): Page {
   const { host } = c, sorted = [...s.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins), w = sorted[0], t = teamById(w.teamId);
   const mine = sorted.findIndex((d) => d.id.startsWith('player')) + 1;
   const again = goButton('새 시즌', () => { host.uiSound('select'); c.open(newSeasonPage(c)); });
-  host.showCar(w.teamId, w.id.startsWith('player') ? s.player.seat : t.drivers.findIndex((d) => d.id === w.id) === 1 ? 1 : 0); host.stage('champion');
+  const human = w.id.startsWith('player');
+  host.showCar(w.teamId, human ? s.player.seat : t.drivers[1].id === w.id ? 1 : 0, human ? host.career.look : stock()); host.stage('champion');
   const e = teamVar(page('champ', null, [H_OK, H_BACK],
     div('champ__l', emblem('champ__em'), el('h1', 'champ__h', '챔피언'), div('champ__name', mine === 1 ? s.player.name : w.name), div('champ__sub', span('', t.name), span('', `${w.points}점`), span('', `${w.wins}승`)),
       mine !== 1 ? div('champ__me', `P${mine}`) : null, again), div('hub__m', el('h2', 'hub__h', '최종 순위'), standingsTable(s, 'drivers'))), w.teamId);

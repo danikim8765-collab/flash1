@@ -40,6 +40,7 @@ function read() {
   return result;
 }
 export const bindings = read();
+export let keyRevision = 0;
 export const keyName = (action:Binding, l:Layout = 'solo') => label(bindings[l][action][0]);
 export const actionFor = (l:Layout, code:string) => actionsFor(l).find(a => bindings[l][a].includes(code));
 export function rebind(l:Layout,a:Binding,code:string) {
@@ -48,9 +49,9 @@ export function rebind(l:Layout,a:Binding,code:string) {
     const used = actionFor(other,code);
     if (used && (other !== l || a !== used)) return label(code)+' · '+layouts[other]+' '+actions[used]+'에서 사용 중';
   }
-  bindings[l][a] = [code]; save('keys', bindings); return '';
+  bindings[l][a] = [code]; keyRevision++; save('keys', bindings); return '';
 }
 export function resetKeys(l:Layout) {
   for (const other of group(l)) bindings[other] = structuredClone(defaults[other]);
-  save('keys', bindings);
+  keyRevision++; save('keys', bindings);
 }

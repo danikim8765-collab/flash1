@@ -1,5 +1,6 @@
 import { missionsPage,missionResults } from './missions';
 import type { MissionRun } from '../sim/mission';
+import { keyRevision } from '../input/bindings';
 import '../styles/award.css';
 import { award } from './award';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
@@ -93,7 +94,9 @@ export class UI {
   setLoading(p: number, label: string): void { this.loading?.set(p, label); }
   showIntro(session: SessionLike): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(introPage(this.ctx, session)); }
 
+  private hudKeys = keyRevision;
   startHud(session: HudSession, split: Split): void {
+    this.hudKeys = keyRevision;
     this.dropHud(); this.dropReplay(); this.session = session; this.open(null); this.root.classList.add('racing');
     const slots = session.cars.filter((c) => c.player >= 0).map((c) => c.player).sort();
     this.views = (split ? [0, 1] : [slots[0] ?? 0]).map((s) => this.view(s, split, true));
@@ -135,7 +138,8 @@ export class UI {
     this.open(pausePage(this.ctx, this.session, () => this.showPause()));
   }
   hidePause(): void { const u = this.under; this.under = null; if (this.nav_.page) this.open(u);
-    if (this.views.length) {
+    if (this.views.length && this.hudKeys !== keyRevision) {
+      this.hudKeys = keyRevision;
       const old=this.views, split=old.length===2 ? this.host.settings.splitDir : null;
       this.views=old.map(v=>this.view(v.slot,split,true).adopt(v));
       old.forEach(v=>v.dispose()); this.layer.hud.replaceChildren(...this.views.map(v=>v.el));

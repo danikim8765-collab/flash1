@@ -1,4 +1,4 @@
-import { crewLevel, toolsOf } from '../data/crew';
+import { CREW, crewLevel, toolsOf } from '../data/crew';
 import type { Lesson, LessonResult } from '../sim/school';
 import { beats } from '../sim/school';
 import type { SchoolRecords, SeasonState } from '../ui/contract';
@@ -26,8 +26,8 @@ export interface Career {
 export function newCareer(season:SeasonState|null, licenses:SchoolRecords):Career {
   const tools=toolsOf(season?.results ?? []), crew=crewLevel(tools);
   // Retain completed levels. Convert progress towards the next level once.
-  const thresholds=[0,2,5,8,11];
-  const credits=crew===4 ? 0 : Math.floor(prices.crew[crew]*(tools-thresholds[crew])/(thresholds[crew+1]-thresholds[crew]));
+  const thresholds=[0,...CREW.steps];
+  const credits=crew===CREW.steps.length ? 0 : Math.floor(prices.crew[crew]*(tools-thresholds[crew])/(thresholds[crew+1]-thresholds[crew]));
   return {credits, levels:{crew,power:0,tyres:0}, look:stock(),second:stock(),owned:[],licenses,missions:{}};
 }
 export function loadCareer(season:SeasonState|null) {

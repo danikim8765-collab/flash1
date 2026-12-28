@@ -11,7 +11,7 @@
 .stamp::before {content:'';position:absolute;inset:.72rem;border:.16rem solid var(--deep);border-radius:50%;box-shadow:0 .14rem var(--shine),inset 0 .16rem .3rem var(--deep)}
 .stamp>span:first-child {width:100%;fill:var(--deep);filter:drop-shadow(0 .09rem var(--shine))}
 .stampNo,.stampName {position:absolute;font:900 italic 8rem/.95 var(--lat);text-shadow:0 .12rem var(--shine)}
-.stampName {font-size:.8rem;letter-spacing:.12rem;bottom:4.1rem}
+.stampName {font-size:.8rem;letter-spacing:.12rem;bottom:4.55rem}
 .awardMetal {font:900 3.6rem/1.2 var(--kor);color:var(--metal);letter-spacing:-.06em}
 .awardPay {font:800 1.55rem var(--lat);margin-top:.85rem}
 .awardTotal {color:var(--mute);margin-left:1.2rem;font-size:1.12rem}
@@ -24,8 +24,9 @@
  .stamp::after {content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,#fff9,transparent 70%);animation:polish .7s .45s both}
  .prize::before {animation:ignite .68s .36s both}
  .gold .prize::before {width:78rem;height:49rem}
- .awardMetal,.awardPay {animation:rise .26s .4s both}
+ .awardMetal,.awardPay {animation:awardRise .26s .4s both}
 }
+@keyframes awardRise {from{opacity:0;transform:translateY(.75rem)}}
 @keyframes strike {0%{transform:translateZ(39rem) rotateY(278deg) rotateX(-28deg);opacity:0}22%{opacity:1}49%{transform:translateZ(-5rem) rotateY(-24deg) rotateX(2deg)}66%{transform:translateZ(2rem) rotateY(-7deg) rotateX(14deg)}}
 @keyframes polish {from{transform:translateX(-110%)}to{transform:translateX(110%)}}
 @keyframes ignite {0%{opacity:0}10%{opacity:1;filter:brightness(2.2)}}

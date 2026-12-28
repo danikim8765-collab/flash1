@@ -95,7 +95,7 @@ switch (screen) {
   case 'lesson': {
     const run = lessonSession(qs.get('l') ?? 'brake'), s = run.s, at = qs.get('at') ?? 'done', w = { lag: 0.1, sharp: true, pace: +(qs.get('pace') ?? 0.86), shift: 0.12, spread: 0.12, seed: +(qs.get('seed') ?? 11) };
     if (run.lesson.assists.autoGear === false) settings.assists.autoGear = false;
-    if (at === 'done') { const res = attend(run, w)[0]; ui.showLesson(s, { run, earned:60, best: !!res.medal, before: qs.has('before') ? { medal: 'bronze', score: 1.62 } : null }); break; }
+    if (at === 'done') { const res = attend(run, w)[0]; const earned = res.medal && !qs.has('before') ? 60 : 0; host.career.credits += earned; ui.showLesson(s, { run, earned, best: !!res.medal, before: qs.has('before') ? { medal: 'bronze', score: 1.62 } : null }); break; }
     ui.startHud(s, null); run.restart(); const goal = at === 'roll' ? -1 : +(qs.get('p') ?? 200); (window as any).run = run;
     // the instructor's own hands for the picture
     for (let i = 0; i < 6000 && run.p < (at === 'roll' ? -run.coach.u0 * 1.4 : goal); i++) { if (run.phase === 'drive') { const r = run.coach.trace, k = r.k(run.p); s.setControls(0, { steer: 0, throttle: r.thr[k], brake: qs.has('late') ? 0 : r.brk[k], boost: false, drs: false, shift: run.v.gearRatio(run.v.st.gear) > 0.97 && run.v.st.gear < 8 ? 1 : 0 }); } s.update(1 / 60); ui.updateHud(1 / 60); }
