@@ -18,9 +18,10 @@ export class Bench {
   private cells: Cell[] = []; private photos = new Map<string, HTMLCanvasElement>(); private next: string[] = []; private warming = false;
   private at: { id: string; el: HTMLElement } | null = null; private live: { id: string; el: HTMLElement } | null = null;
   private yaw = 0; private whirl = 0; private wait = 0; private frame = 0; private coat = ''; private tier = ''; private w = 0; private h = 0; private ratio = 1; private ghost = document.createElement('canvas');
+  private resizeAt = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  constructor(private engine: Engine, private car: () => ShowroomCar | null) { this.ghost.className = 'p3__g'; addEventListener('resize', () => { this.w = 0; }); }
+  constructor(private engine: Engine, private car: () => ShowroomCar | null) { this.ghost.className = 'p3__g'; addEventListener('resize', () => { this.resizeAt = performance.now() + 150; }); }
 
   /** a picture of this part goes into `el` as soon as there is one; what is in there stays until then */
   photo(id: string, el: HTMLElement): void { const c = this.cells.find((q) => q.el === el); if (c) { c.id = id; c.done = ''; } else this.cells.push({ id, el, done: '' }); }
@@ -35,9 +36,9 @@ export class Bench {
   update(dt: number): void {
     if (!this.cells.length && !this.at && !this.next.length) return;
     if (this.tier && this.tier !== this.engine.tier) this.close(false);
-    const car = this.car(), some = this.cells.find((c) => c.el.isConnected)?.el ?? this.at?.el; if (this.failed || !car?.coat) return;
+    const car = this.car(), some = this.cells.find((c) => c.el.isConnected)?.el ?? this.at?.el; if (!car?.coat) return;
     if (this.cells.length) this.cells = this.cells.filter((c) => c.el.isConnected); if (this.at && !this.at.el.isConnected) this.at = null;
-    if (!this.work(car, some)) return;
+    if (this.failed || !this.work(car, some)) return;
     this.show(dt);
   }
   /** one step of what is still to do; false = not ready to draw yet */
@@ -50,8 +51,13 @@ export class Bench {
     if (!gl.ready) { // one of each kind of surface, then the shaders, somewhere else than here
       if (!this.warming) { if (!gl.has('susp0')) { if (gl.ask('susp0')) gl.make('susp0'); return false; } this.warming = true; void gl.warm().catch(() => { if (this.gl === gl) this.failed = true; }); } return false;
     }
-    if (some && !this.w) {
-      const w = some.offsetWidth, h = some.offsetHeight; if (!w || !h) return false; this.w = w; this.h = h; this.ratio = Math.min(RATIO[this.engine.tier], devicePixelRatio || 1); gl.size(w, h, this.ratio); this.photos.clear(); for (const c of this.cells) c.done = '';
+    // Keep the current pictures during a drag. Only rebuild if the cell size changed.
+    if (some && (!this.w || (this.resizeAt && performance.now() >= this.resizeAt))) {
+      const w = some.offsetWidth, h = some.offsetHeight; if (!w || !h) return false; this.resizeAt = 0;
+      const ratio = Math.min(RATIO[this.engine.tier], devicePixelRatio || 1);
+      if (w !== this.w || h !== this.h || ratio !== this.ratio) {
+        this.w = w; this.h = h; this.ratio = ratio; gl.size(w, h, ratio); this.photos.clear(); for (const c of this.cells) c.done = '';
+      }
     }
     // the part under the cursor first, then the pictures one sees, then what may be wanted soon
     const build = (id: string) => gl.has(id) || (gl.ask(id) && !!gl.make(id)), now = this.at; if (now && !gl.has(now.id) && build(now.id)) return true;

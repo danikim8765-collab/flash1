@@ -291,7 +291,7 @@ export class HudView {
     this.map = new MiniMap(s, car.id); const duel = s.config.mode === 'duel', keys = keysOf(duel, slot);     this.run = s.tutor instanceof LessonRun ? s.tutor : null; this.rew = s.tutor instanceof Rewind ? s.tutor : null; const run = this.run, auto = () => duel || (run?.lesson.assists.autoGear ?? host.settings.assists.autoGear);
     this.clu = new Cluster(car, host, !small, help || duel ? keys.boost : null, auto, () => s.phase === 'race' && !!host.boostKey?.(slot)); this.wing = new Wing(car, () => duel || host.settings.assists.autoDrs); this.light = new GearLight(car, auto);
     if (help && !run) this.coach = new Coach(s, car, keys, () => host.settings.assists.autoBrake, () => host.settings.assists.autoGas, !auto()); this.tim = new Timing(s, car, tt); this.sky = new Sky(s); this.rad = new Radio(car);
-    const p = s.track.pit, lane = mod(p.s2 - p.s1, s.track.length), loss = lane / p.speedLimit - lane / 74 + 2.4 + 2.6;
+    const p = s.track.pit, lane = mod(p.s2 - p.s1, s.track.length), loss = lane / s.pitSpeed - lane / 74 + 2.4 + 2.6;
     this.tyr = new Tyres(s, car, host, s.config.mode === 'duel', loss, small);
     if (!tt) this.tower = new Tower(s, car.id, split ? 6 : 0, () => profile.tower === 'full');
     else if (run) { this.ttp = new LessonPanel(run, () => host.lessons(), keys.reset); this.les = new LessonCenter(run, keys, auto); }

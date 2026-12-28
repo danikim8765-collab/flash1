@@ -114,7 +114,7 @@ export class RaceAudio {
     while (this.voices.length < n) this.voices.push(new CarVoice(this.ctx, this.bank, this.mix, this.shots));
     for (let k = n; k < this.live; k++) this.voices[k].mute(t);
     this.live = n;
-    const held = s.phase === 'intro' || s.phase === 'grid' || s.phase === 'lights', limit = s.track.pit.speedLimit;
+    const held = s.phase === 'intro' || s.phase === 'grid' || s.phase === 'lights', limit = s.pitSpeed;
     let crowdNear = 0, inside = 0, wind = 0;
     for (let k = 0; k < n; k++) {
       const l = listeners[k], own = s.cars[l.carId] as CarState | undefined, e = this.ears[k], v = this.voices[k];

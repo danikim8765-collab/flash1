@@ -6,7 +6,7 @@ import { buildOf, kitCode, roomFor, teamBuild, teamKit } from '../data/parts';
 import { TYRE_LIFE_PERCENT } from './spec';
 import { TEAMS, teamById } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
-import { isLong } from '../data/lengths';
+import { isLong, isLightRace, LIGHT_PIT_SPEED } from '../data/lengths';
 import { createAiDriver, type AiDriver } from './ai/driver';
 import { StintMath, type PitOptions } from './ai/strategy';
 import { solveCarContacts } from './collision';
@@ -67,6 +67,9 @@ export class RaceSession implements SessionLike {
   readonly racing: boolean;
   /** a race that is decided in the pits as well */
   readonly long: boolean;
+  readonly light: boolean;
+  readonly pitSpeed: number;
+  readonly wingTime: number;
 
   private lightHold = 1;
   private react: number[] = [];
@@ -94,6 +97,9 @@ export class RaceSession implements SessionLike {
   constructor(track: Track, config: RaceConfig) {
     this.track = track; this.config = config;
     this.solo = config.mode === 'timetrial' || config.mode === 'practice'; this.racing = !this.solo && config.mode !== 'school';
+    this.light = isLightRace(config);
+    this.pitSpeed = this.light ? LIGHT_PIT_SPEED : track.pit.speedLimit;
+    this.wingTime = this.light ? 1.5 : 4.2;
     this.rng = new Rng(config.seed); this.long = this.racing && isLong(config.laps, track.length);
     // a time trial has no distance (laps = 999): plan the sky for ten minutes
     const est = !this.racing ? 600 : Math.max(60, config.laps * track.refLap * 1.07);
@@ -106,7 +112,7 @@ export class RaceSession implements SessionLike {
     gr.rate = this.racing ? clamp(2.2 / Math.max(1, config.cars * config.laps), 0.02, 0.06) : 0.05;
     this.env = {
       ground: gr,
-      track, wet: this.weather.wet, wetLine: this.weather.wetLine, tyreWear: config.tyreWear, damage: config.damage,
+      track, wet: this.weather.wet, wetLine: this.weather.wetLine, tyreWear: config.tyreWear, light: this.light, damage: config.damage,
       onWall: (v, force) => { const c = v.st; this.events.emit('wall', { car: c.id, force, x: c.x, y: c.y + 0.4, z: c.z }); },
       onLockup: (v) => this.events.emit('lockup', { car: v.st.id }),
       onTouch: (v, nx, nz, force, slide) => {
@@ -518,7 +524,7 @@ export class RaceSession implements SessionLike {
         p.phase = 'box'; p.t = 0; v.hold = true;
         const slow = this.rng.chance(0.09) ? this.rng.range(1.2, 3.4) : 0;
         const crew = this.garage && c.player>=0 ? clamp(this.config.players[c.player].crew??0,0,4) : 0;
-        p.total = cleanStop(this.rng.range(CREW.stop[0], CREW.stop[1]), crew) + slow + (c.wingDamage > 0.12 ? 4.2 : 0);
+        p.total = cleanStop(this.rng.range(CREW.stop[0], CREW.stop[1]), crew) + slow + (c.wingDamage > 0.12 ? this.wingTime : 0);
       }
     } else if (p.phase === 'box') {
       v.hold = true; p.t += dt;
@@ -552,7 +558,7 @@ export class RaceSession implements SessionLike {
     // out of the fast lane to the box and back
     const rel = toBox - La, off = (pl.boxD - pl.laneD) * pl.side * (boxing ? 1 - smoothstep(4, 17, rel) : 1 - smoothstep(5, 20, -rel)) * (Math.abs(toBox) < 200 ? 1 : 0);
     v.ctl.steer = steerAt(v, R.x[q] + (tz / l) * off, R.z[q] - (tx / l) * off, this.weather.wet);
-    const grip = lerp(1, 0.72, this.weather.wet); return R.v[Math.min(R.n - 1, k + 2)] * Math.sqrt(grip);
+    const grip = lerp(1, 0.72, this.weather.wet); return (this.light ? R.light : R.v)[Math.min(R.n - 1, k + 2)] * Math.sqrt(grip);
   }
 
   /** drives cars in the pit lane and after the flag */
@@ -563,7 +569,7 @@ export class RaceSession implements SessionLike {
     if (!v.assists.autoGear) v.ctl.shift = Math.sign(v.autoGearFor(c.u) - c.gear);
     if (p.phase !== 'none' && p.phase !== 'requested') {
       const boxS = pl.boxS[TEAMS.findIndex((q) => q.id === c.team.id)];
-      const side = pl.side, lim = pl.speedLimit - 0.4;
+      const side = pl.side, lim = this.pitSpeed - 0.4;
       const toBox = loopDelta(boxS, c.s, L);
       const boxing = p.phase === 'lane' || p.phase === 'box';
       const off = (i: number) => {
@@ -574,7 +580,7 @@ export class RaceSession implements SessionLike {
         else if (p.phase === 'exit' || p.phase === 'release') d = lerp(pl.boxD, d, smoothstep(5, 20, -rel));
         return d * side;
       };
-      v.limiter = t.inPitRange(c.s, pl.s1, pl.s2) ? pl.speedLimit : Infinity;
+      v.limiter = t.inPitRange(c.s, pl.s1, pl.s2) ? this.pitSpeed : Infinity;
       let want = 90;
       if (p.phase === 'entry') { const to = Math.max(0, mod(pl.s1 - c.s, L) - 3); want = Math.min(Math.sqrt(lim * lim + 2 * 26 * to), 66); }
       else if (boxing) {

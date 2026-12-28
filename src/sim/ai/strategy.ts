@@ -44,9 +44,9 @@ export class StintMath {
   /** time a stop costs compared with driving past */
   get pitLoss() {
     const t = this.session.track, p = t.pit, L = t.length, at = (a: number, b: number) => (((b - a) % L) + L) % L;
-    return at(p.s1, p.s2) / (p.speedLimit - 0.4) + (at(p.s0, p.s1) + at(p.s2, p.s3)) / 48 + 2.4 + 2.6 - at(p.s0, p.s3) / 78;
+    return at(p.s1, p.s2) / (this.session.pitSpeed - 0.4) + (at(p.s0, p.s1) + at(p.s2, p.s3)) / 48 + 2.4 + 2.6 - at(p.s0, p.s3) / 78;
   }
-  wearPerLap(c: Compound, wet: number) { return WEAR_LAP * this.session.config.tyreWear * gapWear(c, this.gap) * wearCondition(c, wet) * (this.session.track.refLap / 81); }
+  wearPerLap(c: Compound, wet: number) { return WEAR_LAP * this.session.config.tyreWear * gapWear(c, this.gap) * wearCondition(c, wet, this.session.light) * (this.session.track.refLap / 81); }
   /** seconds per lap lost against fresh mediums in the dry */
   lapLoss(c: Compound, wear: number, wet: number) {
     const g = compoundGrip(c, wet) * gapGrip(c, this.gap) * wearGrip(wear);
@@ -99,7 +99,7 @@ export class StintMath {
     o.endWear = Math.min(1.3, ew);
     o.plan = -1; o.stops = 0; o.planCmp = cur;
     if (n <= 0) { o.stay = o.now = o.next = o.never = 0; return o; }
-    const clean = this.pitLoss, loss = clean - (c.wingDamage > 0.12 ? -4.2 : 0), nose = 0.045 * c.wingDamage * s.track.refLap, V = this.V;
+    const clean = this.pitLoss, loss = clean + (c.wingDamage > 0.12 ? s.wingTime : 0), nose = 0.045 * c.wingDamage * s.track.refLap, V = this.V;
     this.solve(n, clean, rate);
     o.now = loss + V[0]; o.nowCmp = ALL[this.vc[0]]; o.next = 1e9; o.stay = 1e9;
     let sum = 0;

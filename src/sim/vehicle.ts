@@ -59,6 +59,7 @@ export interface StepEnv {
   wet: number; wetLine: number;
   /** tyre wear multiplier */
   tyreWear: number;
+  light?: boolean;
   damage: boolean;
   /** what lies on the road and what the verge has been through; without it every surface is as new */
   ground?: Ground;
@@ -545,7 +546,7 @@ export class Vehicle {
     const c = this.st;
     if (this.hold) return;
     const sp = TYRES[c.compound], wet = this.wetHere(env), v = c.speed / 60;
-    const cond = wearCondition(c.compound, wet);
+    const cond = wearCondition(c.compound, wet, env.light);
     for (let i = 0; i < 4; i++) {
       const ax = i < 2 ? 0 : 1, use = this.tyreFx[ax], outer = (i % 2 === 0 ? -1 : 1) * clamp(c.ay / 32, -1, 1);
       const work = use * use * (1 + 0.55 * outer) * v + c.slip[i] * 1.5 * Math.min(1, v * 1.4);

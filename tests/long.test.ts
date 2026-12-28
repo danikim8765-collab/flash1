@@ -1,5 +1,6 @@
 /** Races of an hour or two: how long they are, that tyres and weather keep asking questions, and that the field stays a race. */
 import { describe, expect, it } from 'vitest';
+import { StintMath } from '../src/sim/ai/strategy';
 import { RaceEngineer } from '../src/sim/engineer';
 import { RaceSession } from '../src/sim/session';
 import { defaultPlayer, makeRaceConfig, tyresFor, wearForLaps } from '../src/sim/setup';
@@ -21,7 +22,7 @@ describe('the three lengths', () => {
       expect(isLong(lapsFor('half', L), L)).toBe(true); expect(isLong(5, L)).toBe(false);
     }
   });
-  it('sprints keep the tyres they had; over a distance a set lasts the same number of kilometres everywhere', () => {
+  it('missions keep the original wear scale; over a distance a set lasts the same number of kilometres everywhere', () => {
     for (const n of [3, 5, 8]) expect(wearForLaps(n, marea.length)).toBeCloseTo(wearForLaps(n), 6);
     expect(tyresFor(5, marea).tyreGap).toBe(1);
     expect(wearForLaps(59, marea.length) / wearForLaps(82, beodeul.length)).toBeCloseTo(marea.length / beodeul.length, 6);
@@ -29,6 +30,19 @@ describe('the three lengths', () => {
 });
 
 describe('pit strategy', () => {
+  it('light races keep a dry set to the flag and shorten a repair without changing the shared track', () => {
+    for (const laps of [3, 5]) {
+      const s = race(marea, laps, { cars: 1, players: [defaultPlayer()] }), math = new StintMath(s);
+      for (const c of ['S', 'M', 'H', 'I', 'W'] as const) expect(math.wearPerLap(c, 0) * laps).toBeLessThan(1);
+      expect(math.wearPerLap('S', 0) * laps).toBeGreaterThan(0.75);
+      expect(math.wearPerLap('H', 0) * laps).toBeLessThan(0.4);
+      expect(s.pitPlan(0).stops).toBe(0);
+      for (const other of [race(marea, laps, { mode: 'mission', cars: 1 }), race(marea, 30, { cars: 1 }), race(marea, 59, { cars: 1 })]) {
+        expect(other.pitSpeed).toBe(80 / 3.6);
+        expect(math.pitLoss + s.wingTime).toBeLessThan(new StintMath(other).pitLoss + other.wingTime - 5);
+      }
+    }
+  });
   it('an hour asks for a stop, two hours for two or three, five laps for none', () => {
     const plan = (n: number) => { const s = race(marea, n, { players: [defaultPlayer()], cars: 4 }), v = s.playerCar(0)!; v.st.compound = 'M'; return { ...s.pitPlan(v.st.id) }; };
     expect(plan(5).stops).toBe(0);
