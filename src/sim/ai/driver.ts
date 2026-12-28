@@ -6,7 +6,7 @@ import { RACE_KM, isLong } from '../../data/lengths';
 import type { RaceSession } from '../session';
 import { CAR, G } from '../spec';
 import { compoundGrip } from '../tyres';
-import type { Vehicle } from '../vehicle';
+import { HIGH, LOW, type Vehicle } from '../vehicle';
 import { CAR_LEN, CAR_WID, STEPS, STEP_T, aiField, type AiField } from './field';
 import type { RaceLines } from './lines';
 import { PitWall } from './strategy';
@@ -157,7 +157,7 @@ export class RaceDriver implements AiDriver {
   // ───────────────────────────────────────────────────────────── thinking
   private senseGrip() {
     const v = this.veh, c = v.st, wx = this.session.weather, wl = wx.wetLine;
-    const mu = Math.min(v.axleMu(true, wl), v.axleMu(false, wl) * 1.05) / CAR.mu;
+    const mu = Math.min(v.axleMu(true, wl), v.axleMu(false, wl) * 1.05) / CAR.mu / v.springs(c.u);
     // over a long distance the quick and the slow lie closer together, or the last hour is a procession
     let g = mu * this.level.grip * (this.long ? 1 + (this.style.pace - 1) * 0.72 + this.stint + this.tempo : this.style.pace) * v.pace;
     if (wl > 0.03) g *= lerp(1, this.style.wet, smoothstep(0.03, 0.25, wl)) * (1 - 0.03 * smoothstep(0.5, 0.9, wl));
@@ -298,11 +298,11 @@ export class RaceDriver implements AiDriver {
   /** follow lane w (after `delay` seconds) for 3.5 s in the imagination; returns its worth in metres */
   private simulate(w: number, delay: number): number {
     const { session, veh, L, f, style: st } = this, c = veh.st, track = session.track, len = track.length, cars = session.cars;
-    const K = STEPS + 1, X = this.simX, D = this.simD, m = CAR.mass, power = CAR.power * veh.perf.power * this.level.power;
+    const b = veh.build, K = STEPS + 1, X = this.simX, D = this.simD, m = CAR.mass, power = CAR.power * veh.perf.power * this.level.power;
     let x = 0, u = Math.max(c.u, 1), d = c.d, i = c.ti, cost = 0, tw = c.tow;
     // a pass is worth the battery and a later braking point; following is not
     const inside = L.zones.length ? L.zones[L.zone[i]].dir : 0, dive = this.near45 && w * inside >= 0.95 ? st.lateBrake : 0;
-    const boost = this.near45 && c.battery > 0.1 ? CAR.boostPower * this.level.boost : 0, wing = c.drsAllowed ? 0.8 : 1;
+    const boost = this.near45 && c.battery > 0.1 ? CAR.boostPower * (1 + b.push) * this.level.boost : 0, wing = c.drsAllowed ? 0.8 - b.drs : 1;
     const zd = L.zones.length ? L.zones[L.zone[i]] : null;
     let wT = delay > 0 ? this.w : w, back = false, passed = false, level = false;
     const started = this.near45;
@@ -331,7 +331,7 @@ export class RaceDriver implements AiDriver {
       tw = tow > tw ? tow : Math.max(tow, tw * 0.73);
       const off = Math.abs(d - track.line[i]);
       const vP = L.speed(dive && zd ? track.idx(c.s + x + u * STEP_T - dive * clamp01((u - zd.vOut) / (0.5 * (zd.vIn - zd.vOut) + 1))) : i, wT, this.grip * this.roadAt(i, d, off));
-      const acc = Math.min((power + (u < 90 ? boost : 0)) / (m * Math.max(u, 12)), 13) - (CAR.kDrag * wing * (1 - 0.3 * tw) * u * u) / m - G * track.slope[i];
+      const acc = Math.min((power * (b.low === 0 && b.high === 0 ? 1 : 1 + lerp(b.low, b.high, smoothstep(LOW, HIGH, u))) + (u < 90 ? boost : 0)) / (m * Math.max(u, 12)), 13) - (CAR.kDrag * (1 + b.drag) * wing * (1 - 0.3 * tw) * u * u) / m - G * track.slope[i];
       let un = u + acc * STEP_T;
       if (un > vP) un = Math.max(vP, u - 46 * STEP_T);
       // the inside of a corner is shorter
@@ -558,6 +558,8 @@ export class RaceDriver implements AiDriver {
     this.lateNow = approach(this.lateNow, diving * spare, (diving * spare < this.lateNow ? 40 : 14) * dt);
     const iv = track.idx(c.s + u * 0.06 - this.zoneLate - this.lateNow);
     let v = L.speed(iv, this.wS, g);
+    // the table is for the standard car: what this one holds more or less at that speed, wings and springs
+    const own = veh.cornering(v) * (1 + 0.4 * veh.build.stop * clamp01((u - v) / 12)); if (own !== 1) v = L.speed(iv, this.wS, g * own);
     // somebody has the inside and I am not the fighting kind: let them have it
     if (half !== 0 && beaten && st.cover < 0.3 && toBrake < u * 1.8) v *= lerp(half === L.zones[zone].dir ? 0.95 : 0.91, 1, st.cover / 0.3);
     // two abreast: the corner is tighter on my half of the road than on the line I was going to take

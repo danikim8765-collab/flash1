@@ -32,12 +32,12 @@ describe('the pit crew of a season', () => {
     const p = track.pit, lane = ((p.s3 - p.s0 + track.length) % track.length) / (80 / 3.6);
     expect(lane).toBeGreaterThan(10); expect(meanStop(0) - meanStop(4)).toBeLessThan(lane * 0.1);
   });
-  it('works in seasons and missions: two friends always have the same crew', () => {
+  it('works wherever one races alone: two friends always have the same crew', () => {
     const at = (mode: GameMode, crew: (number | undefined)[], slot = 0) => stop(race(mode, crew), slot);
     const plain = at('season', [0]); expect(plain).toBeGreaterThan(1.9);
     expect(at('season', [4])).toBeCloseTo(Math.max(CREW.floor, plain - 0.6), 5);
     expect(at("mission",[4])).toBeCloseTo(at("season",[4]),5);
-    expect(at('gp', [4])).toBeCloseTo(plain, 5);
+    expect(at('gp', [4])).toBeCloseTo(at('season', [4]), 5); expect(at('gp', [4, 0], 0)).toBeCloseTo(at('gp', [0, 4], 0), 5);
     expect(at('duel', [4, 0], 0)).toBeCloseTo(at('duel', [0, 4], 0), 5); expect(at('duel', [4, 0], 1)).toBeCloseTo(at('duel', [0, 4], 1), 5);
   });
 });

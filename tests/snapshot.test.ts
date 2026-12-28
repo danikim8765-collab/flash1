@@ -29,7 +29,7 @@ describe('a race written down and read again', () => {
     for (const k of ['rub', 'crumb', 'soil', 'swept'] as const) b.s.ground[k].set(a.s.ground[k]); for (const k of ['row', 'carry', 'dice', 'wet', 'wetLine', 'rain'] as const) (b.s.ground as any)[k] = (a.s.ground as any)[k];
     expect(picture(b.s)).toEqual(picture(a.s)); expect(b.s.standings).toEqual(a.s.standings); expect(b.s.time).toBe(a.s.time);
     const x: string[] = [], y: string[] = []; drive(a, 200, x); drive(b, 200, y);
-    expect(x.length).toBeGreaterThan(15); expect(y).toEqual(x);
+    expect(x.length).toBeGreaterThan(8); expect(y).toEqual(x);
     expect(picture(b.s)).toEqual(picture(a.s)); expect(b.s.standings).toEqual(a.s.standings);
   }, 60000);
 

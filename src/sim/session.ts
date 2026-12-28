@@ -2,6 +2,7 @@ import { Emitter } from '../core/events';
 import { Rng, clamp, clamp01, damp, lerp, loopDelta, mod, smoothstep } from '../core/math';
 import type { CarState, Compound, Controls, LapInfo, RaceConfig, RaceEvents, RacePhase, SessionLike, Standing } from '../core/types';
 import { CREW, cleanStop } from '../data/crew';
+import { buildOf, roomFor, teamBuild } from '../data/parts';
 import { TYRE_LIFE_PERCENT } from './spec';
 import { TEAMS, teamById } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
@@ -60,6 +61,8 @@ export class RaceSession implements SessionLike {
   rolling = false;
   /** alone against the clock: time trial and free practice */
   readonly solo: boolean;
+  /** what the player has bought counts: wherever one drives alone against the computer. Duels, time trials and lessons are the same for everybody */
+  get garage() { const m = this.config.mode; return m === 'season' || m === 'mission' || (m === 'gp' && this.config.players.length === 1); }
   /** grid, start lights, pit stops and a flag at the end */
   readonly racing: boolean;
   /** a race that is decided in the pits as well */
@@ -147,10 +150,12 @@ export class RaceSession implements SessionLike {
       if (p) driver = { ...driver, id: `player${e.player}`, code: p.code.toUpperCase().slice(0, 3), first: '', last: p.name, nameKo: p.name };
       const st = makeCarState(i, driver, team, e.player, p ? p.compound : 'M');
       const v = new Vehicle(st, p ? { ...p.assists } : { ...AI_ASSISTS });
-      v.perf.power = team.power; v.perf.aero = team.aero; v.tyreGap = cfg.tyreGap ?? 1;
+      const now = cfg.teams?.[team.id], power = now?.power ?? team.power, aero = now?.aero ?? team.aero;
+      v.perf.power = power; v.perf.aero = aero; v.tyreGap = cfg.tyreGap ?? 1;
       if (cfg.mode === 'duel' || !this.racing) { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
-      if (p && (cfg.mode==='season'||cfg.mode==='mission')) {
-        v.exitLevel=clamp(p.power??0,0,3);
+      if (!p && now && now.level > 0) v.build = teamBuild(now.level);
+      if (p && this.garage) {
+        v.build = buildOf(p.kit, roomFor(power, aero));
         v.wearRate=1-TYRE_LIFE_PERCENT/100*clamp(p.tyres??0,0,3);
       }
       this.vehicles.push(v); this.cars.push(st);
@@ -407,7 +412,7 @@ export class RaceSession implements SessionLike {
     const c = v.st, a = v.assists, t = this.track, q = v.ctl; if (a.guide > 0) this.keepOn(v, a.guide); if (!a.autoGas && !a.autoBrake) return;
     const gas = this.gasIn[c.id], brake = this.brakeIn[c.id]; q.throttle = gas; q.brake = brake;
     if (v.hold) return; // still on the grid
-    const i = t.idx(c.s + c.u * HELP.look), away = clamp01(Math.abs(c.d - t.line[c.ti]) / 3), k = Math.sqrt((v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0)) * v.footing(this.ground.ahead(t.idx(c.s + c.u * 0.5), c.d)));
+    const i = t.idx(c.s + c.u * HELP.look), away = clamp01(Math.abs(c.d - t.line[c.ti]) / 3), k = Math.sqrt((v.maxLat(50, this.weather.wetLine) / v.maxLat(50, 0)) * v.footing(this.ground.ahead(t.idx(c.s + c.u * 0.5), c.d)) * v.cornering(t.vRef[i]));
     const safe = Math.cos(c.relYaw) < 0 ? 12 : lerp(t.vRef[i], t.vMid[i] * HELP.mid, away) * k, over = c.u - safe * (a.autoBrake ? HELP.full : HELP.net);
     // braking all the way, or only catching what was missed
     if (over > 0) q.brake = Math.max(brake, clamp01(over * 0.3));
@@ -510,7 +515,7 @@ export class RaceSession implements SessionLike {
       if (to < 0.35 && c.u < 2.4) {
         p.phase = 'box'; p.t = 0; v.hold = true;
         const slow = this.rng.chance(0.09) ? this.rng.range(1.2, 3.4) : 0;
-        const crew = (this.config.mode==='season'||this.config.mode==='mission') && c.player>=0 ? clamp(this.config.players[c.player].crew??0,0,4) : 0;
+        const crew = this.garage && c.player>=0 ? clamp(this.config.players[c.player].crew??0,0,4) : 0;
         p.total = cleanStop(this.rng.range(CREW.stop[0], CREW.stop[1]), crew) + slow + (c.wingDamage > 0.12 ? 4.2 : 0);
       }
     } else if (p.phase === 'box') {

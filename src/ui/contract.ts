@@ -1,4 +1,5 @@
 import type { Career, Look } from '../game/career';
+import type { Kit } from '../data/parts';
 import type { Waiting } from '../game/keep';
 import type { Compound, Difficulty, GameMode, PlayerConfig, Settings, WeatherMode } from '../core/types';
 import type { LessonId, LessonMedal, LessonRun } from '../sim/school';
@@ -22,7 +23,7 @@ export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score
 export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null; /** the medal is new on the licence, and perhaps the class as well */ card: '' | 'card' | 'up' }
 export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss' | 'medal' | 'lamp' | 'out' | 'best' | 'coin';
 /** places in the garage to look at the car from, one per screen */
-export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'engine' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
+export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'engine' | 'front' | 'rear' | 'brake' | 'susp' | 'battery' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
 export interface UIHost {
   readonly career: Career;
   readonly settings: Settings;
@@ -40,6 +41,10 @@ export interface UIHost {
   showCar(teamId: string, seat: 0 | 1,look?:Look): void;
   /** swing the garage camera over to a screen's place. toward = lean to where the cursor points; circuit = hang its outline over the car. No effect outside the garage */
   stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void;
+  /** these parts on the car in the garage, for a look; null = the ones that are bolted on */
+  tryKit(kit: Kit | null): void;
+  /** how good a team's car is this year */
+  teamNow(id: string): { power: number; aero: number };
   /** the part that was just bought goes on the car */
   fitPart(at: Stage): void;
   /** the driver, photographed for the licence; null while there is no garage to take it in */

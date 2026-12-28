@@ -50,7 +50,8 @@ export class StintMath {
   /** seconds per lap lost against fresh mediums in the dry */
   lapLoss(c: Compound, wear: number, wet: number) {
     const g = compoundGrip(c, wet) * gapGrip(c, this.gap) * wearGrip(wear);
-    return this.session.track.refLap * 0.55 * (1 / g - 1);
+    // nobody plans a long race on a set with nothing left in it: one lock-up more and it is through
+    return this.session.track.refLap * 0.55 * (1 / g - 1) + (this.gap < 1 && wear > 0.9 ? (wear - 0.9) * 20 : 0);
   }
   /** water expected at the end of this lap and each lap after it; trust 0 = "it stays like this", 1 = believes the radar */
   private forecast(n: number, trust: number) {

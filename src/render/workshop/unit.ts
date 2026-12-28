@@ -1,16 +1,17 @@
 /**
- * The power unit under the engine cover, in car space. Four builds, and from one to the next something you can point at changes:
+ * The power unit under the engine cover, in car space. Five engines, and from one to the next something you can point at changes:
  *  0  cast black, plain steel pipes, a small turbo
- *  1  machined heads, long polished intakes, coated pipes
- *  2  red heads, a big turbo, titanium pipes blued by the heat, gold foil
- *  3  carbon airbox, gold heads, everything wrapped, pipes that glow
+ *  1  the quick turbo: machined heads, a huge polished snail
+ *  2  the one that revs: red heads, tall open trumpets, titanium pipes blued by the heat
+ *  3  low friction: everything coated blue and polished, gold foil
+ *  4  works: carbon airbox, gold heads, everything wrapped, pipes that glow
  */
 import * as THREE from 'three';
 import { bend, Kit, S, type V3 } from './kit';
 
 const both = (f: (s: 1 | -1) => void) => { f(1); f(-1); };
-export function unitGeometry(level: number): THREE.BufferGeometry {
-  const k = new Kit(), L = level, steel = '#8f949b', alu = '#b9bec6', black = '#101216';
+export function unitGeometry(engine: number): THREE.BufferGeometry {
+  const k = new Kit(), L = [0, 1, 2, 2, 3][engine], steel = '#8f949b', alu = '#b9bec6', black = '#101216';
   k.shade(.05, .5, .35);
   // tray and bulkhead: what the unit is bolted to
   k.step = 0; k.use('#0c0d10', .55, .1).box(0, .055, -1.0, .60, .02, 1.75, .004).box(0, .38, -.235, .62, .56, .02, .006);
@@ -24,7 +25,7 @@ export function unitGeometry(level: number): THREE.BufferGeometry {
 
   // ── block: sump, crankcase, two banks at ninety degrees
   k.step = 1; k.use(black, .52, .5).box(0, .17, -.62, .34, .18, .68, .02); k.use('#23262c', .45, .7).box(0, .29, -.62, .30, .10, .66, .012);
-  const head = [['#1b1d21', .62, .2], ['#8b919b', .30, 1], ['#c3131f', .34, .15], ['#e0a92e', .2, 1]][L] as [string, number, number];
+  const head = [['#1b1d21', .62, .2], ['#8b919b', .30, 1], engine === 3 ? ['#2f6bff', .24, .55] : ['#c3131f', .34, .15], ['#e0a92e', .2, 1]][L] as [string, number, number];
   both((s) => {
     k.at(s * .155, .40, -.62, 0, 0, -s * Math.PI / 4); k.use('#2a2d33', .5, .75).box(0, -.02, 0, .16, .15, .60, .01);
     k.use(steel, .35, 1); for (let i = 0; i < 4; i++) k.box(0, -.02, -.255 + i * .17, .175, .035, .018, .003);
@@ -40,7 +41,7 @@ export function unitGeometry(level: number): THREE.BufferGeometry {
   // ── intake: a log on the short engine, trumpets, at last one airbox in carbon
   k.step = 2;
   if (L < 3) {
-    const top = L === 0 ? .555 : .60; k.use(L === 0 ? '#25282e' : '#d5d9df', L === 0 ? .5 : .16, L === 0 ? .4 : 1);
+    const top = L === 0 ? .555 : engine === 2 ? .645 : .60; k.use(L === 0 ? '#25282e' : '#d5d9df', L === 0 ? .5 : .16, L === 0 ? .4 : 1);
     both((s) => { for (let i = 0; i < 3; i++) { const z = -.80 + i * .18; k.pipe(bend([[s * .095, .455, z], [s * .085, .50, z], [s * .045, top - .02, z]], 4), L === 0 ? .024 : .029, 10, false); } });
     k.at(0, top, -.62, Math.PI / 2); k.lathe([[0, -.32], [.045, -.32], [.066, -.29], [.066, .27], [.05, .31], [0, .31]], 18); k.at();
     if (L > 0) { k.use('#ff3d14', .3); for (const z of [-.86, -.62, -.38]) k.at(0, top, z, Math.PI / 2).lathe([[.067, -.012], [.073, -.008], [.073, .008], [.067, .012]], 18); k.at(); }
@@ -52,7 +53,7 @@ export function unitGeometry(level: number): THREE.BufferGeometry {
   k.use('#0d0e11', .5, .1).pipe(bend([[0, .80, -.262], [0, .77, -.29], [0, .69, -.32], [0, L === 3 ? .63 : .57, -.34]], 4), (q) => .085 - .03 * q, 14); k.use(alu, .25, 1).at(0, .805, -.262, Math.PI / 2 - .5).lathe([[.078, -.008], [.092, -.008], [.092, .008], [.078, .008]], 18); k.at();
 
   // ── turbo: compressor snail, turbine snail behind it, waste gate
-  k.step = 3; const R = [.082, .092, .112, .118][L], tz = -.99, ty = .505;
+  k.step = 3; const R = [.082, .128, .090, .104, .118][engine], tz = -.99, ty = .505;
   const snail = (z: number, r: number, dir: number, w: number) => {
     const pts: V3[] = Array.from({ length: 25 }, (_, i) => { const a = -.6 + dir * (i / 24) * 5.9, q = r * (.80 + .30 * (i / 24)); return [Math.cos(a) * q, ty + Math.sin(a) * q, z] as V3; });
     k.pipe(pts, (q) => w * (.42 + .58 * q), 12); k.at(0, ty, z, Math.PI / 2).lathe([[0, -.03], [r * .72, -.03], [r * .80, 0], [r * .72, .03], [0, .03]], 22); k.at();

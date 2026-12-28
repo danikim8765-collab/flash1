@@ -215,8 +215,10 @@ export interface PlayerConfig {
   seat: 0 | 1;
   assists: Assists;
   compound: Compound;
-  /** Garage levels, used only in seasons and missions. */
-  power?:number; tyres?:number;
+  /** garage levels: what the crew does to the tyres' life and how fast they stop the car */
+  tyres?: number;
+  /** the parts bolted onto the car, by slot (src/data/parts.ts). They count where one races alone: season, Grand Prix, missions */
+  kit?: Record<string, string>;
   crew?: number;
 }
 /** a race with a grid, rivals, pit stops and a flag, as opposed to driving alone or in a lesson */
@@ -237,6 +239,8 @@ export interface RaceConfig {
   tyreWear: number;
   /** how far apart the slicks are in grip, 1 = as in a sprint */
   tyreGap?: number;
+  /** how strong the teams are in the year this race belongs to; without it as they are in src/data/teams.ts */
+  teams?: Record<string, { power: number; aero: number; level: number }>;
   damage: boolean;
   /** who else is there: driver ids in the order of the grid. Otherwise a mix of quick and slow */
   field?: string[];

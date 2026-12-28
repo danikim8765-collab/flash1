@@ -114,17 +114,13 @@ describe('garage', () => {
             circuitId: 'beodeul',
             seed: 34,
             cars: 2,
-            players: [{ ...p, crew: level, tyres: level, power: level }, ...(mode === 'duel' ? [defaultPlayer(1)] : [])],
+            players: [{ ...p, crew: level, tyres: level }, ...(mode === 'duel' ? [defaultPlayer(1)] : [])],
           }),
         );
       const v = session(99).playerCar(0)!,
         base = session(0).playerCar(0)!,
-        eligible = mode === 'season' || mode === 'mission';
-      for (const level of [1, 2, 3, 99]) {
-        const car = session(level).playerCar(0)!;
-        expect(car.enginePowerAt(210 / 3.6) / base.perf.power).toBeCloseTo(eligible ? 1 + Math.min(level, 3) * .03 : 1);
-        for (const kmh of [0, 150, 260, 300]) expect(car.enginePowerAt(kmh / 3.6)).toBe(base.perf.power);
-      }
+        eligible = mode === 'season' || mode === 'mission' || mode === 'gp';
+      for (const kmh of [0, 150, 260, 300]) expect(v.enginePowerAt(kmh / 3.6)).toBe(base.perf.power);
       expect(v.wearRate).toBeCloseTo(eligible ? 0.76 : 1);
       if (mode === 'duel' || mode === 'timetrial') expect(v.perf.power).toBe(1);
     },

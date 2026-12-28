@@ -40,6 +40,7 @@ import { Keeper, drop, fits, kept, revive, slotOf, waiting, type KeptRace, type 
 import { applyRace, createSeason, pointsFor, raceCredits } from './season';
 import { Showroom } from './showroom';
 import { meanStop } from '../data/crew';
+import type { Kit } from '../data/parts';
 import { COMPOUNDS, teamById } from '../data/teams';
 import { load, loadSeason, loadSettings, medalFor, medalTimes, save, ttKey, type Medal, type TimeRecord } from './store';
 
@@ -136,7 +137,7 @@ export class Game implements UIHost {
   }
 
   async start() {
-    this.showroom = new Showroom(this.engine); this.showroom.levels = () => ({ ...this.career.levels, stop: meanStop(this.career.levels.crew) });
+    this.showroom = new Showroom(this.engine); this.showroom.levels = () => ({ ...this.career.levels, stop: meanStop(this.career.levels.crew) }); this.showroom.kit = () => this.career.kit;
     this.engine.afterRestore.add(() => void this.rebuildCars());
     this.ui.showTitle();
     const loop = (now: number) => { requestAnimationFrame(loop); this.frame(now); };
@@ -170,6 +171,8 @@ export class Game implements UIHost {
     const f = this.filmFor, s = this.seasonState; f.t = 0; f.circuit = a[1]?.circuit ?? (a[0] === 'hub' && s ? s.rounds[s.round] ?? '' : a[0] === 'school' ? SCHOOL : f.circuit);
   }
   fitPart(at: Parameters<UIHost['stage']>[0]) { this.showroom?.fit(at); }
+  tryKit(kit: Kit | null) { this.showroom?.tryOn(kit); }
+  teamNow(id: string) { const t = teamById(id); return { power: t.power, aero: t.aero }; }
   portrait() { return (this.state === 'menu' ? this.showroom?.portrait() : this.showroom?.photo?.c) ?? null; }
   stopWatch() { return this.showroom?.watch() ?? null; }
   private steering() { const i = this.input, s = this.settings; i.quick = s.keySteer; i.mouse = s.steerBy === 'mouse'; i.mouseQuick = s.mouseSteer; }
@@ -282,7 +285,8 @@ export class Game implements UIHost {
     const token = ++this.token;
     const lesson = req.mode === 'school' ? lessonById(req.lesson) : null, tt = req.mode === 'timetrial', solo = !isRace(req.mode);
     if (lesson) { req.circuitId = SCHOOL; req.weather = lesson.weather; req.cars = lesson.kind === 'pass' ? 2 : 1; req.players = [{ ...req.players[0], compound: lesson.compound }]; }
-    if ((req.mode==='mission'||req.mode==='season') && !back) Object.assign(req.players[0],this.career.levels);
+    // whoever races alone brings along what they have bought
+    if ((req.mode === 'mission' || req.mode === 'season' || req.mode === 'gp') && req.players.length === 1 && !back) { const p = req.players[0]; p.crew = this.career.levels.crew; p.tyres = this.career.levels.tyres; p.kit = { ...this.career.kit }; }
     for (const p of req.players) p.assists = this.assistsFor(req.mode, p.assists, req.lesson);
     const stale = () => token !== this.token, garage = this.state === 'menu' && !!this.showroom?.shot, again = !garage && !!this.session && req.circuitId === this.session.config.circuitId && req.mode === this.session.config.mode && req.mode !== 'school';
     // the car on its way round the chosen circuit, unless the same race just starts over: that is ready before a film could say anything
@@ -509,7 +513,7 @@ export class Game implements UIHost {
   private drive(slot: number, out: Controls) {
     const s = this.session!, v = s.playerCar(slot)!, c = v.st, t = s.track, wet = s.weather.wetLine;
     out.steer = steerToward(v, t, (i) => t.line[i], wet);
-    const ped = pedalToward(v, t.vRef[t.idx(c.s + c.u * 0.08)] * Math.sqrt(v.maxLat(50, wet) / v.maxLat(50, 0)) * this.bot);
+    const ped = pedalToward(v, t.vRef[t.idx(c.s + c.u * 0.08)] * Math.sqrt((v.maxLat(50, wet) / v.maxLat(50, 0)) * v.cornering(c.u)) * this.bot);
     out.throttle = clamp(ped, 0, 1); out.brake = clamp(-ped, 0, 1); out.boost = c.battery > 0.4 && ped > 0.9 && c.u > 50;
     out.shift = v.assists.autoGear ? 0 : c.throttle > 0.5 && v.gearRatio(c.gear) > 0.965 ? 1 : c.gear > 1 && v.gearRatio(c.gear - 1) < 0.9 && c.shiftT > 0.1 ? -1 : 0;
   }
@@ -632,7 +636,7 @@ export class Game implements UIHost {
       ls.carId = car.id; ls.mode = mode; ls.pos.copy(cam.position); cam.getWorldDirection(ls.forward); ls.pan = split ? (i ? 0.45 : -0.45) : 0;
       V.push(view); this.activeListeners.push(ls);
     }
-    this.guides.forEach((g, i) => { const v = s.playerCar(i); if (v) g.update(v.st, v.maxLat(50, s.weather.wetLine) / v.maxLat(50, 0) * v.st.grip / Math.max(0.3, v.axleMu(true, 0) / 1.78) || 1, st === 'race' && !v.st.finished ? this.settings.racingLine : 'off', dt); });
+    this.guides.forEach((g, i) => { const v = s.playerCar(i); if (v) g.update(v.st, v.maxLat(50, s.weather.wetLine) / v.maxLat(50, 0) * v.st.grip / Math.max(0.3, v.axleMu(true, 0) / 1.78) * v.cornering(50) || 1, st === 'race' && !v.st.finished ? this.settings.racingLine : 'off', dt); });
   }
 
   private tear = { x: 0, y: 0, hold: 0, cx: 0.5 };

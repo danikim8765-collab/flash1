@@ -1,5 +1,6 @@
 import { dress, rim } from '../../data/look';
 import type { Look } from '../../game/career';
+import { stockKit, type Kit } from '../../data/parts';
 /** Menu hero: one car at full detail, a polished studio floor, softboxes, and five light tubes that come on like the start lights. */
 import * as THREE from 'three';
 import { clamp01, damp, smoothstep } from '../../core/math';
@@ -157,7 +158,7 @@ export interface ShowroomScene {
   /** `brush`: painted on while you watch */
   setTeam(teamId: string, seat: 0 | 1, look?: Look, brush?: boolean): void;
   /** into the workshop and out again: the tubes go off, the ceiling lamps come on. `part` is what we came to see */
-  setShop(on: boolean, part?: ShopPart | null, lv?: ShopLevels): void;
+  setShop(on: boolean, part?: ShopPart | null, lv?: ShopLevels, kit?: Kit): void;
   /** build it while nobody is waiting */
   prepareShop(): void;
   readonly shop: Workshop | null;
@@ -244,8 +245,8 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     const old = r.getRenderTarget(), au = r.shadowMap.autoUpdate, tone = r.toneMapping; floor.visible = false; shop?.mirror(true); r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(rt); r.state.buffers.depth.setMask(true); r.clear(); r.render(scene, vcam); r.setRenderTarget(old); r.shadowMap.autoUpdate = au; r.toneMapping = tone; floor.visible = true; shop?.mirror(false);
   }; else floor.onBeforeRender = (_r, _s, cam) => { floorU.uCam.value.setFromMatrixPosition(cam.matrixWorld); };
 
-  let t = 0, since = 0, dim = 0, pend: [string, 0 | 1, Look?] | null = null, cur = '', surge = 0, want = false, inside = false, turn = 1, part: ShopPart | null = null, lv: ShopLevels = { power: 0, tyres: 0, crew: 0, stop: 2.35 }, look: Look | undefined;
-  const build = () => { if (shop) return shop; shop = new Workshop(renderer, tier, car, env.texture); pivot.add(shop.group); if (cur) shop.setTeam(dress(teamById(cur), look)); shop.show(part, lv); return shop; };
+  let t = 0, since = 0, dim = 0, pend: [string, 0 | 1, Look?] | null = null, cur = '', surge = 0, want = false, inside = false, turn = 1, part: ShopPart | null = null, lv: ShopLevels = { tyres: 0, crew: 0, stop: 2.35 }, kit: Kit = stockKit(), look: Look | undefined;
+  const build = () => { if (shop) return shop; shop = new Workshop(renderer, tier, car, env.texture); pivot.add(shop.group); if (cur) shop.setTeam(dress(teamById(cur), look)); shop.show(part, lv, kit); return shop; };
   const rig = new ShotRig(), eye = blankShot(); rig.cut(HOME);
   const pose = () => {
     // the camera stays on its axis and the room turns under it: the soft lights keep following the camera, so the paint is always lit at its best
@@ -287,7 +288,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
   };
   return {
     scene, camera, car, setTeam, update,
-    setShop(on, p = null, l) { want = on; part = p; if (l) lv = l; if (shop) shop.show(part, lv); else if (on && inside) build(); }, prepareShop() { build(); }, get shop() { return shop; }, setShot: (s, cut, w) => { if (cut) rig.cut(s); else rig.to(s, w ?? 6.4); }, shot: rig.now,
+    setShop(on, p = null, l, k) { want = on; part = p; if (l) lv = l; if (k) kit = k; if (shop) shop.show(part, lv, kit); else if (on && inside) build(); }, prepareShop() { build(); }, get shop() { return shop; }, setShot: (s, cut, w) => { if (cut) rig.cut(s); else rig.to(s, w ?? 6.4); }, shot: rig.now,
     get sweep() { return rig.spin / (2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)); },
     portrait, setCircuit: (c) => light.show(c), surge: (k) => { surge = Math.max(surge, k); },
     dispose() { studio?.wall.dispose(); shop?.dispose(); car.dispose(); env.dispose(); rt.dispose(); wallG.dispose(); wallM.dispose(); floorG.dispose(); floorM.dispose(); light.dispose(); key.shadow.map?.dispose(); },

@@ -10,11 +10,12 @@ import { wheelData, wheelTextures } from '../car/assets';
 import { PitCrew } from '../car/crew';
 import { toGeometry, wheelMaterial } from '../car/material';
 import type { ShowroomCar } from '../car/showroom';
+import type { Kit, Slot } from '../../data/parts';
 import { roomGeometry, shopMaterial, ShopPrint, type ShopUniforms } from './set';
 import { unitGeometry } from './unit';
 
-export type ShopPart = 'engine' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet';
-export interface ShopLevels { power: number; tyres: number; crew: number; /** seconds a stop takes with this crew */ stop: number }
+export type ShopPart = Slot | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet';
+export interface ShopLevels { tyres: number; crew: number; /** seconds a stop takes with this crew */ stop: number }
 /** the watch on the stop, for the screen: seconds so far, whether it runs */
 export interface StopWatch { t: number; run: boolean; done: boolean }
 
@@ -35,7 +36,7 @@ export class Workshop {
   private u: ShopUniforms; private uUnit: ShopUniforms; private mat: THREE.MeshStandardMaterial; private uMat: THREE.MeshStandardMaterial; private room: THREE.Mesh; private unit: THREE.Mesh; private units: (THREE.BufferGeometry | undefined)[] = [];
   private rack: THREE.InstancedMesh; private held: THREE.InstancedMesh; private hA = channel(4); private hB = channel(4); private hC = channel(4); private feet: THREE.InstancedMesh;
   private crew: PitCrew; private driver: CarState; private people = false; private wantPeople = false; private dark = 0; private clock = 0; private after = 0;
-  private t = 0; private on = 0; private part: ShopPart | null = null; private lv: ShopLevels = { power: 0, tyres: 0, crew: 0, stop: 2.35 }; private heat = 0; private spin = 0; private lift = 0; private fitT = 9; private even = 0; private trash: { dispose(): void }[] = [];
+  private t = 0; private on = 0; private part: ShopPart | null = null; private lv: ShopLevels = { tyres: 0, crew: 0, stop: 2.35 }; private power = -1; private heat = 0; private spin = 0; private lift = 0; private fitT = 9; private even = 0; private trash: { dispose(): void }[] = [];
 
   constructor(renderer: THREE.WebGLRenderer, tier: QualityTier, private car: ShowroomCar, studio: THREE.Texture) {
     this.u = { uLit: { value: this.lit }, uAtlas: { value: this.print.texture }, uTeam: { value: new THREE.Color('#fff') }, uTrim: { value: new THREE.Color('#fff') }, uFit: { value: 99 }, uHeat: { value: 0 }, uKey: { value: 0 }, uLampK: { value: 1 } };
@@ -70,8 +71,8 @@ export class Workshop {
   mirror(on: boolean) { this.u.uLampK.value = on ? .16 : 1; }
   setTeam(t: TeamDef) { this.u.uTeam.value.set(t.primary); this.u.uTrim.value.set(t.accent); this.print.sign(t); (this.driver as { team: TeamDef }).team = t; }
   /** what the camera is going to look at, and how good it is by now */
-  show(part: ShopPart | null, lv: ShopLevels) {
-    const again = part !== this.part; if (lv.power !== this.lv.power || !this.unit.geometry.attributes.position) this.build(lv.power); this.lv = { ...lv }; this.part = part; this.wantPeople = part === 'crew';
+  show(part: ShopPart | null, lv: ShopLevels, kit: Kit) {
+    const again = part !== this.part, power = +kit.engine.slice(6); if (power !== this.power) { const swap = this.power >= 0 && part === 'engine'; this.build((this.power = power)); if (swap) this.fit('engine'); } this.lv = { ...lv }; this.part = part; this.wantPeople = part === 'crew';
     if (again && part === 'crew') this.after = 0;
   }
   private build(l: number) { this.unit.geometry = this.units[l] ??= unitGeometry(l); }
@@ -90,7 +91,7 @@ export class Workshop {
     // engine: the cover goes up on its straps, the unit is there to be looked at
     const eng = this.part === 'engine'; this.lift = damp(this.lift, eng ? 1 : 0, eng ? 4.2 : 6.5, dt); if (!eng && this.lift < .004) this.lift = 0; car.cover = this.lift; this.unit.visible = this.lift > 0;
     this.fitT += dt; const f = this.fitT; if (eng) { this.uUnit.uFit.value = f < 2 ? f * 4.6 : 99; }
-    this.uUnit.uHeat.value = damp(this.uUnit.uHeat.value, eng ? (f > 1.25 && f < 3.4 ? 1.5 : [.0, .05, .12, .45][this.lv.power] * (1 + .25 * Math.sin(this.t * 2.1))) : 0, 3, dt);
+    this.uUnit.uHeat.value = damp(this.uUnit.uHeat.value, eng ? (f > 1.25 && f < 3.4 ? 1.5 : [.0, .10, .10, .05, .45][this.power] * (1 + .25 * Math.sin(this.t * 2.1))) : 0, 3, dt);
     // tyres: a heat camera on the rubber, and how even it is
     const hot = this.part === 'tyres'; this.heat = damp(this.heat, hot ? 1 : 0, 5, dt); this.spin = damp(this.spin, hot ? (f < 1.4 ? 26 : 5.5) : 0, 2.6, dt); this.even = damp(this.even, this.lv.tyres / 3, 2.2, dt); car.heat(this.heat, this.even, this.spin * dt);
     this.stop(dt);
