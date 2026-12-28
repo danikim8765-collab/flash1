@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { FACTORS, PARTS, SLOTS, bestKit, buildOf, lapGain, noBuild, partsOf, roomFor, stockKit, teamBuild, type Kit } from '../src/data/parts';
+import { brakesOf, kitCode, teamKit, FACTORS, PARTS, SLOTS, bestKit, buildOf, lapGain, noBuild, partsOf, roomFor, stockKit, teamBuild, type Kit } from '../src/data/parts';
 import { CIRCUIT_FIT } from '../src/data/gen/fit';
 import { TEAMS } from '../src/data/teams';
 import { fitKit, fitPart, loadCareer, newCareer } from '../src/game/career';
@@ -86,4 +86,27 @@ describe('the garage', () => {
     }
   });
   it('does not trust a kit with parts nobody owns', () => { useShelf(memoryShelf()); const c = newCareer(null, {}); save('career', { ...c, parts: ['engine1', 'junk'], kit: { ...stockKit(), engine: 'engine4', rear: 'front1' } }); expect(loadCareer(null)).toMatchObject({ parts: ['engine1'], kit: stockKit() }); });
+});
+
+describe('parts on the model of the car', () => {
+  it('gives every bought part a shape of its own, without holes and inside the car', async () => {
+    const { buildBody } = await import('../src/render/car/body'), { MORPH, SHAPES } = await import('../src/render/car/mesh');
+    for (const lod of [0, 1, 2] as const) {
+      const d = buildBody(lod), m = d.morph!, moved = new Map<string, number>();
+      for (let i = 0; i < d.part.length / 4; i++) {
+        const k = d.part[i * 4 + 2] + 256 * d.part[i * 4 + 3]; if (!k) continue; const slot = d.part[i * 4 + 1];
+        for (let v = 0; v < SHAPES; v++) {
+          const o = ((k - 1) * SHAPES + v) * MORPH, p = m.subarray(o, o + 3); expect(Math.abs(p[0]) < 1.02 && p[1] > .02 && p[1] < 1.02 && Math.abs(p[2]) < 2.95).toBe(true);
+          const far = Math.hypot(p[0] - d.position[i * 3], p[1] - d.position[i * 3 + 1], p[2] - d.position[i * 3 + 2]), key = `${slot}/${v + 1}`; moved.set(key, Math.max(moved.get(key) ?? 0, far));
+        }
+      }
+      // engine, front and rear wing, suspension, battery; the brakes belong to the wheels
+      for (const s of lod === 2 ? [2, 3] : [1, 2, 3, 5, 6]) for (let v = 1; v <= SHAPES; v++) expect(moved.get(`${s}/${v}`), `slot ${s}, part ${v}, model ${lod}`).toBeGreaterThan(.004);
+    }
+  });
+  it('packs a kit into one number', () => {
+    expect(kitCode(stockKit())).toBe(0); const c = kitCode({ ...stockKit(), front: 'front2', brake: 'brake4', battery: 'battery1' });
+    expect([0, 1, 2, 3, 4, 5].map((i) => (c >> (3 * i)) & 7)).toEqual([0, 2, 0, 4, 0, 1]); expect(brakesOf(c)).toBe(4);
+    expect(kitCode(teamKit('marea', 0.05))).toBe(0); expect(kitCode(teamKit('marea', 1))).toBeGreaterThan(0);
+  });
 });

@@ -43,6 +43,8 @@ export interface CarState {
   driver: DriverDef;
   team: TeamDef;
   rim?:string;
+  /** parts of the garage on this car, to be seen (data/parts.ts, kitCode) */
+  fit?: number;
   /** 0 or 1 = human player slot, -1 = AI */
   player: number;
 

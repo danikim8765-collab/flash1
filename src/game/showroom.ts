@@ -6,7 +6,7 @@ import { blankShot, mixShot, type Shot } from '../render/shot';
 import { circuitById } from '../track/circuits';
 import type { Stage } from '../ui/contract';
 import { mapOf } from '../ui/maps';
-import { stockKit, type Kit } from '../data/parts';
+import { kitCode, stockKit, type Kit } from '../data/parts';
 import type { ShopLevels, ShopPart, StopWatch } from '../render/workshop/workshop';
 
 const shot = (o: Partial<Shot>): Shot => ({ ...blankShot(), fov: 26, ty: .8, ...o });
@@ -46,6 +46,9 @@ const STAGES: Record<Stage, Shot> = {
 /** which screens stand in the workshop, and what they came to see there */
 const SHOP: Partial<Record<Stage, ShopPart | null>> = { garage: null, front: 'front', rear: 'rear', brake: 'brake', susp: 'susp', battery: 'battery', engine: 'engine', tyres: 'tyres', crew: 'crew', paint: 'paint', wheel: 'wheel', helmet: 'helmet' };
 
+/** screens of races with equal cars, or with somebody else's */
+const EQUAL = new Set<Stage>(['duel', 'duel1', 'duel2', 'timetrial', 'school', 'champion']);
+
 export class Showroom {
   private room: ShowroomScene | null = null;
   private tier = '';
@@ -73,7 +76,7 @@ export class Showroom {
     if (o.toward === 'garage' && !this.room?.shop) this.ahead = .35; else if (!(at in SHOP)) this.ahead = 0;
     this.circuit = o.circuit ?? null; this.hang();
   }
-  private enter(): void { this.room?.setShop(this.place in SHOP, SHOP[this.place] ?? null, this.levels(), this.trying ?? this.kit()); }
+  private enter(): void { this.room?.setShop(this.place in SHOP, SHOP[this.place] ?? null, this.levels(), this.trying ?? this.kit()); this.room?.setKit(EQUAL.has(this.place) ? 0 : kitCode(this.trying ?? this.kit()), this.place in SHOP); }
   /** something new was bought: it goes on while we look */
   fit(at: Stage): void { this.enter(); const p = SHOP[at]; if (p) this.room?.shop?.fit(p); }
   watch(): StopWatch | null { return this.room?.shop?.watch ?? null; }

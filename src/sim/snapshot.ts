@@ -32,7 +32,7 @@ const LEFT_OUT: [new (...a: never[]) => object, Set<string>][] = [
   [RaceSession, new Set(['events', 'track', 'config', 'ground', 'env', 'damage', 'marks', 'refLap', 'curLap', 'math', 'smp', 'tutor', 'weather'])],
   [DamageModel, new Set(['log', 'next', 'base', 'smp', 'cor', 'events', 'track', 'cars'])],
 ];
-const CAR = new Set(['driver', 'team', 'rim']), NONE = new Set<string>();
+const CAR = new Set(['driver', 'team', 'rim', 'fit']), NONE = new Set<string>();
 const omit = (o: object) => LEFT_OUT.find(([c]) => o instanceof c)?.[1] ?? ('wingDamage' in o && 'driver' in o ? CAR : NONE);
 const still = (o: object) => o instanceof StintMath;
 const roots = (s: RaceSession, more: object[]): object[] => [...s.cars, ...s.vehicles, ...s.drivers.filter((d) => !!d), aiField(s), s.weather, s.damage, ...more];

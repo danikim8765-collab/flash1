@@ -48,7 +48,7 @@ export const PARTS: Part[] = [
 
   p('front0', 'front', '순정 앞날개', 0, '기본', '어디에나 맞는 보통 날개.', {}),
   p('front1', 'front', '슬림 앞날개', 260, '긴 직선', '판을 두 장으로 줄였다. 곧게 갈 때 빠르고 코너에서는 밀린다.', { front: -3.5, drag: -3.8 }),
-  p('front2', 'front', '4단 앞날개', 320, '빠른 코너', '판이 네 장. 앞이 바닥에 붙지만 바람을 많이 맞는다.', { front: 5.5, drag: 3.4 }),
+  p('front2', 'front', '5단 앞날개', 320, '빠른 코너', '판이 다섯 장. 앞이 바닥에 붙지만 바람을 많이 맞는다.', { front: 5.5, drag: 3.4 }),
   p('front3', 'front', '아웃워시 앞날개', 700, '두루두루', '바람을 바퀴 밖으로 돌려보낸다. 저항 없이 앞이 단단해진다.', { front: 1.6, drag: -0.2 }),
   p('front4', 'front', '워크스 앞날개', 1300, '빠른 코너', '풍동에서 깎은 곡면. 많이 누르고 적게 막는다.', { front: 2.8, drag: -0.2 }),
 
@@ -83,6 +83,10 @@ export const SLOT_NAME: Record<Slot, string> = { engine: '엔진', front: '앞�
 
 /** what is bolted on, per slot */
 export type Kit = Record<Slot, string>;
+/** the kit as one number, three bits a slot, for the model of the car */
+export const kitCode = (kit: Partial<Kit> | null | undefined): number => SLOTS.reduce((s, k, i) => s | ((partById(kit?.[k]) ? +kit![k]!.slice(k.length) : 0) << (3 * i)), 0);
+/** number of the brakes in such a code */
+export const brakesOf = (code: number) => (code >> 9) & 7;
 export const stockKit = (): Kit => ({ engine: 'engine0', front: 'front0', rear: 'rear0', brake: 'brake0', susp: 'susp0', battery: 'battery0' });
 /** the numbers of a whole kit on a car that leaves `room` of their effect */
 export function buildOf(kit: Partial<Kit> | null | undefined, room = 1): Build {
@@ -104,6 +108,9 @@ export function roomFor(power: number, aero: number): number {
 export function teamBuild(level: number): Build {
   const b = noBuild(), k = level; b.low = b.high = 0.022 * k; b.front = b.rear = 0.02 * k; b.stop = 0.05 * k; b.slow = b.fast = 0.005 * k; b.hold = 0.2 * k; b.push = 0.1 * k; b.fill = 0.1 * k; return b;
 }
+
+/** what a computer team bolts on for this circuit once it is that far: it only shows, `teamBuild` has the numbers */
+export const teamKit = (circuit: string, level: number): Kit => bestKit(circuit, PARTS.filter((q) => q.price <= 1500 * level).map((q) => q.id));
 
 /** seconds a lap of this circuit gets longer (+) or shorter (-) with a build, against the standard car */
 export function lapGain(circuit: string, b: Build): number {

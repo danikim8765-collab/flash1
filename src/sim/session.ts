@@ -2,7 +2,7 @@ import { Emitter } from '../core/events';
 import { Rng, clamp, clamp01, damp, lerp, loopDelta, mod, smoothstep } from '../core/math';
 import type { CarState, Compound, Controls, LapInfo, RaceConfig, RaceEvents, RacePhase, SessionLike, Standing } from '../core/types';
 import { CREW, cleanStop } from '../data/crew';
-import { buildOf, roomFor, teamBuild } from '../data/parts';
+import { buildOf, kitCode, roomFor, teamBuild, teamKit } from '../data/parts';
 import { TYRE_LIFE_PERCENT } from './spec';
 import { TEAMS, teamById } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
@@ -143,6 +143,7 @@ export class RaceSession implements SessionLike {
     let slot = cfg.grid > 0 ? cfg.grid - 1 : this.rng.int(Math.floor(count * 0.45), Math.floor(count * 0.7));
     for (const h of humans) { grid.splice(clamp(slot, 0, grid.length), 0, h); slot = Math.min(slot + 1, grid.length); }
 
+    const fits: Record<string, number> = {};
     grid.forEach((e, i) => {
       const team = teamById(TEAMS[e.team].id);
       let driver = team.drivers[e.seat];
@@ -154,9 +155,9 @@ export class RaceSession implements SessionLike {
       const now = cfg.teams?.[team.id], power = now?.power ?? team.power, aero = now?.aero ?? team.aero;
       v.perf.power = power; v.perf.aero = aero; v.tyreGap = cfg.tyreGap ?? 1;
       if (cfg.mode === 'duel' || !this.racing) { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
-      if (!p && now && now.level > 0) v.build = teamBuild(now.level);
+      if (!p && now && now.level > 0) { v.build = teamBuild(now.level); st.fit = fits[team.id] ??= kitCode(teamKit(cfg.circuitId, now.level)); }
       if (p && this.garage) {
-        v.build = buildOf(p.kit, roomFor(power, aero));
+        v.build = buildOf(p.kit, roomFor(power, aero)); st.fit = kitCode(p.kit);
         v.wearRate=1-TYRE_LIFE_PERCENT/100*clamp(p.tyres??0,0,3);
       }
       this.vehicles.push(v); this.cars.push(st);

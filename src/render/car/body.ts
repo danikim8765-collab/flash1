@@ -1,5 +1,5 @@
 /** The FLASH ONE single-seater, modelled in code. Car space: +Z nose, +X left, Y up, origin = CG projected on the road. */
-import { ISL, sw, uvIn, type Island, type Swatch } from './layout';
+import { ISL, SWATCHES, sw, uvIn, type Island, type Swatch } from './layout';
 import { Kind, Loft, MeshBuilder, Part, add, curve, mix3, mul, norm, range, sub, type CP, type GridOpt, type MeshData, type Surf, type UV, type V3 } from './mesh';
 
 export type Lod = 0 | 1 | 2;
@@ -62,7 +62,7 @@ const M = {
   plain: { rough: .5, metal: 0, kind: Kind.Plain }, soft: { rough: .82, metal: 0, kind: Kind.Plain }, satin: { rough: .38, metal: 0, kind: Kind.Plain },
   steel: { rough: .28, metal: 1, kind: Kind.Plain }, titan: { rough: .4, metal: .9, kind: Kind.Plain },
   hole: { rough: 1, metal: 0, kind: Kind.Hole }, glass: { rough: .04, metal: .35, kind: Kind.Glass },
-  light: { rough: .25, metal: 0, kind: Kind.RainLight }, display: { rough: .2, metal: 0, kind: Kind.Display }, led: { rough: .3, metal: 0, kind: Kind.Led },
+  light: { rough: .25, metal: 0, kind: Kind.RainLight }, gold: { rough: .3, metal: 1, kind: Kind.Plain }, gloss: { rough: .22, metal: 0, kind: Kind.Plain }, display: { rough: .2, metal: 0, kind: Kind.Display }, led: { rough: .3, metal: 0, kind: Kind.Led },
 } satisfies Record<string, Surf>;
 
 /** corners of the rear wing flap hinge, used by the DRS animation */
@@ -73,12 +73,19 @@ export const STEER_AXIS: V3 = norm([0, .36, -1]);
 export const HEAD: V3 = [0, .716, .30];
 
 export function buildBody(lod: Lod): MeshData {
-  const b = new MeshBuilder();
+  const b = new MeshBuilder(); fixed(b, lod); const n = b.count; fitted(b, lod, FULL);
+  return b.build([0, 1, 2, 3, 4].map((v) => { const q = new MeshBuilder(); fitted(q, lod, v); return q; }), n);
+}
+/** colours by number, so that a piece can change its own */
+const paintWith = (b: MeshBuilder) => (s: Surf, c: Swatch, part: number = Part.Body) => { b.surf = s; b.swatch = sw(c); b.tint = SWATCHES.indexOf(c); b.part = part; };
+const mirrored = (b: MeshBuilder) => (f: (left: boolean) => void) => { for (const s of [1, -1] as const) { b.side = s; f(s === 1); } b.side = 1; };
+
+/** everything that is the same on every car */
+function fixed(b: MeshBuilder, lod: Lod) {
   const hi = lod === 0, mid = lod === 1, lo = lod === 2;
   const seg = hi ? 4 : mid ? 2 : 1;
   const ts = (n: number, k = seg) => range(0, n, n * k);
-  const set = (s: Surf, c: Swatch, part: number = Part.Body) => { b.surf = s; b.swatch = sw(c); b.part = part; };
-  const both = (f: (left: boolean) => void) => { for (const s of [1, -1] as const) { b.side = s; f(s === 1); } b.side = 1; };
+  const set = paintWith(b), both = mirrored(b);
   const pick = (zs: number[]) => (hi ? zs : zs.filter((_, i) => i % (lo ? 3 : 2) === 0 || i === zs.length - 1));
 
   // ── nose + survival cell ──
@@ -141,8 +148,6 @@ export function buildBody(lod: Lod): MeshData {
   if (!lo) {
     set(M.hole, 'black');
     both(() => b.fan([[0, .37, -1.985], ...ct.map((t) => COVER.at(-2.0, t)), [0, .25, -2.0]], { dir: [0, 0, -1] }));
-    set(M.titan, 'hot'); b.tube([[0, .425, -1.93], [0, .43, -2.0], [0, .437, -2.075]], hi ? 14 : 8, .052, .052, [1, 0, 0]);
-    set(M.hole, 'black'); b.tube([[0, .437, -2.075], [0, .43, -1.96]], hi ? 14 : 8, .046, .046, [1, 0, 0]); b.fan(range(0, Math.PI * 2, 10).slice(0, 10).map((a) => [Math.cos(a) * .047, .43 + Math.sin(a) * .047, -1.99] as V3), { dir: [0, 0, -1] });
   }
 
   // ── shark fin ──
@@ -225,111 +230,12 @@ export function buildBody(lod: Lod): MeshData {
     });
   }
 
-  // ── front wing ──
-  {
-    const lex = curve([[0, 2.888], [.2, 2.888], [.5, 2.872], [.93, 2.782]]), ley = curve([[0, .128], [.1, .126], [.28, .082], [.5, .070], [.75, .076], [.93, .092]]);
-    const xs = hi ? [0, .08, .15, .23, .32, .42, .53, .64, .75, .85, .938] : mid ? [0, .15, .32, .55, .78, .938] : [0, .3, .938];
-    // cumulative elements: [chord, angle°] at inner and outer end
-    const el: { c: [number, number][]; a: [number, number][]; x0: number }[] = [
-      { c: [[0, .15], [.2, .16], [.938, .135]], a: [[0, 0], [.3, 6], [.938, 8]], x0: 0 },
-      { c: [[.1, .085], [.4, .108], [.938, .095]], a: [[.1, 5], [.45, 16], [.938, 18]], x0: .1 },
-      { c: [[.1, .068], [.4, .098], [.938, .085]], a: [[.1, 7], [.45, 27], [.938, 28]], x0: .1 },
-      { c: [[.1, .05], [.45, .086], [.938, .075]], a: [[.1, 8], [.5, 37], [.938, 38]], x0: .1 },
-    ];
-    const els = lo ? [el[0], { c: [[.1, .17], [.938, .24]], a: [[.1, 8], [.5, 26], [.938, 26]], x0: .1 } as (typeof el)[0]] : el;
-    both((L) => {
-      let z = xs.map(lex), y = xs.map(ley);
-      els.forEach((e, k) => {
-        const cc = curve(e.c), aa = curve(e.a), sec: { x: number; le: V3; te: V3 }[] = [];
-        const nz = [...z], ny = [...y];
-        xs.forEach((x, i) => {
-          const xx = Math.max(x, e.x0), a = (aa(xx) * Math.PI) / 180, c = cc(xx);
-          const l: V3 = [xx, y[i] + (k ? .010 : 0), z[i] + (k ? .012 : 0)], t: V3 = [xx, l[1] + Math.sin(a) * c, l[2] - Math.cos(a) * c];
-          sec.push({ x: xx, le: l, te: t }); ny[i] = t[1]; nz[i] = t[2];
-        });
-        z = nz; y = ny;
-        // outer 45 % is one part, inner another, so damage can take them separately
-        const parts: [number, number, number][] = lo ? [[0, xs.length - 1, L ? Part.WingL : Part.WingR]] : (() => { const m = hi ? 4 : 2; return [[0, m, Part.Body], [m, xs.length - 1, L ? Part.WingL : Part.WingR]]; })();
-        for (const [i0, i1, part] of parts) {
-          set(M.paint, 'primary', part);
-          wing(b, sec.slice(i0, i1 + 1), hi ? 5 : mid ? 3 : 1, k === 0 ? .1 : .075, .09, { group: 'fw' + k, top: (p) => uvIn(ISL.fwing, p[0] * b.side, p[2]), bottom: () => sw('carbon'), bottomSurf: M.carbon, flat: lo });
-        }
-      });
-      // endplate: rises towards the rear, washes outwards
-      const EP = L ? Part.EndplateL : Part.EndplateR, I = L ? ISL.fwEndL : ISL.fwEndR;
-      const ez = hi ? [2.862, 2.83, 2.76, 2.68, 2.6, 2.52, 2.44, 2.372] : mid ? [2.862, 2.76, 2.6, 2.372] : [2.85, 2.6, 2.372];
-      const ht = curve([[2.372, .300], [2.5, .292], [2.62, .262], [2.74, .19], [2.83, .115], [2.862, .072]]), ev = hi ? [0, .12, .4, .75, 1] : [0, .5, 1];
-      const X = (z: number, v: number) => .934 + .03 * Math.pow(Math.max(0, (2.72 - z) / .35), 1.6) * (1 - .3 * v) - .016 * (1 - Math.min(1, v * 6));
-      const E = (z: number, v: number, s: number): V3 => [X(z, v) + s * .0045, .048 + (ht(z) - .048) * v, z - .012 * v];
-      set(M.paint, 'primary', EP);
-      b.grid(ez.length, ev.length, (i, j) => E(ez[i], ev[j], 1), { dir: [1, 0, 0], group: 'fwe', uv: (i, j, p) => uvIn(I, p[2], p[1]) });
-      set(M.carbon, 'carbon', EP);
-      b.grid(ez.length, ev.length, (i, j) => E(ez[i], ev[j], -1), { dir: [-1, 0, 0] });
-      if (!lo) {
-        b.grid(ez.length, 2, (i, j) => E(ez[i], 1, j ? 1 : -1), { dir: [0, 1, 0] });
-        b.grid(ev.length, 2, (i, j) => E(ez[ez.length - 1], ev[i], j ? 1 : -1), { dir: [0, 0, -1] });
-        // foot plate
-        b.box([.905, .047, 2.60], [.045, 0, .0], [0, .004, 0], [.006, 0, .23]);
-      }
-      if (hi) {
-        // slot-gap brackets
-        for (const x of [.36, .66]) { set(M.carbon, 'carbon', x < xs[4] ? Part.Body : L ? Part.WingL : Part.WingR); b.box([x, .125, 2.60], [.002, 0, 0], [0, .03, .012], [0, -.03, .10]); }
-        set(M.carbon, 'carbon');
-        // pylons nose → main plane
-        b.box([.075, .137, 2.80], [.007, 0, 0], [0, .022, 0], [0, 0, .06]);
-      }
-    });
-  }
-
-  // ── rear wing ──
-  {
-    const xs = hi ? [0, .1, .2, .3, .38, .43, .468] : mid ? [0, .2, .38, .468] : [0, .468];
-    const y0 = curve([[0, .728], [.2, .735], [.36, .762], [.468, .788]]);
-    const mainS = xs.map((x) => ({ x, le: [x, y0(x), -1.945] as V3, te: [x, .818, -2.182] as V3 }));
-    const flapS = xs.map((x) => ({ x, le: [x, .830, -2.172] as V3, te: [x, .955, -2.306] as V3 }));
-    const vMain = (q: number) => .20 + q * .24, vFlap = (q: number) => q * .2;
-    both((L) => {
-      set(M.paint, 'primary', Part.Rear);
-      const uvs = (I: Island, f: (q: number) => number) => (p: V3, q: number) => uvIn(I, p[0] * b.side, f(1 - q));
-      wing(b, mainS, hi ? 6 : mid ? 3 : 1, .11, .12, { group: 'rwm', top: uvs(ISL.rwFront, vMain), bottom: uvs(ISL.rwBack, vMain), flat: lo });
-      b.part = Part.Flap;
-      wing(b, flapS, hi ? 5 : mid ? 3 : 1, .09, .10, { group: 'rwf', top: uvs(ISL.rwFront, vFlap), bottom: uvs(ISL.rwBack, vFlap), flat: lo });
-      b.part = Part.Body;
-      // endplate with a rolled shoulder
-      const I = L ? ISL.rwEndL : ISL.rwEndR;
-      const ys = hi ? [.285, .40, .52, .64, .76, .85, .91, .945, .965] : mid ? [.285, .52, .76, .90, .965] : [.285, .80, .960];
-      const xe = curve([[.285, .512], [.42, .488], [.6, .479], [.80, .482], [.89, .478], [.94, .463], [.965, .435]]);
-      const zf = curve([[.285, -1.84], [.45, -1.90], [.6, -1.905], [.8, -1.865], [.9, -1.875], [.965, -1.94]]), zr = curve([[.285, -2.14], [.42, -2.165], [.52, -2.235], [.66, -2.322], [.9, -2.335], [.965, -2.328]]);
-      const nu = hi ? 6 : mid ? 3 : 2;
-      const E = (i: number, j: number, s: number): V3 => { const y = ys[j], z = zf(y) + ((zr(y) - zf(y)) * i) / (nu - 1); return [xe(y) + s * .005, y + (y > .9 ? s * .003 : 0), z]; };
-      set(M.paint, 'primary', Part.Rear);
-      b.grid(nu, ys.length, (i, j) => E(i, j, 1), { dir: [1, .1, 0], group: 'rwe', uv: (i, j, p) => uvIn(I, p[2], p[1]) });
-      b.grid(nu, ys.length, (i, j) => E(i, j, -1), { dir: [-1, -.1, 0], group: 'rwei', uv: (i, j, p) => uvIn(L ? ISL.rwEndR : ISL.rwEndL, p[2], p[1]) });
-      if (!lo) {
-        set(M.carbon, 'carbon', Part.Rear);
-        b.grid(2, ys.length, (i, j) => E(0, j, i ? 1 : -1), { dir: [0, 0, 1] }); b.grid(2, ys.length, (i, j) => E(nu - 1, j, i ? 1 : -1), { dir: [0, 0, -1] });
-        b.grid(nu, 2, (i, j) => E(i, ys.length - 1, j ? 1 : -1), { dir: [0, 1, 0] });
-        // rear light strips on the endplates
-        set(M.light, 'light', Part.Rear); b.box([.4865, .765, -2.335], [.0065, 0, 0], [0, .085, -.003], [0, 0, .004]);
-      }
-      if (!lo) {
-        // beam wing
-        set(M.carbon, 'carbon');
-        const bx = hi ? [0, .16, .32, .49] : [0, .49];
-        wing(b, bx.map((x) => ({ x, le: [x, .395 + x * .05, -1.985] as V3, te: [x, .425 + x * .05, -2.095] as V3 })), hi ? 4 : 2, .1, .1, {});
-        wing(b, bx.map((x) => ({ x, le: [x, .440 + x * .05, -2.085] as V3, te: [x, .495 + x * .05, -2.165] as V3 })), hi ? 4 : 2, .1, .1, {});
-        // swan-neck pylon
-        set(M.carbon, 'carbon');
-        b.tube([[.055, .44, -1.88], [.055, .60, -1.875], [.055, .74, -1.905], [.055, .815, -1.965], [.055, .800, -2.05]], hi ? 8 : 5, .034, .0065, [0, 0, 1]);
-      }
-    });
-    if (!lo) {
-      // DRS actuator, crash structure and rain light
-      set(M.carbon, 'carbon', Part.Rear); b.ellipsoid([0, .835, -2.10], [.016, .02, .075], 4, 6, {}); b.part = Part.Body;
-      b.tube([[0, .345, -1.90], [0, .345, -2.10], [0, .345, -2.262]], hi ? 10 : 6, (t) => .085 - .035 * t, (t) => .062 - .012 * t, [1, 0, 0], { cap: true });
-      set(M.light, 'light'); b.box([0, .345, -2.267], [.027, 0, 0], [0, .043, 0], [0, 0, .008]);
-    } else { set(M.light, 'light'); b.box([0, .345, -2.262], [.027, 0, 0], [0, .043, 0], [0, 0, .008]); set(M.carbon, 'carbon'); both(() => b.grid(2, 2, (i, j) => [i * .49, .40 + j * .09, -2.05 - j * .1], { dir: [0, .3, -1] })); }
-  }
+  // ── crash structure and rain light ──
+  if (!lo) {
+    set(M.carbon, 'carbon');
+    b.tube([[0, .345, -1.90], [0, .345, -2.10], [0, .345, -2.262]], hi ? 10 : 6, (t) => .085 - .035 * t, (t) => .062 - .012 * t, [1, 0, 0], { cap: true });
+    set(M.light, 'light'); b.box([0, .345, -2.267], [.027, 0, 0], [0, .043, 0], [0, 0, .008]);
+  } else { set(M.light, 'light'); b.box([0, .345, -2.262], [.027, 0, 0], [0, .043, 0], [0, 0, .008]); set(M.carbon, 'carbon'); both(() => b.grid(2, 2, (i, j) => [i * .49, .40 + j * .09, -2.05 - j * .1], { dir: [0, .3, -1] })); }
 
   // ── halo ──
   {
@@ -352,19 +258,8 @@ export function buildBody(lod: Lod): MeshData {
     if (hi) b.tube([[.575, .725, .655], [.59, .69, .64], [.60, .635, .60]], 5, .018, .004, [0, 0, 1]);
   });
 
-  // ── suspension ──
+  // ── drive shafts, and arms seen from far away ──
   if (!lo) both(() => {
-    const n = hi ? 7 : 4;
-    const arm = (a: V3, c: V3, w = .024, h = .0075) => { b.tube([a, mix3(a, c, .5), c], n, (t) => w * (1.15 - .3 * t), h, [0, 0, 1], {}); };
-    set(M.carbon, 'carbon');
-    // front: wishbones (they end inside the brake drum, so that they still reach it when the wheel is turned), push rod, track rod
-    arm([.13, .462, 2.17], [.72, .488, 1.955], .025); arm([.17, .505, 1.62], [.72, .488, 1.945], .025);
-    arm([.12, .245, 2.22], [.72, .222, 1.955], .027); arm([.17, .245, 1.52], [.72, .222, 1.945], .027);
-    arm([.60, .235, 1.95], [.12, .515, 1.87], .017, .010); arm([.13, .375, 2.14], [.655, .405, 2.085], .018);
-    // rear
-    arm([.085, .475, -1.26], [.60, .505, -1.52], .026); arm([.075, .455, -1.80], [.60, .505, -1.575], .026);
-    arm([.12, .245, -1.18], [.61, .20, -1.52], .028); arm([.085, .30, -1.90], [.61, .20, -1.58], .028);
-    arm([.09, .52, -1.46], [.57, .235, -1.54], .017, .011); arm([.085, .36, -1.88], [.60, .31, -1.70], .02);
     set(M.soft, 'black'); b.tube([[.08, .36, -1.55], [.2, .36, -1.55], [.21, .36, -1.55], [.62, .36, -1.55]], hi ? 8 : 5, (t) => (t < .5 ? .05 : .024), (t) => (t < .5 ? .05 : .024), [0, 1, 0]);
   }); else both(() => {
     set(M.carbon, 'carbon');
@@ -383,9 +278,244 @@ export function buildBody(lod: Lod): MeshData {
     // tow-hook strap / wheel tethers would go here; roll-hoop side struts
     both(() => { set(M.carbon, 'carbon'); b.tube([[.13, .80, .0], [.21, .745, .015], [.262, .725, .03]], 5, .012, .012, [0, 1, 0]); });
   }
-  return b.build();
+}
 
-  // ───────── helpers bound to this LOD ─────────
+// ───────────────────────── the pieces of the garage ─────────────────────────
+
+type El = { c: [number, number][]; a: [number, number][]; tint?: Swatch };
+/** the other pieces of a slot are hidden in this shape; FULL has all of them and only decides how the vertices hang together */
+const FULL = 5, OFF: El = { c: [], a: [] };
+const MAIN: El = { c: [[0, .15], [.2, .16], [.938, .135]], a: [[0, 0], [.3, 6], [.938, 8]] };
+const FLAPS: El[] = [
+  { c: [[.1, .085], [.4, .108], [.938, .095]], a: [[.1, 5], [.45, 16], [.938, 18]] },
+  { c: [[.1, .068], [.4, .098], [.938, .085]], a: [[.1, 7], [.45, 27], [.938, 28]] },
+  { c: [[.1, .05], [.45, .086], [.938, .075]], a: [[.1, 8], [.5, 37], [.938, 38]] },
+];
+/**
+ * Front wings, by number of the part: elements ([chord, angle°] along the span), what the far model shows instead of the flaps, height of
+ * the main plane and of the endplate, how far that washes outwards, winglets on it.
+ */
+interface Front { el: El[]; far: El; y?: [number, number][]; end?: [number, number][]; flare?: number; canards?: number }
+const five: El[] = [
+  { c: [[0, .145], [.2, .15], [.938, .125]], a: [[0, 0], [.3, 7], [.938, 9]] },
+  { c: [[.1, .078], [.4, .095], [.938, .084]], a: [[.1, 6], [.45, 20], [.938, 21]] },
+  { c: [[.1, .062], [.4, .086], [.938, .074]], a: [[.1, 9], [.45, 33], [.938, 33]] },
+  { c: [[.1, .046], [.45, .077], [.938, .066]], a: [[.1, 11], [.5, 45], [.938, 45]] },
+  { c: [[.1, .034], [.45, .064], [.938, .056]], a: [[.1, 12], [.5, 57], [.938, 56]], tint: 'accent' },
+];
+const FRONT: Front[] = [
+  { el: [MAIN, ...FLAPS, OFF], far: { c: [[.1, .17], [.938, .24]], a: [[.1, 8], [.5, 26], [.938, 26]] } },
+  // two planes, nearly flat, low endplates
+  { el: [{ c: [[0, .15], [.2, .165], [.938, .14]], a: [[0, 0], [.3, 3], [.938, 4]] }, { c: [[.1, .09], [.4, .115], [.938, .10]], a: [[.1, 3], [.45, 9], [.938, 10]], tint: 'accent' }, OFF, OFF, OFF],
+    far: { c: [[.1, .09], [.938, .11]], a: [[.1, 3], [.938, 10]] }, end: [[2.372, .175], [2.5, .178], [2.62, .170], [2.74, .140], [2.83, .098], [2.862, .072]] },
+  // five planes, steep
+  { el: five, far: { c: [[.1, .18], [.938, .27]], a: [[.1, 10], [.5, 38], [.938, 38]] }, end: [[2.372, .372], [2.5, .362], [2.62, .315], [2.74, .215], [2.83, .122], [2.862, .072]], canards: 1 },
+  // loaded next to the nose, thin and low at the ends, which turn outwards
+  { el: [{ c: [[0, .15], [.25, .168], [.938, .115]], a: [[0, 0], [.3, 8], [.938, 3]] }, { c: [[.1, .085], [.32, .118], [.938, .070]], a: [[.1, 6], [.32, 22], [.938, 7]] }, { c: [[.1, .068], [.32, .106], [.938, .052]], a: [[.1, 8], [.32, 35], [.938, 9]] }, { c: [[.1, .05], [.32, .092], [.938, .034]], a: [[.1, 9], [.32, 47], [.938, 11]], tint: 'accent' }, OFF],
+    far: { c: [[.1, .18], [.3, .26], [.938, .15]], a: [[.1, 8], [.3, 34], [.938, 9]] }, end: [[2.372, .150], [2.5, .176], [2.62, .186], [2.74, .160], [2.83, .108], [2.862, .072]], flare: .085 },
+  // an arched main plane, the flaps in a long wave, winglets on the endplates
+  { el: [{ c: [[0, .15], [.3, .172], [.938, .13]], a: [[0, 0], [.3, 9], [.6, 5], [.938, 9]] }, { c: [[.1, .085], [.3, .100], [.62, .118], [.938, .088]], a: [[.1, 6], [.32, 15], [.62, 23], [.938, 15]] }, { c: [[.1, .066], [.3, .085], [.62, .108], [.938, .076]], a: [[.1, 8], [.32, 24], [.62, 37], [.938, 23]] }, { c: [[.1, .05], [.3, .070], [.62, .096], [.938, .064]], a: [[.1, 9], [.32, 32], [.62, 49], [.938, 30]], tint: 'accent' }, OFF],
+    far: { c: [[.1, .17], [.6, .28], [.938, .22]], a: [[.1, 8], [.6, 34], [.938, 22]] }, y: [[0, .128], [.1, .128], [.24, .112], [.42, .064], [.62, .058], [.8, .078], [.93, .100]], flare: .05, canards: 2 },
+  { el: five, far: { c: [[.1, .17], [.938, .24]], a: [[.1, 8], [.5, 26], [.938, 26]] }, canards: 2 },
+];
+/** Rear wings: main plane (dip in the middle, lift at the ends, or one flat height; front edge z; rear edge y, z), flap (front and rear edge), endplate, DRS motor */
+interface Rear { dip: number; up: number; flat?: number; z0: number; te: [number, number]; fl: [number, number]; ft: [number, number]; top: number; fore: number; cut: number; gills: number; beam: boolean; pod: number; tint?: Swatch }
+const R0: Rear = { dip: 0, up: 0, z0: -1.945, te: [.818, -2.182], fl: [.830, -2.172], ft: [.955, -2.306], top: 1, fore: 0, cut: 0, gills: 0, beam: false, pod: 1 };
+const REAR: Rear[] = [
+  R0,
+  { ...R0, flat: .812, z0: -2.01, te: [.838, -2.196], fl: [.848, -2.186], ft: [.896, -2.312], top: .68, fore: -.05, cut: .10, tint: 'accent' },
+  { ...R0, dip: -.075, up: -.045, z0: -1.895, te: [.790, -2.150], fl: [.800, -2.132], ft: [.985, -2.296], top: 1.22, fore: .055, gills: 3 },
+  { ...R0, dip: .012, up: .010, z0: -1.945, te: [.790, -2.082], fl: [.800, -2.066], ft: [.955, -2.306], pod: 1.9, tint: 'accent' },
+  { ...R0, dip: -.080, up: .018, z0: -1.925, te: [.812, -2.176], fl: [.824, -2.164], ft: [.960, -2.306], top: 1.06, fore: .02, cut: .05, gills: 2, beam: true },
+  { ...R0, gills: 3, beam: true, pod: 1.9 },
+];
+/** where the flap turns when DRS opens (y, z) and how far, per rear wing */
+export const FLAP_TURN: [number, number, number][] = REAR.slice(0, 5).map((w, i) => (i ? [w.ft[0] - .009, w.ft[1] + .004, i === 1 ? .34 : i === 2 ? .72 : i === 3 ? .56 : .62] : [...FLAP_PIVOT, .62]));
+
+type Look = [Surf, Swatch];
+/** Suspension: the arms, push rods (colour, surface, thickness) and the damper on them (colour, surface, radius, how deep the coils of its spring are) */
+interface Susp { arms: Look; arm: number; rod: [Swatch, Surf, number]; body: [Swatch, Surf]; r: number; coil: number }
+const SUSP: Susp[] = [
+  { arms: [M.carbon, 'carbon'], arm: 1, rod: ['carbon', M.carbon, 1], body: ['steel', M.steel], r: 0, coil: 0 },
+  { arms: [M.carbon, 'carbon'], arm: .92, rod: ['steel', M.steel, .8], body: ['btn3', M.gloss], r: .031, coil: .26 },
+  { arms: [M.titan, 'titan'], arm: 1.12, rod: ['steel', M.steel, 1.35], body: ['btn1', M.gloss], r: .037, coil: .17 },
+  { arms: [M.carbon, 'carbon'], arm: 1, rod: ['brass', M.gold, 1.05], body: ['brass', M.gold], r: .030, coil: 0 },
+  { arms: [M.steel, 'steel'], arm: 1.05, rod: ['black', M.gloss, 1.2], body: ['accent', M.gloss], r: .036, coil: .06 },
+  { arms: [M.carbon, 'carbon'], arm: 1, rod: ['steel', M.steel, 1], body: ['steel', M.steel], r: .034, coil: .2 },
+];
+/** Exhaust: radius at the front and at the end, how far it reaches, metal; small pipes of the turbo beside it; ears on the airbox */
+const PIPE: { r0: number; r1: number; z: number; look: Look; twin: boolean; ears: boolean }[] = [
+  { r0: .052, r1: .052, z: -2.075, look: [M.titan, 'hot'], twin: false, ears: false },
+  { r0: .044, r1: .042, z: -2.070, look: [M.titan, 'hot'], twin: true, ears: false },
+  { r0: .050, r1: .070, z: -2.120, look: [M.steel, 'steel'], twin: false, ears: false },
+  { r0: .046, r1: .046, z: -2.150, look: [M.gloss, 'white'], twin: false, ears: false },
+  { r0: .054, r1: .062, z: -2.130, look: [M.gold, 'brass'], twin: true, ears: true },
+  { r0: .052, r1: .052, z: -2.075, look: [M.titan, 'hot'], twin: true, ears: true },
+];
+/** Battery: the strip of light on the engine cover that shows its charge: how long, how tall */
+export const CHARGE: [number, number][] = [[0, 0], [.32, .26], [.86, .26], [.36, .50], [.74, .50], [.86, .4]];
+export const CHARGE_Z = -.17;
+
+/** everything one can swap in the garage, in shape `v` */
+function fitted(b: MeshBuilder, lod: Lod, v: number) {
+  const hi = lod === 0, mid = lod === 1, lo = lod === 2, set = paintWith(b), both = mirrored(b);
+  const extra = (on: boolean, hide: V3, f: () => void) => { b.warp = on ? null : hide; f(); b.warp = null; };
+
+  // ── front wing ──
+  {
+    b.slot = 2; const F = FRONT[v];
+    const lex = curve([[0, 2.888], [.2, 2.888], [.5, 2.872], [.93, 2.782]]), ley = curve(F.y ?? [[0, .128], [.1, .126], [.28, .082], [.5, .070], [.75, .076], [.93, .092]]);
+    const xs = hi ? [0, .08, .15, .23, .32, .42, .53, .64, .75, .85, .938] : mid ? [0, .15, .32, .55, .78, .938] : [0, .3, .938];
+    // cumulative elements: [chord, angle°] at inner and outer end
+    const els = lo ? [F.el[0], F.far] : F.el;
+    both((L) => {
+      let z = xs.map(lex), y = xs.map(ley);
+      els.forEach((e, k) => {
+        const on = !!e.c.length, cc = curve(on ? e.c : [[0, .002], [1, .002]]), aa = curve(on ? e.a : [[0, 0], [1, 0]]), x0 = k ? .1 : 0, sec: { x: number; le: V3; te: V3 }[] = [];
+        const nz = [...z], ny = [...y];
+        xs.forEach((x, i) => {
+          const xx = Math.max(x, x0), a = (aa(xx) * Math.PI) / 180, c = cc(xx);
+          const l: V3 = [xx, y[i] + (k && on ? .010 : 0), z[i] + (k ? (on ? .012 : .004) : 0)], t: V3 = [xx, l[1] + Math.sin(a) * c, l[2] - Math.cos(a) * c];
+          sec.push({ x: xx, le: l, te: t }); if (on) { ny[i] = t[1]; nz[i] = t[2]; }
+        });
+        z = nz; y = ny;
+        // outer 45 % is one part, inner another, so damage can take them separately
+        const parts: [number, number, number][] = lo ? [[0, xs.length - 1, L ? Part.WingL : Part.WingR]] : (() => { const m = hi ? 4 : 2; return [[0, m, Part.Body], [m, xs.length - 1, L ? Part.WingL : Part.WingR]]; })();
+        for (const [i0, i1, part] of parts) {
+          set(M.paint, e.tint ?? 'primary', part);
+          wing(b, sec.slice(i0, i1 + 1), hi ? 5 : mid ? 3 : 1, k === 0 ? .1 : .075, .09, { group: 'fw' + k, top: (p) => (e.tint ? b.swatch : uvIn(ISL.fwing, p[0] * b.side, p[2])), bottom: () => sw('carbon'), bottomSurf: M.carbon, flat: lo });
+        }
+      });
+      // endplate: rises towards the rear, washes outwards
+      const EP = L ? Part.EndplateL : Part.EndplateR, I = L ? ISL.fwEndL : ISL.fwEndR;
+      const ez = hi ? [2.862, 2.83, 2.76, 2.68, 2.6, 2.52, 2.44, 2.372] : mid ? [2.862, 2.76, 2.6, 2.372] : [2.85, 2.6, 2.372];
+      const ht = curve(F.end ?? [[2.372, .300], [2.5, .292], [2.62, .262], [2.74, .19], [2.83, .115], [2.862, .072]]), ev = hi ? [0, .12, .4, .75, 1] : [0, .5, 1];
+      const X = (z: number, v: number) => .934 + (F.flare ?? .03) * Math.pow(Math.max(0, (2.72 - z) / .35), 1.6) * (1 - .3 * v) - .016 * (1 - Math.min(1, v * 6));
+      const E = (z: number, v: number, s: number): V3 => [X(z, v) + s * .0045, .048 + (ht(z) - .048) * v, z - .012 * v];
+      set(M.paint, 'primary', EP);
+      b.grid(ez.length, ev.length, (i, j) => E(ez[i], ev[j], 1), { dir: [1, 0, 0], group: 'fwe', uv: (i, j, p) => uvIn(I, p[2], p[1]) });
+      set(M.carbon, 'carbon', EP);
+      b.grid(ez.length, ev.length, (i, j) => E(ez[i], ev[j], -1), { dir: [-1, 0, 0] });
+      if (!lo) {
+        b.grid(ez.length, 2, (i, j) => E(ez[i], 1, j ? 1 : -1), { dir: [0, 1, 0] });
+        b.grid(ev.length, 2, (i, j) => E(ez[ez.length - 1], ev[i], j ? 1 : -1), { dir: [0, 0, -1] });
+        // foot plate
+        b.box([.905, .047, 2.60], [.045, 0, .0], [0, .004, 0], [.006, 0, .23]);
+        // small wings on the outside of the endplate
+        for (let k = 0; k < 2; k++) extra(k < (F.canards ?? 0), [.93, .10, 2.6], () => {
+          set(M.paint, 'accent', EP); const y = .125 + k * .055, z = 2.70 - k * .07;
+          b.grid(4, 3, (i, j) => { const u = i / 3, q = j / 2; return [X(z - u * .19, .5) + .004 + q * (.022 + .034 * u), y + u * u * .058 - q * .006, z - u * .19]; }, { dir: [0, 1, 0], crease: 80 });
+          b.grid(4, 3, (i, j) => { const u = i / 3, q = j / 2; return [X(z - u * .19, .5) + .004 + q * (.022 + .034 * u), y + u * u * .058 - q * .006 - .004, z - u * .19]; }, { dir: [0, -1, 0], crease: 80 });
+        });
+      }
+      if (hi) {
+        // slot-gap brackets
+        for (const x of [.36, .66]) extra(v !== 1, [x, .08, 2.80], () => { set(M.carbon, 'carbon', x < xs[4] ? Part.Body : L ? Part.WingL : Part.WingR); b.box([x, .125, 2.60], [.002, 0, 0], [0, .03, .012], [0, -.03, .10]); });
+        set(M.carbon, 'carbon');
+        // pylons nose → main plane
+        b.box([.075, .137, 2.80], [.007, 0, 0], [0, .022, 0], [0, 0, .06]);
+      }
+    });
+  }
+
+  // ── rear wing ──
+  {
+    b.slot = 3; const W = REAR[v];
+    const xs = hi ? [0, .1, .2, .3, .38, .43, .468] : mid ? [0, .2, .38, .468] : [0, .468];
+    const y0 = curve([[0, .728], [.2, .735], [.36, .762], [.468, .788]]);
+    const mainS = xs.map((x) => ({ x, le: [x, W.flat ?? y0(x) + W.dip * (1 - (x / .468) ** 2) + W.up * (x / .468) ** 2, W.z0] as V3, te: [x, W.te[0], W.te[1]] as V3 }));
+    const flapS = xs.map((x) => ({ x, le: [x, W.fl[0], W.fl[1]] as V3, te: [x, W.ft[0], W.ft[1]] as V3 }));
+    const vMain = (q: number) => .20 + q * .24, vFlap = (q: number) => q * .2;
+    both((L) => {
+      set(M.paint, 'primary', Part.Rear);
+      const uvs = (I: Island, f: (q: number) => number) => (p: V3, q: number) => uvIn(I, p[0] * b.side, f(1 - q));
+      wing(b, mainS, hi ? 6 : mid ? 3 : 1, .11, .12, { group: 'rwm', top: uvs(ISL.rwFront, vMain), bottom: uvs(ISL.rwBack, vMain), flat: lo });
+      set(M.paint, W.tint ?? 'primary', Part.Flap); const flapUv = (g: ReturnType<typeof uvs>) => (W.tint ? () => b.swatch : g);
+      wing(b, flapS, hi ? 5 : mid ? 3 : 1, .09, .10, { group: 'rwf', top: flapUv(uvs(ISL.rwFront, vFlap)), bottom: flapUv(uvs(ISL.rwBack, vFlap)), flat: lo });
+      b.part = Part.Body;
+      // endplate with a rolled shoulder
+      const I = L ? ISL.rwEndL : ISL.rwEndR;
+      const ys = hi ? [.285, .40, .52, .64, .76, .85, .91, .945, .965] : mid ? [.285, .52, .76, .90, .965] : [.285, .80, .960];
+      const xe = curve([[.285, .512], [.42, .488], [.6, .479], [.80, .482], [.89, .478], [.94, .463], [.965, .435]]);
+      const zf = curve([[.285, -1.84], [.45, -1.90], [.6, -1.905], [.8, -1.865], [.9, -1.875], [.965, -1.94]]), zr = curve([[.285, -2.14], [.42, -2.165], [.52, -2.235], [.66, -2.322], [.9, -2.335], [.965, -2.328]]);
+      const nu = hi ? 6 : mid ? 3 : 2;
+      const E = (i: number, j: number, s: number): V3 => { const y = ys[j], a = zf(y) + W.fore * (y > .6 ? 1 : 0), e = zr(y) + W.cut * (y < .7 && y > .4 ? 1 : 0), z = a + ((e - a) * i) / (nu - 1); return [xe(y) + s * .005, (y > .76 ? .76 + (y - .76) * W.top : y) + (y > .9 ? s * .003 : 0), z]; };
+      set(M.paint, 'primary', Part.Rear);
+      b.grid(nu, ys.length, (i, j) => E(i, j, 1), { dir: [1, .1, 0], group: 'rwe', uv: (i, j, p) => uvIn(I, p[2], p[1]) });
+      b.grid(nu, ys.length, (i, j) => E(i, j, -1), { dir: [-1, -.1, 0], group: 'rwei', uv: (i, j, p) => uvIn(L ? ISL.rwEndR : ISL.rwEndL, p[2], p[1]) });
+      if (!lo) {
+        set(M.carbon, 'carbon', Part.Rear);
+        b.grid(2, ys.length, (i, j) => E(0, j, i ? 1 : -1), { dir: [0, 0, 1] }); b.grid(2, ys.length, (i, j) => E(nu - 1, j, i ? 1 : -1), { dir: [0, 0, -1] });
+        b.grid(nu, 2, (i, j) => E(i, ys.length - 1, j ? 1 : -1), { dir: [0, 1, 0] });
+        // rear light strips on the endplates
+        set(M.light, 'light', Part.Rear); b.box([.4865, .765 - (1 - W.top) * .05, -2.335], [.0065, 0, 0], [0, .085 * W.top, -.003], [0, 0, .004]);
+        for (let k = 0; k < 3; k++) extra(k < W.gills, [.482, .70, -2.05], () => { set(M.paint, 'accent', Part.Rear); b.box([.494, .52 + k * .055, -2.10 - k * .012], [.012, .004, 0], [0, .0045, 0], [0, -.012, .085]); });
+      }
+      if (!lo) {
+        // beam wing
+        set(M.carbon, 'carbon');
+        const bx = hi ? [0, .16, .32, .49] : [0, .49];
+        wing(b, bx.map((x) => ({ x, le: [x, .395 + x * .05, -1.985] as V3, te: [x, .425 + x * .05, -2.095] as V3 })), hi ? 4 : 2, .1, .1, {});
+        wing(b, bx.map((x) => ({ x, le: [x, .440 + x * .05, -2.085] as V3, te: [x, .495 + x * .05, -2.165] as V3 })), hi ? 4 : 2, .1, .1, {});
+        extra(W.beam, [.2, .46, -2.09], () => { set(M.paint, 'accent'); wing(b, bx.map((x) => ({ x, le: [x, .515 + x * .05, -2.15] as V3, te: [x, .585 + x * .05, -2.215] as V3 })), hi ? 4 : 2, .1, .1, { top: () => b.swatch, bottom: () => b.swatch }); });
+        // swan-neck pylon
+        set(M.carbon, 'carbon');
+        b.tube([[.055, .44, -1.88], [.055, .60, -1.875], [.055, .74, -1.905], [.055, .815, -1.965], [.055, .800, -2.05]], hi ? 8 : 5, .034, .0065, [0, 0, 1]);
+      }
+    });
+    if (!lo) {
+      // DRS actuator, crash structure and rain light
+      set(W.pod > 1 ? M.gloss : M.carbon, W.pod > 1 ? 'red' : 'carbon', Part.Rear); b.ellipsoid([0, .835 + (W.pod - 1) * .012 + (v === 1 ? .012 : 0), -2.10], [.016 * W.pod, .02 * W.pod, .075 * (W.pod > 1 ? 1.35 : 1)], 4, 6, {}); b.slot = 0; b.part = Part.Body;
+    }
+  }
+
+  // ── suspension ──
+  if (!lo) both(() => {
+    b.slot = 5; const U = SUSP[v];
+    const n = hi ? 7 : 4;
+    const arm = (a: V3, c: V3, w = .024, h = .0075) => { b.tube([a, mix3(a, c, .5), c], n, (t) => w * (1.15 - .3 * t) * U.arm, h, [0, 0, 1], {}); };
+    const rod = (a: V3, c: V3, w: number, h: number) => { set(U.rod[1], U.rod[0]); b.tube([a, mix3(a, c, .5), c], n, (t) => w * (1.15 - .3 * t) * U.rod[2], h * U.rod[2], [0, 0, 1], {}); set(...U.arms); };
+    // a damper on the push rod, with a spring round it on the softer ones
+    const damper = (a: V3, c: V3) => extra(U.r > 0, mix3(a, c, .5), () => {
+      const rings = hi ? 17 : 5, at = (t: number) => mix3(a, c, .22 + .52 * t); set(U.body[1], U.body[0]);
+      b.tube(range(0, 1, rings - 1).map(at), hi ? 8 : 5, (t) => U.r * (1 + U.coil * (Math.round(t * (rings - 1)) % 2 ? 1 : -1)), (t) => U.r * (1 + U.coil * (Math.round(t * (rings - 1)) % 2 ? 1 : -1)), [0, 0, 1], { cap: true, crease: 40 }); set(...U.arms);
+    });
+    set(...U.arms);
+    // front: wishbones (they end inside the brake drum, so that they still reach it when the wheel is turned), push rod, track rod
+    arm([.13, .462, 2.17], [.72, .488, 1.955], .025); arm([.17, .505, 1.62], [.72, .488, 1.945], .025);
+    arm([.12, .245, 2.22], [.72, .222, 1.955], .027); arm([.17, .245, 1.52], [.72, .222, 1.945], .027);
+    rod([.60, .235, 1.95], [.12, .515, 1.87], .017, .010); damper([.60, .235, 1.95], [.12, .515, 1.87]); arm([.13, .375, 2.14], [.655, .405, 2.085], .018);
+    // rear
+    arm([.085, .475, -1.26], [.60, .505, -1.52], .026); arm([.075, .455, -1.80], [.60, .505, -1.575], .026);
+    arm([.12, .245, -1.18], [.61, .20, -1.52], .028); arm([.085, .30, -1.90], [.61, .20, -1.58], .028);
+    rod([.09, .52, -1.46], [.57, .235, -1.54], .017, .011); damper([.57, .235, -1.54], [.09, .52, -1.46]); arm([.085, .36, -1.88], [.60, .31, -1.70], .02);
+  });
+
+  // ── exhaust, ears of the airbox ──
+  if (!lo) {
+    b.slot = 1; const X = PIPE[v], n = hi ? 14 : 8, y = (z: number) => .425 + (-1.93 - z) * .083;
+    const pipe = (x: number, dy: number, r0: number, r1: number, z1: number) => {
+      const m = (z1 - 1.93) / 2; set(...X.look); b.tube([[x, y(-1.93) + dy, -1.93], [x, y(m) + dy, m], [x, y(z1) + dy, z1]], n, (t) => r0 + (r1 - r0) * t * t, (t) => r0 + (r1 - r0) * t * t, [1, 0, 0]);
+      set(M.hole, 'black'); b.tube([[x, y(z1) + dy, z1], [x, y(-1.96) + dy, -1.96]], n, (t) => (r1 + (r0 - r1) * t) * .885, (t) => (r1 + (r0 - r1) * t) * .885, [1, 0, 0]);
+      const c = y(-1.99) + dy; b.fan(range(0, Math.PI * 2, 10).slice(0, 10).map((a) => [x + Math.cos(a) * r0 * .9, c + Math.sin(a) * r0 * .9, -1.99] as V3), { dir: [0, 0, -1] });
+    };
+    pipe(0, 0, X.r0, X.r1, X.z);
+    both(() => {
+      extra(X.twin, [.05, .44, -1.96], () => pipe(.074, .040, .021, .021, -2.085));
+      extra(X.ears, [.07, .86, -.16], () => {
+        set(M.paint, 'primary'); const path: V3[] = [[.158, .868, .045], [.166, .866, -.05], [.156, .858, -.22], [.118, .842, -.46]], w = curve([[0, .042], [.35, .044], [.7, .033], [1, .006]]), h = curve([[0, .052], [.35, .053], [.7, .040], [1, .008]]);
+        b.tube(path, hi ? 12 : 7, w, h, [1, 0, 0]);
+        set(M.hole, 'black'); b.fan(range(0, Math.PI * 2, 12).slice(0, 12).map((a) => [.158 + Math.cos(a) * .036, .868 + Math.sin(a) * .046, .040] as V3), { dir: [0, 0, 1] });
+      });
+    });
+  }
+
+  // ── charge lights ──
+  if (!lo) both(() => {
+    b.slot = 6; const [len, tall] = CHARGE[v], m = hi ? 14 : 4, on = len > 0, k = v > 0 && v < 5 ? v - 1 : 0; set({ rough: .3, metal: 0, kind: Kind.Charge + k }, 'black');
+    extra(on, [.05, .84, -.4], () => b.grid(m + 1, 3, (i, j) => { const z = CHARGE_Z - (len * i) / m, q = COVER.at(z, 1.46 - tall / 2 + (tall * j) / 2), w = j === 1 ? .0055 : .0035; return [q[0] + w, q[1] + w * .7, q[2]]; }, { dir: [1, .7, 0], crease: 80 }));
+  });
+  b.slot = 0;
 }
 
 interface WingOpt { group?: string; top?: (p: V3, q: number) => UV; bottom?: (p: V3, q: number) => UV; bottomSurf?: Surf; flat?: boolean }

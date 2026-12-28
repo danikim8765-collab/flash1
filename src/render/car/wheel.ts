@@ -52,7 +52,7 @@ export function buildWheel(lod: Lod): MeshData {
     lathe([[-H * .30, .150, 0], [-H * .90, .150, 0], [-H * .98, .138, 0], [-H * 1.0, .05, 0], [-H * 1.0, 0, 0]].reverse().map((p) => p as [number, number, number]), WK.Fixed, .45, .1, 0, 'drum', 35, hi ? 20 : 10);
     if (hi) {
       // cooling scoop facing forward
-      b.surf = { rough: .5, metal: 0, kind: WK.Fixed }; b.part = 0;
+      b.surf = { rough: .5, metal: 0, kind: WK.Fixed }; b.part = 1;
       b.box([-H * 1.06, .02, .115], [.030, 0, 0], [0, .075, 0], [-.012, 0, .075]);
       b.surf = { rough: 1, metal: 0, kind: 7 }; b.grid(2, 2, (i, j) => [-H * 1.06 - .012 + (i - .5) * .048, -.045 + j * .13, .1912], { dir: [0, 0, 1] });
     }

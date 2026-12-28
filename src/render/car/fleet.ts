@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { damp } from '../../core/math';
 import { COMPOUNDS, TEAMS } from '../../data/teams';
+import { brakesOf } from '../../data/parts';
 import type { CameraMode, CarState, Compound, Piece, QualityTier, WeatherState } from '../../core/types';
 import { HURT, type DamageModel } from '../../sim/damage';
 import { CAR } from '../../sim/spec';
@@ -134,7 +135,7 @@ export class CarFleet {
       // ── body channels
       this.flap[i] = damp(this.flap[i], c.drsOpen ? 1 : 0, 16, dt); A[o4 + 2] = this.flap[i];
       A[o4 + 3] = handsFor(this.look[i], c.speed);
-      B[o4] = this.wreck.row(i); B[o4 + 1] = 0; B[o4 + 2] = Math.max(this.drops * .9, weather.wet * .7);
+      B[o4] = this.wreck.row(i); B[o4 + 1] = 2 * (c.fit ?? 0); B[o4 + 2] = Math.max(this.drops * .9, weather.wet * .7);
       // dust and rubber build up over the race; rain washes some of it back off
       const speedK = Math.min(1, c.speed / 60), grass = c.offTrack ? 1 : 0;
       this.dirt[i] = Math.max(0, Math.min(1, this.dirt[i] + dt * (speedK * .0011 + grass * speedK * .12 + c.dirty * speedK * .002) - dt * weather.rain * .02 * this.dirt[i])); B[o4 + 3] = this.dirt[i];
@@ -146,7 +147,7 @@ export class CarFleet {
       const work = c.brake * Math.min(1, c.speed / 55);
       for (let a = 0; a < 2; a++) { const g = this.glow[i * 2 + a], t = Math.min(1, work * (a ? .8 : 1.12)); this.glow[i * 2 + a] = damp(g, t, t > g ? 2.4 : .75, dt); }
       // ── wheels
-      const fresh = this.crew.swapped(c), cmp = fresh ? c.pit.next : c.compound, cc = this.compoundRGB[cmp], groove = cmp === 'W' ? 1 : cmp === 'I' ? .5 : 0;
+      const fresh = this.crew.swapped(c), cmp = fresh ? c.pit.next : c.compound, cc = this.compoundRGB[cmp], groove = (cmp === 'W' ? 1 : cmp === 'I' ? .5 : 0) + 2 * brakesOf(c.fit ?? 0);
       for (let w = 0; w < 4; w++) {
         const o = (o4 + w) * 4, ang = c.wheelAngle[w] % (Math.PI * 2), rolling = Math.abs(c.u) * (1 - c.lock[w < 2 ? 0 : 1]) + (w > 1 ? c.spin * 14 : 0), bl = Math.min(1, Math.max(0, (rolling - 5) / 13));
         this.blurW[o4 + w] = damp(this.blurW[o4 + w], bl, 20, dt);
@@ -179,7 +180,7 @@ export class CarFleet {
     for (let k = 0; k < this.pieces.length; k++) {
       const p = this.pieces[k], o = k * 4, car = this.cars.findIndex((c) => c.id === p.car), ahead = p.rest ? 0 : Math.max(0, Math.min(.01, now - p.t0 - p.steps / 120));
       tmpQ.set(p.q[0], p.q[1], p.q[2], p.q[3]); tmpP.set(p.x + p.vx * ahead, p.y + p.vy * ahead, p.z + p.vz * ahead); tmpS.set(1, 1, 1); tmpM.compose(tmpP, tmpQ, tmpS); tmpM2.makeTranslation(-p.c[0], -p.c[1], -p.c[2]); tmpM.multiply(tmpM2).toArray(this.pM, k * 16);
-      for (let q = 0; q < 2; q++) this.pA[o + q] = this.A[car * 4 + q]; this.pB[o] = this.wreck.pieceRow(k); this.pB[o + 2] = Math.max(this.drops * .9, weather.wet * .7); this.pB[o + 3] = .5;
+      for (let q = 0; q < 2; q++) this.pA[o + q] = this.A[car * 4 + q]; this.pB[o] = this.wreck.pieceRow(k); this.pB[o + 1] = 2 * (this.cars[car]?.fit ?? 0); this.pB[o + 2] = Math.max(this.drops * .9, weather.wet * .7); this.pB[o + 3] = .5;
       if (this.track) { const i = Math.max(0, p.ti); this.pD[o] = p.s; this.pD[o + 1] = p.d; this.pD[o + 2] = this.track.tx[i]; this.pD[o + 3] = this.track.tz[i]; }
     }
   }
@@ -198,7 +199,7 @@ export class CarFleet {
       if (cast < bg[4] && d2 < 130 * 130) { const s = cast < bg[3] ? 0 : 1; this.shBody[s].push(this.bodyM, i * 16, this.A, this.B, this.C, i * 4); for (let w = 0; w < 4; w++) this.shWheel[s].push(this.wheelM, (i * 4 + w) * 16, this.wA, this.wB, this.wC, (i * 4 + w) * 4); cast++; }
       sphere.center.set(c.x, c.y + .4, c.z); if (!frustum.intersectsSphere(sphere)) continue;
       const cur = this.lod[base + i]; let l = d < bg[0] * (cur === 0 ? 1.12 : 1) ? 0 : d < bg[2] * (cur <= 1 ? 1.1 : 1) ? 1 : 2; if (l === 0 && near >= bg[1] && i !== focusCar) l = 1; if (l === 0) near++; this.lod[base + i] = l;
-      this.B[i * 4 + 1] = onboard && i === focusCar ? 1 : 0;
+      this.B[i * 4 + 1] = 2 * (c.fit ?? 0) + (onboard && i === focusCar ? 1 : 0);
       this.bodies[l].push(this.bodyM, i * 16, this.A, this.B, this.C, i * 4, this.D);
       const wl = this.wheels[l]; for (let w = 0; w < 4; w++) wl.push(this.wheelM, (i * 4 + w) * 16, this.wA, this.wB, this.wC, (i * 4 + w) * 4);
       if (d2 < 260 * 260) { for (let q = 0; q < 16; q++) bm[nb * 16 + q] = this.blobM[i * 16 + q]; nb++; }
