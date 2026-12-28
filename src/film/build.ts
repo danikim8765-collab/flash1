@@ -3,6 +3,7 @@
  * from the same Track the race uses, so road, corners, kerbs and barriers are the real ones; what stands beside it is one flat
  * colour per face, which is what the film starts from.
  */
+import { CAPE } from '../track/cape';
 import { Rng, clamp, lerp, loopDelta, mod, noise2, smoothstep } from '../core/math';
 import { PALETTES } from '../render/engine/palette';
 import { Surface, blankSample, type Track, type TrackSample } from '../track/track';
@@ -118,7 +119,7 @@ export function buildSet(t: Track, tierLow: boolean): FilmSet {
       g.v(x, y, z, t.groundHeight(x - e, z) - t.groundHeight(x + e, z), 2 * e, t.groundHeight(x, z - e) - t.groundHeight(x, z + e), x, z);
       if (i && j) { const a = k0 + (j - 1) * (nx + 1) + i - 1; g.idx.push(a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1); }
     }
-    if (t.def.water || t.def.terrain.seaAngle !== undefined) { g.kind = K.water; g.col = theme === 'coast' ? rgb('#4fb6c9') : rgb('#6fb9b0'); const w = 1400; g.quad([x0 - w, 0, z0 - w], [x1 + w, 0, z0 - w], [x1 + w, 0, z1 + w], [x0 - w, 0, z1 + w], [0, 1, 0], x0 - w, z0 - w, x1 + w, z1 + w); }
+    if (t.def.water || t.def.terrain.seaAngle !== undefined) { g.kind = K.water; g.col = theme === 'coast' ? rgb('#4fb6c9') : rgb('#6fb9b0'); const w = 1400, y = t.def.terrain.cape ? CAPE.sea : 0; g.quad([x0 - w, y, z0 - w], [x1 + w, y, z0 - w], [x1 + w, y, z1 + w], [x0 - w, y, z1 + w], [0, 1, 0], x0 - w, z0 - w, x1 + w, z1 + w); }
   }
   const flat = g.idx.length;
 
@@ -159,7 +160,7 @@ export function buildSet(t: Track, tierLow: boolean): FilmSet {
   };
   if (!open) { stand(-150, 110, -ps as 1 | -1, 9); if (S1 > 560) stand(470, 548, 1, 7); }
 
-  const free = (x: number, z: number, r: number) => rim(x, z) > r && !(t.def.water && t.waterAt(x, z) < t.def.water.half + t.def.water.bank + r) && t.groundHeight(x, z) > (t.def.terrain.seaAngle !== undefined ? 0.7 : -9);
+  const free = (x: number, z: number, r: number) => rim(x, z) > r && !(t.def.water && t.waterAt(x, z) < t.def.water.half + t.def.water.bank + r) && t.groundHeight(x, z) > (t.def.terrain.cape ? CAPE.sea + 0.7 : t.def.terrain.seaAngle !== undefined ? 0.7 : -9);
   const nearStand = (s: number, side: number) => (side === -ps && s > -170 && s < 130) || (side === ps && inPit(s)) || (s > 455 && s < 560 && side === 1);
   const spot = (s: number, side: 1 | -1, off: number): V => { const q = at(s, 0), d = (wall(idx(s), side) + off) * side, x = q.x + q.lx * d, z = q.z + q.lz * d; return [x, t.groundHeight(x, z), z]; };
   const heading = (s: number) => { const q = at(s, 0); return Math.atan2(q.tx, q.tz); };

@@ -1,6 +1,7 @@
 /** Terrain tiles, the sea, and the far horizon (mountains, headlands, dunes, distant skyline). Geometry only + their shaders. */
 import * as THREE from 'three';
 import { Rng, clamp, clamp01, fbm2, lerp, noise2, smoothstep } from '../../core/math';
+import { CAPE } from '../../track/cape';
 import type { ThemeId } from '../../track/circuits';
 import type { Track } from '../../track/track';
 
@@ -9,7 +10,7 @@ export interface TerrainTile { geometry: THREE.BufferGeometry }
 /** Regular grid over track.terrain, cut into tiles; coarse where the lap is far away; sunk under the road ribbon. */
 export function buildTerrain(track: Track, near: number, far: number): TerrainTile[] {
   const t = track.terrain, W = (t.w - 1) * t.cell, H = (t.h - 1) * t.cell, tile = 288;
-  const nx = Math.max(1, Math.round(W / tile)), nz = Math.max(1, Math.round(H / tile)), tw = W / nx, th = H / nz;
+  const nx = Math.max(1, Math.round(W / tile)), nz = Math.max(1, Math.round(H / tile)), tw = W / nx, th = H / nz, cape = track.def.terrain.cape;
   // distance to the lap and its barrier, on the terrain's own lattice
   const dist = new Float32Array(t.w * t.h), rim = new Float32Array(t.w * t.h), snug = track.deck ? new Float32Array(t.w * t.h) : null;
   for (let z = 0; z < t.h; z++) for (let x = 0; x < t.w; x++) {
@@ -38,7 +39,7 @@ export function buildTerrain(track: Track, near: number, far: number): TerrainTi
       const deep = snug ? track.patchDepth(x, z) : -1, duck = 1.6 * (1 - smoothstep(6, 19, r)) + 1.2 * (1 - smoothstep(-6, 4, r));
       y -= snug ? duck * (1 - bil(snug, x, z)) + 0.4 * smoothstep(0, 10, deep) : duck;
       // round the crossing lies a finer piece of land
-      sunk[k] = r < -14 || deep > 10 ? 1 : 0;
+      sunk[k] = r < -14 || deep > 10 || (cape && y < CAPE.sea - 2.2) ? 1 : 0; // … and nobody sees the bottom of the sea
       if (skirt) y -= 3;
       pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
       ad[k] = Math.max(0, r);
@@ -105,7 +106,7 @@ varying vec3 vWP;
 uniform sampler2D uNoise, uHeight;
 uniform samplerCube uEnv;
 uniform vec3 uSunDir, uSunColor, uAmbSky, uDeep, uShallow;
-uniform float uTime, uRain, uEnvMaxLod;
+uniform float uTime, uRain, uEnvMaxLod, uFarF, uLevel;
 uniform vec4 uHeightMap;  // x0, z0, 1/width, 1/depth in metres
 void main() {
 	vec3 V = cameraPosition - vWP; float dist = length( V ); V /= dist;
@@ -123,12 +124,12 @@ void main() {
 	vec3 N = normalize( vec3( n.x, 1.0, n.y ) );
 	float nv = max( dot( N, V ), 0.03 );
 	float F = 0.02 + 0.98 * pow( 1.0 - nv, 5.0 );
-	F = min( F, mix( 0.9, 0.5, far ) );                         // distant waves hide their mirror-like faces
+	F = min( F, mix( 0.9, uFarF, far ) );                       // distant waves hide their mirror-like faces
 	vec3 R = reflect( - V, N ); R.y = abs( R.y ) + 0.02 + far * 0.10;
 	vec3 sky = textureLod( uEnv, normalize( R ), 0.6 + far * 1.4 ).rgb;
 	vec2 hu = ( p - uHeightMap.xy ) * uHeightMap.zw;
 	float inside = step( 0.0, hu.x ) * step( hu.x, 1.0 ) * step( 0.0, hu.y ) * step( hu.y, 1.0 );
-	float depth = mix( 12.0, max( 0.0, - texture2D( uHeight, clamp( hu, 0.0, 1.0 ) ).r ), inside );
+	float depth = mix( 12.0, max( 0.0, uLevel - texture2D( uHeight, clamp( hu, 0.0, 1.0 ) ).r ), inside );
 	vec3 light = uSunColor * RECIPROCAL_PI * 0.7 + uAmbSky;
 	vec3 body = mix( uShallow, uDeep, smoothstep( 0.2, 5.5, depth ) ) * light;
 	vec3 col = mix( body, sky, F );
@@ -163,7 +164,7 @@ export function buildHorizon(track: Track, theme: ThemeId, rich: boolean): THREE
   const ring = (g: Ring, mask: (a: number) => number = () => 1) => {
     const base = pos.length / 3;
     for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * Math.PI * 2, m = mask(a), peak = g.h(a) * m;
+      const a = (i / seg) * Math.PI * 2, m = mask(a), peak = g.h(a) * m - (1 - m) * 40; // where there is no land it lies under the sea
       for (let j = 0; j <= g.rows; j++) {
         const t = j / g.rows, r = lerp(g.r0, g.r1, t), jag = j > 0 && j < g.rows ? noise2(i * 0.9, j * 7.3, 5) * 0.22 : 0;
         const x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
@@ -179,8 +180,8 @@ export function buildHorizon(track: Track, theme: ThemeId, rich: boolean): THREE
     for (let i = 0; i < seg; i++) for (let j = 0; j < g.rows; j++) { const p = base + i * w + j; idx.push(p, p + w, p + 1, p + 1, p + w, p + w + 1); }
   };
   /** land from the terrain's rim out to the first ring */
-  const apron = (y: number, c: number[], r1: number, mask?: (a: number) => number) => {
-    const base = pos.length / 3, n = 96, rows = [R0 * 0.55, R0 * 1.1, r1];
+  const apron = (y: number, c: number[], r1: number, mask?: (a: number) => number, r0 = R0 * 0.55) => {
+    const base = pos.length / 3, n = 96, rows = [r0, Math.max(r0 + 60, R0 * 1.1), r1];
     for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2; for (const r of rows) { const yy = mask && mask(a) < 0.5 ? -12 : y; pos.push(cx + Math.sin(a) * r, yy - (r === rows[0] ? 14 : 0), cz + Math.cos(a) * r); col.push(c[0], c[1], c[2]); fx.push(0, 0); } }
     for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { const p = base + i * 3 + j; idx.push(p, p + 1, p + 3, p + 1, p + 4, p + 3); }
   };
@@ -207,16 +208,19 @@ export function buildHorizon(track: Track, theme: ThemeId, rich: boolean): THREE
     ring({ r0: 2700, r1: 3900, base: 10, rows: 6, low: [0.085, 0.13, 0.075], high: [0.11, 0.15, 0.10], h: (a) => 170 + 250 * fold(a, 3.1, 6) ** 1.6 + 60 * fold(a, 9, 14) });
     ring({ r0: 4600, r1: 6600, base: 60, rows: 6, low: [0.12, 0.16, 0.13], high: [0.16, 0.19, 0.17], h: (a) => 380 + 420 * fold(a, 2.8, 9) ** 1.8 + 110 * fold(a, 8, 22) });
   } else if (theme === 'coast') {
-    // open water toward +z, headlands closing the bay on both sides, hills behind
-    const land = (a: number) => ( 1.0 - smoothstep( -0.22, 0.10, Math.cos(a) - 0.36 + 0.07 * noise2(Math.sin(a) * 4, 3, 1) ) );
-    apron(8, [0.17, 0.155, 0.08], 2400, land);
-    ring({ r0: 1750, r1: 2700, base: -6, rows: 5, low: [0.19, 0.17, 0.085], high: [0.24, 0.20, 0.115], h: (a) => 70 + 130 * fold(a, 3.0, 4) + 50 * fbm2(a * 7, 3, 3) }, land);
-    ring({ r0: 3200, r1: 5200, base: -6, rows: 6, low: [0.20, 0.19, 0.13], high: [0.33, 0.29, 0.22], h: (a) => 190 + 330 * fold(a, 3.6, 7) ** 1.6 + 90 * fbm2(a * 9, 5, 4) }, (a) => ( 1.0 - smoothstep( -0.2, 0.05, Math.cos(a) - 0.62 ) ));
-    // islands on the horizon
-    for (const [az, w, h, r] of [[0.32, 0.07, 95, 6200], [-0.5, 0.11, 160, 6900], [0.05, 0.035, 48, 5200]] as const) {
-      const p0 = pos.length / 3, n = 22;
-      for (let i = 0; i <= n; i++) { const t = i / n, a = az + (t - 0.5) * w * 2, y = h * Math.sin(Math.PI * t) ** 0.8 * (0.7 + 0.45 * fold(t * 5, 2, 3)); pos.push(cx + Math.sin(a) * r, -4, cz + Math.cos(a) * r, cx + Math.sin(a) * (r + 160), y, cz + Math.cos(a) * (r + 160)); col.push(0.2, 0.18, 0.11, 0.27, 0.23, 0.15); fx.push(0, 0, 0, 0); }
-      for (let i = 0; i < n; i++) { const p = p0 + i * 2; idx.push(p, p + 2, p + 1, p + 1, p + 2, p + 3); }
+    // a cape: open water east, south and west; only behind the northern bay the land goes on, up to bare limestone mountains
+    const land = (a: number) => smoothstep(0.66, 0.88, -Math.cos(a) + 0.05 * noise2(Math.sin(a) * 5, 3, 1)), far = (a: number) => smoothstep(0.50, 0.92, -Math.cos(a) + 0.06 * noise2(Math.sin(a) * 6, 7, 2));
+    apron(96, [0.12, 0.135, 0.06], 2400, land, R0 * 0.72);
+    ring({ r0: 1500, r1: 2700, base: -6, rows: 5, low: [0.115, 0.13, 0.055], high: [0.20, 0.185, 0.10], h: (a) => 190 + 150 * fold(a, 4.0, 4) + 130 * fbm2(a * 6, 3, 4) }, land);
+    ring({ r0: 3200, r1: 5200, base: -6, rows: 8, low: [0.17, 0.18, 0.11], high: [0.50, 0.465, 0.41], h: (a) => 560 + 420 * fbm2(a * 4.2 + 3, 7, 5) + 230 * fold(a, 15, 17) + 120 * fbm2(a * 31, 5, 3) }, far);
+    // what stands on the horizon: a sleeping volcano across the gulf, islands, a far cape; [azimuth, half width, height, distance, peak: 1 = a cone]
+    for (const [az, w, h, r, cone] of [[1.36, 0.20, 640, 7600, 1], [1.02, 0.05, 120, 5600, 0], [0.42, 0.10, 210, 6900, 0], [0.12, 0.035, 80, 5200, 0], [-0.42, 0.13, 300, 7400, 0], [-0.95, 0.06, 150, 5900, 0], [-1.45, 0.12, 330, 7800, 0], [2.02, 0.16, 280, 6600, 0]] as const) {
+      const p0 = pos.length / 3, n = rich ? 44 : 26;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, u = Math.abs(t - 0.5) * 2, a = az + (t - 0.5) * w * 2, crest = cone ? Math.min((1 - u) ** 1.7 * 1.12, 0.93 - 0.05 * Math.cos(t * 40)) : Math.sin(Math.PI * t) ** 0.7 * (0.55 + 0.6 * fold(t * 5 + az, 2.4, 3)) * (1 - 0.2 * fold(t * 17, 2, 8)), y = h * crest;
+        for (const [q, dr] of [[-0.012, 0], [0.42, 240], [1, 520]] as const) { pos.push(cx + Math.sin(a) * (r + dr), Math.max(-4, y * q * (q === 0.42 ? 0.8 + 0.4 * fold(t * 9, 3, 6) : 1)), cz + Math.cos(a) * (r + dr)); col.push(lerp(0.13, 0.30, q), lerp(0.14, 0.27, q), lerp(0.08, 0.21, q)); fx.push(0, 0); }
+      }
+      for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { const p = p0 + i * 3 + j; idx.push(p, p + 3, p + 1, p + 1, p + 3, p + 4); }
     }
   } else if (theme === 'desert') {
     apron(6, [0.46, 0.29, 0.16], 2600);

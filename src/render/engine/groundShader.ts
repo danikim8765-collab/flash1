@@ -7,6 +7,7 @@
  * walls of light from lightmaps.ts stand in for it.
  * plus THEME_COAST | THEME_FOREST | THEME_DESERT | THEME_CITY, and RICH on high tiers, CHEAP on low.
  */
+import { CAPE } from '../../track/cape';
 import { HAZE_GLSL } from './shared';
 
 export const GROUND_VERT = /* glsl */ `
@@ -172,6 +173,7 @@ vec2 ripples( vec2 p, float t ) {
 }
 #endif
 
+#define SEA ${CAPE.sea.toFixed(1)}
 /** open country for a theme. mown = 1 beside the track, 0 in the landscape */
 vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out float layer, out float bump ) {
 	#if defined( THEME_DESERT )
@@ -198,7 +200,14 @@ vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out
 		c *= ( 0.74 + 0.52 * mi.g ) * ( 0.88 + 0.24 * lo.b );
 		if ( steep + bare > 0.7 ) layer = 2.0;
 		#ifdef THEME_COAST
-			float beach = ( 1.0 - smoothstep( 1.2, 2.6, height + ( mi.r - 0.5 ) * 1.4 ) );
+			// small fields between dry-stone walls: vines, stubble, turned red earth, pasture
+			vec2 fq = mat2( 0.906, 0.423, -0.423, 0.906 ) * wp + ( mi.rg - 0.5 ) * 2.4, fc = vec2( 58.0, 41.0 ), fi = floor( fq / fc ), fa = fq - fi * fc;
+			float fh = hash11( dot( fi, vec2( 17.13, 41.7 ) ) + 3.0 ), rim = min( min( fa.x, fc.x - fa.x ), min( fa.y, fc.y - fa.y ) ), land = ( 1.0 - mown ) * smoothstep( 0.90, 0.955, up ) * smoothstep( 3.0, 5.0, height - SEA );
+			float furrow = stripes( fa.y / 2.6, 0.5, distance( cameraPosition.xz, wp ) * 0.0016 );
+			vec3 crop = fh < 0.26 ? mix( vec3( 0.23, 0.155, 0.085 ), vec3( 0.062, 0.098, 0.022 ), furrow ) : fh < 0.46 ? vec3( 0.36, 0.265, 0.105 ) * ( 0.88 + 0.2 * furrow ) : fh < 0.60 ? vec3( 0.245, 0.125, 0.066 ) * ( 0.82 + 0.3 * furrow ) : fh < 0.78 ? vec3( 0.088, 0.128, 0.034 ) : c;
+			c = mix( c, crop * ( 0.8 + 0.4 * mi.g ), land * smoothstep( 1.0, 1.8, rim ) * 0.86 );
+			c = mix( c, vec3( 0.33, 0.29, 0.215 ) * ( 0.7 + 0.6 * mi.r ), land * ( 1.0 - smoothstep( 0.35, 0.95, rim ) ) * 0.75 );
+			float beach = ( 1.0 - smoothstep( 1.0, 1.5, height - SEA + ( mi.r - 0.5 ) * 0.6 ) ) * ( 1.0 - mown );
 			c = mix( c, vec3( 0.50, 0.41, 0.28 ), beach );
 			if ( beach > 0.5 ) layer = 4.0;
 		#endif

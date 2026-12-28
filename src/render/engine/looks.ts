@@ -55,9 +55,9 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
   coast: {
     minCover: 0.3, stars: 0, night: 0,
     clear: {
-      zenith: [0.066, 0.145, 0.315], haze: [0.41, 0.46, 0.52], hazeSun: [1.75, 1.12, 0.56],
+      zenith: [0.050, 0.150, 0.365], haze: [0.36, 0.475, 0.585], hazeSun: [1.22, 0.92, 0.62],
       sun: [5.4, 3.75, 2.15], cloudLit: [1.65, 1.22, 0.86], cloudShade: [0.5, 0.52, 0.62],
-      ground: [0.2, 0.17, 0.12], fogDensity: 0.00026, fogFalloff: 0.006, fogBase: 0,
+      ground: [0.2, 0.17, 0.12], fogDensity: 0.00015, fogFalloff: 0.006, fogBase: 0,
       exposure: 0.98, shadowTint: [0.93, 1.0, 1.07], lightTint: [1.05, 1.0, 0.92], saturation: 0.97, contrast: 1.12, bloom: 0.05, bloomTint: [1.0, 0.94, 0.86], vignette: 0.26, grain: 0.012, shade: 0.75, mist: 0, shafts: 0.36, flood: 0,
     },
     rain: {

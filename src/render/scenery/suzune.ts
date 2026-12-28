@@ -77,7 +77,7 @@ export function planSuzune(st: Stage, edges: Edges) {
 }
 
 /** concrete steps laid on the hillside behind the barrier, benches on them, a green rail in front */
-function terrace(st: Stage, e: Edge, a: number, b: number, gap: number, rows: number, seat: string, fill: number) {
+export function terrace(st: Stage, e: Edge, a: number, b: number, gap: number, rows: number, seat: string, fill: number) {
   const { track, site, spec } = st, rng = site.rng, low = spec.tier === 'low', PITCH = 0.92, n = Math.max(2, Math.round((b - a) / (low ? 12 : 10))), depth = rows * PITCH;
   const X = (i: number, o: number): [number, number] => [e.x[i] + e.ox[i] * o, e.z[i] + e.oz[i] * o];
   type Cut = { i: number; s: number; y: number; rise: number; ok: boolean };

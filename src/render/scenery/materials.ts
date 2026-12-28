@@ -87,6 +87,9 @@ export class Mats {
           transformed += nf * wave * 0.17 * fl * (0.35 + 0.65 * blow); transformed.y -= (1.0 - blow) * 0.6 * fl * fl; vTint.rgb *= 1.0 + 0.30 * cos(ph) * min(fl * 3.0, 1.0);
         } else if (aAux.w > 0.01) { // floating things bob and rock with the swell
           float ph = uTime * 0.9 + position.x * 0.012 + position.z * 0.017;
+          #ifdef USE_INSTANCING
+          ph += dot(instanceMatrix[3].xz, vec2(0.13, 0.19)); // every boat to its own beat
+          #endif
           transformed.y += sin(ph) * 0.16 * aAux.w; float h = max(position.y, 0.0) * aAux.w;
           transformed.x += sin(ph * 0.83 + 1.0) * h * 0.022; transformed.z += cos(ph * 0.71) * h * 0.016;
         }`);

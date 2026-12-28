@@ -1,3 +1,4 @@
+import { CAPE } from '../../track/cape';
 import * as THREE from 'three';
 import { buildRoof, joinTiles, landMask } from './landmask';
 import { DEG, clamp01, lerp, smoothstep } from '../../core/math';
@@ -165,14 +166,14 @@ export class World {
     w.trash.push(horizon);
     add(buildHorizon(track, theme, params.rich), horizon, 'horizon', 20, false).frustumCulled = false;
     if (theme === 'coast' || track.def.water) { // the practice ground has the village's colours but no canals: its dip would fill up
-      const h = heightTexture(track), t = track.terrain;
+      const h = heightTexture(track), t = track.terrain, level = track.def.terrain.cape ? CAPE.sea : 0;
       const sea = new THREE.ShaderMaterial({
         name: 'flash-sea', vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, fog: true,
-        uniforms: { ...fogUniforms(), uNoise: { value: tex.noise }, uHeight: { value: h }, uEnv: u.uEnv, uEnvMaxLod: u.uEnvMaxLod, uSunDir: { value: w.sky.discDir }, uSunColor: u.uSunColor, uAmbSky: u.uAmbSky, uTime: u.uTime, uRain: u.uRain, uDeep: { value: new THREE.Vector3(0.006, 0.042, 0.062) }, uShallow: { value: new THREE.Vector3(0.05, 0.24, 0.22) }, uHeightMap: { value: new THREE.Vector4(t.x0, t.z0, 1 / (t.w * t.cell), 1 / (t.h * t.cell)) } },
+        uniforms: { ...fogUniforms(), uNoise: { value: tex.noise }, uHeight: { value: h }, uEnv: u.uEnv, uEnvMaxLod: u.uEnvMaxLod, uSunDir: { value: w.sky.discDir }, uSunColor: u.uSunColor, uAmbSky: u.uAmbSky, uTime: u.uTime, uRain: u.uRain, uLevel: { value: level }, uFarF: { value: theme === 'coast' ? 0.2 : 0.5 }, uDeep: { value: new THREE.Vector3(0.004, 0.066, 0.135) }, uShallow: { value: new THREE.Vector3(0.045, 0.34, 0.33) }, uHeightMap: { value: new THREE.Vector4(t.x0, t.z0, 1 / (t.w * t.cell), 1 / (t.h * t.cell)) } },
       });
       const canal = theme === 'river'; if (canal) { sea.uniforms.uDeep.value.set(0.012, 0.050, 0.046); sea.uniforms.uShallow.value.set(0.035, 0.115, 0.085); sea.defines = { CALM: '' }; }
       const g = canal ? new THREE.PlaneGeometry((t.w - 1) * t.cell, (t.h - 1) * t.cell, 8, 8) : new THREE.RingGeometry(1, 9000, 48, 10); g.rotateX(-Math.PI / 2);
-      g.translate((track.bounds.minX + track.bounds.maxX) / 2, 0, (track.bounds.minZ + track.bounds.maxZ) / 2);
+      g.translate((track.bounds.minX + track.bounds.maxX) / 2, level, (track.bounds.minZ + track.bounds.maxZ) / 2);
       w.trash.push(h, sea);
       add(g, sea, 'sea', 10, false).frustumCulled = false;
     }

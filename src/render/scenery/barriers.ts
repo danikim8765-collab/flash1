@@ -2,10 +2,10 @@ import { loopDelta, mod } from '../../core/math';
 import type { Track } from '../../track/track';
 import type { ThemeId } from '../../track/circuits';
 import { AD_COUNT } from './atlas';
-import type { Geo, Rect } from './geo';
+import { Face, type Geo, type Rect } from './geo';
 import type { Stage } from './stage';
 
-export const enum Wall { None = 0, Armco = 1, Concrete = 2 }
+export const enum Wall { None = 0, Armco = 1, Concrete = 2, /** a knee-high wall of pale stone along a shore: the water stays in view */ Parapet = 3 }
 export const enum Pad { None = 0, TecPro = 1, Tyres = 2, /** tyres wrapped in tarpaulin: `wrap` paints the blocks, Sheet leaves them white */ Wrap = 3, Sheet = 4 }
 
 /** Barrier line of one side, sampled like the track. Everything that hangs on or stands behind the barrier uses it. */
@@ -53,7 +53,7 @@ const back = (g: Geo, e: Edge, i: number, j: number, o: number, y0: number, y1: 
 export interface BarrierStyle { concrete: string; stripe: string; belt: string; belt2: string; armco: string; /** painted rail instead of bare zinc */ painted?: boolean; /** posts of the catch fence */ post?: string; /** colours of wrapped tyre walls, block by block */ wrap?: string[] }
 export const STYLE: Record<ThemeId, BarrierStyle> = {
   river: { concrete: '#ddd8cb', stripe: '#1f7a63', belt: '#e8694a', belt2: '#f7f4ea', armco: '#c0c8c4' },
-  coast: { concrete: '#e9e4d8', stripe: '#1f7f95', belt: '#e2572b', belt2: '#f7f3ea', armco: '#c3c8cb' },
+  coast: { concrete: '#e9e4d8', stripe: '#1f7f95', belt: '#e2572b', belt2: '#f7f3ea', armco: '#c3c8cb', wrap: ['#17789a', '#f7f3ea', '#e2572b', '#f7f3ea'] },
   airfield: { concrete: '#d3d5d2', stripe: '#1f4fa3', belt: '#1f4fa3', belt2: '#f2f4f5', armco: '#b6bcc0' },
   city: { concrete: '#b9bcc4', stripe: '#c93a30', belt: '#1d54ff', belt2: '#f4f6ff', armco: '#b7bcc4' },
   forest: { concrete: '#c9cac4', stripe: '#d8351f', belt: '#d8351f', belt2: '#f3f3ee', armco: '#aeb4b2' },
@@ -105,6 +105,14 @@ export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, them
         // post
         g.paint('#6c7173', 0.7, 0.4).ao(0.7, 1);
         g.frame(e.x[i], e.y[i], e.z[i], e.yaw(i)); g.box(0, -0.5, -off - 0.17, 0.12, 1.62, 0.12, low ? 7 : 31); g.frame(0, 0, 0);
+        sinceAd += len;
+      } else if (kind === Wall.Parapet) {
+        const H = 0.32, q = Math.floor((i * track.ds) / 6) % 2;
+        g.paint('#d9ccb2', 0.92, 0, 0, 1).tint(q ? 1 : 0.95).ao(0.62, 0.98); seg(g, e, i, j, 0, -0.4, 0, H);
+        g.paint('#f4eee0', 0.8, 0, 0, 0.5).ao(1, 1); seg(g, e, i, j, -0.05, H, -0.05, H + 0.08); seg(g, e, i, j, -0.05, H + 0.08, 0.42, H + 0.08);
+        g.paint('#cfc1a5', 0.92).ao(0.5, 0.9); back(g, e, i, j, 0.38, -1.4, H + 0.08);
+        // whitewashed stones on the coping, the rhythm of a corniche road
+        if (!low || (i / step) % 2 < 1) { g.frame(e.x[i], e.y[i], e.z[i], e.yaw(i)); g.paint('#fbf8f0', 0.75, 0, 0, 0.5).ao(0.9, 1); g.box(0, H + 0.05, -0.18, 0.5, 0.2, 0.42, low ? Face.F | Face.L | Face.R | Face.T : Face.NoBottom); g.frame(0, 0, 0); }
         sinceAd += len;
       } else if (kind === Wall.Concrete) {
         const H = 1.08;
@@ -158,7 +166,7 @@ export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, them
       if (pad >= Pad.Wrap && kind) { // stacks of tyres under tarpaulin: one soft block after the other, a little uneven, tied down at the foot
         const blk = 2.4, q0 = Math.floor((i * track.ds) / blk), cnt = Math.max(1, Math.round(len / blk));
         for (let k = 0; k < cnt; k++) {
-          const c = q0 + k, f = (k + 0.5) / cnt, sag = ((c * 7919) % 5) * 0.03, x = e.x[i] + (e.x[j] - e.x[i]) * f, y = e.y[i] + (e.y[j] - e.y[i]) * f, z = e.z[i] + (e.z[j] - e.z[i]) * f, h = 1.24 - sag, wd = (len / cnt) * 0.5 - 0.02;
+          const c = q0 + k, f = (k + 0.5) / cnt, sag = ((c * 7919) % 5) * 0.03, x = e.x[i] + (e.x[j] - e.x[i]) * f, y = e.y[i] + (e.y[j] - e.y[i]) * f, z = e.z[i] + (e.z[j] - e.z[i]) * f, h = (kind === Wall.Parapet ? 0.7 : 1.24) - sag, wd = (len / cnt) * 0.5 - 0.02;
           g.frame(x, y, z, e.yaw(i)); g.paint(pad === Pad.Wrap && sty.wrap ? sty.wrap[(c >> 1) % sty.wrap.length] : (c * 31) % 4 ? '#e9e8e2' : '#d5d5cf', 0.66, 0, 0, 0.9).ao(0.66, 1);
           g.quad(-wd, -0.25, 0.02, wd, -0.25, 0.02, wd - 0.05, h - 0.22, -0.02 - sag, -wd + 0.05, h - 0.22, -0.02 - sag); g.ao(1, 1.04); g.quad(-wd + 0.05, h - 0.22, -0.02 - sag, wd - 0.05, h - 0.22, -0.02 - sag, wd - 0.12, h, -0.3, -wd + 0.12, h, -0.3); g.quad(-wd + 0.12, h, -0.3, wd - 0.12, h, -0.3, wd - 0.1, h - 0.06, -1.2, -wd + 0.1, h - 0.06, -1.2);
         }

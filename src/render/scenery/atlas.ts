@@ -328,6 +328,25 @@ export function addThemeTiles(a: Atlas, theme: ThemeId) {
     } else if (theme === 'coast') {
       win('winA', '#ffffff', '#f7f3ea', '#2f7f93', '#7fa9bd'); win('winB', '#ffffff', '#efe4d2', '#5e7a4b', '#8fb0bb'); win('winC', '#ffffff', '#fbf7ef', null, '#86a8b8');
       door('doorA', '#ffffff', '#2f6f86'); door('doorB', '#ffffff', '#8a4b2a');
+      // whole house fronts for the towns across the water: three bays by four floors, tinted by the plaster colour
+      const front = (name: string, sh: string, ground: 'door' | 'arch', seed: number) => a.add(name, 192, 256, (c, w, h) => {
+        bg(c, w, h, '#ffffff'); let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+        const damp = c.createLinearGradient(0, h - 60, 0, h); damp.addColorStop(0, 'rgba(120,96,70,0)'); damp.addColorStop(1, 'rgba(120,96,70,.34)'); c.fillStyle = damp; c.fillRect(-PAD, h - 60, w + 10, 70);
+        for (let f = 0; f < 4; f++) for (let k = 0; k < 3; k++) {
+          const x = 32 + k * 64, y = f * 64;
+          if (f === 3 && (ground === 'arch' || k === 1)) { c.fillStyle = 'rgba(70,48,32,.92)'; const R = ground === 'arch' ? 23 : 15; c.beginPath(); c.arc(x, y + 34, R, Math.PI, 0); c.fill(); c.fillRect(x - R, y + 33, R * 2, 40); if (ground === 'door') { c.fillStyle = sh; c.fillRect(x - 11, y + 34, 22, 40); } continue; }
+          c.fillStyle = 'rgba(255,255,255,.95)'; c.fillRect(x - 13, y + 11, 26, 40); c.fillStyle = r() < 0.16 ? '#f0cf8c' : '#3a4f5c'; c.fillRect(x - 9, y + 14, 18, 34); c.fillStyle = 'rgba(255,255,255,.8)'; c.fillRect(x - 1, y + 14, 2, 34);
+          const shut = r() < 0.2; c.fillStyle = sh; if (shut) c.fillRect(x - 11, y + 12, 22, 38); else { c.fillRect(x - 23, y + 12, 10, 38); c.fillRect(x + 13, y + 12, 10, 38); }
+          c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(x - 15, y + 51, 32, 3);
+          if (f && r() < 0.34) { c.fillStyle = 'rgba(40,44,48,.75)'; c.fillRect(x - 24, y + 50, 48, 4); for (let b = -22; b <= 22; b += 6) c.fillRect(x + b, y + 36, 1.6, 16); c.fillRect(x - 24, y + 35, 48, 2); if (r() < 0.6) { c.fillStyle = ['#c8365a', '#5e8a3c', '#d9662e'][Math.floor(r() * 3)]; for (let b = -20; b <= 18; b += 8) { c.beginPath(); c.arc(x + b + 2, y + 48, 5, 0, 7); c.fill(); } } }
+        }
+        c.fillStyle = 'rgba(0,0,0,.14)'; c.fillRect(-PAD, 0, w + 10, 5);
+      });
+      front('frontA', '#3f7a5c', 'door', 11); front('frontB', '#2f6f8c', 'arch', 23); front('frontC', '#7a4a34', 'door', 57);
+      a.add('majolica', 128, 64, (c, w, h) => { bg(c, w, h, '#2f8f8a'); const q = ['#e3b23c', '#2f8f8a', '#3aa07a', '#1f6f86', '#e9dfc4']; for (let y = 0; y < 8; y++) for (let x = -1; x < 17; x++) { c.fillStyle = q[(x + y * 2 + 40) % 5]; c.beginPath(); c.arc(x * 8 + (y % 2) * 4 + 4, y * 8 + 3, 4.6, 0, 7); c.fill(); } });
+      a.add('tiles', 128, 64, (c, w, h) => { for (let x = 0; x < w; x += 8) { const g = c.createLinearGradient(x, 0, x + 8, 0); g.addColorStop(0, '#a4a4a4'); g.addColorStop(0.45, '#ffffff'); g.addColorStop(1, '#8c8c8c'); c.fillStyle = g; c.fillRect(x, -PAD, 8, h + 2 * PAD); } });
+      a.add('pave', 128, 128, (c, w, h) => { bg(c, w, h, '#cbbfa8'); let s = 71; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (let y = 0; y < 8; y++) for (let x = -1; x < 5; x++) { const v = 206 + r() * 34; c.fillStyle = `rgb(${v},${v * 0.95},${v * 0.85})`; c.fillRect(x * 32 + (y % 2) * 16 + 1, y * 16 + 1, 30, 14); } });
+      a.add('ship', 256, 64, (c, w, h) => { bg(c, w, h, '#ffffff'); c.fillStyle = '#1d3a4c'; for (const y of [8, 26, 44]) for (let x = 6; x < w - 8; x += 15) c.fillRect(x, y, 10, 9); });
       a.add('awning', 128, 32, (c, w, h) => { bg(c, w, h, '#fbf6ea'); c.fillStyle = '#d4552f'; for (let x = 0; x < w; x += 32) c.fillRect(x, -PAD, 16, h + 10); });
     } else if (theme === 'airfield') { // sash windows in brick and render, painted doors
       win('winA', '#ffffff', '#f7f7f3', null, '#8599a6'); win('winB', '#ffffff', '#f1efe8', null, '#93a5ae'); win('winC', '#ffffff', '#4a5158', null, '#a3b3bb');

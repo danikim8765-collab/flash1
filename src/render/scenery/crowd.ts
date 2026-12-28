@@ -202,7 +202,8 @@ export function standing(st: Stage, e: Edge, s0: number, len: number, off: numbe
 }
 
 /** choose places for stands; returns the stretches that need a catch fence */
-export function placeStands(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId, bridges: number[]) {
+export type StandPut = (s: number, side: 1 | -1, w: number, rows: number, roof: boolean, gap: number, fill: number) => boolean;
+export function placeStands(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId, bridges: number[], plan?: (put: StandPut, nearBridge: (s: number, m: number) => boolean) => void) {
   const { track, site, spec } = st, street = track.def.street, L = track.length, main = -track.pit.side as 1 | -1, low = spec.tier === 'low';
   const nearBridge = (s: number, m: number) => bridges.some((b) => Math.abs(mod(s - b + L / 2, L) - L / 2) < m);
   const put = (s: number, side: 1 | -1, w: number, rows: number, roof: boolean, gap: number, fill: number): boolean => {
@@ -222,6 +223,7 @@ export function placeStands(st: Stage, edges: Record<1 | -1, Edge>, theme: Theme
     if (!street) e.set(e.kind, s - w / 2 - 6, s + w / 2 + 6, Wall.Concrete);
     return true;
   };
+  if (plan) return plan(put, nearBridge);
   // the big one opposite the pits
   const rowsMain = street ? 13 : 17;
   for (let k = -5; k <= 3; k++) { const s = mod(k * 37 + 12, L); if (!nearBridge(s, 24)) put(s, main, 35, k === -1 || k === 0 ? rowsMain + 3 : rowsMain, true, street ? 2.2 : 5, 0.9); }
