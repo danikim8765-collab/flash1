@@ -1,3 +1,4 @@
+import { licensePay } from '../game/career';
 import { keyName, bindings } from '../input/bindings';
 /** Driving school: the page with the lessons, the verdict after each run, free practice, and what the HUD shows while a lesson is driven. */
 import type { CarState, SessionLike } from '../core/types';
@@ -66,11 +67,11 @@ const GAP2 = 4;
 let at = '';
 export function schoolPage(c: Ctx, focus = at): Page {
   const { host } = c, all = host.lessons(), next = nextLesson(all), side = div('lsn__map'), txt = div('lsn__txt');
-  const go = (l: Lesson) => { at = l.id; host.uiSound('start'); host.startRace(lessonRequest(c, l)); };
+  const go = (l: Lesson) => { at = l.id; host.uiSound('select'); c.open(briefing(c,l)); };
   const show = (l: Lesson) => {
     const r = all[l.id]; at = l.id;
     side.replaceChildren(raw(lessonMap(l), 'lsn__svg'));
-    txt.replaceChildren(el('h2', 'lsn__name', l.name), div('lsn__goal', l.goal), ladder(l, r ?? null));
+    txt.replaceChildren(el('h2', 'lsn__name', l.name), div('lsn__goal', l.goal), ladder(l, r ?? null), div('licPay',r?'취득 완료 · 기록 도전':'최초 취득  +'+licensePay+' CR'));
   };
   const rows = LESSONS.map((l, i) => {
     const r = all[l.id], e = div('lrow f' + (r ? ' lrow--' + r.medal : ''), span('lrow__no', String(i + 1)), span('lrow__k', l.name), span('lrow__v', r ? scoreText(l, r.score) : ''), span('lrow__m'));
@@ -89,9 +90,54 @@ export function schoolPage(c: Ctx, focus = at): Page {
   free.addEventListener('focus', () => { at = 'free'; side.replaceChildren(raw(mapSvg(c.profile.practice.circuit, { pad: 60 }), 'lsn__svg')); txt.replaceChildren(el('h2', 'lsn__name', '자유 연습'), div('lsn__goal', cap(keyName('reset')), '되감기')); });
   free.addEventListener('mouseenter', () => free.focus({ preventScroll: true })); free.addEventListener('click', () => { host.uiSound('select'); c.open(practicePage(c)); });
   host.showCar(c.profile.players[0].teamId, c.profile.players[0].seat); host.stage('school');
-  const e = page('setup lsn', '스쿨', [H_OK, H_BACK], div('lsn__l', ...rows, yard, free), div('lsn__r', side, txt));
+  const e = page('setup lsn', '라이센스', [H_OK, H_BACK], div('lsn__l', ...rows, yard, free), div('lsn__r', side, txt));
   const i = focus === 'free' || focus === 'yard' ? -1 : Math.max(0, LESSONS.findIndex((l) => l.id === (focus || next?.id)));
   return { id: 'school', el: e, pane: [104, 0, 0.8], depth: 2, first: () => (i >= 0 ? rows[i] : focus === 'yard' ? yard : free), back: () => { at = ''; c.main(); } };
+}
+const why = {
+  brake:'직선에서 먼저 속도를 줄여야 코너에서 차가 바깥으로 밀리지 않아요.',
+  line:'큰 원을 그리면 덜 꺾고도 빨리 돌아요. 세 게이트의 가운데를 연결하세요.',
+  exit:'코너를 빠져나갈 때 붙인 속도가 다음 직선 끝까지 이어져요.',
+  pass:'앞차 뒤에서는 공기 저항이 줄어요. 가까워지면 옆으로 나와 추월하세요.',
+  up:'너무 늦게 올리면 엔진 회전이 한계에 걸려 가속이 끊겨요.',
+  down:'낮은 기어로 코너를 나가야 바로 가속할 수 있어요.',
+  wet:'빗길에서는 타이어가 미끄러져 멈추는 데 더 긴 거리가 필요해요.',
+};
+function briefing(c:Ctx,l:Lesson):Page {
+  const {host}=c, r=planFor(l).coach.trace, record=host.lessons()[l.id];
+  const start=goButton('시험 시작',()=>{ host.uiSound('start'); host.startRace(lessonRequest(c,l)); });
+  const map=raw(lessonMap(l),'demoMap'), line=map.querySelector<SVGPathElement>('.lmap__line')!;
+  const marker=map.querySelector('.lmap__car')!, length=line.getTotalLength();
+  const rival=l.id==='pass' ? marker.cloneNode(true) as SVGPathElement : null;
+  if (rival) { marker.before(rival); rival.style.fill='var(--rain)'; }
+  const info=div('demoInfo'), timer=el('i'), rule=l.kind==='shift'?'정확한 변속 3회 이상':l.kind==='pass'?'앞차보다 먼저 구간 통과':
+    (l.kind==='gates'?'게이트 2개 이상 · ':'')+'코치보다 '+l.medals[2]+'초 이내로 늦게 도착하거나 더 빠르게';
+  const keys=[['가속',keyName('up')],['제동',keyName('down')],['조향',keyName('left')+' '+keyName('right')]];
+  if (l.id==='pass') keys.push(['배터리',keyName('boost')]);
+  if (!(l.assists.autoGear??host.settings.assists.autoGear)) keys.push(['업',keyName('gearUp')],['다운',keyName('gearDown')]);
+  const e=page('brief','라이센스',[H_OK,H_BACK],
+    div('briefText',div('careerTag','TEST  0'+(LESSONS.indexOf(l)+1)+'   /   07'),el('h2','lsn__name',l.name),
+      div('briefWhy',why[l.id]),div('briefHow',l.say),div('briefKeys',...keys.map(([name,key])=>span('',cap(key),name))),
+      div('briefRule','통과 · '+rule),div('licPay',record?'취득 완료 · 기록 도전':'최초 취득  +'+licensePay+' CR'),start),
+    div('demo',div('careerTag','시범   /   자동 가속 꺼짐'),map,info,div('demoTime',timer)));
+  let raf=0, t0=performance.now();
+  const place=(m:Element,p:number,offset=0)=>{
+    const a=line.getPointAtLength(length*p), b=line.getPointAtLength(length*p+3);
+    m.setAttribute('transform','translate('+a.x+' '+a.y+') rotate('+Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI+') translate(0 '+offset+')');
+  };
+  const animate=(now:number)=>{
+    const t=Math.min(.995,((now-t0)%7000)/6200);
+    let i=0; while (i<r.last && r.t[i]<t*r.time) i++;
+    const p=Math.min(.99,i/r.last), braking=r.brk[i]>.15;
+    place(marker,p);
+    if (rival) place(rival,.107+.73*p,Math.min(1,Math.max(0,(p-.15)*9))*24);
+    const action=rival && p>.17 && p<.52?'배터리 · 옆으로':braking?'브레이크':r.thr[i]>.2?'가속':'페달 떼기';
+    info.textContent=action+'    /    '+r.gear[i]+'단    /    '+Math.round(3.6*r.u[i])+' km/h';
+    info.style.color=braking?'#ff744c':'var(--green)'; timer.style.transform='scaleX('+t+')';
+    raf=requestAnimationFrame(animate);
+  };
+  animate(t0);
+  return {id:'brief',el:e,depth:3,pane:[105,0,.93],first:()=>start,start:()=>start.click(),back:()=>c.open(schoolPage(c,l.id)),leave:()=>cancelAnimationFrame(raf)};
 }
 const lessonRequest = (c: Ctx, l: Lesson) => ({ mode: 'school' as const, lesson: l.id, circuitId: SCHOOL, laps: 99, difficulty: c.host.settings.difficulty, weather: l.weather, grid: 1, cars: 1, players: [player(c, 0)] });
 function ladder(l: Lesson, r: { medal: LessonMedal } | null): HTMLElement {
@@ -119,10 +165,10 @@ export function lessonResults(c: Ctx, s: SessionLike, x: LessonReport): Page {
   const { host } = c, run = x.run, l = run.lesson, r = run.result!, all = host.lessons(), next = nextLesson(all, l.id);
   const retry = () => { host.uiSound('start'); host.restart(); };
   const again = button('다시', retry, r.medal ? '' : 'btn--main');
-  const on = next ? button(next.name, () => { at = next.id; host.uiSound('start'); host.startRace(lessonRequest(c, next)); }, r.medal ? 'btn--main' : '') : button('자유 연습', () => { host.uiSound('select'); host.quitToMenu(); c.open(practicePage(c)); }, 'btn--main');
+  const on = next ? button(next.name, () => { at = next.id; host.quitToMenu(); c.open(briefing(c,next)); }, r.medal ? 'btn--main' : '') : button('자유 연습', () => { host.uiSound('select'); host.quitToMenu(); c.open(practicePage(c)); }, 'btn--main');
   const e = teamVar(page('res ttres lres', null, [H_OK, [[keyName('reset')], 'Y', '다시']], div('res__l', div('res__head', div('res__where', l.name, x.best ? span('res__new', '신기록') : null), el('h1', 'res__h', r.title)),
     div('lres__adv', ...r.advice.map((a) => div('lres__a' + (a.good ? ' good' : ''), span('lres__lamp'), el('p', '', a.text)))),
-    l.kind === 'pass' ? null : chart(run), div('res__acts', ...(r.medal ? [on, again] : [again, on]), button('스쿨', () => { host.uiSound('back'); at = l.id; host.quitToMenu(); }))),
+    l.kind === 'pass' ? null : chart(run), div('res__acts', ...(r.medal ? [on, again] : [again, on]), button('라이센스', () => { host.uiSound('back'); at = l.id; host.quitToMenu(); }))),
     div('ttres__r', r.medal ? bigMedal(r.medal) : null)), s.cars[0].team.id);
   return { id: 'results', el: e, pane: [44, 0, 0.93], depth: 1, first: () => (r.medal ? on : again), back: () => { at = l.id; host.quitToMenu(); }, key: (k) => { if (bindings.solo.reset.includes(k.code) && !k.repeat) { retry(); return true; } return false; } };
 }

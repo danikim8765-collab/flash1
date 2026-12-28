@@ -1,3 +1,4 @@
+import { loadCareer, licenseResult } from './career';
 import * as THREE from 'three';
 import { AudioEngine, type Listener } from '../audio/index';
 import { clamp, clamp01, damp, smoothstep } from '../core/math';
@@ -66,6 +67,7 @@ export class Game implements UIHost {
   private report: LessonReport | null = null; private doneT = 0; private coachPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, steer: 0, dist: 0 }; private coachOn = false;
   private request: StartRequest | null = null;
   private seasonState: SeasonState | null = loadSeason();
+  readonly career = loadCareer(this.seasonState);
   private seasonRace = false;
   private showroom: Showroom | null = null;
   /** the loading film: made ready while somebody is still choosing, so that it is there the moment a race is chosen */
@@ -170,7 +172,7 @@ export class Game implements UIHost {
     if (!ref) { ref = this.track?.def.id === id ? this.track.refLap : new Track(circuitById(id)).refLap; this.refTimes.set(id, ref); }
     return medalTimes(circuitById(id), ref);
   }
-  lessons(): SchoolRecords { return load<SchoolRecords>('school') ?? {}; }
+  lessons(): SchoolRecords { return this.career.licenses; }
   pause() { if (this.paused || !['race', 'intro'].includes(this.state)) return; this.paused = true; this.input.driving = false; this.audio.setPaused(true); this.ui.showPause(); }
   resume() { if (!this.paused) return; this.paused = false; this.input.clear(); this.input.driving = this.state === 'race' || this.state === 'intro'; this.audio.setPaused(false); this.ui.hidePause(); }
   restart() {
@@ -402,9 +404,8 @@ export class Game implements UIHost {
     h.push(on('lap', (e) => { if (s.config.mode === 'timetrial' && this.slotOf(e.car) === 0) this.timeTrialLap(e.time, e.valid); }));
   }
   private lessonDone() {
-    const run = this.run!, l = run.lesson, r = run.result!, all = this.lessons(), before = all[l.id] ?? null, best = !!r.medal && beats(l, r, before);
-    if (best) { all[l.id] = { medal: r.medal, score: r.score }; save('school', all); }
-    this.report = { run, best, before }; this.doneT = 0;
+    const run = this.run!;
+    this.report = { run, ...licenseResult(this.career,run.lesson,run.result!) }; this.doneT = 0;
   }
   /** the instructor's run as a glass car, unless it would sit inside our own */
   private updateCoach() {

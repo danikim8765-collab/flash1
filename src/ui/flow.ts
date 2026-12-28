@@ -17,7 +17,7 @@ import { lessonById } from '../sim/school';
 import { WEATHER, difficultyName, gapText, signed, skyName, rainOdds } from './text';
 
 // ───────────────────────── loading
-const MODE: Record<GameMode, string> = { gp: '그랑프리', season: '시즌', timetrial: '타임 어택', duel: '2인 대결', practice: '자유 연습', school: '스쿨' };
+const MODE: Record<GameMode, string> = { gp: '그랑프리', season: '시즌', timetrial: '타임 어택', duel: '2인 대결', practice: '자유 연습', school: '라이센스' };
 /** what the film adds, act by act */
 const ACTS = ['도형', '재질', '노면 반사', '조명', '색 보정'];
 /**

@@ -1,3 +1,4 @@
+import { newCareer } from "../src/game/career";
 /**
  * UI test page.  ?screen=title|main|gp|team|season|newseason|champion|tt|duel|settings|controls|loading|intro|pause|results|ttres|duelres|seasonres|replay|hud|first|school|practice|lesson (&l=brake&at=done|roll|drive)
  *  hud: &t=seconds &split=horizontal|vertical &w=dry|dynamic|rain|storm &bg=day|night|studio &hud=minimal &fx=radio|battle|start|pit|yellow|call|finish|wrong|limits … &live=1
@@ -30,7 +31,7 @@ function season(round = 2, done = false): SeasonState {
 let ses: SeasonState | null = ['season', 'seasonres', 'main'].includes(screen) ? season() : screen === 'champion' ? season(4, true) : null;
 const L = (k: string) => (...a: unknown[]) => { log.push(k + ' ' + JSON.stringify(a)); };
 let ui: UI;
-const host: UIHost = {
+const host: UIHost = { career:newCareer(null,{}),
   settings,
   updateSettings: (p) => { Object.assign(settings, p); L('settings')(p); },
   startRace: L('startRace'), resume: () => { L('resume')(); ui.hidePause(); }, restart: L('restart'), quitToMenu: () => { L('quit')(); ui.showMenu(); }, skip: L('skip'), watchReplay: L('replay'), nextSeasonRace: L('nextSeasonRace'),
@@ -94,7 +95,7 @@ switch (screen) {
   case 'lesson': {
     const run = lessonSession(qs.get('l') ?? 'brake'), s = run.s, at = qs.get('at') ?? 'done', w = { lag: 0.1, sharp: true, pace: +(qs.get('pace') ?? 0.86), shift: 0.12, spread: 0.12, seed: +(qs.get('seed') ?? 11) };
     if (run.lesson.assists.autoGear === false) settings.assists.autoGear = false;
-    if (at === 'done') { const res = attend(run, w)[0]; ui.showLesson(s, { run, best: !!res.medal, before: qs.has('before') ? { medal: 'bronze', score: 1.62 } : null }); break; }
+    if (at === 'done') { const res = attend(run, w)[0]; ui.showLesson(s, { run, earned:60, best: !!res.medal, before: qs.has('before') ? { medal: 'bronze', score: 1.62 } : null }); break; }
     ui.startHud(s, null); run.restart(); const goal = at === 'roll' ? -1 : +(qs.get('p') ?? 200); (window as any).run = run;
     // the instructor's own hands for the picture
     for (let i = 0; i < 6000 && run.p < (at === 'roll' ? -run.coach.u0 * 1.4 : goal); i++) { if (run.phase === 'drive') { const r = run.coach.trace, k = r.k(run.p); s.setControls(0, { steer: 0, throttle: r.thr[k], brake: qs.has('late') ? 0 : r.brk[k], boost: false, drs: false, shift: run.v.gearRatio(run.v.st.gear) > 0.97 && run.v.st.gear < 8 ? 1 : 0 }); } s.update(1 / 60); ui.updateHud(1 / 60); }
