@@ -20,9 +20,7 @@ const LOOK: Record<ThemeId, PitLook> = {
 export function buildPit(st: Stage, edges: Record<1 | -1, Edge>, theme: ThemeId) {
   const { track, atlas, spec, site } = st, p = track.pit, L = track.length, side = p.side, e = edges[side], look = LOOK[theme], low = spec.tier === 'low', night = track.def.night, sty = STYLE[theme];
   const boxes = p.boxS, W = mod(boxes[1] - boxes[0], L), DEP = 13.5, H1 = 4.7, HU = look.upperH;
-  const b0 = mod(boxes[0] - W / 2, L), b1 = mod(boxes[9] + W / 2, L), s1 = p.s1 + 6, s2 = p.s2 - 4;
-  // no barrier where the building stands
-  const from = Math.max(track.rel(b0), track.rel(s1)), to = Math.min(track.rel(b1), track.rel(s2));
+  const { from, to } = track.garageOpening;
   e.set(e.kind, mod(from, L), mod(to, L), Wall.None);
   e.set(e.pad, mod(from - 20, L), mod(to + 20, L), 0);
   e.set(e.fence, mod(from - 40, L), mod(to + 40, L), 0);

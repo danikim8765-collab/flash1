@@ -3,7 +3,7 @@ import { Rng, clamp, clamp01, damp, lerp, loopDelta, mod, smoothstep } from '../
 import type { CarState, Compound, Controls, LapInfo, RaceConfig, RaceEvents, RacePhase, SessionLike, Standing } from '../core/types';
 import { CREW, cleanStop } from '../data/crew';
 import { buildOf, kitCode, roomFor, teamBuild, teamKit } from '../data/parts';
-import { TYRE_LIFE_PERCENT } from './spec';
+import { CAR, TYRE_LIFE_PERCENT } from './spec';
 import { TEAMS, teamById } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
 import { isLong, isLightRace, LIGHT_PIT_SPEED } from '../data/lengths';
@@ -542,8 +542,9 @@ export class RaceSession implements SessionLike {
         // A teammate queuing for this box cannot go until we leave.
         if (o.team.id === c.team.id && o.pit.phase === 'lane') return false;
         const behind = loopDelta(c.s, o.s, L);
-        // A stopped queue behind the waiting teammate must not block release.
-        if (o.speed < 1 && behind > 12) return false;
+        // A stopped follower can be braking for this very car. Give the car
+        // ahead priority, while still yielding to moving traffic and cars alongside.
+        if (o.speed < 1 && behind > CAR.noseX + CAR.tailX) return false;
         return behind > -8 && behind < Math.max(24, o.speed * 1.8);
       });
       if (!busy) { v.hold = false; p.phase = 'exit'; } else v.hold = true;
