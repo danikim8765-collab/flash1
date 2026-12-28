@@ -25,16 +25,19 @@ export const bestOf = (big: string) => div('prz prz--me', div('prz__x', span('pr
 /** the lettering that stands on the picture */
 export const brief = (facts: string[], name: string, goal: Kid, prizes: HTMLElement[]) => ({ facts: div('brf__f', ...facts.map((t) => span('', t))), name: el('h2', 'brf__n', name), goal: div('brf__g', goal), prize: div('brf__p', ...prizes) });
 
-/** a picture as large as the screen; the next one is drawn in over it along the slant, from the side one is heading for */
-class Scene {
-  readonly el = div('scene'); private at = ''; private n = 0;
+/** a picture as large as the screen; the next one is drawn in over it along the slant, from the side one is heading for. '' = no picture, the garage behind it shows */
+export class Scene {
+  readonly el = div('scene scene--open'); private at = ''; private n = 0; private since = 0;
+  /** the picture has settled: nothing behind it needs to be drawn */
+  get covers() { return !!this.at && performance.now() - this.since > 700; }
   show(src: string, way: 1 | -1) {
-    if (src === this.at) return; this.at = src; const my = ++this.n, img = el('img', 'scene__i') as HTMLImageElement; img.alt = ''; img.decoding = 'async'; img.src = src;
+    if (src === this.at) return; this.at = src; const my = ++this.n, o = { duration: 460, easing: GLIDE, fill: 'both' as const }, slide = (win: Element, a: number, b: number) => { win.animate([{ transform: `translateX(${a * 112}%) skewX(-12deg)` }, { transform: `translateX(${b * 112}%) skewX(-12deg)` }], o); win.firstElementChild!.animate([{ transform: `skewX(12deg) translateX(${-a * 92}%)` }, { transform: `skewX(12deg) translateX(${-b * 92}%)` }], o); };
+    this.el.classList.toggle('scene--open', !src);
+    if (!src) { const old = [...this.el.children]; for (const e of old) if (!reducedMotion()) slide(e, 0, -way); setTimeout(() => old.forEach((e) => e.remove()), reducedMotion() ? 0 : 470); return; }
+    const img = el('img', 'scene__i') as HTMLImageElement; img.alt = ''; img.decoding = 'async'; img.src = src;
     const put = () => {
-      if (my !== this.n) return; const win = div('scene__w', div('scene__s', img)), old = [...this.el.children]; this.el.append(win);
-      if (old.length && !reducedMotion()) {
-        const o = { duration: 460, easing: GLIDE, fill: 'backwards' as const }; win.animate([{ transform: `translateX(${way * 112}%) skewX(-12deg)` }, { transform: 'translateX(0) skewX(-12deg)' }], o); win.firstElementChild!.animate([{ transform: `skewX(12deg) translateX(${-way * 92}%)` }, { transform: 'skewX(12deg) translateX(0)' }], o);
-      }
+      if (my !== this.n) return; const win = div('scene__w', div('scene__s', img)), old = [...this.el.children], fresh = !this.since; this.since = performance.now(); this.el.append(win);
+      if ((old.length || !fresh) && !reducedMotion()) slide(win, way, 0);
       setTimeout(() => old.forEach((e) => e.remove()), old.length ? 480 : 0);
     };
     img.decode().then(put, () => { img.remove(); put(); });

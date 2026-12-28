@@ -6,6 +6,7 @@ import type { FinaleView } from './finale';
 import '../styles/finale.css';
 import '../styles/garage.css';
 import '../styles/missions.css';
+import '../styles/season.css';
 import '../styles/license.css';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
 import type { Film } from '../film/index';
@@ -20,7 +21,9 @@ import type { Ctx } from './ctx';
 import { div, reducedMotion, span } from './dom';
 import { HudView, type HudSession, type Split } from './hud';
 import { Loading, ReplayBar, introPage, pausePage, resultsPage } from './flow';
-import { mainPage, seasonPage, titlePage } from './menus';
+import { mainPage } from './home';
+import { titlePage } from './menus';
+import { seasonPage } from './season';
 import { demoPage, type DemoPage } from './demo';
 import { lessonFinale, schoolPage } from './lessons';
 import type { LessonRun } from '../sim/school';

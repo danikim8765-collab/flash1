@@ -28,13 +28,15 @@ let mem = 'engine', where = '';
 const levels = (n: number, all: number) => div('lvl', ...Array.from({ length: all }, (_, i) => el('i', i < n ? 'on' : '')));
 const chip = (c: Coat, own: string, cls = 'swatch') => { const e = span(cls); e.style.setProperty('--c', c.id || own); if (c.finish) e.classList.add('is-' + c.finish); return e; };
 
+/** the car on the stand is the one of the season while there is one */
+const mine = (c: Ctx) => c.host.season()?.player ?? c.profile.players[0];
 /** the race the garage is thinking of: the next one of the season, or whichever circuit was looked at last */
 function circuitHere(c: Ctx): string { const s = c.host.season(); return where && CIRCUITS.some((q) => q.id === where) ? where : (s && !s.done && s.rounds[s.round]) || c.profile.circuit || CIRCUITS[0].id; }
 const secs = (t: number) => (Math.abs(t) < 0.005 ? '0.00' : (t < 0 ? '−' : '+') + Math.abs(t).toFixed(2));
 const STAGE_OF: Record<Slot, Stage> = { engine: 'engine', front: 'front', rear: 'rear', brake: 'brake', susp: 'susp', battery: 'battery' };
 
 export function garagePage(c: Ctx, back: () => void = c.main): Page {
-  const { host } = c, career = host.career, me = c.profile.players[0], team = teamById(me.teamId), room = roomOf(c); let first: HTMLElement | null = null; where = circuitHere(c);
+  const { host } = c, career = host.career, me = mine(c), team = teamById(me.teamId), room = roomOf(c); let first: HTMLElement | null = null; where = circuitHere(c);
   const T = (key: string, at: Stage, name: string, pic: HTMLElement, live: HTMLElement | null, open: () => Page, cls = '') => {
     const e = tile(name, pic, () => { mem = key; host.uiSound('select'); c.open(open()); }, cls, live ?? undefined); e.addEventListener('focus', () => host.stage(at)); if (key === mem) first = e; return e;
   };
@@ -58,13 +60,13 @@ export function garagePage(c: Ctx, back: () => void = c.main): Page {
 }
 const same = (a: Kit, b: Kit) => SLOTS.every((s) => a[s] === b[s]);
 /** how much of the parts' effect this team's car leaves */
-const roomOf = (c: Ctx) => { const t = c.host.teamNow(c.profile.players[0].teamId); return roomFor(t.power, t.aero); };
+const roomOf = (c: Ctx) => { const t = c.host.teamNow(mine(c).teamId); return roomFor(t.power, t.aero); };
 
 /** which figures tell the parts of a slot apart */
 const TELLS: Record<Slot, Figure[]> = { engine: ['low', 'high', 'top', 'life'], front: ['fast', 'slow', 'top', 'stop'], rear: ['fast', 'top', 'open', 'high'], brake: ['stop', 'fill', 'life'], susp: ['slow', 'fast', 'life'], battery: ['boost', 'push', 'fill'] };
 /** the parts of one place on the car: standing on one bolts it on for a look, pressing buys it or changes to it */
 function slotPage(c: Ctx, k: Slot, home: () => void): Page {
-  const { host } = c, career = host.career, t = host.teamNow(c.profile.players[0].teamId), room = roomFor(t.power, t.aero), list = partsOf(k), next = circuitHere(c); let at = Math.max(0, list.findIndex((q) => q.id === career.kit[k])), timer = 0;
+  const { host } = c, career = host.career, t = host.teamNow(mine(c).teamId), room = roomFor(t.power, t.aero), list = partsOf(k), next = circuitHere(c); let at = Math.max(0, list.findIndex((q) => q.id === career.kit[k])), timer = 0;
   const sheet = (id: string) => sheetOf(buildOf({ ...career.kit, [k]: id }, room), t.power, t.aero), money = purse(career.credits, 'purse--top');
   const tag = div('pt__tag'), name = div('pt__n'), text = div('pt__x');
   const figs = TELLS[k].map((f) => { const node = document.createTextNode(''), d = span('fig__d'), o = FIGURES[f]; return { f, o, node, d, was: sheet(list[at].id)[f], el: div('fig', span('fig__k', o.name), div('fig__v', span('', node), el('small', '', o.unit), d)) }; });
@@ -136,5 +138,5 @@ function trimPage(c: Ctx, k: Trim, home: () => void): Page {
   row.append(...cells); mark();
   const seats = ([0, 1] as const).map((i) => { const b = button('P' + (i + 1), () => { slot = i; seats.forEach((s, j) => s.classList.toggle('is-on', j === i)); host.uiSound('toggle'); mark(); const n = COATS[k].findIndex((q) => q.id === worn()[k]); at = -1; cells[Math.max(0, n)].focus({ preventScroll: true }); }, 'who' + (i ? '' : ' is-on')); return b; });
   const here = Math.max(0, COATS[k].findIndex((q) => q.id === career.look[k])); at = here; tell(); host.stage(k);
-  return { id: 'trim', el: page('shop shop--part', TRIM[k].name, [H_OK, H_BACK], money, div('coat__head', name, state), row, div('whos', ...seats)), first: () => cells[here], depth: 3, leave: () => { clearTimeout(timer); const q = c.profile.players[0]; host.showCar(q.teamId, q.seat); }, back: () => c.open(garagePage(c, home)) };
+  return { id: 'trim', el: page('shop shop--part', TRIM[k].name, [H_OK, H_BACK], money, div('coat__head', name, state), row, div('whos', ...seats)), first: () => cells[here], depth: 3, leave: () => { clearTimeout(timer); const q = mine(c); host.showCar(q.teamId, q.seat); }, back: () => c.open(garagePage(c, home)) };
 }

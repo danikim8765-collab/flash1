@@ -26,4 +26,15 @@ module.exports = {
   // the open ground and the drive alone
   yard: { practice: 'yard', s: 60, cars: [[0, 0, 80]], before: "const y=s.track.yard; me.x=(y.ax+y.bx)/2; me.z=(y.az+y.bz)/2; me.yaw=2.2;", hold: "me.u=15; me.v=-11; me.r=1.6; me.throttle=1;", run: 1.5, shot: { az: 1.02, el: .06, r: 6.4, fov: 46, tz: -.4, x: .38, y: .02 }, roll: -.04 },
   free: { practice: 'spa', s: 1130, cars: [[0, 0, 290]], shot: { az: 2.9, el: .17, r: 9, fov: 46, x: .34, y: -.04 } },
+  // the calendar: every circuit with a field on it; nobody in particular is meant, so the player's car stays out of the picture
+  'at-beodeul': { gp: 'beodeul', s: 1262, on: 1, cars: [[-90, 0, 232], [0, 1.2, 232], [-9, -1.6, 232], [-17, 1.4, 232], [-27, -.8, 232], [-38, 1, 232], [-50, -.6, 232], [-64, .6, 232]], shot: { az: .3, el: .13, r: 10.5, fov: 38, x: .3, y: -.12 } },
+  'at-marea': { gp: 'marea', s: 4300, on: 1, cars: [[-90, 0, 285], [0, 1.2, 285], [-9, -1.6, 285], [-17, 1.4, 285], [-27, -.8, 285], [-38, 1, 285], [-50, -.6, 285], [-64, .6, 285]], shot: { az: .34, el: .14, r: 10.5, fov: 40, x: .3, y: -.12 } },
+  'at-hanbit': { gp: 'hanbit', s: 120, on: 1, cars: [[-90, 0, 285], [0, 1.2, 285], [-9, -1.6, 285], [-17, 1.4, 285], [-27, -.8, 285], [-38, 1, 285], [-50, -.6, 285], [-64, .6, 285]], shot: { az: .36, el: .1, r: 10, fov: 42, x: .3, y: -.12 } },
+  'at-eisental': { gp: 'eisental', s: 3180, on: 1, cars: [[-90, 0, 248], [0, 1.2, 248], [-9, -1.6, 248], [-17, 1.4, 248], [-27, -.8, 248], [-38, 1, 248], [-50, -.6, 248], [-64, .6, 248]], shot: { az: .34, el: .12, r: 10.5, fov: 42, x: .3, y: -.14 } },
+  'at-sarab': { gp: 'sarab', s: 5500, on: 1, cars: [[-90, 0, 285], [0, 1.2, 285], [-9, -1.6, 285], [-17, 1.4, 285], [-27, -.8, 285], [-38, 1, 285], [-50, -.6, 285], [-64, .6, 285]], shot: { az: .34, el: .12, r: 10.5, fov: 42, x: .3, y: -.12 } },
+  'at-spa': { gp: 'spa', s: 970, on: 1, cars: [[-90, 0, 290], [0, 1.2, 290], [-9, -1.6, 290], [-17, 1.4, 290], [-27, -.8, 290], [-38, 1, 290], [-50, -.6, 290], [-64, .6, 290]], shot: { az: .22, el: .17, r: 11, fov: 38, x: .3, y: -.12 } },
+  // the start screen and the three lengths
+  gp: { gp: 'sarab', from: 20, grid: true, run: 3, on: 1, shot: { az: .3, el: .16, r: 11, fov: 34, x: .3, y: -.2 } },
+  half: { gp: 'hanbit', weather: 'rain', s: 300, on: 1, cars: [[-90, 0, 230], [0, 1.2, 230], [-9, -1.6, 230], [-17, 1.4, 230], [-27, -.8, 230], [-38, 1, 230], [-50, -.6, 230], [-64, .6, 230]], wet: .8, rain: .7, cloud: 1, run: 1.4, shot: { az: .3, el: .07, r: 9, fov: 40, x: .3, y: -.06 }, lens: .3 },
+  light: { gp: 'beodeul', s: 480, on: 1, cars: [[-90, 0, 290], [0, 2, 290], [-1.4, -1.6, 290], [-9, .4, 290], [-19, 1, 290], [-31, -1, 290]], run: .5, shot: { az: .26, el: .05, r: 7.6, fov: 40, tx: -1.6, x: .32, y: .02 }, roll: -.03 },
 };

@@ -1,6 +1,6 @@
 import { newCareer } from "../src/game/career";
 /**
- * UI test page.  ?screen=title|main|gp|team|season|newseason|champion|tt|duel|settings|controls|loading|intro|pause|results|ttres|duelres|seasonres|replay|hud|first|school|practice|lesson (&l=brake&at=done|roll|drive)
+ * UI test page.  ?screen=title|main|gp|team|season|newseason|champion|offers|book|tt|duel|settings|controls|loading|intro|pause|results|ttres|duelres|seasonres|replay|hud|first|school|practice|lesson (&l=brake&at=done|roll|drive)
  *  hud: &t=seconds &split=horizontal|vertical &w=dry|dynamic|rain|storm &bg=day|night|studio &hud=minimal &fx=radio|battle|start|pit|yellow|call|finish|wrong|limits … &live=1
  */
 import { Rng } from '../src/core/math';
@@ -9,6 +9,7 @@ import * as saga from '../src/game/saga';
 import { UI, type ResultsExtra, type UIHost } from '../src/ui';
 import { practicePage, schoolPage } from '../src/ui/lessons';
 import { attend, lessonSession } from '../tools/school';
+import { bookPage } from '../src/ui/season';
 import { gpPage, teamPage, duelPage, timeTrialPage } from '../src/ui/menus';
 import { DEFAULT_SETTINGS, medalFor, medalTimes, POINTS } from '../src/game/store';
 import { TEAMS } from '../src/data/teams';
@@ -93,7 +94,8 @@ const T = +(qs.get('t') ?? 60);
 switch (screen) {
   case 'title': ui.showTitle(); break;
   case 'main': ui.showMenu('main'); break;
-  case 'season': case 'newseason': case 'champion': ui.showMenu('season'); break;
+  case 'book': open(bookPage(ctx, () => ui.showMenu('season'))); break;
+  case 'season': case 'newseason': case 'champion': case 'offers': ui.showMenu('season'); break;
   case 'gp': ctx.profile.circuit = qs.get('c') ?? 'marea'; open(gpPage(ctx)); break;
   case 'team': ctx.profile.players[0].teamId = qs.get('team') ?? 'mirae'; open(teamPage(ctx, 0, () => ctx.main())); break;
   case 'tt': ctx.profile.ttCircuit = qs.get('c') ?? 'marea'; open(timeTrialPage(ctx)); break;

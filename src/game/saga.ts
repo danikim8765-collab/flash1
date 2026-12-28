@@ -192,6 +192,8 @@ function interest(st: Story, pos: number, wish: number): Goal | null {
 // ───────────────────────── the end of a year
 const PRIZE = [1500, 1150, 900, 720, 600, 500, 420, 350, 290, 240], PARTY = 1.25;
 export const prizeFor = (pos: number) => PRIZE[pos - 1] ?? 160;
+/** what the year is worth as it stands */
+export const yearPrize = (st: Story) => { const pos = table(st.season).findIndex((d) => isMe(d.id)) + 1; return Math.round(prizeFor(pos) * (pos === 1 ? PARTY : 1)); };
 /** the year goes into the book. Returns the prize money */
 export function closeYear(st: Story): number {
   const s = st.season, t = table(s), w = t[0], teams = [...s.teams].sort((a, b) => b.points - a.points), pos = t.findIndex((d) => isMe(d.id)) + 1, me = t[pos - 1], v = st.rival, rv = v && s.drivers.find((d) => d.id === v.id);
@@ -201,7 +203,7 @@ export function closeYear(st: Story): number {
   });
   st.name = clamp(st.name + (pos === 1 ? 10 : pos <= 3 ? 5 : pos <= 6 ? 2 : 0) + (v && v.mine > v.theirs ? 2 : 0), 0, 100);
   st.phase = 'sign'; st.offers = offersOf(st); st.goal = null; st.news = [];
-  return Math.round(prizeFor(pos) * (pos === 1 ? PARTY : 1));
+  return yearPrize(st);
 }
 /** next year's cars, known to those who sign now */
 export const nextField = (st: Story) => develop(st.field, { seed: st.seed, year: st.year + 1 });

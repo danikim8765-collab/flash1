@@ -19,6 +19,9 @@ import { nudge, roll } from './motion';
 import type { Focusable, Page } from './nav';
 import { H_BACK, H_OK, brand, button, cap, choice, emblem, field, fit, goButton, hands, keycaps, meter, page, purse, teamLogo, teamVar, tile, tyreDot, type Row } from './parts';
 import { LAPS } from './profile';
+import { LIGHT, lapsFor, type RaceLength } from '../data/lengths';
+import { lengthsPage } from './lengths';
+import { LENGTH_NAME, lasts } from './story';
 import { schoolPage } from './lessons';
 import { PRESET, gearRow, modeRow, steerRow } from './settings';
 import { LESSONS } from '../sim/school';
@@ -75,33 +78,6 @@ function firstPage(c: Ctx): Page {
   return { id: 'first', el: page('first', '주행 모드', [H_OK], div('tiles tiles--four', ...tiles)), first: () => tiles[1], depth: 0.5 };
 }
 
-// ───────────────────────── main menu: the car, and under it one tile per way to play
-export function mainPage(c: Ctx): Page {
-  const { host, profile: p } = c, s = host.season(), me = p.players[0], team = teamById(me.teamId), won = host.lessons();
-  const tt = host.records(p.ttCircuit, p.ttWet ? 'rain' : 'dry');
-  const T = (at: Stage, name: string, pic: Kid, f: () => void, cls = '', live?: Kid) => {
-    const e = tile(name, pic, () => { host.uiSound('select'); mem = name; f(); }, cls, live);
-    e.addEventListener('focus', () => host.stage('main', { toward: at })); name === mem && (first = e); return e;
-  };
-  let first: HTMLElement | null = null;
-  const gp = T('gp', '그랑프리', raw(mapSvg(p.circuit, { corners: false, drs: false, pad: 60 })), () => c.open(gpPage(c)), 'tile--gp poster--' + circuitById(p.circuit).theme);
-  const tiles = div('tiles', gp,
-    T('season', '시즌', raw(PIC.cup), () => c.season(), '', s && !s.done ? `${s.round + 1}/${s.rounds.length}` : null),
-    T('timetrial', '타임 어택', raw(PIC.watch), () => c.open(timeTrialPage(c)), '', tt ? formatTime(tt.best) : null),
-    T('school', '라이센스', raw(PIC.cone), () => c.open(schoolPage(c)), '', div('dots', ...LESSONS.map((l) => el('i', won[l.id]?.medal ?? '')))),
-    T('school', '미션', raw(ICON.chequer), () => c.open(missionsPage(c)), '', `${Object.keys(host.career.missions).length}/${MISSIONS.length}`),
-    T('garage','차고',raw(PIC.gun),()=>c.open(garagePage(c)),'',purse(host.career.credits)),
-    T('duel', '2인 대결', div('vs', span('', 'P1'), span('', 'P2')), () => c.open(duelPage(c))),
-    div('tiles__s',
-      teamVar(T('team', '팀', teamLogo(team), () => c.open(teamPage(c, 0, () => c.main())), 'tile--s tile--team'), team.id),
-      T('settings', '설정', raw(PIC.sliders), () => c.settings(() => c.main()), 'tile--s'),
-      T('controls', '조작', raw(PIC.pad), () => c.controls(() => c.main()), 'tile--s'),
-      T('controls', '도움말', raw(PIC.help), () => c.help(() => c.main()), 'tile--s')));
-  host.showCar(me.teamId, me.seat);
-  return { id: 'main', el: page('main', null, [H_OK], brand('main__brand'), tiles), first: () => first ?? gp, depth: 1 };
-}
-let mem = '그랑프리';
-
 // ───────────────────────── the circuit: its outline hangs over the car in the garage, name and figures stand under it
 export class Venue {
   readonly el: HTMLElement;
@@ -144,24 +120,27 @@ const teamRow = (c: Ctx, slot: 0 | 1, back: () => void): Row => {
 };
 
 // ───────────────────────── grand prix
-export function gpPage(c: Ctx): Page {
-  const { host, profile: p } = c, me = p.players[0], venue = new Venue(host, 'gp', p.circuit);
-  const again = () => { c.save(); list.sync(); };
+export function gpPage(c: Ctx, length: RaceLength = c.profile.length): Page {
+  const { host, profile: p } = c, me = p.players[0], venue = new Venue(host, 'gp', p.circuit), fig = span('btn__x'), laps = () => lapsFor(length, mapOf(p.circuit).length, p.light);
+  const again = () => { c.save(); list.sync(); const m = mapOf(p.circuit), n = laps(); fig.textContent = `${n}랩 · ${lasts(n, m.ref)}`; };
   const start = goButton('레이스 시작', () => {
-    host.uiSound('start');
-    host.startRace({ mode: 'gp', circuitId: p.circuit, laps: p.laps, difficulty: host.settings.difficulty, weather: p.weather, grid: p.grid, cars: 20, players: [player(c, 0)] });
+    host.uiSound('start'); host.dropWaiting('gp');
+    host.startRace({ mode: 'gp', circuitId: p.circuit, laps: laps(), difficulty: host.settings.difficulty, weather: p.weather, grid: p.grid, cars: 20, players: [player(c, 0)] });
   });
+  start.firstElementChild!.after(fig);
   const list = optionList([
     circuitRow(c, () => p.circuit, (v, way) => { p.circuit = v; venue.show(v, way); again(); }),
-    lapRow(c, () => p.laps, (v) => { p.laps = v; again(); }),
+    ...(length === 'light' ? [choice(host, { label: '랩', values: LIGHT, get: () => p.light, set: (v) => { p.light = v; again(); }, show: String })] : []),
     skyRow(c, () => p.weather, (v) => { p.weather = v; again(); }),
     levelRow(c, again),
     choice(host, { label: '그리드', values: [0, 1, 5, 10, 15, 20], get: () => p.grid, set: (v) => { p.grid = v; again(); }, show: (v) => (v === 0 ? '랜덤' : v === 1 ? '폴 포지션' : `${v}위`) }),
     tyreRow(c, me, again), modeRow(c, again), gearRow(c, again), steerRow(c, again),
   ]);
-  host.showCar(me.teamId, me.seat);
-  const e = page('setup setup--gp', '그랑프리', [H_OK, H_BACK], div('setup__l', list.el, start), venue.el);
-  return { id: 'gp', el: e, pane: [33.5, 0], depth: 2, first: () => start, back: () => c.main(), start: () => start.click() };
+  host.showCar(me.teamId, me.seat); again();
+  // only one Grand Prix can wait: whoever starts another one ought to know
+  const lost = host.waiting('gp'), warn = lost ? div('lenf__w', `${circuitById(lost.circuitId).nameKo} ${lost.lap}/${lost.laps}랩 경기는 사라짐`) : null;
+  const e = page('setup setup--gp', length === 'full' ? '그랑프리' : LENGTH_NAME[length] + ' 그랑프리', [H_OK, H_BACK], div('setup__l', list.el, start), venue.el, warn);
+  return { id: 'gp', el: e, pane: [33.5, 0], depth: 2, first: () => start, back: () => c.open(lengthsPage(c)), start: () => start.click() };
 }
 export const player = (c: Ctx, slot: 0 | 1): PlayerConfig => {
   const q = c.profile.players[slot];
@@ -296,62 +275,4 @@ export function duelPage(c: Ctx, focus = -1): Page {
   const e = page('duel', '2인 대결', [H_OK, H_BACK], l, mid, r);
   void focus;
   return { id: 'duel', el: e, pane: [28, 28], depth: 2, first: () => start, back: () => c.main(), start: () => start.click() };
-}
-
-// ───────────────────────── season
-export function seasonPage(c: Ctx): Page {
-  const s = c.host.season();
-  return s ? (s.done ? championPage(c, s) : hubPage(c, s)) : newSeasonPage(c);
-}
-function newSeasonPage(c: Ctx, focusTeam = false): Page {
-  const { host, profile: p } = c;
-  const again = () => { c.save(); list.sync(); };
-  const team = teamRow(c, 0, () => c.open(newSeasonPage(c, true)));
-  const start = goButton('시즌 개막', () => { host.uiSound('start'); host.newStory(player(c, 0), host.settings.difficulty); c.season(); });
-  const list = optionList([team, levelRow(c, again), lapRow(c, () => p.seasonLaps, (v) => { p.seasonLaps = v; again(); }), modeRow(c, again), gearRow(c, again), steerRow(c, again)]);
-  host.showCar(p.players[0].teamId, p.players[0].seat); host.stage('season');
-  const tour = div('tour', ...CIRCUITS.map((q) => div('tour__c poster--' + q.theme, raw(mapSvg(q.id, { corners: false, drs: false, pad: 40 }), 'tour__m'), span('tour__n', q.nameKo)))); for (const q of tour.children) (q as HTMLElement).dataset.in = 'u';
-  const e = page('setup setup--new', '새 시즌', [H_OK, H_BACK], div('setup__l', list.el, start), tour);
-  return { id: 'season', el: e, pane: [33.5, 0], depth: 2, first: () => (focusTeam ? team.el : start), back: () => c.main(), start: () => start.click() };
-}
-export function standingsTable(s: SeasonState, kind: 'drivers' | 'teams', limit = 20): HTMLElement {
-  const t = div('stand');
-  if (kind === 'drivers') [...s.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins).slice(0, limit).forEach((d, i) => t.append(teamVar(div('stand__r' + (d.id.startsWith('player') ? ' me' : ''), span('stand__p', String(i + 1)), span('stand__bar'), span('stand__c', d.code), span('stand__n', d.name), span('stand__w', d.wins ? `${d.wins}승` : ''), span('stand__v', String(d.points))), d.teamId)));
-  else [...s.teams].sort((a, b) => b.points - a.points).forEach((d, i) => { const q = teamById(d.teamId); t.append(teamVar(div('stand__r' + (d.teamId === s.player.teamId ? ' me' : ''), span('stand__p', String(i + 1)), span('stand__bar'), teamLogo(q, undefined, 'stand__logo'), span('stand__c stand__c--t', q.name), span('stand__v', String(d.points))), d.teamId)); });
-  return t;
-}
-function hubPage(c: Ctx, s: SeasonState): Page {
-  const { host } = c, next = s.rounds[s.round], d = circuitById(next);
-  const tyre = seasonTyre(c, s.round);
-  const start = goButton('다음 레이스', () => { host.uiSound('start'); host.nextSeasonRace(tyre.get()); });
-  const cal = div('cal', ...s.rounds.map((id, i) => {
-    const q = circuitById(id), r = s.results[i], pos = r ? r.order.findIndex((o) => o.startsWith('player')) + 1 : 0;
-    const drv = r ? s.drivers.find((x) => x.id === r.order[0]) : null;
-    const row = div(`cal__r poster--${q.theme}` + (i === s.round ? ' now' : i < s.round ? ' past' : ''), raw(mapSvg(id, { corners: false, drs: false, pad: 40 }), 'cal__map'),
-      div('cal__t', span('cal__n', q.nameKo), r ? span('cal__s', raw(PIC.cup), drv?.code ?? '-') : i === s.round ? span('cal__s', raw(ICON.drizzle), rainOdds(q.rainChance)) : null), span('cal__p', r ? `P${pos || '-'}` : ''));
-    return row;
-  }));
-  cal.style.setProperty('--n', String(s.rounds.length));
-  let armed = false;
-  const reset = button('새 시즌', () => { if (!armed) { armed = true; reset.querySelector('.btn__t')!.textContent = '정말 새로?'; host.uiSound('error'); return; } host.uiSound('select'); c.open(newSeasonPage(c)); }, 'btn--sub');
-  reset.addEventListener('blur', () => { armed = false; reset.querySelector('.btn__t')!.textContent = '새 시즌'; });
-  const done = lamps(s.rounds.length, 'hub__lamps'); setLamps(done, s.round);
-  host.showCar(s.player.teamId, s.player.seat); host.stage('hub');
-  const e = page('hub', null, [H_OK, H_BACK],
-    div('hub__l', div('hub__head', el('h1', 'scr__title', '시즌'), done, span('hub__rd', `${s.round + 1}/${s.rounds.length}`)), cal, tyre.el, start, reset),
-    div('hub__m', el('h2', 'hub__h', '드라이버'), standingsTable(s, 'drivers')),
-    div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(s, 'teams'), crewRow(host)));
-  void d;
-  return { id: 'season', el: e, pane: [104, 0, 0.8], depth: 2, first: () => start, back: () => c.main(), start: () => start.click() };
-}
-function championPage(c: Ctx, s: SeasonState): Page {
-  const { host } = c, sorted = [...s.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins), w = sorted[0], t = teamById(w.teamId);
-  const mine = sorted.findIndex((d) => d.id.startsWith('player')) + 1;
-  const again = goButton('다음 시즌', () => { host.uiSound('select'); host.closeYear(); const o = host.story()?.offers[0]; if (o) host.sign(o); c.season(); });
-  const human = w.id.startsWith('player');
-  host.showCar(w.teamId, human ? s.player.seat : t.drivers[1].id === w.id ? 1 : 0, human ? host.career.look : stock()); host.stage('champion');
-  const e = teamVar(page('champ', null, [H_OK, H_BACK],
-    div('champ__l', emblem('champ__em'), el('h1', 'champ__h', '챔피언'), div('champ__name', mine === 1 ? s.player.name : w.name), div('champ__sub', span('', t.name), span('', `${w.points}점`), span('', `${w.wins}승`)),
-      mine !== 1 ? div('champ__me', `P${mine}`) : null, again), div('hub__m', el('h2', 'hub__h', '최종 순위'), standingsTable(s, 'drivers'))), w.teamId);
-  return { id: 'season', el: e, pane: [0, 28.5], depth: 2, first: () => again, back: () => c.main(), start: () => again.click() };
 }

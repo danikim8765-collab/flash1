@@ -27,7 +27,7 @@ export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score
 export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null; /** the medal is new on the licence, and perhaps the class as well */ card: '' | 'card' | 'up' }
 export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss' | 'medal' | 'lamp' | 'out' | 'best' | 'coin';
 /** places in the garage to look at the car from, one per screen */
-export type Stage = 'title' | 'first' | 'main' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'engine' | 'front' | 'rear' | 'brake' | 'susp' | 'battery' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
+export type Stage = 'title' | 'first' | 'main' | 'home' | 'sign' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'engine' | 'front' | 'rear' | 'brake' | 'susp' | 'battery' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
 export interface UIHost {
   readonly career: Career;
   readonly settings: Settings;
@@ -65,8 +65,8 @@ export interface UIHost {
   season(): SeasonState | null;
   /** my career from 2027 on (src/game/saga.ts); null = it has not begun */
   story(): Story | null;
-  /** the first contract is signed */
-  newStory(p: PlayerConfig, difficulty: Difficulty): void;
+  /** the first contract is signed; the seed is the one the offers were made with */
+  newStory(p: PlayerConfig, difficulty: Difficulty, seed: number): void;
   /** how the next season race is driven; remembered for the ones after it */
   seasonRace(o: { length?: RaceLength; light?: number; difficulty?: Difficulty }): void;
   /** what my team hopes for in the next race and where I start */

@@ -14,6 +14,8 @@ const STAGES: Record<Stage, Shot> = {
   title: shot({ az: 1.02, el: .02, r: 10.4, ty: .95, x: .34, y: -.24 }),
   first: shot({ az: .5, el: .05, r: 14.6, x: .02, y: .46 }),
   main: shot({ az: .857, el: .055, r: 12.2, x: .06, y: .34 }),
+  home: shot({ az: .72, el: .05, r: 12.2, ty: .6, x: .4, y: .24 }),
+  sign: shot({ az: .6, el: .05, r: 11.8, ty: .6, x: .38, y: .12 }),
   gp: shot({ az: .62, el: .05, r: 16.4, ty: .55, x: .42, y: -.09 }),
   timetrial: shot({ az: 1.42, el: .04, r: 16.4, ty: .55, x: .42, y: -.09 }),
   season: shot({ az: 2.42, el: .2, r: 12.4, ty: .6, x: .43, y: .24 }),

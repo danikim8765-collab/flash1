@@ -184,7 +184,7 @@ export class Game implements UIHost {
   story() { return this.tale; }
   private keepTale() { if (this.tale) saga.keepStory(this.tale); }
   private earn(n: number) { if (n) { this.career.credits += n; save('career', this.career); } return n; }
-  newStory(p: StartRequest['players'][0], difficulty: Settings['difficulty']) { drop('season'); this.tale = saga.newStory(p, difficulty); this.keepTale(); }
+  newStory(p: StartRequest['players'][0], difficulty: Settings['difficulty'], seed: number) { drop('season'); this.tale = saga.newStory(p, difficulty, seed); this.keepTale(); }
   seasonRace(o: Parameters<UIHost['seasonRace']>[0]) { const st = this.tale; if (!st) return; if (o.length) st.length = o.length; if (o.light) st.light = o.light; if (o.difficulty !== undefined) st.season.difficulty = o.difficulty; this.keepTale(); }
   outlook() { const st = this.tale; if (!st || st.phase !== 'race') return null; const c = st.season.rounds[st.season.round], kit = this.career.kit; return { aim: saga.aimOf(st, kit).pos, pay: saga.aimPay(saga.seasonLaps(st), mapOf(c).ref), grid: saga.gridOf(st, kit) }; }
   closeYear() { const st = this.tale; if (!st || st.phase !== 'gala') return 0; const n = saga.closeYear(st); this.keepTale(); return this.earn(n); }
