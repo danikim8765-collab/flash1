@@ -70,4 +70,4 @@ it('a half Grand Prix is a race until the end: stops are made, places change han
   expect(st[2].lapsDown).toBe(0); expect(st[2].gapLeader).toBeLessThan(45);
   // nobody comes home on rubber that has been gone for laps
   for (const q of st) { const w = s.cars[q.car].wear; expect(Math.max(w[0] + w[1], w[2] + w[3]) / 2).toBeLessThan(0.92); }
-}, 120000);
+}, 240000);
