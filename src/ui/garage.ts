@@ -1,3 +1,4 @@
+import { EXIT_POWER_PERCENT } from '../sim/spec';
 import { meanStop } from '../data/crew';
 import { equip, palette, prices, trimPrice, upgrade, type Trim, type Upgrade } from '../game/career';
 import type { Ctx } from './ctx';
@@ -5,7 +6,7 @@ import { div, span } from './dom';
 import type { Page } from './nav';
 import { button, choice, H_BACK, H_OK, page } from './parts';
 
-const parts = { crew: '피트 크루', power: '엔진 출력', tyres: '타이어 내구성' };
+const parts = { crew: '피트 크루', power: '중속 출력', tyres: '타이어 내구성' };
 const trim = { paint: '차체', wheel: '휠 링', helmet: '헬멧' };
 export function garagePage(c: Ctx): Page {
   const { host } = c,
@@ -28,7 +29,7 @@ export function garagePage(c: Ctx): Page {
     preview();
   };
   const stat = (k: Upgrade, n: number) =>
-    k === 'crew' ? meanStop(n).toFixed(2) + '초' : k === 'power' ? '+' + n * 0.5 + '%' : n ? '마모 −' + n * 2 + '%' : '기본 마모';
+    k === 'crew' ? meanStop(n).toFixed(2) + '초' : k === 'power' ? '+' + n * EXIT_POWER_PERCENT + '%' : n ? '마모 −' + n * 2 + '%' : '기본 마모';
   const improvements = (Object.keys(parts) as Upgrade[]).map((k) => {
     const value = span(''),
       price = span('');

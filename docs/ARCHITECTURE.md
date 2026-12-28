@@ -200,7 +200,7 @@ The wing shuts by itself, at the end of the zone or with the first real braking.
 ## Licenses, missions and garage
 - `src/game/career.ts` stores the wallet, license and mission bests, upgrades and two looks in `flash-one/career`. The initial load carries over `school` medals and converts the saved season's crew progress once. New license bests still update the legacy key. The season, time trials and ghosts keep their storage keys.
 - `MissionRun` in `src/sim/mission.ts` observes a regular race after each simulation step. The terminal result is latched. The race-to-results transition grants CR before the skippable presentation. A new attempt can earn CR again. A license pays once per test.
-- `RaceSession` only applies upgrades to human drivers in season and mission. Crew saves up to 0.60 s with a 1.70 s floor. Power and tyre wear are limited to +1.5% and −6%. Pit lane travel, repairs and delays remain. See `tests/crew.test.ts` and `tests/mission.test.ts`.
+- `RaceSession` only applies upgrades to human drivers in season and mission. Crew saves up to 0.60 s with a 1.70 s floor. Exit power peaks at +3% per level (140–180 km/h, +9% cap) and fades to zero bonus by 220 km/h. Wear reduction caps at 6%. Pit lane travel, repairs and delays remain. See `tests/crew.test.ts` and `tests/mission.test.ts`.
 - `src/input/bindings.ts` owns the driving layouts in `flash-one/keys`. Use the same bindings in prompts and input. P1 and P2 share one conflict group. Menu navigation is independent.
 
 ## Loading film (`src/film`)

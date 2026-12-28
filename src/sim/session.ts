@@ -141,7 +141,7 @@ export class RaceSession implements SessionLike {
       v.perf.power = team.power; v.perf.aero = team.aero;
       if (cfg.mode === 'duel' || !this.racing) { if (p) { v.perf.power = 1; v.perf.aero = 1; } }
       if (p && (cfg.mode==='season'||cfg.mode==='mission')) {
-        v.perf.power*=1+.005*clamp(p.power??0,0,3);
+        v.exitLevel=clamp(p.power??0,0,3);
         v.wearRate=1-.02*clamp(p.tyres??0,0,3);
       }
       this.vehicles.push(v); this.cars.push(st);
