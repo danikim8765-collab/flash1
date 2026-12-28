@@ -829,8 +829,8 @@ export class RaceSession implements SessionLike {
       if (spun && this.spinT[i] <= 0) { this.spinT[i] = 6; this.events.emit('spinout', { car: i }); }
       this.spinT[i] -= dt;
       // on the way into the pits the car drives itself, so not even its driver can get it out of the gravel it was already in: onto the pit road with it
-      if (c.pit.phase === 'entry' && c.speed < 2 && this.isLoose(c)) {
-        if ((this.stuckT[i] += dt) > 2.5) {
+      if (c.pit.phase === 'entry' && c.speed < 2 && c.throttle > 0.5 && this.isLoose(c)) { // (no throttle: it is only waiting in the queue)
+        if ((this.stuckT[i] += dt) > 4.5) {
           this.stuckT[i] = 0; const t = this.track, R = t.pitRoad, k = this.roadAt[i], q = R ? { ...t.project(R.x[k], R.z[k], c.ti) } : null, dist = c.dist + (q ? loopDelta(q.s, c.s, t.length) : 0);
           v.place(t, q ? q.s : c.s, q ? q.d : clamp(t.line[c.ti], -5, 5), 12); c.dist = dist; v.ghost = 2.5;
         }

@@ -200,12 +200,12 @@ def canopy(e, nn): mx, my = to_merc(e, nn); c = (mx - cb[0]) / (cb[2] - cb[0]) *
 o = (np.arange(4) + .5) / 4 * WC; wx = x0 + np.arange(ww)[:, None] * WC + o; wz = z0 + np.arange(wh)[:, None] * WC + o
 smp = np.stack([canopy(*np.meshgrid(wx[:, a], -wz[:, b])) for a in range(4) for b in range(4)]); tall = np.percentile(smp, 75, axis=0); fillr = (smp > 3).mean(0); WOOD = np.where((tall > 3.5) & (fillr > .3), np.clip(np.rint(median_filter(tall, 3) / 5), 1, 6), 0).astype(int)
 ROW = np.where((WOOD == 0) & (fillr > .18) & (np.percentile(smp, 92, axis=0) > 3.5), np.clip(np.rint(np.percentile(smp, 92, axis=0) / 5), 1, 4), 0).astype(int)      # too thin for a wood: single trees
-far = Dem(f'{SRC}/far.npz'); cx, cz = (C[:, 0].min() + C[:, 0].max()) / 2, -(C[:, 1].min() + C[:, 1].max()) / 2; AZ = 160; bands = [(1700, 2300), (2300, 3200), (3200, 4600), (4600, 6600), (6600, 9000), (9000, 26000)]; FAR = np.zeros((len(bands), AZ)); FARR = np.zeros((len(bands), AZ))
+far = Dem(f'{SRC}/far.npz'); cx, cz = (C[:, 0].min() + C[:, 0].max()) / 2, -(C[:, 1].min() + C[:, 1].max()) / 2; AZ = 128; bands = [(1700, 2500), (2500, 3900), (3900, 6000), (6000, 9000), (9000, 26000)]; FAR = np.zeros((len(bands), AZ)); FARR = np.zeros((len(bands), AZ))
 for q, (r0, r1) in enumerate(bands):
-    rr = np.arange(r0, r1, 40 if q < 5 else 120)
+    rr = np.arange(r0, r1, 40 if q < 4 else 120)
     for k in range(AZ):
         a = k / AZ * 2 * np.pi; h = far.at(cx + np.sin(a) * rr, -(cz + np.cos(a) * rr)) - DATUM; h = h - rr ** 2 / (2 * 7.4e6); e = (h - 25) / rr; m = e.argmax(); FAR[q, k] = h[m]; FARR[q, k] = rr[m]          # what stands highest against the sky from the lap; the earth is round
-FAR[:4] += 9   # woods and roofs on top
+FAR[:3] += 9   # woods and roofs on top
 print('skyline', [(round(float(f.min())), round(float(f.max()))) for f in FAR])
 
 # ───────────── 6. buildings and roads near enough to be seen

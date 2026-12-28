@@ -35,10 +35,10 @@ export class ViewLod extends THREE.LOD {
   override update(camera: THREE.Camera): void {
     const e = camera.matrixWorld.elements, x = e[12], y = e[13], z = e[14], two = this.duel;
     if (camera.userData.mirror) {
-      // the picture in the wet road is small and broken up: near things only, no fences, no people; plants as the last view left them
+      // the picture in the wet road is small and broken up: near things only, no fences, no people, nothing remote; plants as the last view left them
       for (let i = 0; i < this.items.length; i++) {
         const q = this.items[i], dx = q.c.x - x, dy = q.c.y - y, dz = q.c.z - z, m = (q.full > 1500 ? this.mirrorFar : this.mirrorNear) + q.r;
-        q.o.visible = q.o.name !== 'fence' && q.o.name !== 'crowd' && dx * dx + dy * dy + dz * dz < m * m;
+        q.o.visible = q.o.name !== 'fence' && q.o.name !== 'crowd' && q.o.name !== 'remote' && dx * dx + dy * dy + dz * dz < m * m;
       }
       if (two) for (const f of this.fields) for (const s of f.slots) s.im.visible = false;
       for (const f of this.fields) if (f.name === 'tufts') for (const s of f.slots) s.im.visible = false;
@@ -127,9 +127,9 @@ export class Stage {
   chunk(s: number) { return Math.floor(mod(s, this.track.length) / this.nearLen) % this.near.length; }
   /** detail layer near the road: culled by distance */
   nearAt(s: number): Geo { return this.near[this.chunk(s)]; }
-  /** large structures: always drawn when in view */
-  cellAt(x: number, z: number): Geo {
-    const k = `${Math.floor(x / this.cellSize)},${Math.floor(z / this.cellSize)}`;
+  /** large structures: always drawn when in view. `remote`: so far from the road that nobody sees its shadow or its mirror image, so neither is drawn */
+  cellAt(x: number, z: number, remote = false): Geo {
+    const q = this.cellSize * (remote ? 2 : 1), k = `${remote ? 'r' : ''}${Math.floor(x / q)},${Math.floor(z / q)}`;
     let g = this.cells.get(k);
     if (!g) { g = this.geo(4000); this.cells.set(k, g); }
     return g;
@@ -234,7 +234,7 @@ export class Stage {
     let t = performance.now();
     const slice = async () => { if (performance.now() - t > 14) { await breathe(); t = performance.now(); } };
     for (const g of this.near) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, spec.detailFar, true, true, spec.detailFar * 0.5).name = 'near'; await slice(); }
-    for (const g of this.cells.values()) if (g.ni) { this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, 2600, true, true, 850).name = 'big'; await slice(); }
+    for (const [k, g] of this.cells) if (g.ni) { const remote = k[0] === 'r'; this.mesh(g.build({ lit: baked ? this.bake(g) : null }), mats.solid, 2600, !remote, true, 850).name = remote ? 'remote' : 'big'; await slice(); }
     for (const [name, k] of this.props) if (k.c.length) {
       const g = k.geo.build(), o = order(k.c.length / 3, 5); this.geos.push(g);
       const f = new Field(g, mats.solid, sorted(k.m, 16, o), sorted(k.c, 3, o), k.far, false, name); this.lod.fields.push(f); this.trees.push({ f, full: f.n, duel: Math.round(f.n * 0.7), tall: false });

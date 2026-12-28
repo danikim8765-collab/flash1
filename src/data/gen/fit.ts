@@ -8,5 +8,5 @@ export const CIRCUIT_FIT: Record<string, Record<string, number>> = {
   spa: { low: -4.35, high: -13.67, front: -6.82, rear: -8.36, drag: 13.21, drs: -2.9, stop: -2.46, slow: -24.33, fast: -16.05, wear: 0, push: 0, hold: 0, fill: -0.5, worn: 0.1812, lap: 108.7 },
   monza: { low: -3.88, high: -12.52, front: -4.9, rear: -5.99, drag: 11.43, drs: -4.1, stop: -1.5, slow: -11.04, fast: -16.02, wear: 0, push: 0, hold: 0, fill: -0.32, worn: 0.1251, lap: 82.1 },
   silverstone: { low: -3.8, high: -10.35, front: -6.82, rear: -8.24, drag: 9.74, drs: -2.91, stop: -1.54, slow: -20.8, fast: -16.66, wear: 0, push: 0, hold: 0, fill: -0.43, worn: 0.1393, lap: 90.6 },
-  suzuka: { low: -4.33, high: -8.92, front: -7.18, rear: -8.79, drag: 9.03, drs: -1.82, stop: -2.04, slow: -21.25, fast: -18.43, wear: 0, push: 0, hold: 0, fill: -0.43, worn: 0.139, lap: 91.7 },
+  suzuka: { low: -4.33, high: -8.94, front: -7.17, rear: -8.79, drag: 9.06, drs: -1.64, stop: -2.03, slow: -21.25, fast: -18.42, wear: 0, push: 0, hold: 0, fill: -0.43, worn: 0.139, lap: 91.8 },
 };

@@ -78,7 +78,7 @@ export function planSuzune(st: Stage, edges: Edges) {
 
 /** concrete steps laid on the hillside behind the barrier, benches on them, a green rail in front */
 function terrace(st: Stage, e: Edge, a: number, b: number, gap: number, rows: number, seat: string, fill: number) {
-  const { track, site, spec } = st, rng = site.rng, low = spec.tier === 'low', PITCH = 0.92, n = Math.max(2, Math.round((b - a) / (low ? 12 : 8))), depth = rows * PITCH;
+  const { track, site, spec } = st, rng = site.rng, low = spec.tier === 'low', PITCH = 0.92, n = Math.max(2, Math.round((b - a) / (low ? 12 : 10))), depth = rows * PITCH;
   const X = (i: number, o: number): [number, number] => [e.x[i] + e.ox[i] * o, e.z[i] + e.oz[i] * o];
   type Cut = { i: number; s: number; y: number; rise: number; ok: boolean };
   const cut: Cut[] = []; for (let k = 0; k <= n; k++) {
@@ -89,23 +89,23 @@ function terrace(st: Stage, e: Edge, a: number, b: number, gap: number, rows: nu
   for (let q = 0; q < 4; q++) for (let k = 1; k < n; k++) { cut[k].y = (cut[k - 1].y + cut[k].y * 2 + cut[k + 1].y) / 4; cut[k].rise = (cut[k - 1].rise + cut[k].rise * 2 + cut[k + 1].rise) / 4; }
   const at = (c: Cut, r: number, h = 0, f = 0): V3 => { const [x, z] = X(c.i, gap + (r + f) * PITCH); return [x, c.y + c.rise * r + h, z]; };
   for (let k = 0; k < n; k++) {
-    const p = cut[k], q = cut[k + 1]; if (!p.ok || !q.ok) continue; const m = at(p, rows / 2), g = st.cellAt(m[0], m[2]), i = p.i, o: V3 = [-e.ox[i], 0, -e.oz[i]], up: V3 = [0, 1, 0], lone = Math.hypot(m[0] - at(q, rows / 2)[0], m[2] - at(q, rows / 2)[2]); g.frame(0, 0, 0);
+    const p = cut[k], q = cut[k + 1]; if (!p.ok || !q.ok) continue; const m = at(p, rows / 2), g = st.cellAt(m[0], m[2]), i = p.i, o: V3 = [-e.ox[i], 0, -e.oz[i]], up: V3 = [0, 1, 0], tip: V3 = [o[0] * 0.6, 0.8, o[2] * 0.6], lone = Math.hypot(m[0] - at(q, rows / 2)[0], m[2] - at(q, rows / 2)[2]); g.frame(0, 0, 0);
     const bay = (r0: number, h0: number, f0: number, r1: number, h1: number, f1: number, nrm: V3) => face(g, at(p, r0, h0, f0), at(q, r0, h0, f0), at(q, r1, h1, f1), at(p, r1, h1, f1), nrm);
     const tone = 0.92 + 0.14 * (((k * 37) % 7) / 7); g.paint(CONCRETE, 0.94, 0, 0, 1).tint(tone * 0.9).ao(0.6, 0.95); bay(0, -4.5, 0, 0, 0, 0, o);
     const step = low ? 2 : 1; for (let r = 0; r < rows; r += step) {
       g.paint(CONCRETE, 0.94, 0, 0, 1).tint(tone).ao(0.78, 0.86); if (r) bay(r - step, 0, step, r, 0, 0, o); g.ao(0.95, 0.8); face(g, at(p, r), at(q, r), [at(q, r, 0, step)[0], at(q, r)[1], at(q, r, 0, step)[2]], [at(p, r, 0, step)[0], at(p, r)[1], at(p, r, 0, step)[2]], up);
-      // the bench: a plank on edge, its top in the sun
-      if ((k + 1) % 4 || low) { g.paint(seat, 0.6, 0, 0, 0.55).tint(0.94 + 0.1 * ((r * 5 + k) % 3) / 2).ao(0.7, 0.9); bay(r, 0.12, 0.42, r, 0.4, 0.42, o); g.ao(1, 1); bay(r, 0.4, 0.42, r, 0.4, 0.8, up); }
+      // the bench: one plank, tilted a little so that a single face shows both its front and its top in the sun
+      if ((k + 1) % 4 || low) { g.paint(seat, 0.6, 0, 0, 0.55).tint(0.94 + 0.1 * ((r * 5 + k) % 3) / 2).ao(0.74, 1); bay(r, 0.14, 0.4, r, 0.42, 0.74, tip); }
     }
     g.paint(CONCRETE, 0.94, 0, 0, 1).ao(0.5, 0.9); bay(rows, -4, 0, rows, 0.1, 0, [-o[0], 0, -o[2]]);
     for (const [c, dir] of [[p, -1], [q, 1]] as const) { const other = cut[k + dir * (dir > 0 ? 2 : 1)]; if (other && other.ok && (dir < 0 ? cut[k - 1] : cut[k + 2])) continue; const t: V3 = [track.tx[c.i] * dir, 0, track.tz[c.i] * dir]; g.paint(CONCRETE, 0.94, 0, 0, 1).ao(0.6, 0.9); face(g, at(c, 0, -4), at(c, rows, -c.rise * rows - 4), at(c, rows), at(c, 0), t); }
-    if (!low) { g.paint(TEAL, 0.5, 0.1).ao(1, 1); for (const h of [0.55, 1.0]) { const u = at(p, 0, h, -0.25), v = at(q, 0, h, -0.25); g.beam(...u, ...v, 0.06); } for (let c = 0; c < 4; c++) { const u = at(p, 0, -0.5, -0.25), v = at(q, 0, -0.5, -0.25), f = c / 4; g.box(lerp(u[0], v[0], f), lerp(u[1], v[1], f), lerp(u[2], v[2], f), 0.06, 1.55, 0.06, Face.Sides); } }
+    if (!low) { g.paint(TEAL, 0.5, 0.1).ao(1, 1); for (const h of [0.55, 1.0]) { const u = at(p, 0, h, -0.25), v = at(q, 0, h, -0.25); g.beam(...u, ...v, 0.06); } for (let c = 0; c < 3; c++) { const u = at(p, 0, -0.5, -0.25), v = at(q, 0, -0.5, -0.25), f = c / 3; g.box(lerp(u[0], v[0], f), lerp(u[1], v[1], f), lerp(u[2], v[2], f), 0.06, 1.55, 0.06, Face.Sides); } }
     // people, one team's supporters in loose groups
     const seats = lone / (0.62 / Math.min(1, spec.crowd)), hot = rng.int(0, 9); if ((k + 1) % 4 || low) for (let r = 0; r < rows; r++) for (let c = 0; c < seats; c++) {
       if (!rng.chance(fill * (0.72 + 0.4 * Math.sin(k * 0.9 + r * 0.35 + c * 0.13)))) continue; const f = (c + rng.next()) / seats, u = at(p, r, 0, 0.6), v = at(q, r, 0, 0.6), br = rng.range(0.4, 0.6);
       st.person(mod(p.s, track.length), lerp(u[0], v[0], f), lerp(u[1], v[1], f) - 0.26, lerp(u[2], v[2], f), rng.range(1.42, 1.78), (rng.chance(0.3) ? hot + 10 * rng.int(0, 2) : rng.int(0, 31)) / 32, 0, 0.5, rng.next(), br, br, br, 0);
     }
-    for (let r = 0; r <= rows; r += 3) for (const f of [0, 0.5]) { const u = at(p, r), v = at(q, r); site.claim(lerp(u[0], v[0], f), lerp(u[2], v[2], f), 3.4); }
+    for (let r = 0; r <= rows; r += 3) for (const f of [0, 0.33, 0.67]) { const u = at(p, r), v = at(q, r); site.claim(lerp(u[0], v[0], f), lerp(u[2], v[2], f), 3.4); }
     e.set(e.fence, p.s - 4, q.s + 4, 1);
   }
 }

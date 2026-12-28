@@ -110,6 +110,6 @@ it('gets a car into the pits that slid into the gravel in front of them, with a 
     const race = new RaceSession(t, makeRaceConfig({ circuitId, cars: 1, laps: 3, seed: 1, weather: 'rain', difficulty: 1, players: human ? [defaultPlayer()] : [] })), v = race.vehicles[0], c = v.st;
     race.roll([{ id: 0, s: 5197, dist: 5197, d, speed: 12 }]); race.requestPit(0, true, 'H'); race.beginStart(); c.yaw += yaw; v.locate(t);
     let beached = 0, most = 0; for (let k = 0; k < 90 * 120 && !(c.pit.stops && c.pit.phase === 'none'); k++) { race.weather.wet = 0.55; race.step(DT); beached = c.speed < 1.5 && c.pit.phase === 'entry' ? beached + DT : 0; most = Math.max(most, beached); }
-    expect(c.pit.stops, human ? 'player' : 'ai').toBe(1); expect(c.pit.phase).toBe('none'); expect(most).toBeLessThan(4);
+    expect(c.pit.stops, human ? 'player' : 'ai').toBe(1); expect(c.pit.phase).toBe('none'); expect(most).toBeLessThan(5);
   }
 }, 30000);
