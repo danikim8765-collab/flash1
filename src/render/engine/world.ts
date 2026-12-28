@@ -163,7 +163,7 @@ export class World {
     });
     w.trash.push(horizon);
     add(buildHorizon(track, theme, params.rich), horizon, 'horizon', 20, false).frustumCulled = false;
-    if (theme === 'coast' || theme === 'river') {
+    if (theme === 'coast' || track.def.water) { // the practice ground has the village's colours but no canals: its dip would fill up
       const h = heightTexture(track), t = track.terrain;
       const sea = new THREE.ShaderMaterial({
         name: 'flash-sea', vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, fog: true,
