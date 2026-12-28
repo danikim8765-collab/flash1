@@ -123,14 +123,14 @@ const soon = (f: () => void) => { setTimeout(f, 24); };
 
 /** the card in space. Painted piece by piece over a few frames, so nothing stops while it is made */
 export class LicenseCard {
-  readonly el: HTMLElement; readonly body = div('lic__b'); private f: HTMLCanvasElement; private b: HTMLCanvasElement; private foilE = div('lic__foil'); private glare = div('lic__glare');
+  readonly el: HTMLElement; readonly body = div('lic__b'); private f: HTMLCanvasElement; private b: HTMLCanvasElement; private rain = el('i'); private foilE = div('lic__foil', this.rain); private flat = false; private glare = div('lic__glare');
   private x = 0; private y = 0; private vx = 0; private vy = 0; private tx = 0; private ty = 0; private turn = 0; private side = 0; private t = 0; private kick = 0; private raf = 0; private last = 0; private free = 0; private off: () => void; private spun = 0; private next: (() => void) | null = null; private url = ''; private job = 0;
   d: Data;
   constructor(private c: Ctx, cls = '', private lean = 1, private res = 1, records?: SchoolRecords) {
     this.d = dataOf(c, records); this.f = canvas(W * res, H * res); this.b = canvas(W * res, H * res);
-    this.body.append(...[0, 1, 2, 3, 4].map((i) => { const e = div('lic__edge'); e.style.transform = `translateZ(${(-0.16 + i * 0.07).toFixed(2)}rem)`; return e; }), div('lic__face', this.f, this.foilE, this.glare), div('lic__face lic__face--b', this.b, div('lic__glare'))); this.el = div('lic ' + cls, this.body);
+    this.body.append(...[-0.08, 0.08].map((z) => { const e = div('lic__edge'); e.style.transform = `translateZ(${z}rem)`; return e; }), div('lic__face', this.f, this.foilE, this.glare), div('lic__face lic__face--b', this.b, div('lic__glare'))); this.el = div('lic ' + cls, this.body);
     // a machine that struggles with the race gets a card without the foil
-    if (c.host.perf?.().tier === 'low') this.el.classList.add('lic--flat');
+    this.flat = c.host.perf?.().tier === 'low'; if (this.flat) this.el.classList.add('lic--flat');
     void ready(this.d).then(() => this.paint());
     const move = (e: PointerEvent) => { this.free = 2.2; this.tx = clamp((e.clientX / innerWidth - 0.5) * 2, -1, 1); this.ty = clamp((e.clientY / innerHeight - 0.5) * 2, -1, 1); }; window.addEventListener('pointermove', move); this.off = () => window.removeEventListener('pointermove', move);
     this.pose(0); if (!reducedMotion()) this.raf = requestAnimationFrame(this.loop);
@@ -138,7 +138,7 @@ export class LicenseCard {
   private draw(c: HTMLCanvasElement, f: (g: G, d: Data) => void) { const g = c.getContext('2d')!; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.scale(this.res, this.res); f(g, this.d); }
   paint() {
     const my = ++this.job; this.el.dataset.k = this.d.grade.k; this.draw(this.f, front); soon(() => { if (my === this.job) this.draw(this.b, back); });
-    if (!this.el.classList.contains('lic--flat')) soon(() => soon(() => {
+    if (!this.flat) soon(() => soon(() => {
       if (my !== this.job) return; const m = canvas(W / 2, H / 2), q = m.getContext('2d')!; q.scale(0.5, 0.5); foil(q, this.d);
       m.toBlob((z) => { if (!z || my !== this.job) return; const old = this.url; this.url = URL.createObjectURL(z); this.foilE.style.maskImage = `url(${this.url})`; if (old) setTimeout(() => URL.revokeObjectURL(old), 400); });
     }));
@@ -159,8 +159,10 @@ export class LicenseCard {
     for (let q = dt; q > 1e-6; q -= 0.017) { const h = Math.min(q, 0.017); this.vx += (gx - this.x) * 60 * h - this.vx * 9 * h; this.vy += (gy - this.y) * 60 * h - this.vy * 9 * h; this.x += this.vx * h; this.y += this.vy * h; }
     this.turn += (this.side * 180 - this.turn) * (1 - Math.exp(-dt * 8)); this.kick *= Math.exp(-dt * 6);
     let round = 0; if (this.spun) { this.spun = Math.min(1, this.spun + dt / 0.82); const k = this.spun < 0.5 ? 4 * this.spun ** 3 : 1 - (-2 * this.spun + 2) ** 3 / 2; round = k * 360; if (this.next && k > 0.42) { const f = this.next; this.next = null; f(); } if (this.spun >= 1) this.spun = 0; }
-    const s = this.body.style, a = this.y / 15 / this.lean, b = this.x / 9 / this.lean; s.transform = `rotateX(${this.x.toFixed(2)}deg) rotateY(${(this.y + this.turn + round).toFixed(2)}deg)`;
-    s.setProperty('--gx', (50 + a * 46).toFixed(1) + '%'); s.setProperty('--gy', (50 + b * 60).toFixed(1) + '%'); s.setProperty('--hx', (50 + a * 70 + b * 30).toFixed(1) + '%'); s.setProperty('--ho', (0.42 + 0.4 * Math.min(1, Math.abs(a) + Math.abs(b) + this.kick)).toFixed(3));
+    // light only slides over the card, nothing is painted again
+    const a = this.y / 15 / this.lean, b = this.x / 9 / this.lean; this.body.style.transform = `rotateX(${this.x.toFixed(2)}deg) rotateY(${(this.y + this.turn + round).toFixed(2)}deg)`;
+    this.glare.style.transform = `translate(${(a * 23).toFixed(2)}%, ${(b * 26).toFixed(2)}%)`; if (this.flat) return;
+    this.rain.style.transform = `translateX(${(a * 26 + b * 11).toFixed(2)}%)`; this.foilE.style.opacity = ((0.42 + 0.4 * Math.min(1, Math.abs(a) + Math.abs(b) + this.kick)) * (this.d.grade.k === 'B' ? 0.8 : 1)).toFixed(3);
   }
   dispose() { cancelAnimationFrame(this.raf); this.off(); this.job++; if (this.url) URL.revokeObjectURL(this.url); this.url = ''; }
   /** where a slot is on the screen: middle and radius, px; and -1..1 across the card */

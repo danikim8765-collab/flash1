@@ -61,6 +61,8 @@ export function scenesPage(c: Ctx, o: { id: string; title: string; ok: string; g
   });
   o.groups.forEach((g, k) => { const of = items.map((q, i) => (q.group === k ? i : -1)).filter((i) => i >= 0), won = of.filter((i) => items[i].medal).length; reel.append(div('reel__g', div('reel__t', g.name, g.count === false ? null : span('reel__c', won + '/' + of.length)), div('reel__r', ...of.map((i) => cards[i])))); });
   const e = page('jobs', o.title, [[['Enter'], 'A', o.ok] as Hint, H_BACK], box, div('reel', reel), o.top); e.prepend(scene.el);
+  // where every frame counts the picture hangs still
+  if (host.perf?.().tier === 'low') e.classList.add('jobs--still');
   host.showCar(me.teamId, me.seat); host.stage('school');
   fill(now, 1); scene.show(still(items[now].id), 1); requestAnimationFrame(() => slide(cards[now]));
   return { id: o.id, el: e, first: () => cards[now], start: () => items[now].press(), back: o.back, depth: 2, full: true };
