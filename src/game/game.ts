@@ -15,6 +15,7 @@ import { pedalToward, steerToward } from '../sim/follow';
 import { Rewind } from '../sim/rewind';
 import { LessonRun, SCHOOL, beats, lessonById } from '../sim/school';
 import { RaceSession } from '../sim/session';
+import { crewLevel, toolsOf } from '../data/crew';
 import { wearForLaps } from '../sim/setup';
 import { circuitById } from '../track/circuits';
 import { Track } from '../track/track';
@@ -152,7 +153,7 @@ export class Game implements UIHost {
   newSeason(p: StartRequest['players'][0], difficulty: Settings['difficulty'], laps: number) { this.seasonState = createSeason(p, difficulty, laps); save('season', this.seasonState); }
   nextSeasonRace(compound?: Compound) {
     const s = this.seasonState; if (!s || s.done) return;
-    this.startRace({ mode: 'season', circuitId: s.rounds[s.round], laps: s.laps, difficulty: s.difficulty, weather: 'dynamic', grid: 0, cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
+    this.startRace({ mode: 'season', circuitId: s.rounds[s.round], laps: s.laps, difficulty: s.difficulty, weather: 'dynamic', grid: 0, cars: 20, players: [{ ...s.player, crew: crewLevel(toolsOf(s.results)), compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
   }
   records(id: string, weather: StartRequest['weather'] = 'dry') {
     const r = load<TimeRecord>(ttKey(id, weather)); if (!r) return null;

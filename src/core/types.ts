@@ -212,6 +212,8 @@ export interface PlayerConfig {
   seat: 0 | 1;
   assists: Assists;
   compound: Compound;
+  /** season only: how good the pit crew has become, 0–4 (data/crew.ts); every other mode has the same crew for everybody */
+  crew?: number;
 }
 /** a race with a grid, rivals, pit stops and a flag, as opposed to driving alone or in a lesson */
 export const isRace = (m: GameMode) => m !== 'timetrial' && m !== 'practice' && m !== 'school';

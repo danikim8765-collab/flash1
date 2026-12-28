@@ -12,6 +12,7 @@ import { mapSvg } from './maps';
 import type { Page } from './nav';
 import { H_OK, bigMedal, button, emblem, fit, goButton, hints, page, teamLogo, teamVar, tyreDot, type Hint } from './parts';
 import { seasonTyre, standingsTable } from './menus';
+import { crewRow } from './crew';
 import { lessonById } from '../sim/school';
 import { WEATHER, difficultyName, gapText, signed, skyName, rainOdds } from './text';
 
@@ -142,7 +143,7 @@ function raceResults(c: Ctx, s: SessionLike, x: ResultsExtra): Page {
       const menu = button('메뉴', () => { host.uiSound('back'); host.quitToMenu(); });
       const before = new Map(st.map((q, i) => [s.cars[q.car].driver.id, x.points[i] ?? 0]));
       const drv = standingsTable(season, 'drivers');
-      const e2 = page('res res--season', null, HINT, div('res__l', div('res__head', div('res__where', `${season.round}/${season.rounds.length}`), el('h1', 'res__h', '시즌')), nx ? div('res__next', el('strong', '', nx.nameKo), raw(mapSvg(nx.id, { corners: false, drs: false, pad: 40 }), 'res__nmap')) : null, tyre?.el ?? null, div('res__acts', go, menu)),
+      const e2 = page('res res--season', null, HINT, div('res__l', div('res__head', div('res__where', `${season.round}/${season.rounds.length}`), el('h1', 'res__h', '시즌')), nx ? div('res__next', el('strong', '', nx.nameKo), raw(mapSvg(nx.id, { corners: false, drs: false, pad: 40 }), 'res__nmap')) : null, crewRow(host, season, true), tyre?.el ?? null, div('res__acts', go, menu)),
         div('hub__m', el('h2', 'hub__h', '드라이버'), drv), div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(season, 'teams')));
       [...season.drivers].sort((a, b) => b.points - a.points || b.wins - a.wins).slice(0, 20).forEach((q, i) => { const g = before.get(q.id); if (g) drv.children[i].querySelector('.stand__w')!.textContent = `+${g}`; });
       c.open({ id: 'results', el: e2, pane: PANE, depth: 2, first: () => go }); reorder(drv, season, before);

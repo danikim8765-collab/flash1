@@ -44,6 +44,8 @@ export const PIC = {
   cone: p('64 64', '<path d="M28 6h8l4 12H24zM21.5 26h21l3.6 11H17.9zM15.3 45h33.4L51 52H13z"/><path fill="var(--signal)" d="M24 18h16l2.5 8h-21zM17.9 37h28.2l2.6 8H15.3z"/><path d="M6 53h52v6H6z"/>'),
   cup: p('64 64', '<path fill-rule="evenodd" d="M17 6h30v5h11v7c0 8-5 13-13 14-2 5-5 8-9 9v7h9v9H19v-9h9v-7c-4-1-7-4-9-9C11 31 6 26 6 18v-7h11zM17 16h-6v2c0 4 2 7 6.5 8.5C17.2 24 17 21 17 16zM47 16c0 5-.2 8-.5 10.5C51 25 53 22 53 18v-2z"/><path fill="var(--signal)" d="M32 12l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>'),
   watch: p('64 64', '<path fill-rule="evenodd" d="M25 2h14v6h-4v4.2a24 24 0 1 1-6 0V8h-4zM32 18a18 18 0 1 0 .01 0z"/><path d="M49.5 11.5l5 5-4 4-5-5z"/><path fill="var(--signal)" d="M29 23h6v14h-6z"/><circle cx="32" cy="36" r="4.5" fill="var(--signal)"/>'),
+  /** a wheel gun with its socket forward */
+  gun: p('64 64', '<path d="M16 14h28l4 5v12l-4 5H32l5 22H23l-6-22h-1z"/><path fill="var(--signal)" d="M50 20h11v10H50z"/><path d="M4 18h9v14H4z"/>'),
   help: p('64 64', '<path d="M32 5C20 5 12 13 12 24h10c0-6 4-10 10-10s10 4 10 9c0 4-2 6-7 10-6 4-8 8-8 14h10c0-4 2-6 6-9 6-5 9-9 9-15C52 12 44 5 32 5z"/><circle fill="var(--signal)" cx="32" cy="55" r="6"/>'),
   sliders: p('64 64', '<path d="M6 13h52v5H6zM6 30h52v5H6zM6 47h52v5H6z"/><g fill="var(--signal)"><circle cx="42" cy="15.5" r="8"/><circle cx="20" cy="32.5" r="8"/><circle cx="46" cy="49.5" r="8"/></g>'),
   pad: p('64 64', '<path fill-rule="evenodd" d="M19 15h26c8 0 13 5 15 13l3 14c1 6-2 10-7 10-3 0-5-1-7-4l-5-6H20l-5 6c-2 3-4 4-7 4-5 0-8-4-7-10l3-14c2-8 7-13 15-13zM17 22v4h-4v5h4v4h5v-4h4v-5h-4v-4z"/><g fill="var(--signal)"><circle cx="44" cy="24" r="3.4"/><circle cx="50" cy="30" r="3.4"/></g>'),

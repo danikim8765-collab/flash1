@@ -216,7 +216,7 @@
 .hub__lamps { font-size: 1.05rem; }
 .hub__rd { margin-left: auto; font-weight: 700; color: var(--mute); }
 .cal { display: grid; gap: 2px; }
-.cal__r { display: grid; grid-template-columns: 6.6rem 1fr auto; align-items: center; gap: 1.1rem; height: min(5rem, calc(21rem / var(--n))); padding: 0 1.2rem 0 0; background: var(--ink2); }
+.cal__r { display: grid; grid-template-columns: 6.6rem 1fr auto; align-items: center; gap: 1.1rem; height: min(5rem, calc(20.4rem / var(--n))); padding: 0 1.2rem 0 0; background: var(--ink2); }
 .cal__map { display: block; height: 100%; padding: .55rem .5rem; background: var(--field); }
 .cal__map .map__road { stroke-width: 52; animation: none; } .cal__map .map__bed, .cal__map .map__dir { display: none; } .cal__map .map__start { stroke-width: 30; }
 .cal__t { display: grid; gap: .3rem; }
@@ -354,5 +354,5 @@
 .spd { width: 100%; cursor: crosshair; } .spd__g { stroke: var(--ink3); stroke-width: 1; } .spd__c { stroke: var(--ink3); stroke-width: 1; stroke-dasharray: 3 4; } .spd__y, .spd__x { font: 600 13px/1 var(--lat); fill: var(--mute); } .spd__y { text-anchor: end; } .spd__x { font-family: var(--kor); text-anchor: middle; } .spd__me, .spd__ref { fill: none; stroke-width: 2.5; stroke-linejoin: round; } .spd__me { stroke: var(--flash); } .spd__ref { stroke: var(--rain); stroke-dasharray: 7 5; } .spd__h { stroke: var(--flash); stroke-width: 1; opacity: .7; }
 :is(.setup--gp, .setup--tt, .setup--new) .setup__l { gap: .8rem; }
 /* the season's calendar, one poster per round */
-.tour { position: absolute; left: 36.5rem; right: 4rem; bottom: 5.1rem; height: 11.6rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: .45rem; } .tour__c { position: relative; background: var(--field); } .tour__m { position: absolute; inset: .8rem .9rem 3.2rem; }
-.tour__n { position: absolute; left: .9rem; bottom: 1.05rem; font-weight: 900; font-size: 1.45rem; line-height: 1; letter-spacing: -.055em; white-space: nowrap; } .tour .map__dir, .tour .map__bed { display: none; } .tour .map__road { stroke-width: 26; }
+.tour { position: absolute; left: 36.5rem; right: 4rem; bottom: 5.1rem; height: 11.6rem; display: grid; grid-template-columns: repeat(5, 1fr); gap: .35rem; } .tour__c { position: relative; background: var(--field); } .tour__m { position: absolute; inset: .8rem .6rem 2.8rem; }
+.tour__n { position: absolute; left: .7rem; bottom: 1rem; font-weight: 900; font-size: 1.12rem; line-height: 1; letter-spacing: -.055em; white-space: nowrap; } .tour .map__dir, .tour .map__bed { display: none; } .tour .map__road { stroke-width: 26; }

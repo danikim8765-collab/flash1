@@ -1,6 +1,7 @@
 import { Emitter } from '../core/events';
 import { Rng, clamp, clamp01, damp, lerp, loopDelta, mod, smoothstep } from '../core/math';
 import type { CarState, Compound, Controls, LapInfo, RaceConfig, RaceEvents, RacePhase, SessionLike, Standing } from '../core/types';
+import { CREW, cleanStop } from '../data/crew';
 import { TEAMS, teamById } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
 import { createAiDriver, type AiDriver } from './ai/driver';
@@ -471,7 +472,8 @@ export class RaceSession implements SessionLike {
       if (to < 0.35 && c.u < 2.4) {
         p.phase = 'box'; p.t = 0; v.hold = true;
         const slow = this.rng.chance(0.09) ? this.rng.range(1.2, 3.4) : 0;
-        p.total = this.rng.range(2.0, 2.7) + slow + (c.wingDamage > 0.12 ? 4.2 : 0);
+        const crew = this.config.mode === 'season' && c.player >= 0 ? this.config.players[c.player].crew ?? 0 : 0;
+        p.total = cleanStop(this.rng.range(CREW.stop[0], CREW.stop[1]), crew) + slow + (c.wingDamage > 0.12 ? 4.2 : 0);
       }
     } else if (p.phase === 'box') {
       v.hold = true; p.t += dt;

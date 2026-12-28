@@ -9,6 +9,7 @@ import type { SeasonState, Stage, UIHost } from './contract';
 import { div, el, lamps, raw, reducedMotion, setLamps, span, type Kid } from './dom';
 import { ICON, PIC, helmet, type IconName } from './icons';
 import { mapOf, mapSvg } from './maps';
+import { crewRow } from './crew';
 import { nudge, roll } from './motion';
 import type { Focusable, Page } from './nav';
 import { H_BACK, H_OK, brand, button, cap, choice, emblem, field, fit, goButton, hands, keycaps, meter, page, teamLogo, teamVar, tile, tyreDot, type Row } from './parts';
@@ -327,7 +328,7 @@ function hubPage(c: Ctx, s: SeasonState): Page {
   const e = page('hub', null, [H_OK, H_BACK],
     div('hub__l', div('hub__head', el('h1', 'scr__title', '시즌'), done, span('hub__rd', `${s.round + 1}/${s.rounds.length}`)), cal, tyre.el, start, reset),
     div('hub__m', el('h2', 'hub__h', '드라이버'), standingsTable(s, 'drivers')),
-    div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(s, 'teams')));
+    div('hub__r', el('h2', 'hub__h', '팀'), standingsTable(s, 'teams'), crewRow(host, s)));
   void d;
   return { id: 'season', el: e, pane: [104, 0, 0.8], depth: 2, first: () => start, back: () => c.main(), start: () => start.click() };
 }
