@@ -33,6 +33,9 @@ export const SHIFT = {
 export const LOW = 55, HIGH = 80;
 const GEAR_TOP = [0, 98, 138, 176, 212, 247, 281, 314, 352].map((v) => v / 3.6);
 
+/** the battery counts as empty below this much of a full one; `again` = what a held key waits for afterwards, a good second of push */
+export const BATTERY = { empty: 0.002, again: 0.05 };
+
 /** automatic DRS: seconds off the brake before it opens again, and how many seconds of zone must be left to make it worth it */
 const DRS_REST = 2.5, DRS_WORTH = 1.2;
 export const PLAYER_ASSISTS: Assists = { steer: 1, abs: true, tc: 2, stability: 0.75, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: true };
@@ -123,6 +126,8 @@ export class Vehicle {
   /** true while the car is held (grid, pit box) */
   hold = false;
   private wingRest = 0;
+  /** the battery has run dry under a key that is still held */
+  private dry = false;
   /** collision impulse share, lets the session protect cars briefly after a respawn */
   ghost = 0;
 
@@ -245,8 +250,9 @@ export class Vehicle {
     c.throttle = approach(c.throttle, clamp01(q.throttle), dt * 9);
     c.brake = approach(c.brake, clamp01(q.brake), dt * (q.brake > c.brake ? 11 : 16));
     if (this.hold) { c.throttle = clamp01(q.throttle); c.brake = 1; }
-    const want = q.boost && c.battery > 0.002 && c.throttle > 0.5 && c.u > 15 && !this.hold;
-    c.boosting = want;
+    // run dry with the key held: off, and off it stays until the key has been up or there is a push worth having in it again
+    this.dry = q.boost && c.battery < (this.dry ? BATTERY.again : BATTERY.empty);
+    c.boosting = q.boost && !this.dry && c.throttle > 0.5 && c.u > 15 && !this.hold;
     // one zone, one opening. The automatic brake dabs to hold a speed, and the wing used to flap along with it: a dab does not count, and after real braking the wing rests
     const braking = c.brake >= (as.autoBrake ? 0.3 : 0.05); this.wingRest = !c.drsAllowed ? 0 : braking ? DRS_REST : Math.max(0, this.wingRest - dt);
     c.drsOpen = c.drsAllowed && !braking && (q.drs || c.drsOpen || (as.autoDrs && this.wingRest <= 0 && c.u > 14 && c.drsLeft > c.u * DRS_WORTH));
