@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TRIES } from '../server/limits';
 import worker, { type D1, type Env, type Stmt } from '../server/worker';
-import { Account, bookGrants } from '../src/game/account';
+import { Account, FULL, bookGrants, setFull } from '../src/game/account';
 import { newSalt, stretch } from '../src/game/secret';
 import { load, memoryShelf, save, useShelf, forget, type Shelf } from '../src/game/docs';
 
@@ -34,7 +34,7 @@ const admin = async (path: string, body?: object, password = PASS, ip?: string) 
 
 function device() {
   const shelf: Shelf = memoryShelf(); let reloads = 0, idle = true;
-  const account = new Account({ idle: () => idle, reload: () => void reloads++, grants: (l) => void bookGrants(load<any>('career')!, l) }, net);
+  const account = new Account({ idle: () => idle, reload: () => void reloads++, money: (l, full) => { const c = load<any>('career'); if (!c) return; bookGrants(c, l); setFull(c, full); } }, net);
   const on = () => { useShelf(shelf); return account; };
   return { on, shelf, busy: (b: boolean) => (idle = !b), get reloads() { return reloads; } };
 }
@@ -102,7 +102,7 @@ describe('account', () => {
     a.on(); save('career', career(510));
     let cut = true;
     const flaky: typeof fetch = async (p, o) => { const r = await net(p, o); if (cut && String(o!.body).includes('"put":[{')) { cut = false; throw new TypeError('lost'); } return r; };
-    const same = new Account({ idle: () => true, reload: () => {}, grants: () => {} }, flaky);
+    const same = new Account({ idle: () => true, reload: () => {}, money: () => {} }, flaky);
     await same.sync(); expect(same.status).toBe('offline');
     save('career', career(520)); await same.sync();
     expect(same.conflict).toBeNull(); expect(count("SELECT COUNT(*) AS n FROM docs WHERE data LIKE '%520%'")).toBe(1);
@@ -131,6 +131,42 @@ describe('account', () => {
     expect(credits()).toBe(1010);
     await a.on().sync(); expect(credits()).toBe(1010);
     expect((await (await admin('users')).json() as any).users[0]).toMatchObject({ credits: 1010, waiting: 0, year: null });
+  });
+
+  it('keeps a super account full, and gives its own money back afterwards', async () => {
+    const { a, b } = await pair();
+    const friend = device(); friend.on(); save('career', career(40)); await friend.on().signup('친구', PW);
+    const id = (name: string) => (sql.prepare('SELECT id FROM accounts WHERE name = ?').get(name) as { id: string }).id;
+    const theirs = () => JSON.stringify(sql.prepare('SELECT * FROM docs WHERE account = ? ORDER BY key').all(id('친구')));
+    const before = theirs();
+    expect((await admin('act', { id: id('하나'), act: 'super' }, 'guess')).status).toBe(401);
+    await admin('act', { id: id('하나'), act: 'super' });
+
+    const stop = a.on().watch(); await a.on().sync(); expect(credits()).toBe(FULL);
+    // spent the way the garage spends: taken off and saved
+    const c = load<any>('career'); c.credits -= 300; c.parts.push('wing1'); save('career', c); expect(credits()).toBe(FULL);
+    await admin('act', { id: id('하나'), act: 'grant', amount: 1000, grant: 'gift-0002' });
+    await a.on().sync(); await a.on().sync(); expect(credits()).toBe(FULL);
+    b.on(); await b.on().login('하나', PW); await b.on().sync(); expect(credits()).toBe(FULL); expect(b.on().conflict).toBeNull();
+
+    await admin('act', { id: id('하나'), act: 'unsuper' });
+    a.on(); await a.on().sync(); expect(credits()).toBe(1500); expect(load<any>('career').parts).toEqual(['engine1', 'wing1']);
+    await a.on().sync(); b.on(); await b.on().sync(); expect(credits()).toBe(1500); expect(b.on().conflict).toBeNull();
+    stop();
+    friend.on(); await friend.on().sync(); expect(credits()).toBe(40); expect(theirs()).toBe(before);
+  });
+
+  it('does not leave the full purse behind on logout, and nothing on the device makes a super account', async () => {
+    const { a } = await pair();
+    const id = (sql.prepare('SELECT id FROM accounts').get() as { id: string }).id;
+    await admin('act', { id, act: 'super' });
+    a.on(); await a.on().sync(); expect(credits()).toBe(FULL);
+    a.on().logout(); expect(credits()).toBe(500);
+    expect(await a.on().login('하나', PW)).toBeNull(); expect(a.on().conflict).toBeNull(); expect(credits()).toBe(FULL);
+
+    await admin('act', { id, act: 'unsuper' }); await a.on().sync();
+    const stop = a.on().watch(), state = load<any>('account'); save('account', { ...state, super: true, full: true });
+    save('career', { ...load<any>('career'), credits: 3 }); await a.on().sync(); expect(credits()).toBe(3); stop();
   });
 
   it('keeps others out', async () => {

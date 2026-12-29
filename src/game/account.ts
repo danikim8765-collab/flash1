@@ -21,13 +21,14 @@ export interface AccountHost {
   /** in a menu where the records may be exchanged and the page loaded again */
   idle(): boolean;
   reload(): void;
-  /** books the money that is not in the career yet */
-  grants(list: Grant[]): void;
+  /** books the money that is not in the career yet, then fills the purse of a super account or gives a former one its own money back */
+  money(list: Grant[], full: boolean): void;
 }
-interface Reply { id: string; token: string; salt: string; name: string; docs: { key: string; ver: number; mine: boolean; data?: unknown }[]; done: Record<string, number>; grants: Grant[] }
+interface Reply { id: string; token: string; salt: string; name: string; docs: { key: string; ver: number; mine: boolean; data?: unknown }[]; done: Record<string, number>; grants: Grant[]; super: boolean }
 
 const KEY = 'account';
-const text = (d: unknown) => JSON.stringify(d ?? null);
+/** two careers that differ only in whether the purse of a super account has been filled are the same record: no question about that */
+const text = (d: any) => JSON.stringify(d?.superFrom === undefined ? d ?? null : { ...d, credits: d.superFrom, superFrom: undefined });
 /** documents a driver would be sorry to lose; only these are worth a question */
 const isRecord = (key: string) => key === 'career' || key === 'story' || key.startsWith('race/') || key.startsWith('tt/');
 function worth(key: string, data: any): boolean {
@@ -68,6 +69,8 @@ export class Account {
   conflict: Conflict | null = null;
   /** the driver has put the question off: do not push it in front of them again until the game is opened anew */
   putOff = false;
+  /** a super account. Only the server's answer sets it, and it is never written down here */
+  private full = false;
   private choice: Side | null = null;
   private running: Promise<void> | null = null; private again = false; private timer = 0; private due = Infinity;
   private listeners = new Set<() => void>();
@@ -79,12 +82,15 @@ export class Account {
 
   /** in the browser: send what is written, and look now and then for what has happened elsewhere */
   start() {
+    this.watch();
     onWrite((key) => this.soon(key.startsWith('race/') ? 30_000 : 3000));
     window.addEventListener('online', () => void this.sync());
     document.addEventListener('visibilitychange', () => void this.sync());
     setInterval(() => void this.sync(), 60_000);
     void this.sync();
   }
+  /** whatever a super account has just spent is there again at once */
+  watch(): () => void { return onWrite((key) => { if (key === 'career' && this.full) this.host.money([], true); }); }
   private soon(ms: number) {
     const at = Date.now() + ms; if (at >= this.due) return;
     clearTimeout(this.timer); this.due = at; this.timer = setTimeout(() => { this.due = Infinity; void this.sync(); }, ms) as unknown as number;
@@ -104,7 +110,7 @@ export class Account {
     try {
       const salt = newSalt(), r = await this.call('/api/signup', '', { name, salt, key: await stretch(password, salt) });
       if (!save(KEY, { dev: crypto.randomUUID(), id: r.id, token: r.token, name: r.name, ready: false, seen: {} } satisfies State)) return 'error';
-      await this.sync(); return null;
+      this.full = false; await this.sync(); return null;
     } catch (e) { return e as Status; }
   }
   async login(name: string, password: string): Promise<Status | null> {
@@ -113,12 +119,12 @@ export class Account {
       const r = await this.call('/api/login', '', { name, key: await stretch(password, salt) }), was = load<State>(KEY);
       // logging in again to the same account: what has been seen still holds
       if (!save(KEY, was?.id === r.id ? { ...was, token: r.token, name: r.name } : ({ dev: crypto.randomUUID(), id: r.id, token: r.token, name: r.name, ready: false, seen: {} } satisfies State))) return 'error';
-      this.conflict = null; this.choice = null;
+      this.conflict = null; this.choice = null; this.full = false;
       await this.sync(); return null;
     } catch (e) { return e as Status; }
   }
   /** the records stay on this device */
-  logout() { forget(KEY); this.conflict = null; this.choice = null; this.tell('off'); }
+  logout() { this.full = false; this.host.money([], false); forget(KEY); this.conflict = null; this.choice = null; this.tell('off'); }
   /** a first meeting that is put off is called off: the account is left, the records stay as they are */
   later() { if (this.conflict?.first) this.logout(); else { this.putOff = true; this.conflict = null; this.tell(); } }
   choose(side: Side) { this.choice = side; return this.sync(); }
@@ -247,7 +253,7 @@ export class Account {
       if (brought) { if (noted) this.host.reload(); return; }
       if (!st.ready) return;
       // money goes into the career only when that is not about to be exchanged
-      if (look.grants.length && !pull.includes('career') && !asked.includes('career')) this.host.grants(look.grants);
+      if (!pull.includes('career') && !asked.includes('career')) { this.full = !!look.super; this.host.money(look.grants, this.full); }
     } catch (e) {
       if (typeof e !== 'string') console.warn(e);
       this.tell(typeof e === 'string' ? (e as Status) : 'error');
@@ -257,11 +263,24 @@ export class Account {
 
 /** money from the owner: the numbers of what is booked travel inside the career, so every gift counts once in whichever career survives */
 export function bookGrants(career: { credits: number }, list: Grant[]): number {
-  const c = career as { credits: number; grants?: string[] }, had = c.grants ?? [], fresh = list.filter((g) => !had.includes(g.id));
+  const c = career as Purse, had = c.grants ?? [], fresh = list.filter((g) => !had.includes(g.id));
   if (!fresh.length) return 0;
-  const sum = fresh.reduce((t, g) => t + g.amount, 0), before = c.credits;
-  c.credits += sum; c.grants = [...had, ...fresh.map((g) => g.id)];
+  const sum = fresh.reduce((t, g) => t + g.amount, 0), was = { credits: c.credits, superFrom: c.superFrom };
+  // a full purse has no room: the gift joins the money that comes back later
+  if (c.superFrom === undefined) c.credits += sum; else c.superFrom += sum;
+  c.grants = [...had, ...fresh.map((g) => g.id)];
   if (save('career', c)) return sum;
   // no room to write it down: then it has not happened
-  c.credits = before; c.grants = had; return 0;
+  Object.assign(c, was); c.grants = had; return 0;
+}
+
+export const FULL = 9_999_999;
+interface Purse { credits: number; grants?: string[]; /** super account: the money from before, waiting */ superFrom?: number }
+/** fills the purse, or puts back what was in it before; true when something changed */
+export function setFull(career: { credits: number }, full: boolean): boolean {
+  const c = career as Purse, was = { credits: c.credits, superFrom: c.superFrom };
+  if (full ? c.superFrom !== undefined && c.credits === FULL : c.superFrom === undefined) return false;
+  if (full) { c.superFrom ??= c.credits; c.credits = FULL; } else { c.credits = c.superFrom!; c.superFrom = undefined; }
+  if (save('career', c)) return true;
+  Object.assign(c, was); return false;
 }
