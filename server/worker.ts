@@ -5,6 +5,7 @@
  * there (`base`), and what gets replaced goes to `history`.
  */
 import { travels } from '../src/game/docs';
+import { SIGNUPS, TRIES, WINDOW } from './limits';
 
 export interface Stmt { bind(...v: unknown[]): Stmt; first<T = Record<string, unknown>>(): Promise<T | null>; all<T = Record<string, unknown>>(): Promise<{ results: T[] }>; run(): Promise<{ meta: { changes: number } }> }
 export interface D1 { prepare(sql: string): Stmt; batch(list: Stmt[]): Promise<{ meta: { changes: number } }[]> }
@@ -12,7 +13,7 @@ export interface Env { DB?: D1; ADMIN_PASSWORD?: string; ASSETS: { fetch(r: Requ
 
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)',
-  'CREATE TABLE IF NOT EXISTS docs (account TEXT NOT NULL, key TEXT NOT NULL, ver INTEGER NOT NULL, data TEXT, at INTEGER NOT NULL, PRIMARY KEY (account, key))',
+  'CREATE TABLE IF NOT EXISTS docs (account TEXT NOT NULL, key TEXT NOT NULL, ver INTEGER NOT NULL, data TEXT, at INTEGER NOT NULL, dev TEXT NOT NULL, PRIMARY KEY (account, key))',
   // kept = 1: lost in a choice between two records, never thrown away
   'CREATE TABLE IF NOT EXISTS history (n INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, key TEXT NOT NULL, data TEXT, at INTEGER NOT NULL, kept INTEGER NOT NULL DEFAULT 0)',
   'CREATE INDEX IF NOT EXISTS history_doc ON history (account, key, kept, n)',
@@ -20,8 +21,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, n INTEGER NOT NULL, since INTEGER NOT NULL)',
 ];
 const MAX_BODY = 4_000_000, MAX_DOC = 1_500_000, MAX_DOCS = 200, HISTORY = 20;
-/** wrong codes or passwords before an address has to wait, and new accounts per address, within WINDOW */
-export const TRIES = 10, SIGNUPS = 5, WINDOW = 10 * 60_000;
+/** D1's free plan allows 50 queries per request, so the game sends a few documents at a time */
+const AT_ONCE = 8;
 
 class Fail extends Error { constructor(readonly status: number, message: string) { super(message); } }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -31,8 +32,8 @@ const sha = async (text: string) => [...new Uint8Array(await crypto.subtle.diges
 const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 function newCode() { const r = crypto.getRandomValues(new Uint8Array(20)); return [...r].map((v, i) => (i && i % 5 === 0 ? '-' : '') + ABC[v & 31]).join(''); }
 /** as typed: any case, with or without dashes and spaces */
-export const normalCode = (s: string) => s.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-export const cleanName = (s: unknown) => (typeof s === 'string' ? s.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 16) : '');
+const normalCode = (s: string) => s.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+const cleanName = (s: unknown) => (typeof s === 'string' ? s.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 16) : '');
 
 const ready = new WeakMap<D1, Promise<unknown>>();
 function open(env: Env): Promise<D1> {
@@ -92,10 +93,11 @@ const archived = (key: string, lost: boolean) => lost || !key.startsWith('race/'
 async function sync(req: Request, db: D1) {
   const a = await who(req, db), b = await body(req), now = Date.now();
   const puts: Put[] = Array.isArray(b.put) ? b.put : [], keeps: { key: string; data: unknown }[] = Array.isArray(b.keep) ? b.keep : [];
-  if (puts.length > MAX_DOCS || keeps.length > MAX_DOCS || puts.some((p) => !goodKey(p?.key)) || keeps.some((p) => !goodKey(p?.key))) throw new Fail(400, 'bad-request');
+  if (puts.length + keeps.length > AT_ONCE || puts.some((p) => !goodKey(p?.key)) || keeps.some((p) => !goodKey(p?.key))) throw new Fail(400, 'bad-request');
 
   for (const k of keeps) await db.prepare('INSERT INTO history (account, key, data, at, kept) VALUES (?, ?, ?, ?, 1)').bind(a.id, k.key, text(k.data), now).run();
 
+  const dev = String(b.dev ?? '').slice(0, 64);
   const done: Record<string, number> = {};
   const room = puts.length ? MAX_DOCS - (await db.prepare('SELECT COUNT(*) AS n FROM docs WHERE account = ?').bind(a.id).first<{ n: number }>())!.n : 0;
   let added = 0;
@@ -103,12 +105,12 @@ async function sync(req: Request, db: D1) {
     const data = text(p.data), base = Number(p.base) || 0;
     if (base === 0) {
       if (added >= room) continue;
-      const r = await db.prepare('INSERT INTO docs (account, key, ver, data, at) VALUES (?, ?, 1, ?, ?) ON CONFLICT DO NOTHING').bind(a.id, p.key, data, now).run();
+      const r = await db.prepare('INSERT INTO docs (account, key, ver, data, at, dev) VALUES (?, ?, 1, ?, ?, ?) ON CONFLICT DO NOTHING').bind(a.id, p.key, data, now, dev).run();
       if (r.meta.changes) { done[p.key] = 1; added++; }
       continue;
     }
     // both or neither: a batch is one transaction
-    const list = [db.prepare('UPDATE docs SET ver = ver + 1, data = ?, at = ? WHERE account = ? AND key = ? AND ver = ?').bind(data, now, a.id, p.key, base)];
+    const list = [db.prepare('UPDATE docs SET ver = ver + 1, data = ?, at = ?, dev = ? WHERE account = ? AND key = ? AND ver = ?').bind(data, now, dev, a.id, p.key, base)];
     if (archived(p.key, !!p.lost)) list.unshift(db.prepare('INSERT INTO history (account, key, data, at, kept) SELECT account, key, data, ?, ? FROM docs WHERE account = ? AND key = ? AND ver = ?').bind(now, p.lost ? 1 : 0, a.id, p.key, base));
     const r = await db.batch(list);
     if (r[r.length - 1].meta.changes) {
@@ -118,13 +120,9 @@ async function sync(req: Request, db: D1) {
   }
 
   const known: Record<string, number> = b.known && typeof b.known === 'object' ? b.known : {};
-  const heads = (await db.prepare('SELECT key, ver FROM docs WHERE account = ?').bind(a.id).all<{ key: string; ver: number }>()).results;
-  const docs: { key: string; ver: number; data?: unknown }[] = [];
-  for (const h of heads) {
-    if (done[h.key] === h.ver || known[h.key] === h.ver) { docs.push(h); continue; }
-    const r = await db.prepare('SELECT ver, data FROM docs WHERE account = ? AND key = ?').bind(a.id, h.key).first<{ ver: number; data: string | null }>();
-    docs.push({ key: h.key, ver: r!.ver, data: r!.data === null ? null : JSON.parse(r!.data) });
-  }
+  // one query for all of them. `mine`: this device wrote what is there, even if the answer to that never arrived
+  const rows = (await db.prepare('SELECT key, ver, data, dev FROM docs WHERE account = ?').bind(a.id).all<{ key: string; ver: number; data: string | null; dev: string }>()).results;
+  const docs = rows.map((r) => ({ key: r.key, ver: r.ver, mine: !!dev && r.dev === dev, ...(done[r.key] === r.ver || known[r.key] === r.ver ? {} : { data: r.data === null ? null : JSON.parse(r.data) }) }));
   const grants = (await db.prepare('SELECT id, amount FROM grants WHERE account = ? ORDER BY at').bind(a.id).all<{ id: string; amount: number }>()).results;
   return json({ id: a.id, name: a.name, docs, done, grants });
 }

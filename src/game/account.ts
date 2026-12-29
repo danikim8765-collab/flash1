@@ -8,7 +8,7 @@
 import { forget, load, onWrite, pack, save, unpack, type Doc } from './docs';
 
 interface Seen { /** the server's version */ ver: number; rev: number; at: number }
-interface State { id: string; code: string; name: string; /** the first meeting of the two records is over */ ready: boolean; seen: Record<string, Seen> }
+interface State { /** tells the server which writes were this device's own */ dev: string; id: string; code: string; name: string; /** the first meeting of the two records is over */ ready: boolean; seen: Record<string, Seen> }
 export interface Grant { id: string; amount: number }
 export type Side = 'device' | 'server';
 export interface Summary { credits: number; year: number | null; round: number | null; licenses: number; records: number }
@@ -21,7 +21,7 @@ export interface AccountHost {
   /** books the money that is not in the career yet */
   grants(list: Grant[]): void;
 }
-interface Reply { id: string; code?: string; name: string; docs: { key: string; ver: number; data?: unknown }[]; done: Record<string, number>; grants: Grant[] }
+interface Reply { id: string; code?: string; name: string; docs: { key: string; ver: number; mine: boolean; data?: unknown }[]; done: Record<string, number>; grants: Grant[] }
 
 const KEY = 'account';
 const text = (d: unknown) => JSON.stringify(d ?? null);
@@ -76,7 +76,7 @@ export class Account {
   async signup(name: string): Promise<Status | null> {
     try {
       const r = await this.call('/api/signup', '', { name });
-      if (!save(KEY, { id: r.id, code: r.code!, name: r.name, ready: false, seen: {} } satisfies State)) return 'error';
+      if (!save(KEY, { dev: crypto.randomUUID(), id: r.id, code: r.code!, name: r.name, ready: false, seen: {} } satisfies State)) return 'error';
       await this.sync(); return null;
     } catch (e) { return e as Status; }
   }
@@ -85,7 +85,7 @@ export class Account {
     try {
       const r = await this.call('/api/sync', code, {}), was = load<State>(KEY);
       // the same account under a new code: what has been seen still holds
-      if (!save(KEY, was?.id === r.id ? { ...was, code, name: r.name } : ({ id: r.id, code, name: r.name, ready: false, seen: {} } satisfies State))) return 'error';
+      if (!save(KEY, was?.id === r.id ? { ...was, code, name: r.name } : ({ dev: crypto.randomUUID(), id: r.id, code, name: r.name, ready: false, seen: {} } satisfies State))) return 'error';
       this.conflict = null; this.choice = null;
       await this.sync(); return null;
     } catch (e) { return e as Status; }
@@ -111,7 +111,7 @@ export class Account {
     try {
       // money and season are always sent in full: a choice may have to go back to them although only this side has changed
       const known = Object.fromEntries(Object.entries(st.seen).filter(([k]) => k !== 'career' && k !== 'story').map(([k, s]) => [k, s.ver]));
-      const look = await this.call('/api/sync', st.code, { known }); if (gone()) return;
+      const look = await this.call('/api/sync', st.code, { known, dev: st.dev }); if (gone()) return;
       st.name = look.name;
       const local = new Map<string, Doc>(pack().map((d) => [d.key, d])), server = new Map(look.docs.map((d) => [d.key, d]));
       const keys = [...new Set([...local.keys(), ...server.keys()])];
@@ -140,6 +140,8 @@ export class Account {
         for (const k of keys) {
           const t = changedThere(k), h = changedHere(k);
           if (t && text(mine(k)) === text(theirs(k))) same.push(k);
+          // what is there came from here (the answer got lost): this device is simply further on
+          else if (t && h && server.get(k)!.mine) push.push(k);
           else if (t && h) both.push(k);
           else if (t) pull.push(k);
           else if (h) push.push(k);
@@ -163,9 +165,14 @@ export class Account {
       // what is about to be replaced here is put away there first
       const keep = bring ? pull.filter((k) => (first || changedHere(k)) && mine(k) !== null).map((k) => ({ key: k, data: mine(k) })) : [];
       let complete = true;
-      if (put.length || keep.length) {
-        const r = await this.call('/api/sync', st.code, { known, put, keep }); if (gone()) return;
-        for (const p of put) if (r.done[p.key]) note(p.key, r.done[p.key]); else complete = false;
+      // a few at a time, what is kept first
+      const send = [...keep.map((d) => ({ keep: d })), ...put.map((d) => ({ put: d }))];
+      for (let i = 0; i < send.length; i += 8) {
+        const part = send.slice(i, i + 8), puts = part.flatMap((q) => ('put' in q ? [q.put] : []));
+        const r = await this.call('/api/sync', st.code, { known, dev: st.dev, put: puts, keep: part.flatMap((q) => ('keep' in q ? [q.keep] : [])) }); if (gone()) return;
+        for (const p of puts) if (r.done[p.key]) note(p.key, r.done[p.key]); else complete = false;
+        // a long upload that is cut off goes on where it was
+        if (st.ready) save(KEY, st);
       }
       let brought = 0;
       if (bring) {

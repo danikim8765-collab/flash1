@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
-import worker, { TRIES, type D1, type Env, type Stmt } from '../server/worker';
+import { TRIES } from '../server/limits';
+import worker, { type D1, type Env, type Stmt } from '../server/worker';
 import { Account, bookGrants } from '../src/game/account';
 import { load, memoryShelf, save, useShelf, forget, type Shelf } from '../src/game/docs';
 
@@ -89,6 +90,22 @@ describe('account', () => {
     await a.on().sync(); expect(load<any>('tt/spa').best).toBe(90); expect(a.on().conflict).toBeNull();
   });
 
+  it('uploads many records a few at a time', async () => {
+    const a = device(); a.on(); for (let i = 0; i < 30; i++) save(`tt/c${i}`, { best: 60 + i });
+    await a.on().signup('많음'); expect(a.on().status).toBe('ok'); expect(count('SELECT COUNT(*) AS n FROM docs')).toBe(30);
+  });
+
+  it('does not ask about its own write when only the answer was lost', async () => {
+    const { a } = await pair();
+    a.on(); save('career', career(510));
+    let cut = true;
+    const flaky: typeof fetch = async (p, o) => { const r = await net(p, o); if (cut && String(o!.body).includes('"put":[{')) { cut = false; throw new TypeError('lost'); } return r; };
+    const same = new Account({ idle: () => true, reload: () => {}, grants: () => {} }, flaky);
+    await same.sync(); expect(same.status).toBe('offline');
+    save('career', career(520)); await same.sync();
+    expect(same.conflict).toBeNull(); expect(count("SELECT COUNT(*) AS n FROM docs WHERE data LIKE '%520%'")).toBe(1);
+  });
+
   it('does not exchange records in the middle of a race, and keeps what is written meanwhile', async () => {
     const { a, b, code } = await pair();
     b.on(); await b.on().login(code);
@@ -144,6 +161,10 @@ describe('account', () => {
     for (let i = 0; i < TRIES; i++) expect((await admin('users', undefined, 'no' + i, '3.3.3.3')).status).toBe(401);
     expect((await admin('users', undefined, PASS, '3.3.3.3')).status).toBe(429);
     expect((await admin('users', undefined, PASS, '4.4.4.4')).status).toBe(200);
+  });
+
+  it('starts on Cloudflare: the worker exports nothing but its handler', async () => {
+    for (const v of Object.values(await import('../server/worker'))) expect(['function', 'object']).toContain(typeof v);
   });
 
   it('leaves the game alone without an account or without a database', async () => {
