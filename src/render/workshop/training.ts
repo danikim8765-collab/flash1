@@ -112,6 +112,7 @@ export class Training {
   private sled: THREE.Mesh;
   private sign: THREE.Mesh;
   private teamColor = new THREE.Color();
+  private secondary = "";
   private trim = new THREE.Color();
   private atlas: {value: THREE.CanvasTexture};
   private team = '';
@@ -148,7 +149,7 @@ export class Training {
   }
   setTeam(t: TeamDef) {
     if (this.team && this.team !== t.name) { this.atlas.value.dispose(); this.atlas.value = displays(t.name,t.primary); }
-    this.team = t.name; this.teamColor.set(t.primary); this.trim.set(t.accent);
+    this.team = t.name; this.secondary = t.secondary; this.teamColor.set(t.primary); this.trim.set(t.accent);
     this.arrange();
   }
   private arrange() {
@@ -157,7 +158,7 @@ export class Training {
     this.sled.visible = p.rescue === 9;
     this.smoke.visible = p.wake === 9;
     this.noses.forEach((m,i) => m.visible = p.wing >= (i ? 6 : 3));
-    const feet = this.crew.lineup(p.crew,'#'+this.teamColor.getHexString(),'#'+this.trim.getHexString());
+    const feet = this.crew.lineup(p.crew,'#'+this.teamColor.getHexString(),'#'+this.trim.getHexString(),this.secondary);
     let count = 0;
     for (const k of keys) if (k !== 'crew' && p[k]) {
       const [x,z,yaw] = bays[k];

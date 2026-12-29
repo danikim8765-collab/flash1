@@ -12,30 +12,68 @@ export const BONES = 15, TW = BONES * 3;
 /** `bare`: no helmet, but a face, a cap and a headset: the people who do not work at the car. `fine`: for a camera that stands among them, round shoulders, elbows and knees and a collar */
 export function personMesh(bare = false, fine = false): MeshData {
   const b = new MeshBuilder(), k = (kind: number, rough = .8, metal = 0) => { b.surf = { rough, metal, kind }; };
-  const rings = (bone: number, r: [number, number, number, number, number][], n: number, kind: (i: number) => number, rough = .8) => { // [y, rx, rz, dz, dx]
-    b.part = bone; if (fine) n = Math.round(n * 1.6);
-    for (let i = 0; i < r.length - 1; i++) { k(kind(i), rough); b.grid(2, n + 1, (q, j) => { const s = r[i + q], a = (j / n) * Math.PI * 2; return [s[4] + Math.cos(a) * s[1], s[0], s[3] + Math.sin(a) * s[2]]; }, { group: 'b' + bone, crease: 75, from: [(r[i][4] + r[i + 1][4]) / 2, (r[i][0] + r[i + 1][0]) / 2, (r[i][3] + r[i + 1][3]) / 2] }); }
+  // Cut the contrasting panels into the same surface as the cloth. The
+  // narrowing side seams turn outwards over the shoulder and upper thigh.
+  const rings = (bone: number, r: [number, number, number, number, number][], n: number, kind: (i: number) => number, rough = .8) => {
+    b.part = bone;
+    const body = bone === B.torso, leg = bone === B.thL || bone === B.thR;
+    n = fine ? n : Math.round(n * .72);
+    for (let i = 0; i < r.length - 1; i++) {
+      const colour = kind(i);
+      const panel = !bare && (body && colour === 0 || leg && i < 5);
+      const width = (j: number) => body ? [.06,.24,.39,.55,.55,.55,.55,.45,.19,.10,.37,.73,1.12,1.48,0,0,0][j] : [.45,.48,.48,.39,.24,.01][j];
+      const arc = (a: number, z: number, count: number) => b.grid(2, count + 1, (q, j) => {
+        const s = r[i + q], w = width(i + q);
+        const start = panel ? a * Math.PI - w : 0, end = panel ? z * Math.PI - w : Math.PI * 2;
+        const angle = panel && a === z ? start + 2*w*j/count : start + (panel ? 2*w : 0) + (end-start-(panel ? 2*w : 0))*j/count;
+        const bulk = body ? 1.06 : leg ? 1.09 : 1.08;
+        return [s[4] + Math.cos(angle) * s[1]*bulk, s[0], s[3] + Math.sin(angle) * s[2]*bulk];
+      }, { group: 'b' + bone, crease: 75, from: [0, (r[i][0]+r[i+1][0])/2, 0] });
+      if (!panel) { k(colour, rough); arc(0,2,n); continue; }
+      for (let side = 0; side < 2; side++) {
+        k(body || side === +(bone === B.thR) ? 1 : 0); arc(side,side,2);
+        k(0); arc(side,side+1, fine ? 6 : 4);
+      }
+    }
   };
-  if (fine) limbs(rings); else {
-  // torso with a coloured yoke, belt line and hip block
-  rings(B.torso, [[-.13, .03, .03, 0, 0], [-.11, .135, .10, 0, 0], [.02, .150, .110, 0, 0], [.06, .148, .108, 0, 0], [.24, .168, .118, .01, 0], [.36, .195, .118, .005, 0], [.45, .165, .095, -.005, 0], [.50, .075, .075, 0, 0], [.55, .06, .06, .01, 0]], 10, (i) => (i === 2 ? 3 : i >= 5 ? 1 : 0));
-  for (const [u, f] of [[B.uaL, B.faL], [B.uaR, B.faR]]) {
-    rings(u, [[-.055, .02, .02, 0, 0], [-.03, .055, .055, 0, 0], [.05, .062, .060, 0, 0], [.20, .050, .050, 0, 0], [UA + .02, .043, .043, 0, 0]], 7, (i) => (i < 2 ? 1 : 0));
-    rings(f, [[-.02, .043, .043, 0, 0], [.06, .046, .046, 0, 0], [.19, .034, .034, 0, 0], [.20, .044, .044, 0, 0], [.235, .046, .040, 0, 0], [.31, .042, .032, 0, 0], [.345, .015, .015, 0, 0]], 7, (i) => (i > 1 ? 3 : 0));
+  limbs(rings);
+  b.part = B.torso; k(3);
+  b.box([0,.04,.123],[.035,0,0],[0,.022,0],[0,0,.008]);
+  for (const ft of [B.ftL, B.ftR]) {
+    b.part = ft; k(3,.65);
+    b.ellipsoid([0,-.017,.049],[.057,.055,.131],4,9,{e:.68});
+    b.ellipsoid([0,.021,-.006],[.056,.089,.069],4,8,{e:.7});
+    k(4,.85); b.ellipsoid([0,-.062,.052],[.058,.015,.136],3,9,{e:.55});
   }
-  for (const [t, s] of [[B.thL, B.shL], [B.thR, B.shR]]) {
-    rings(t, [[-.06, .03, .03, 0, 0], [-.03, .085, .088, 0, 0], [.10, .088, .092, 0, 0], [.32, .064, .066, 0, 0], [TH + .02, .056, .058, 0, 0]], 8, () => 0);
-    rings(s, [[-.05, .02, .02, .01, 0], [-.03, .060, .066, .012, 0], [.05, .062, .070, .012, 0], [.07, .056, .058, 0, 0], [.16, .056, .060, -.008, 0], [SH, .042, .044, 0, 0]], 8, (i) => (i < 2 ? 3 : i === 3 ? 0 : 0));
-  } }
-  for (const ft of [B.ftL, B.ftR]) { b.part = ft; k(3, .7); b.ellipsoid([0, -.015, .055], [.050, .060, .135], fine ? 6 : 4, fine ? 12 : 8, { e: .7 }); }
+  for (const sh of [B.shL,B.shR]) {
+    b.part = sh; k(3,.56);
+    b.ellipsoid([0,.022,.046],[.069,.095,.046],5,8,{e:.78});
+  }
+  for (const f of [B.faL,B.faR]) {
+    b.part = f; k(3,.64);
+    b.ellipsoid([0,.302,.006],[.049,.06,.044],4,8,{e:.74});
+    b.ellipsoid([.035,.287,.027],[.025,.043,.022],3,6,{});
+  }
   b.part = B.head; if (bare) headset(b, k); else {
-    // helmet: shell, visor band, chin
-    k(2, .3); b.ellipsoid([0, .135, .01], [.122, .142, .148], fine ? 11 : 7, fine ? 18 : 11, {});
-    k(4, .1); b.ellipsoid([0, .135, .015], [.125, .140, .151], fine ? 4 : 2, fine ? 12 : 7, { range: [-.22, .42, -1.15, 1.15] });
+    // Continuous crown stripe runs from brow to nape. Wrap the smoked
+    // shield around the chin bar, with a dark seal and recessed pivots.
+    const shell = (x: number, y: number, u: number, v: number, n: number, pad: number) =>
+      b.ellipsoid([0,.135,.014],[.122+pad,.146+pad,.147+pad],fine ? 10 : 7,n,{e:.86,range:[x,y,u,v]});
+    for (const a of [0, Math.PI]) {
+      k(1,.27); shell(-1.57,1.57,a-.24,a+.24,2,0);
+      k(0,.28); shell(-1.57,1.57,a+.24,a+Math.PI-.24,fine ? 10 : 7,0);
+    }
+    k(0,.32); b.ellipsoid([0,.065,.073],[.112,.066,.106],5,12,{e:.72});
+    k(3,.46); shell(-.31,.43,-1.38,1.38,12,.004);
+    k(4,.11,.42); shell(-.23,.37,-1.27,1.27,12,.008);
+    for (const side of [-1,1]) {
+      k(3,.44); b.tube([[side*.115,.148,.054],[side*.132,.148,.054]],8,.026,.026,[0,1,0],{cap:true});
+      k(7,.28,.8); b.tube([[side*.132,.148,.054],[side*.134,.148,.054]],7,.009,.009,[0,1,0],{cap:true});
+    }
   }
   // wheel gun: axis +Y points at the nut
   b.part = B.gun; k(7, .35, .8); b.tube([[0, -.06, 0], [0, -.04, 0], [0, .15, 0], [0, .17, 0]], 8, (t) => (t < .1 || t > .9 ? .030 : .048), (t) => (t < .1 || t > .9 ? .030 : .048), [1, 0, 0], { cap: true });
-  k(3, .5); b.tube([[0, .16, 0], [0, .27, 0]], 8, .034, .034, [1, 0, 0], { cap: true }); b.box([0, .0, -.085], [.020, 0, 0], [0, .026, 0], [0, 0, .060]); k(1, .6); b.box([0, .06, .052], [.018, 0, 0], [0, .06, 0], [0, 0, .008]);
+  k(3, .5); b.tube([[0, .16, 0], [0, .27, 0]], 8, .034, .034, [1, 0, 0], { cap: true }); b.box([0, .0, -.085], [.020, 0, 0], [0, .026, 0], [0, 0, .060]); k(7, .3, .8); b.tube([[0,.235,0],[0,.28,0]],10,.039,.039,[1,0,0],{cap:true}); k(3, .6); b.box([0, .06, .052], [.018, 0, 0], [0, .06, 0], [0, 0, .008]);
   // lever jack: rails from the lifting pad to the handle
   b.part = B.jack; k(7, .4, .7); for (const s of [-1, 1]) b.tube([[s * .07, 0, 0], [s * .11, .35, 0], [s * .16, .93, 0]], 6, .015, .015, [1, 0, 0]);
   b.tube([[-.19, .93, 0], [.19, .93, 0]], 6, .017, .017, [0, 1, 0], { cap: true }); b.tube([[-.10, .30, 0], [.10, .30, 0]], 6, .012, .012, [0, 1, 0]); k(1, .5); b.box([0, .0, .03], [.12, 0, 0], [0, .05, 0], [0, 0, .035]);
@@ -47,10 +85,10 @@ export function personMesh(bare = false, fine = false): MeshData {
 }
 /** the body for close views: the same measures, but joints that stay round however far they bend, a collar and cuffs */
 function limbs(rings: (bone: number, r: [number, number, number, number, number][], n: number, kind: (i: number) => number, rough?: number) => void) {
-  rings(B.torso, [[-.15, .04, .04, 0, 0], [-.13, .118, .092, 0, 0], [-.07, .152, .112, -.004, 0], [.02, .150, .110, 0, 0], [.024, .154, .114, 0, 0], [.056, .154, .114, 0, 0], [.06, .148, .108, 0, 0], [.16, .160, .114, .008, 0], [.27, .176, .121, .012, 0], [.36, .188, .118, .006, 0], [.41, .184, .108, 0, 0], [.45, .160, .094, -.005, 0], [.48, .118, .082, -.004, 0], [.50, .076, .074, 0, 0], [.505, .068, .068, .004, 0], [.545, .064, .064, .010, 0], [.56, .05, .05, .012, 0]], 12, (i) => (i >= 3 && i <= 5 ? 3 : i >= 14 ? 3 : i >= 9 ? 1 : 0));
+  rings(B.torso, [[-.15, .04, .04, 0, 0], [-.13, .118, .092, 0, 0], [-.07, .152, .112, -.004, 0], [.02, .150, .110, 0, 0], [.024, .154, .114, 0, 0], [.056, .154, .114, 0, 0], [.06, .148, .108, 0, 0], [.16, .160, .114, .008, 0], [.27, .176, .121, .012, 0], [.36, .188, .118, .006, 0], [.41, .184, .108, 0, 0], [.45, .160, .094, -.005, 0], [.48, .118, .082, -.004, 0], [.50, .076, .074, 0, 0], [.505, .068, .068, .004, 0], [.545, .064, .064, .010, 0], [.56, .05, .05, .012, 0]], 12, (i) => (i >= 3 && i <= 5 ? 3 : i >= 14 ? 3 : 0));
   for (const [u, f] of [[B.uaL, B.faL], [B.uaR, B.faR]]) {
-    rings(u, [[-.066, .006, .006, 0, 0], [-.058, .034, .034, 0, 0], [-.038, .054, .054, 0, 0], [-.008, .065, .065, 0, 0], [.03, .066, .065, 0, 0], [.09, .060, .059, 0, 0], [.12, .058, .057, 0, 0], [.22, .050, .051, -.002, 0], [UA, .046, .047, 0, 0], [UA + .025, .036, .037, 0, 0], [UA + .04, .012, .012, 0, 0]], 9, (i) => (i < 5 ? 1 : 0));
-    rings(f, [[-.040, .012, .012, 0, 0], [-.025, .036, .037, 0, 0], [0, .046, .047, 0, 0], [.07, .047, .048, 0, 0], [.17, .037, .038, 0, 0], [.185, .036, .036, 0, 0], [.19, .042, .042, 0, 0], [.225, .043, .038, 0, 0], [.26, .046, .032, 0, 0], [.31, .042, .028, .004, 0], [.345, .026, .020, .010, 0], [.355, .006, .006, .012, 0]], 9, (i) => (i > 4 ? 3 : 0));
+    rings(u, [[-.066, .006, .006, 0, 0], [-.058, .034, .034, 0, 0], [-.038, .054, .054, 0, 0], [-.008, .065, .065, 0, 0], [.03, .066, .065, 0, 0], [.09, .060, .059, 0, 0], [.12, .058, .057, 0, 0], [.22, .050, .051, -.002, 0], [UA, .046, .047, 0, 0], [UA + .025, .036, .037, 0, 0], [UA + .04, .012, .012, 0, 0]], 9, (i) => (0));
+    rings(f, [[-.040, .012, .012, 0, 0], [-.025, .036, .037, 0, 0], [0, .046, .047, 0, 0], [.07, .047, .048, 0, 0], [.17, .037, .038, 0, 0], [.185, .036, .036, 0, 0], [.214, .042, .042, 0, 0], [.225, .043, .038, 0, 0], [.26, .046, .032, 0, 0], [.31, .042, .028, .004, 0], [.345, .026, .020, .010, 0], [.355, .006, .006, .012, 0]], 9, (i) => (i === 5 ? 2 : i > 5 ? 3 : 0));
   }
   for (const [t, s] of [[B.thL, B.shL], [B.thR, B.shR]]) {
     rings(t, [[-.085, .01, .01, 0, 0], [-.07, .052, .054, 0, 0], [-.03, .086, .090, 0, 0], [.04, .091, .096, 0, 0], [.14, .084, .089, 0, 0], [.30, .066, .070, 0, 0], [TH - .02, .058, .062, 0, 0], [TH + .02, .053, .056, 0, 0], [TH + .045, .030, .032, 0, 0]], 10, () => 0);
@@ -81,12 +119,16 @@ export class Poser {
     this.bone(row, b1, ax, ay, az, jx, jy, jz, px, py, pz); this.bone(row, b2, jx, jy, jz, ex, ey, ez, px, py, pz);
   }
   /** feet are local (left, forward, height of the heel); hands are in car space */
-  person(row: number, bx: number, bz: number, yaw: number, h: number, lean: number, fl: number, ff: number, fh: number, gl: number, gf: number, gh: number, lx: number, ly: number, lz: number, rx: number, ry: number, rz: number, look: number) {
+  person(row: number, bx: number, bz: number, yaw: number, h: number, lean: number, fl: number, ff: number, fh: number, gl: number, gf: number, gh: number, lx: number, ly: number, lz: number, rx: number, ry: number, rz: number, look: number, kneel = false) {
     const sy = Math.sin(yaw), cy = Math.cos(yaw), sl = Math.sin(lean), cl = Math.cos(lean), hy = h, nx = bx + sy * sl * .5, ny = hy + cl * .5, nz = bz + cy * sl * .5;
     this.bone(row, B.torso, bx, hy, bz, nx, ny, nz, sy, 0, cy); const hl = lean * .35 + look; this.bone(row, B.head, nx, ny, nz, nx + sy * Math.sin(hl), ny + Math.cos(hl), nz + cy * Math.sin(hl), sy, 0, cy);
     const ox = cy, oz = -sy, sx = nx - sy * sl * .07, syy = ny - cl * .07, sz = nz - cy * sl * .07;
     this.limb(row, B.uaL, B.faL, sx + ox * .19, syy, sz + oz * .19, lx, ly, lz, UA, FA, ox * .7 - sy * .35, -.75, oz * .7 - cy * .35); this.limb(row, B.uaR, B.faR, sx - ox * .19, syy, sz - oz * .19, rx, ry, rz, UA, FA, -ox * .7 - sy * .35, -.75, -oz * .7 - cy * .35);
     const leg = (s: number, l: number, f: number, y: number, t: number, q: number, ft: number) => { const ax = bx + ox * l + sy * f, az = bz + oz * l + cy * f, ay = y + .075; this.limb(row, t, q, bx + ox * .092 * s, hy - .05, bz + oz * .092 * s, ax, ay, az, TH, SH, sy + ox * s * .25, .15, cy + oz * s * .25); const tip = y > .02 ? .9 : 0; this.bone(row, ft, ax, ay, az, ax + sy * tip, ay + 1 - tip * .4, az + cy * tip, sy, -tip, cy); };
-    leg(1, fl, ff, fh, B.thL, B.shL, B.ftL); leg(-1, gl, gf, gh, B.thR, B.shR, B.ftR); this.hide(row, B.gun); this.hide(row, B.jack); this.hide(row, B.stand);
+    leg(1, fl, ff, fh, B.thL, B.shL, B.ftL); if (kneel) {
+      const x = bx+ox*gl+sy*gf, z = bz+oz*gl+cy*gf;
+      this.limb(row,B.thR,B.shR,bx-ox*.092,hy-.05,bz-oz*.092,x,gh+.075,z,TH,SH,sy,-1,cy);
+      this.bone(row,B.ftR,x,gh+.075,z,x+sy,gh+.36,z+cy,sy,-1,cy);
+    } else leg(-1, gl, gf, gh, B.thR, B.shR, B.ftR); this.hide(row, B.gun); this.hide(row, B.jack); this.hide(row, B.stand);
   }
 }
