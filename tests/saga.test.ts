@@ -111,6 +111,9 @@ describe('the grid of the next race', () => {
     const st = start(); expect(S.lastPlace(st)).toBeNull(); expect(S.rivalsOnGrid(st)).toBeUndefined(); expect(S.gridOf(st, stockKit())).toBe(15); // (what it was before the last race counted)
     play(st, () => 1); S.sign(st, st.offers[0]); expect(S.lastPlace(st)).toBeNull(); expect(S.rivalsOnGrid(st)).toBeUndefined();
   });
+  it('and what the team hopes for fits it: nobody starts fifth and is asked for a tenth place', () => {
+    for (const q of seeds) for (const p of [1, 5, 12, 20]) { const st = after(p, q, 3), aim = S.aimOf(st, stockKit()).pos; expect(aim).toBeLessThanOrEqual(S.gridOf(st, stockKit()) + 1); if (p === 20) expect(aim).toBeGreaterThanOrEqual(8); }
+  });
   it('says which result it comes from, a retirement included', () => { expect(S.lastPlace(after(3, 2))).toEqual({ pos: 3, out: false }); expect(S.lastPlace(after(0, 2))).toEqual({ pos: 20, out: true }); });
   it('is where the car really stands: the number in the menu, the rivals, for a season that began before this rule as well', () => {
     save('season', (() => { const s = createSeason({ ...defaultPlayer(), teamId: 'mirae', seat: 1 }, 2, 3), st = { year: 2027, season: s } as S.Story, q = race(st, 7); s.results.push({ circuitId: q.circuitId, order: q.order.map((o) => o.id) }); s.round = 1; return s; })());

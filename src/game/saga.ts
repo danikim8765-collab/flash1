@@ -124,7 +124,9 @@ export function newStory(p: PlayerConfig, difficulty: Difficulty, seed = (Math.r
 /** what my own team hopes for in the next race, and what it is worth to them */
 export function aimOf(st: Story, kit: Kit): { pos: number; share: number } {
   const c = st.season.rounds[st.season.round], e = expected(st, c, kit), lately = st.log.slice(-3).map((q) => q.p || 18), mean = lately.length ? lately.reduce((a, b) => a + b, 0) / lately.length : e;
-  return { pos: Math.max(1, Math.min(15, Math.round(e * 0.55 + mean * 0.45 - 0.6))), share: 0.4 };
+  // who starts in front because of the last race is not asked for less than about that place: over a long distance the car has more of a say
+  const slot = lastPlace(st) ? gridOf(st, kit) + (st.length === 'light' ? 1 : 3) : 20;
+  return { pos: Math.max(1, Math.min(15, slot, Math.round(e * 0.55 + mean * 0.45 - 0.6))), share: 0.4 };
 }
 export const aimPay = (laps: number, refLap: number) => Math.round((minutesFor(laps, refLap) * 24 * 0.4) / 5) * 5 + 10;
 export const seasonLaps = (st: Story, circuit = st.season.rounds[st.season.round]) => lapsFor(st.length, mapOf(circuit).length, st.light);
