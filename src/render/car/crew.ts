@@ -30,7 +30,7 @@ export class PitCrew {
   /** which side the garage is on when there is no pit lane */
   side = -1;
   constructor(private parent: THREE.Group, tier: QualityTier) {
-    this.people = PEOPLE; this.geo = toGeometry(personMesh()); this.tris = this.geo.index!.count / 3;
+    this.people = PEOPLE; this.geo = toGeometry(personMesh(false, false, tier === 'low')); this.tris = this.geo.index!.count / 3;
     this.tex = new THREE.DataTexture(this.data, TW, PEOPLE * STOPS, THREE.RGBAFormat, THREE.FloatType); this.tex.needsUpdate = true;
     const at = (n: string) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * STOPS * 4), 4); a.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute(n, a); return a; };
     this.c1 = at('iA'); this.c2 = at('iB'); this.c3 = at('iC');
@@ -92,7 +92,8 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
       }
       if (previous) previous.on = false;
       // a free slot, else the one that has been empty-handed longest
-      let s: Stop | null = null; for (const q of this.stops) if (!q.on) { s = q; break; } if (!s) for (const q of this.stops) if (q.gone >= 0 && (!s || q.gone > s.gone)) s = q; if (!s && c.player >= 0) s = this.stops.find(q => this.carOf(q.car)!.player < 0) ?? null;
+      let s: Stop | null = null; for (const q of this.stops) if (!q.on) { s = q; break; } if (!s) for (const q of this.stops) if (q.gone >= 0 && (!s || q.gone > s.gone)) s = q;
+      if (!s && c.player >= 0) s = this.stops.find(q => (this.carOf(q.car)?.player ?? -1) < 0) ?? null;
       if (!s) continue;
       s.old = c.compound; s.dirty = true;
       s.on = true; s.car = c.id; s.gone = -1; s.lit = 0; s.k = 0;

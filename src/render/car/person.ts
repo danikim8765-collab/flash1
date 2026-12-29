@@ -10,22 +10,22 @@ const UA = .29, FA = .27, TH = .43, SH = .42;
 export const BONES = 15, TW = BONES * 3;
 
 /** `bare`: no helmet, but a face, a cap and a headset: the people who do not work at the car. `fine`: for a camera that stands among them, round shoulders, elbows and knees and a collar */
-export function personMesh(bare = false, fine = false): MeshData {
+export function personMesh(bare = false, fine = false, compact = false): MeshData {
   const b = new MeshBuilder(), k = (kind: number, rough = .8, metal = 0) => { b.surf = { rough, metal, kind }; };
   // Cut the contrasting panels into the same surface as the cloth. The
   // narrowing side seams turn outwards over the shoulder.
+  const seam = [0,0,0,0,0,0,.50,.45,.19,.10,.37,.73,1.12,1.48];
   const rings = (bone: number, r: [number, number, number, number, number][], n: number, kind: (i: number) => number, rough = .8) => {
     b.part = bone;
     const body = bone === B.torso, leg = bone === B.thL || bone === B.thR;
-    n = fine ? n : Math.round(n * .72);
+    n = fine ? n : Math.round(n * (compact ? .54 : .72));
     for (let i = 0; i < r.length - 1; i++) {
       const colour = kind(i);
       const panel = !bare && body && i >= 6 && i < 13;
-      const width = (j: number) => [.05,.13,.36,.50,.50,.50,.50,.45,.19,.10,.37,.73,1.12,1.48,0,0,0][j];
       const arc = (a: number, z: number, count: number) => b.grid(2, count + 1, (q, j) => {
-        const s = r[i + q], w = width(i + q);
-        const start = panel ? a * Math.PI - w : 0, end = panel ? z * Math.PI - w : Math.PI * 2;
-        const angle = panel && a === z ? start + 2*w*j/count : start + (panel ? 2*w : 0) + (end-start-(panel ? 2*w : 0))*j/count;
+        const s = r[i + q], w = panel ? seam[i + q] : 0;
+        const start = a * Math.PI, end = z * Math.PI;
+        const angle = a === z ? start - w + 2*w*j/count : start + w + (end-start-2*w)*j/count;
         const bulk = body ? 1.09 : leg ? 1.18 : 1.15;
         return [s[4] + Math.cos(angle) * s[1]*bulk, s[0], s[3] + Math.sin(angle) * s[2]*bulk];
       }, { group: 'b' + bone, crease: 75, from: [0, (r[i][0]+r[i+1][0])/2, 0] });
@@ -38,7 +38,7 @@ export function personMesh(bare = false, fine = false): MeshData {
   };
   limbs(rings);
   b.part = B.torso; k(3);
-  b.tube([[0,.055,.127],[0,.27,.148],[0,.36,.139],[0,.45,.108]],5,.003,.003,[1,0,0]);
+  if (!compact) b.tube([[0,.055,.127],[0,.27,.148],[0,.36,.139],[0,.45,.108]],5,.003,.003,[1,0,0]);
   b.tube([[0,.485,0],[0,.53,0]],12,.085,.086,[1,0,0]);
   b.box([0,.04,.123],[.035,0,0],[0,.022,0],[0,0,.008]);
   for (const ft of [B.ftL, B.ftR]) {
@@ -55,13 +55,13 @@ export function personMesh(bare = false, fine = false): MeshData {
   for (const f of [B.faL,B.faR]) {
     b.part = f; k(3,.64);
     b.ellipsoid([0,.302,.006],[.049,.06,.044],4,8,{e:.74});
-    b.ellipsoid([.035,.287,.027],[.025,.043,.022],3,6,{});
+    if (!compact) b.ellipsoid([.035,.287,.027],[.025,.043,.022],3,6,{});
   }
   b.part = B.head; if (bare) headset(b, k); else {
     // Continuous crown stripe runs from brow to nape. Wrap the smoked
     // shield around the chin bar, with a dark seal and recessed pivots.
     const shell = (x: number, y: number, u: number, v: number, n: number, pad: number) =>
-      b.ellipsoid([0,.135,.014],[.122+pad,.146+pad,.147+pad],fine ? 10 : 7,n,{e:.86,range:[x,y,u,v]});
+      b.ellipsoid([0,.135,.014],[.122+pad,.146+pad,.147+pad],pad ? 3 : fine ? 10 : compact ? 5 : 7,n,{e:.86,range:[x,y,u,v]});
     for (const a of [0, Math.PI]) {
       k(1,.27); shell(-1.57,1.57,a-.24,a+.24,2,0);
       k(0,.28); shell(-1.57,1.57,a+.24,a+Math.PI-.24,fine ? 10 : 7,0);
@@ -69,14 +69,14 @@ export function personMesh(bare = false, fine = false): MeshData {
     k(0,.32); b.ellipsoid([0,.065,.073],[.112,.066,.106],5,12,{e:.72});
     k(3,.46); shell(-.31,.43,-1.38,1.38,12,.004);
     k(4,.11,.42); shell(-.23,.37,-1.27,1.27,12,.008);
-    for (const side of [-1,1]) {
+    if (!compact) for (const side of [-1,1]) {
       k(3,.44); b.tube([[side*.115,.148,.054],[side*.132,.148,.054]],8,.026,.026,[0,1,0],{cap:true});
       k(7,.28,.8); b.tube([[side*.132,.148,.054],[side*.134,.148,.054]],7,.009,.009,[0,1,0],{cap:true});
     }
   }
   // Ribbed housing and two grips.
   b.part = B.gun; k(3,.52);
-  for (const y of [-.035,.012,.132])
+  if (!compact) for (const y of [-.035,.012,.132])
     b.tube([[0,y,0],[0,y+.017,0]],9,.055,.055,[1,0,0],{cap:true});
   b.tube([[0,.106,-.012],[0,.106,-.092]],8,.023,.023,[1,0,0],{cap:true});
   // wheel gun: axis +Y points at the nut
