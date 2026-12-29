@@ -412,6 +412,7 @@ export class RaceSession implements SessionLike {
     if (this.racing) this.launchCar(i);
     if (v.parked > 0) v.parked = c.speed < RESCUE.rolling && v.ghost > 0 ? v.parked - dt : 0;
     if (v.ghost > 0 && v.parked <= 0) v.ghost -= dt;
+    v.pitHeading = null;
     this.pitLogic(v, dt);
     if (this.autopiloted(v)) this.autopilot(v, dt);
     else if (this.tutor?.drives(v)) this.tutor.drive(v, dt);
@@ -598,6 +599,27 @@ export class RaceSession implements SessionLike {
   }
   posOf(id: number) { return this.standings.findIndex((q) => q.car === id) + 1; }
 
+  // Blend to a straight final run, leaving room for the rear jack.
+  private boxBlend(distance: number) { return 1 - smoothstep(4, 25, distance); }
+
+  private guidePit(v: Vehicle, remaining: number, entering: boolean, dt: number) {
+    const c = v.st, t = this.track, p = t.pit;
+    const dock = c.pit.phase === 'lane';
+    const ahead = Math.max(.03, c.u * dt);
+    const lateral = (step: number) => {
+      const s = c.s + step;
+      if (entering) {
+        // Keep the last bend inside the white lines before crossing to pit side.
+        const left = loopDelta(p.s0, s, t.length);
+        return p.side * lerp(t.pitPathD(s), 0, smoothstep(0, 130, left));
+      }
+      return p.side * lerp(t.pitPathD(s), p.boxD, this.boxBlend(dock ? remaining - step : step - remaining));
+    };
+    const here = lateral(0), slope = (lateral(ahead) - here) / ahead;
+    const correction = (here - c.d) / (entering ? 32 : 2);
+    v.pitHeading = c.yaw - c.relYaw + Math.atan(slope + clamp(correction, -.24, .24));
+  }
+
   /** steers along the pit road of a measured circuit; returns the speed it allows here */
   private roadAt = new Int16Array(32);
   private alongPitRoad(v: Vehicle, toBox: number, boxing: boolean): number {
@@ -606,7 +628,7 @@ export class RaceSession implements SessionLike {
     for (let q = from; q < to; q++) { const e = (R.x[q] - c.x) ** 2 + (R.z[q] - c.z) ** 2; if (e < bd) { bd = e; k = q; } } this.roadAt[c.id] = k;
     const La = (4.5 + 0.24 * u) * (u < 25 ? 0.62 : 0.85), q = Math.min(R.n - 2, k + Math.max(2, Math.round(La / 2))), tx = R.x[q + 1] - R.x[q - 1], tz = R.z[q + 1] - R.z[q - 1], l = Math.hypot(tx, tz) || 1;
     // out of the fast lane to the box and back
-    const rel = toBox - La, off = (pl.boxD - pl.laneD) * pl.side * (boxing ? 1 - smoothstep(4, 17, rel) : 1 - smoothstep(5, 20, -rel)) * (Math.abs(toBox) < 200 ? 1 : 0);
+    const rel = toBox - La, off = (pl.boxD - pl.laneD) * pl.side * (boxing ? this.boxBlend(rel) : this.boxBlend(-rel)) * (Math.abs(toBox) < 200 ? 1 : 0);
     v.ctl.steer = steerAt(v, R.x[q] + (tz / l) * off, R.z[q] - (tx / l) * off, this.weather.wet);
     const V = this.light ? R.light : R.v;
     if (t.cut) { // a long road of its own with tight bends between walls: in the wet the brakes need far more room, on slicks most of all
@@ -632,8 +654,8 @@ export class RaceSession implements SessionLike {
         const s = i * t.ds;
         let d = t.pitPathD(s);
         const rel = loopDelta(boxS, s, L);
-        if (boxing) d = lerp(d, pl.boxD, 1 - smoothstep(4, 17, rel));
-        else if (p.phase === 'exit' || p.phase === 'release') d = lerp(pl.boxD, d, smoothstep(5, 20, -rel));
+        if (boxing) d = lerp(d, pl.boxD, this.boxBlend(rel));
+        else if (p.phase === 'exit' || p.phase === 'release') d = lerp(pl.boxD, d, 1 - this.boxBlend(-rel));
         return d * side;
       };
       v.limiter = t.inPitRange(c.s, pl.s1, pl.s2) ? this.pitSpeed : Infinity;
@@ -644,6 +666,10 @@ export class RaceSession implements SessionLike {
       } else want = t.inPitRange(c.s, pl.s1, pl.s2) ? lim : 90;
       v.ctl.steer = steerToward(v, t, off, this.weather.wet, c.u < 25 ? 0.62 : 0.85);
       if (t.pitRoad) want = Math.min(want, this.alongPitRoad(v, boxing || p.phase === 'exit' || p.phase === 'release' ? toBox : 1e9, boxing));
+      if (p.phase === 'entry' && t.def.id === 'monza' && loopDelta(pl.s0, c.s, L) > 0)
+        this.guidePit(v, toBox, true, dt);
+      else if ((p.phase === 'lane' || p.phase === 'exit') && Math.abs(toBox) < 28)
+        this.guidePit(v, toBox, false, dt);
       // Follow a moving queue at its own speed, including the braking zone before
       // the limiter. Leave cars already parked off the fast lane room to be passed.
       for (const o of this.cars) {

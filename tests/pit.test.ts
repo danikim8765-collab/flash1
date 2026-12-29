@@ -28,7 +28,8 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
     race.events.on('pitStop', ({ car }) => {
       const c = race.cars[car], box = p.boxS[TEAMS.findIndex(q => q.id === c.team.id)];
       expect(Math.abs(loopDelta(box, c.s, t.length))).toBeLessThan(1);
-      expect(Math.abs(c.d - p.side * p.boxD)).toBeLessThan(1.5);
+      expect(Math.abs(c.d - p.side * p.boxD)).toBeLessThan(.12);
+      expect(Math.abs(c.relYaw)).toBeLessThan(.015);
       expect(c.speed).toBeLessThan(0.1);
       stats[car].events.push('stop');
     });

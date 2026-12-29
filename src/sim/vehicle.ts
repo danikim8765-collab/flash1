@@ -132,6 +132,8 @@ export class Vehicle {
   pace = 1; cap = Infinity;
   /** true while the car is held (grid, pit box) */
   hold = false;
+  /** Heading of the automatic pit guide, only during the approach and docking manoeuvre. */
+  pitHeading: number | null = null;
   private wingRest = 0;
   /** the battery has run dry under a key that is still held */
   private dry = false;
@@ -450,6 +452,12 @@ export class Vehicle {
       c.r = lerp(c.r, rk, k * Math.min(1, dt * 30));
       c.v = lerp(c.v, rk * CAR.b, k * Math.min(1, dt * 30));
       if (c.throttle < 0.02 && this.ctl.brake < 0.5 && Math.abs(c.u) < 0.25) c.u = 0;
+    }
+    // Retain tyre traction, braking, limiter and wheel rotation. Follow the
+    // guide with bounded yaw, never reposition the chassis at the stop.
+    if (this.pitHeading !== null) {
+      c.r = clamp(wrapAngle(this.pitHeading - c.yaw) / dt, -1.65, 1.65);
+      c.v = 0;
     }
     c.r = clamp(c.r, -4.5, 4.5);
     c.yaw = wrapAngle(c.yaw + c.r * dt);
