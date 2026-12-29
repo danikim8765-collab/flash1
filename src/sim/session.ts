@@ -401,7 +401,7 @@ export class RaceSession implements SessionLike {
       const k = smoothstep(1.4, 2.8, this.time - this.react[i]);
       v.launchSpin = factor('start', v.potential.start * (1 - k));
       const grip = this.launchGrip[i];
-      v.launch = lerp(grip + Math.max(0, 1 - grip) * (1 - v.launchSpin), 1, k);
+      v.launch = lerp(grip + Math.max(0, 1 - grip) * (1 - v.launchSpin) + v.potential.start * .01, 1, k);
       if (k >= 1) { v.launch = 1; this.launchDone[i] = true; }
     }
   }

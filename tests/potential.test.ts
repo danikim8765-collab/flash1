@@ -78,8 +78,8 @@ describe('race settings', () => {
     const on = ['gp','season','mission'].includes(mode);
     const s = new RaceSession(track,cfg), v = s.playerCar(0)!;
     expect(v.potential).toEqual(on?full:levelsOf());
-    expect(v.wearRate).toBeCloseTo(on ? .946:1);
-    expect(v.protection).toBeCloseTo(on ? .865:1);
+    expect(v.wearRate).toBeCloseTo(on ? .64:1);
+    expect(v.protection).toBeCloseTo(on ? .46:1);
     expect(s.vehicles.filter(v=>v!==s.playerCar(0)).every(v=>total(v.potential)===0)).toBe(true);
     const duo = new RaceSession(track,{...cfg,players:[player,{...defaultPlayer(1),potential:full}]});
     expect(duo.vehicles.every(v=>total(v.potential)===0)).toBe(true);
@@ -93,7 +93,7 @@ describe('race settings', () => {
       const b = new RaceSession(track,structuredClone(cfg));
       restore(b,snap);
       expect(b.time).toBe(a.time); expect(b.phase).toBe('race');
-      expect(b.playerCar(0)!.wearRate).toBeCloseTo(p.potential ? .946 : .76);
+      expect(b.playerCar(0)!.wearRate).toBeCloseTo(p.potential ? .64 : .76);
       expect(b.playerCar(0)!.potential).toEqual(p.potential ?? levelsOf());
       b.step(1/120); expect(b.time).toBeGreaterThan(a.time);
     }
@@ -136,7 +136,7 @@ describe('race settings', () => {
     expect(slide(9,0)).toEqual(slide(0,0));
   });
   it('reduces both kinds of pit risk and keeps the sponsor modest',()=>{
-    expect(errorChance(9)).toBeCloseTo(.063); expect(errorLoss(9)).toBeCloseTo(.73);
-    expect(prize(1000,9)).toBe(1027); expect(prize(0,9)).toBe(0);
+    expect(errorChance(9)).toBeCloseTo(.009); expect(errorLoss(9)).toBeCloseTo(.73);
+    expect(prize(1000,9)).toBe(1180); expect(prize(0,9)).toBe(0);
   });
 });

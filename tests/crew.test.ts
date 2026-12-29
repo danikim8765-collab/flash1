@@ -42,8 +42,8 @@ describe('the pit crew of a season', () => {
     };
     const base = time(0,0,false), repair = time(0,0,true) - base;
     expect(repair).toBeGreaterThan(0);
-    expect(time(9,9,false)).toBeCloseTo(base - .27);
-    expect(time(9,9,true)).toBeCloseTo(base - .27 + repair * .82);
+    expect(time(9,9,false)).toBeCloseTo(base - .63);
+    expect(time(9,9,true)).toBeCloseTo(base - .63 + repair * .55);
   });
   it('works wherever one races alone: two friends always have the same crew', () => {
     const at = (mode: GameMode, crew: (number | undefined)[], slot = 0) => stop(race(mode, crew), slot);
