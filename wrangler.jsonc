@@ -1,7 +1,11 @@
-// How Cloudflare puts the game online after a merge into main: build command `npm run build`, deploy command `npx wrangler deploy`
+// How Cloudflare puts the game online after a merge into main: build command `npm run build`, deploy command `npx wrangler deploy`.
+// Before the first deploy with accounts, read docs/ACCOUNTS.md: the database_id below has to be the real one.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "flash1",
   "compatibility_date": "2026-12-17",
-  "assets": { "directory": "./dist" }
+  "main": "server/worker.ts",
+  // the game's files are served as before; the worker only runs for these two
+  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*", "/admin*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "flash1", "database_id": "6a11a997-c8f9-4900-aa47-e27b04fd1189" }]
 }

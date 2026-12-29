@@ -9,6 +9,8 @@ import '../styles/missions.css';
 import '../styles/circuits.css';
 import '../styles/season.css';
 import '../styles/license.css';
+import '../styles/account.css';
+import { accountPage } from './account';
 /** FLASH ONE user interface: menus + broadcast HUD. Contract: docs/UI-CONTRACT.md */
 import type { Film } from '../film/index';
 import '../styles/fonts.css';
@@ -98,6 +100,7 @@ export class UI {
     const l = new Loading(circuitId, cfg, !!film); if (film) { film.onFirst = () => l.roll(); film.onTick = (kmh, x) => l.tick(kmh, x); film.onLost = () => l.plain(); }
     this.open({ id: 'loading', el: l.el }); this.loading = l;
   }
+  showAccount(): void { this.open(accountPage(this.ctx)); }
   get profile() { return this.ctx.profile; }
   get page() { return this.nav_.page?.id ?? ''; }
   /** a picture lies over everything, and it has finished moving in */

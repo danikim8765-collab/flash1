@@ -29,6 +29,8 @@ export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' 
 /** places in the garage to look at the car from, one per screen */
 export type Stage = 'title' | 'first' | 'main' | 'opening' | 'sign' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'engine' | 'front' | 'rear' | 'brake' | 'susp' | 'battery' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
 export interface UIHost {
+  /** the copy of the records on the server; without it there is no account page */
+  readonly account?: import('../game/account').Account;
   readonly career: Career;
   readonly settings: Settings;
   updateSettings(patch: Partial<Settings>): void;
