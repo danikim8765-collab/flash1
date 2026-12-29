@@ -3,15 +3,18 @@ import { afterEach, expect, it, vi } from 'vitest';
 // Run the actual worker loop on a 60 Hz clock. The menu is fast, then the race
 // starts taking GPU time. A fence signals only after the specified number of refreshes.
 const stage = vi.hoisted(() => ({ lite: false, economy: false, out: false, size: vi.fn(), draw: vi.fn(), step: vi.fn(), tier: 'high',
-  ready: true, compiled: () => true, trial() {}, loadCar() {}, place() {}, paint() {}, furnish() {}, start() {} }));
+  ready: true, compiled: () => true, trial: vi.fn(), loadCar() {}, place() {}, paint() {}, furnish() {}, start() {} }));
 vi.mock('../src/film/film', () => ({ FilmStage: class { constructor() { return stage; } } }));
 
 afterEach(() => {
-  vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); vi.clearAllMocks();
+  vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); vi.clearAllMocks();
 });
 
-async function playback(duration: (width: number) => number) {
+async function playback(duration: (width: number) => number, stamp = 0) {
   vi.useFakeTimers(); stage.economy = stage.out = false; stage.step.mockReset();
+  let elapsed = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => elapsed);
+  stage.trial.mockImplementation(() => { if (stage.trial.mock.calls.length === 2) elapsed += stamp; });
   let frame!: (now: number) => void, tick = 0, pending = 0;
   const draws: number[] = [], news = vi.fn();
   const scope = { fonts: { add() {} }, postMessage: news, requestAnimationFrame: (f: typeof frame) => { frame = f; }, onmessage: (_: { data: object }) => {} };
@@ -29,7 +32,7 @@ async function playback(duration: (width: number) => number) {
   send({ t: 'want', circuit: 'spa', cars: [] });
   await vi.advanceTimersByTimeAsync(50);
   expect(news).toHaveBeenCalledWith({ t: 'ready' });
-  expect(stage.lite).toBe(false);
+  expect(stage.lite).toBe(stamp >= 14);
   send({ t: 'play', hint: 8, rain: 0, shot: null, quick: false });
   stage.draw.mockImplementation(() => { draws.push(tick); });
   return { canvas, draws, send, news, run(n: number) { for (let i = 0; i < n; i++) frame(++tick * 1000 / 60); } };
@@ -88,4 +91,14 @@ it('finishes after the last skid frame clears its fence, not at 100% loading', a
   expect(out()).toEqual([[{ t: 'out', shot }]]);
   run(30);
   expect(out()).toHaveLength(1);
+});
+
+it('starts at the floor when even the tiny menu trial is slow, then ignores cooldown once ready', async () => {
+  let delay = 90;
+  const { run, draws, send, canvas } = await playback(() => delay, 100);
+  expect([stage.economy, canvas.width]).toEqual([true, 600]);
+  run(92);
+  expect(draws).toEqual([1]);
+  delay = 1; send({ t: 'x', x: 1 }); run(3);
+  expect(draws).toEqual([1, 93, 94, 95]);
 });

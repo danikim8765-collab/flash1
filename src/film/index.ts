@@ -89,12 +89,13 @@ export class Film {
         this.release = null; hint(false); resolve();
       };
       // Guard a silent worker, without cutting off a film still moving.
+      const silence = this.visible ? 10000 : 4000;
       this.lastTick = ready;
       const check = () => {
-        const left = 4000 - (performance.now() - this.lastTick);
+        const left = silence - (performance.now() - this.lastTick);
         if (left <= 0) done(); else timeout = setTimeout(check, left);
       };
-      let timeout = setTimeout(check, 4000);
+      let timeout = setTimeout(check, silence);
       this.release = done;
       window.addEventListener('keydown', skip, { capture: true, signal: controls.signal });
       window.addEventListener('pointerdown', skip, { capture: true, signal: controls.signal });

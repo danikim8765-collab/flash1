@@ -126,6 +126,10 @@ export class Input {
       if (Math.abs(this.scrolled) >= 30) { this.shiftQ[0] = this.scrolled < 0 ? 1 : -1; this.scrolled = Infinity; }
     }, { passive: true });
   }
+  /** A key held through loading, including the skip press, belongs to the film. */
+  leaveFilm() {
+    this.down.clear(); this.buttons = 0; this.shiftQ.fill(0); this.clear();
+  }
   clear() { this.wheel.center(); this.keySteer[0].reset(); this.keySteer[1].reset(); }
 
   private any(codes: string[]) { for (const c of codes) if (this.down.has(c)) return true; return false; }

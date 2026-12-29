@@ -59,11 +59,12 @@ it.each(['drop', 'stall'])('releases a ready race on worker %s', async cause => 
 it('holding the skip key cannot open the throttle until a fresh press', async () => {
   const { film, hint, press } = await playing();
   const { Input } = await import('../src/input/input');
-  const wait = film.finish(hint);
+  // Even a press already observed by the input handler must be cleared.
   const input = new Input();
+  const wait = film.finish(hint);
   press('keydown');
   await wait;
-  input.driving = true;
+  input.leaveFilm(); input.driving = true;
   press('keydown', true);
   expect(input.poll(1 / 60, [0, 0])[0].throttle).toBe(0);
   press('keyup'); press('keydown');

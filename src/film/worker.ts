@@ -22,9 +22,13 @@ async function through() { const t = performance.now(), q = gl!.fenceSync(gl!.SY
 async function judge(force: boolean) {
   if (judged || !film || !gl) return true; judged = true;
   const time = async () => { const t = performance.now(); film!.trial(); await through(); return performance.now() - t; };
-  await through(); if ((await time()) < 14) { wake(false); await through(); if ((await time()) < 20) { fit(true); const ms = await time(); if (ms < 24) { if (ms > 13) { scale = 0.8; fit(); } return true; } } film.lite = true; }
-  scale = 0.7; fit(true); if (force) return true;
-  const ms = await time(); if (ms > 24) { scale = 0.6; fit(); } return ms <= 40;
+  await through(); const stamp = await time();
+  if (stamp < 14) { wake(false); await through(); if ((await time()) < 20) { fit(true); const ms = await time(); if (ms < 24) { if (ms > 13) { scale = 0.8; fit(); } return true; } } film.lite = true; }
+  // If even 160x90 misses the budget, start with the cheapest targets.
+  // Still require the normal admission test on the actual picture.
+  film.economy = stamp > 40;
+  scale = film.economy ? 0.375 : 0.7; fit(true); if (force) return true;
+  const ms = await time(); if (ms > 24 && !film.economy) { scale = 0.6; fit(); } return ms <= 40;
 }
 /** Builds whatever was asked for last; a newer wish overtakes an older one. What needs no lettering is done while the fonts are still on their way. */
 async function prepare() {
