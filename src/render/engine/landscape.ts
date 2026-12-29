@@ -5,7 +5,10 @@ import { CAPE } from '../../track/cape';
 import type { ThemeId } from '../../track/circuits';
 import type { Track } from '../../track/track';
 
-export interface TerrainTile { geometry: THREE.BufferGeometry }
+export interface TerrainTile {
+  geometry: THREE.BufferGeometry;
+  heightAt?: (x: number, z: number) => number | undefined;
+}
 
 /** Regular grid over track.terrain, cut into tiles; coarse where the lap is far away; sunk under the road ribbon. */
 export function buildTerrain(track: Track, near: number, far: number): TerrainTile[] {
@@ -57,7 +60,20 @@ export function buildTerrain(track: Track, near: number, far: number): TerrainTi
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
     g.setAttribute('aDist', new THREE.BufferAttribute(ad, 1));
     g.setIndex(idx); g.computeBoundingSphere();
-    out.push({ geometry: g });
+    const piece: TerrainTile = { geometry: g };
+    // The distant hills use much larger triangles than the source grid. Interpolate
+    // the very triangle drawn above, excluding skirts, to anchor trees to those hills.
+    if (track.def.theme === 'paulista') piece.heightAt = (x, z) => {
+      if (x < x0 || z < z0 || x > x0 + tw || z > z0 + th) return;
+      const u = (x - x0) * cx / tw, v = (z - z0) * cz / th;
+      const i = Math.min(cx - 1, Math.floor(u)), j = Math.min(cz - 1, Math.floor(v));
+      const a = (j + 1) * w + i + 1, b = a + 1, c = a + w, d = c + 1;
+      const y = (k: number) => pos[k * 3 + 1], dx = u - i, dz = v - j;
+      const plane = y(a) + dx * (y(b) - y(a)) + dz * (y(c) - y(a));
+      const opposite = (i + j) & 1 ? Math.max(0, dx + dz - 1) : Math.min(dx, dz);
+      return plane + opposite * (y(d) - y(c) - y(b) + y(a));
+    };
+    out.push(piece);
   }
   if (track.crossingLand) out.push({ geometry: crossing(track, track.crossingLand) });
   return out;

@@ -270,7 +270,32 @@ function lightbox(c: CanvasRenderingContext2D, w: number, h: number, b: string) 
 }
 
 export function addThemeTiles(a: Atlas, theme: ThemeId) {
-  if (theme === 'city') {
+  if (theme === 'paulista') {
+    // One tile per facade, downsampled with the sign atlas. No window meshes in the skyline.
+    for (let k = 0; k < 3; k++) a.add('bloco' + k, 96, 256, (c, w, h) => {
+      bg(c, w, h, ['#e4ded1', '#b9c6c9', '#f5ece1'][k]);
+      const dy = k === 2 ? 16 : 12;
+      for (let y = 4; y < h; y += dy) {
+        c.fillStyle = k === 1 ? '#385263' : '#aaa49c'; c.fillRect(0, y, w, k === 1 ? 9 : 2);
+        for (let x = 4; x < w; x += 12) {
+          const shade = (x * 19 + y * 37 + x * y) % 11;
+          c.fillStyle = shade < 2 ? '#9da8aa' : shade < 7 ? '#445967' : '#28343c';
+          c.fillRect(x, y + 1, k === 2 ? 7 : 10, dy * 0.54);
+          c.fillStyle = '#ffffff55'; c.fillRect(x, y + 1, 2, dy * 0.5);
+        }
+        if (k === 0) { c.fillStyle = '#ebe9e1'; c.fillRect(1, y + 6, 35, 3); c.fillRect(60, y + 6, 35, 3); }
+      }
+      c.fillStyle = ['#c6997c', '#8b989b', '#dad2c8'][k]; c.fillRect(43, 0, 10, h);
+    });
+    a.add('sobrado', 128, 96, (c, w, h) => {
+      bg(c, w, h, '#f7efe0');
+      for (const y of [9, 46]) for (const x of [9, 51, 92]) {
+        c.fillStyle = '#50483f'; c.fillRect(x, y, 26, 18);
+        c.fillStyle = '#869ba4'; c.fillRect(x + 1, y + 2, 11, 14);
+        c.fillStyle = '#ffffff'; c.fillRect(x - 1, y + 18, 28, 2);
+      }
+    });
+  } else if (theme === 'city') {
     SHOPS.forEach(([t, b, f, ac], i) => a.add(`shop${i}`, 256, 64, (c, w, h) => {
       lightbox(c, w, h, b);
       const round = i % 3;

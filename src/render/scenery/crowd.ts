@@ -62,7 +62,7 @@ export function crowdTexture(theme: ThemeId): THREE.DataTexture {
   const dull = (hex: string, k: number, q: number) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255, l = r * 0.3 + g * 0.59 + b * 0.11, f = (v: number) => Math.round((v + (l - v) * k) * q); return `rgb(${f(r)},${f(g)},${f(b)})`; };
   const K = theme === 'city' ? 0.66 : 0.4, Q = theme === 'city' ? 0.62 : 0.86;
   const fan = TEAMS.map((t) => dull(t.id === 'noctis' ? t.secondary : t.primary, K, Q));
-  const plain = theme === 'desert' ? ['#f4efe4', '#ffffff', '#e8dcc4', '#c9b48e', '#1f6f73'] : theme === 'city' ? ['#1b1d26', '#e9ecf2', '#3a4152', '#8d95a8', '#57606f'] : theme === 'airfield' ? ['#24477f', '#f2f4f5', '#c5302c', '#3f5a4a', '#e8a53a'] : theme === 'forest' || theme === 'ardennes' ? ['#d8351f', '#2b4a38', '#f2efe6', '#e9a21a', '#274a7a'] : theme === 'satoyama' ? ['#f4f4f0', '#2b2f38', '#c8372f', '#e9e4d6', '#33507a'] : ['#ffffff', '#f7e6c4', '#79b8c9', '#e2572b', '#2f4b6b'];
+  const plain = theme === 'desert' ? ['#f4efe4', '#ffffff', '#e8dcc4', '#c9b48e', '#1f6f73'] : theme === 'city' ? ['#1b1d26', '#e9ecf2', '#3a4152', '#8d95a8', '#57606f'] : theme === 'airfield' ? ['#24477f', '#f2f4f5', '#c5302c', '#3f5a4a', '#e8a53a'] : theme === 'forest' || theme === 'ardennes' ? ['#d8351f', '#2b4a38', '#f2efe6', '#e9a21a', '#274a7a'] : theme === 'paulista' ? ['#ffcf15', '#09875b', '#f6f3e2', '#f9dc3a', '#1e53ab'] : theme === 'satoyama' ? ['#f4f4f0', '#2b2f38', '#c8372f', '#e9e4d6', '#33507a'] : ['#ffffff', '#f7e6c4', '#79b8c9', '#e2572b', '#2f4b6b'];
   for (let i = 0; i < COLS; i++) for (let fr = 0; fr < 2; fr++) {
     const x = i * 32, y = fr ? 0 : 64, sk = skin[(i * 5) % 6], team = i % 10, isFan = i % 3 !== 2, shirt = isFan ? fan[team] : plain[i % 5], cap = i % 4 === 1 ? (isFan ? dull(TEAMS[team].accent, K, Q) : dull('#ffffff', 0, Q)) : null;
     c.save(); c.beginPath(); c.rect(x, y, 32, 64); c.clip(); c.translate(x + 16, y);
@@ -96,6 +96,7 @@ export const STANDS: Record<ThemeId, StandPalette> = {
   forest: { frame: '#5a4634', roof: '#3f4a42', roofUnder: '#8a6a48', seatA: '#b8301e', seatB: '#e8e4d8', back: '#6b5238', fascia: '#d8351f', canvas: false },
   desert: { frame: '#d8bf98', roof: '#efe2c8', roofUnder: '#c9a878', seatA: '#177a7d', seatB: '#c8752e', back: '#cfae80', fascia: '#177a7d', canvas: true },
   ardennes: { frame: '#c9ced2', roof: '#e6e9ea', roofUnder: '#99a2a9', seatA: '#b8302a', seatB: '#d9ab2c', back: '#a6adb2', fascia: '#28323b', canvas: false },
+  paulista: { frame: '#edece8', roof: '#fffdf3', roofUnder: '#c3bcb2', seatA: '#126449', seatB: '#f9c339', back: '#b0aca1', fascia: '#007451', canvas: true },
   satoyama: { frame: '#d4d8d9', roof: '#f0f1ef', roofUnder: '#a4abae', seatA: '#2f6fb3', seatB: '#e9ebea', back: '#c3c7c6', fascia: '#c8372f', canvas: false },
 };
 
@@ -165,7 +166,7 @@ export function grandstand(st: Stage, x: number, y: number, z: number, yaw: numb
     if (!low) for (let b = 0; b <= bays; b++) { const X = -w / 2 + b * bwid, t = TEAMS[(b + id * 3) % 10]; g.paint('#d8dadd', 0.5, 0.4).ao(1, 1); g.box(X, rf, zf - 0.2, 0.06, 3.1, 0.06, 15); g.paint(t.id === 'noctis' ? t.secondary : t.primary, 0.8, 0, 0, 0).ao(0.85, 1); cloth(g, X, rf + 1.75, zf - 0.2, 1.7, 1.12, t.id === 'noctis' ? t.secondary : t.primary, t.accent); }
   }
   // people
-  const c = Math.cos(yaw), s = Math.sin(yaw), seat = 0.56 / Math.min(1, spec.crowd), self = st.track.def.night ? 0.16 : theme === 'desert' ? 0.1 : 0;
+  const c = Math.cos(yaw), s = Math.sin(yaw), seat = 0.56 / Math.min(1, spec.crowd + (theme === 'paulista' && roof ? 0.25 : 0)), self = st.track.def.night ? 0.16 : theme === 'desert' ? 0.1 : 0;
   const hot = rng.int(0, 9); // a block of fans of one team
   for (let r = 0; r < rows; r++) {
     const yy = y0 + r * RISE + 0.02, zz = -r * TREAD - 0.48;

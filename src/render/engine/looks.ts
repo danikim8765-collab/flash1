@@ -131,6 +131,22 @@ export const LOOKS: Record<ThemeId, ThemeLook> = {
       exposure: 1.36, shadowTint: [0.93, 1.0, 1.04], lightTint: [0.99, 1.0, 1.01], saturation: 0.9, contrast: 1.16, bloom: 0.055, bloomTint: [1.0, 0.96, 0.92], vignette: 0.34, grain: 0.016, shade: 0.82, mist: 0, shafts: 0, flood: 0,
     },
   },
+  // Afternoon heat on the plateau. Warm sun, cool shade and a humid blue distance.
+  paulista: {
+    minCover: 0.34, stars: 0, night: 0,
+    clear: {
+      zenith: [0.071, 0.218, 0.422], haze: [0.52, 0.635, 0.685], hazeSun: [1.27, 1.14, 0.90],
+      sun: [5.64, 4.92, 3.89], cloudLit: [1.74, 1.62, 1.45], cloudShade: [0.45, 0.53, 0.62],
+      ground: [0.14, 0.162, 0.081], fogDensity: 0.00062, fogFalloff: 0.006, fogBase: 10,
+      exposure: 0.95, shadowTint: [0.90, 1.01, 1.065], lightTint: [1.055, 1.01, 0.94], saturation: 1.08, contrast: 1.12, bloom: 0.068, bloomTint: [1.0, 0.96, 0.86], vignette: 0.25, grain: 0.012, shade: 0.77, mist: 0.04, shafts: 0.39, flood: 0,
+    },
+    rain: {
+      zenith: [0.105, 0.149, 0.208], haze: [0.308, 0.377, 0.408], hazeSun: [0.54, 0.54, 0.49],
+      sun: [0.62, 0.60, 0.558], cloudLit: [0.57, 0.58, 0.56], cloudShade: [0.112, 0.146, 0.184],
+      ground: [0.057, 0.074, 0.044], fogDensity: 0.0021, fogFalloff: 0.007, fogBase: 11,
+      exposure: 1.32, shadowTint: [0.90, 1.0, 1.085], lightTint: [1.015, 1.0, 0.988], saturation: 0.96, contrast: 1.15, bloom: 0.071, bloomTint: [0.92, 0.97, 1.0], vignette: 0.32, grain: 0.015, shade: 0.84, mist: 0.11, shafts: 0.07, flood: 0,
+    },
+  },
   // the last minutes of a desert sunset, floodlights already on
   desert: {
     minCover: 0.3, stars: 0.8, night: 0.5, lightElevation: 13,

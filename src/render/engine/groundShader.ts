@@ -189,6 +189,10 @@ vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out
 		layer = 1.0; bump = 0.9;
 		vec3 c = mix( uGrassA, uGrassB, clamp( smoothstep( 0.2, 0.8, lo.r + ( mi.r - 0.5 ) * 0.35 ) * mix( 1.0, 0.45, mown ), 0.0, 1.0 ) );
 		float bare = smoothstep( 0.58, 0.95, lo.g + ( mi.g - 0.5 ) * 0.3 ) * ( 1.0 - mown * 0.8 );
+		#ifdef THEME_PAULISTA
+			bare = smoothstep( 0.73, 0.84, lo.g + 0.27 * ( mi.g - 0.5 ) + 0.12 * ( lo.b - 0.5 ) );
+			bump += bare * 0.35;
+		#endif
 		c = mix( c, uSoil, bare * 0.75 );
 		#if defined( THEME_FOREST ) || defined( THEME_ARDENNES )
 			#define ROCK_UP 0.13      // alpine meadows climb steeper before the rock shows
@@ -296,6 +300,12 @@ void main() {
 	#else
 		float grass = smoothstep( 0.42, 0.58, vSurf.r + jag * 0.7 ) * smoothstep( 0.10, 0.16, edge + jag * 0.22 );
 		float gravel = smoothstep( 0.42, 0.58, vSurf.g + jag * 0.7 ) * smoothstep( 0.9, 1.0, edge + jag * 0.5 );
+	#endif
+	#ifdef THEME_PAULISTA
+		// Loose stone shoulders outside the painted apron. Visual only, leaving the surveyed surfaces intact.
+		float trap = max( smoothstep( 1160.0, 1195.0, s ) - smoothstep( 1410.0, 1435.0, s ),
+			smoothstep( 3010.0, 3045.0, s ) - smoothstep( 3200.0, 3225.0, s ) );
+		gravel = max( gravel, step( d, 0.0 ) * smoothstep( 0.0, 0.35, beyond - 16.0 + 9.0 * trap + jag ) * trap );
 	#endif
 	float wild = max( grass, smoothstep( 0.15, 0.6, vMisc.z ) );      // beyond the barrier everything is landscape
 	#ifdef THEME_CITY
@@ -453,6 +463,10 @@ void main() {
 		float u = beyond / k;
 		float kst = stripes( s / 2.4, 0.5, fs / 2.4 );
 		vec3 kc = mix( uKerbB, uKerbA, kst );
+		#ifdef TRICOLOUR_KERBS
+			float segment = mod( floor( s / 1.2 ), 3.0 );
+			kc = segment < 1.0 ? vec3( 0.013, 0.26, 0.086 ) : segment < 2.0 ? vec3( 0.83, 0.58, 0.018 ) : vec3( 0.73 );
+		#endif
 		float ridge = fract( s / 0.4 );
 		float near = 1.0 - smoothstep( 0.05, 0.2, fs );
 		nAdd += B * ( ridge < 0.5 ? 0.24 : -0.24 ) * near * smoothstep( 0.1, 0.3, u );
@@ -476,7 +490,7 @@ void main() {
 		#ifdef SURVEY
 			gc = surveyed( gc, vWP.xz, lw4, texture2D( uNoise, vWP.zx * 0.043 ), 1.0 - mown, cLayer, cBump );
 		#endif
-		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES ) || defined( THEME_AIRFIELD )
+		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES ) || defined( THEME_AIRFIELD ) || defined( THEME_PAULISTA )
 			#ifdef SURVEY
 				#define EDGE past
 			#else
@@ -496,7 +510,7 @@ void main() {
 		// ploughed stones: the damp ones from below are darker
 		rc *= 1.0 - 0.34 * smoothstep( 0.2, 0.7, rd.a + ( st.b - 0.5 ) * 0.8 ) * step( 0.004, rd.a );
 		vec3 oc = mix( gc, rc, gravel * ( 1.0 - smoothstep( 0.3, 0.7, vMisc.z ) ) );
-		#ifdef THEME_AIRFIELD
+		#if defined( THEME_AIRFIELD ) || defined( THEME_PAULISTA )
 			// the beds are raked: furrows stand up and take the light on one side
 			nAdd += T * side * cos( ( edge + ( st.r - 0.5 ) * 0.5 ) / 0.62 * 6.2832 ) * 0.62 * gravel * ( 1.0 - rd.a ) * ( 1.0 - smoothstep( 0.05, 0.3, fd ) ) * ( 1.0 - smoothstep( 0.3, 0.7, vMisc.z ) );
 		#endif
@@ -632,7 +646,7 @@ void main() {
 		#endif
 		vec3 R = reflect( - V, Nw ); R.y = abs( R.y ) + 0.004;
 		if ( uWet < 0.01 ) refl = envDry; else refl = textureLod( uEnv, normalize( R ), envLod( max( wr, 0.42 * uNight ) ) ).rgb;   // lamps come from uNeon, the env only adds their glow
-		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES ) || defined( THEME_AIRFIELD )
+		#if defined( THEME_COAST ) || defined( THEME_FOREST ) || defined( THEME_RIVER ) || defined( THEME_ARDENNES ) || defined( THEME_AIRFIELD ) || defined( THEME_PAULISTA )
 		{
 			// what stands around the circuit is mirrored too: a dark, uneven treeline under the sky
 			#if defined( THEME_FOREST ) || defined( THEME_ARDENNES )

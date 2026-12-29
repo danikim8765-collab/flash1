@@ -127,5 +127,5 @@ export class Showroom {
 }
 /** width of the licence picture over its height */
 export const PHOTO = 0.78;
-const GLOW = { river: '#36d6a4', coast: '#23c4dd', airfield: '#5aa0ff', city: '#8a5bff', forest: '#4fd684', desert: '#ff7a3a', ardennes: '#e6b823', satoyama: '#f08aa6' } as const;
+const GLOW = { river: '#36d6a4', coast: '#23c4dd', airfield: '#5aa0ff', city: '#8a5bff', forest: '#4fd684', desert: '#ff7a3a', ardennes: '#e6b823', paulista: '#ffda36', satoyama: '#f08aa6' } as const;
 export { STAGES };

@@ -39,5 +39,5 @@ describe('the measured lap (spa)', () => {
 });
 
 it('only roads with hills press and lift the car', () => {
-  for (const c of [...CIRCUITS, YARD]) { const t = new Track(c), hilly = ['eisental', 'spa', 'silverstone', 'monza', 'suzuka', 'yard'].includes(c.id); expect(t.relief).toBe(hilly); expect(t.rise.some((x) => x !== 0)).toBe(hilly); }
+  for (const c of [...CIRCUITS, YARD]) { const t = new Track(c), hilly = ['eisental', 'spa', 'silverstone', 'monza', 'suzuka', 'interlagos', 'yard'].includes(c.id); expect(t.relief).toBe(hilly); expect(t.rise.some((x) => x !== 0)).toBe(hilly); }
 }, 30000);
