@@ -3,6 +3,7 @@ import { Rng } from '../src/core/math';
 import { MAX, MIN, calendar } from '../src/data/calendar';
 import { stockKit, type Kit } from '../src/data/parts';
 import { TEAMS } from '../src/data/teams';
+import { loadCareer, train } from '../src/game/career';
 import { load, memoryShelf, save, useShelf } from '../src/game/docs';
 import * as S from '../src/game/saga';
 import { createSeason, type Result } from '../src/game/season';
@@ -40,6 +41,16 @@ describe('the calendar', () => {
 });
 
 describe('the story', () => {
+  it('keeps purchased potential and balance over a new season with another team', () => {
+    const st = start(), c = loadCareer(st.season);
+    c.credits = 50;
+    expect(train(c, 'crew')).toBe(true);
+    expect(train(c, 'chase')).toBe(true);
+    play(st, () => 3);
+    S.sign(st, st.offers.find(o => o.team !== st.season.player.teamId)!);
+    expect(st.year).toBe(2028);
+    expect(loadCareer(st.season)).toMatchObject({credits:0, potential:{crew:1, chase:1}});
+  });
   it('begins in 2027 with a small team and goes on year after year, without an end', () => {
     const st = start(); expect(st.season.rounds).toEqual(S.nextTour(null, st.seed)); expect(st.year).toBe(2027); expect(S.ranking(st.field).indexOf(st.season.player.teamId)).toBeGreaterThanOrEqual(6);
     for (let y = 0; y < 60; y++) {

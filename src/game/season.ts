@@ -1,4 +1,5 @@
 import type { Difficulty, PlayerConfig } from '../core/types';
+import { prize } from '../data/potential';
 import { payFor } from '../data/lengths';
 import { TEAMS } from '../data/teams';
 import type { RaceSession } from '../sim/session';
@@ -28,7 +29,7 @@ export function raceCredits(session: RaceSession, points: number[]): number {
   const car = session.playerCar(0)?.st, cfg = session.config;
   if ((cfg.mode !== 'season' && cfg.mode !== 'gp') || cfg.players.length !== 1 || !car) return 0;
   const index = session.standings.findIndex(s => s.car === car.id), laps = Math.min(cfg.laps, Math.max(0, car.lap));
-  return payFor(cfg.laps, session.track.refLap, car.finished && !car.retired ? points[index] ?? 0 : 0, laps);
+  return prize(payFor(cfg.laps, session.track.refLap, car.finished && !car.retired ? points[index] ?? 0 : 0, laps), session.playerCar(0)!.potential.sponsor);
 }
 
 /** a race as the books see it, first to last */

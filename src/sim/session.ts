@@ -1,6 +1,7 @@
 import { Emitter } from '../core/events';
 import { Rng, clamp, clamp01, damp, lerp, loopDelta, mod, smoothstep } from '../core/math';
 import type { CarState, Compound, Controls, LapInfo, RaceConfig, RaceEvents, RacePhase, SessionLike, Standing } from '../core/types';
+import { eligible, errorChance, errorLoss, factor, levelsOf, service } from '../data/potential';
 import { CREW, cleanStop } from '../data/crew';
 import { buildOf, kitCode, roomFor, teamBuild, teamKit } from '../data/parts';
 import { CAR, TYRE_LIFE_PERCENT } from './spec';
@@ -65,7 +66,7 @@ export class RaceSession implements SessionLike {
   /** alone against the clock: time trial and free practice */
   readonly solo: boolean;
   /** what the player has bought counts: wherever one drives alone against the computer. Duels, time trials and lessons are the same for everybody */
-  get garage() { const m = this.config.mode; return m === 'season' || m === 'mission' || (m === 'gp' && this.config.players.length === 1); }
+  get garage() { return eligible(this.config.mode, this.config.players.length); }
   /** grid, start lights, pit stops and a flag at the end */
   readonly racing: boolean;
   /** a race that is decided in the pits as well */
@@ -119,7 +120,7 @@ export class RaceSession implements SessionLike {
       onWall: (v, force) => { const c = v.st; this.events.emit('wall', { car: c.id, force, x: c.x, y: c.y + 0.4, z: c.z }); },
       onLockup: (v) => this.events.emit('lockup', { car: v.st.id }),
       onTouch: (v, nx, nz, force, slide) => {
-        const t = wallTouch(v.st, nx, nz, 0), nose = noseFirst(t); if (nose) t.wing = Math.max(0, force - 7) * 0.035;
+        const t = wallTouch(v.st, nx, nz, 0), nose = noseFirst(t); t.protection = v.protection; if (nose) t.wing = Math.max(0, force - 7) * 0.035 * v.protection;
         this.damage.contact(this.time, v.st.id, -1, force, slide, () => ({ force, slide, ...spotOf(t), a: t, b: null, rub: false }));
         return nose;
       },
@@ -167,7 +168,8 @@ export class RaceSession implements SessionLike {
       if (!p && now && now.level > 0) { v.build = teamBuild(now.level); st.fit = fits[team.id] ??= kitCode(teamKit(cfg.circuitId, now.level)); }
       if (p && this.garage) {
         v.build = buildOf(p.kit, roomFor(power, aero)); st.fit = kitCode(p.kit);
-        v.wearRate=1-TYRE_LIFE_PERCENT/100*clamp(p.tyres??0,0,3);
+        v.potential = levelsOf(p.potential);
+        v.wearRate = p.potential ? factor('wear', v.potential.wear) : 1 - TYRE_LIFE_PERCENT / 100 * clamp(p.tyres ?? 0, 0, 3);
       }
       this.vehicles.push(v); this.cars.push(st);
       this.laps.push({ cur: 0, last: 0, best: 0, sectors: [0, 0, 0], lastSectors: [0, 0, 0], bestSectors: [0, 0, 0], sector: 0, valid: true, delta: NaN });
@@ -345,10 +347,13 @@ export class RaceSession implements SessionLike {
         const behind = loopDelta(a.s, b.s, this.track.length) < 0 ? a : b;
         if (noseFirst(behind === a ? ta : tb))
         // a rub in the first corner must not ruin a keyboard driver's race: only real shunts bend a human's wing
-        behind.wingDamage = clamp01(behind.wingDamage + Math.max(0, k.force - (behind.player >= 0 ? 8 : 5)) * 0.05);
+        behind.wingDamage = clamp01(behind.wingDamage + Math.max(0, k.force - (behind.player >= 0 ? 8 : 5)) * 0.05 * this.vehicles[behind.id].protection);
       }
       this.events.emit('collision', { a: a.id, b: b.id, force: k.force, x: k.x, y: a.y + 0.4, z: k.z });
-      for (const t of [ta, tb]) if (noseFirst(t)) t.wing = Math.max(0, k.force - (this.cars[t.car].player >= 0 ? 8 : 5)) * 0.05;
+      for (const t of [ta, tb]) {
+        t.protection = this.vehicles[t.car].protection;
+        if (noseFirst(t)) t.wing = Math.max(0, k.force - (this.cars[t.car].player >= 0 ? 8 : 5)) * 0.05 * t.protection;
+      }
       this.damage.contact(this.time, a.id, b.id, k.force, k.slide, () => ({ force: k.force, slide: k.slide, x: k.px, y: (a.y + b.y) / 2 + 0.35, z: k.pz, a: ta, b: tb, rub: false }));
     });
     this.damage.sweep(this.time); this.damage.advance(this.time);
@@ -394,7 +399,9 @@ export class RaceSession implements SessionLike {
     if (this.time >= this.react[i]) v.hold = false;
     if (!v.hold) {
       const k = smoothstep(1.4, 2.8, this.time - this.react[i]);
-      v.launch = lerp(this.launchGrip[i], 1, k);
+      v.launchSpin = factor('start', v.potential.start * (1 - k));
+      const grip = this.launchGrip[i];
+      v.launch = lerp(grip + Math.max(0, 1 - grip) * (1 - v.launchSpin), 1, k);
       if (k >= 1) { v.launch = 1; this.launchDone[i] = true; }
     }
   }
@@ -489,6 +496,8 @@ export class RaceSession implements SessionLike {
     const drsOn = !this.racing || (this.leaderLap >= this.drsLap && this.weather.wetLine < 0.12);
     for (let i = 0; i < n; i++) {
       const c = this.cars[i];
+      const p = this.vehicles[i].potential;
+      const bend = smoothstep(.001, .005, Math.abs(this.track.kappa[this.track.idx(c.s)]));
       let tow = 0, dirty = 0;
       if (c.speed > 25 && !c.retired) for (let j = 0; j < n; j++) {
         if (i === j) continue;
@@ -499,9 +508,10 @@ export class RaceSession implements SessionLike {
         const lat = Math.abs(o.d - c.d);
         const w = 1 - smoothstep(1.1, 3.1, lat);
         if (w <= 0) continue;
-        tow = Math.max(tow, w * (1 + 0.3 * (1 - smoothstep(10, 26, gap))) * (1 - smoothstep(24, 75, gap))); // up to 1.3 when tucked right in
+        const draft = factor('chase', p.chase * (1 - bend)) * factor('defence', this.vehicles[j].potential.defence * (1 - bend));
+        tow = Math.max(tow, draft * w * (1 + 0.3 * (1 - smoothstep(10, 26, gap))) * (1 - smoothstep(24, 75, gap))); // up to 1.3 when tucked right in
         // turbulence costs grip but must not hold followers half a second back, or nobody can ever attack
-        dirty = Math.max(dirty, 0.5 * w * (1 - smoothstep(6, 26, gap)));
+        dirty = Math.max(dirty, factor('wake', p.wake * bend) * 0.5 * w * (1 - smoothstep(6, 26, gap)));
       }
       // the hole in the air closes slowly: a car that swings out keeps its run for about a second (the slingshot)
       c.tow = damp(c.tow, tow, tow > c.tow ? 5 : 0.9, 1 / 120); c.dirty = damp(c.dirty, dirty, 5, 1 / 120);
@@ -545,9 +555,11 @@ export class RaceSession implements SessionLike {
       const to = loopDelta(boxS, c.s, L);
       if (to < 0.35 && c.u < 2.4) {
         p.phase = 'box'; p.t = 0; v.hold = true;
-        const slow = this.rng.chance(0.09) ? this.rng.range(1.2, 3.4) : 0;
-        const crew = this.garage && c.player>=0 ? clamp(this.config.players[c.player].crew??0,0,4) : 0;
-        p.total = cleanStop(this.rng.range(CREW.stop[0], CREW.stop[1]), crew) + slow + (c.wingDamage > 0.12 ? this.wingTime : 0);
+        const skill = v.potential;
+        const slow = this.rng.chance(errorChance(skill.mistake)) ? this.rng.range(1.2, 3.4) * errorLoss(skill.mistake) : 0;
+        const player = this.garage && c.player >= 0 ? this.config.players[c.player] : null;
+        const legacy = player && !player.potential ? clamp(player.crew ?? 0, 0, 4) : 0;
+        p.total = cleanStop(this.rng.range(CREW.stop[0], CREW.stop[1]), legacy) + service(skill.crew) + slow + (c.wingDamage > 0.12 ? this.wingTime * factor('wing', skill.wing) : 0);
       }
     } else if (p.phase === 'box') {
       v.hold = true; p.t += dt;

@@ -1,3 +1,4 @@
+import { factor, levelsOf } from '../data/potential';
 import { downOf, noBuild, type Build } from '../data/parts';
 import { approach, clamp, clamp01, damp, lerp, loopDelta, smoothstep, wrapAngle } from '../core/math';
 import { emptyControls, type Assists, type CarState, type Compound, type Controls, type DriverDef, type TeamDef } from '../core/types';
@@ -109,6 +110,10 @@ export class Vehicle {
   assists: Assists;
   /** performance multipliers: engine power, downforce, tyre friction */
   wearRate = 1;
+  potential = levelsOf();
+  launchSpin = 1;
+  private sliding = false;
+  get protection() { return factor('strength', this.potential.strength); }
   /** how far apart the slicks are in grip (RaceConfig.tyreGap) */
   tyreGap = 1;
   enginePowerAt(speed: number) { const b = this.build; return b.low === 0 && b.high === 0 ? this.perf.power : this.perf.power * (1 + lerp(b.low, b.high, smoothstep(LOW, HIGH, speed))); }
@@ -185,7 +190,7 @@ export class Vehicle {
     const t = (tempGrip(c.temp[a]) + tempGrip(c.temp[a + 1])) / 2;
     // the dirtier of the two decides less than the one that carries the load, and nobody knows which that will be: the middle
     const q = this.bite * (1 - (tyreState(c.dirt[a], c.pick[a], c.flat[a]) + tyreState(c.dirt[a + 1], c.pick[a + 1], c.flat[a + 1])) / 2);
-    return CAR.mu * this.perf.grip * this.springs(c.u) * compoundGrip(c.compound, wetHere) * gapGrip(c.compound, this.tyreGap) * wearGrip(w) * t * (1 - q);
+    return CAR.mu * this.perf.grip * this.springs(c.u) * compoundGrip(c.compound, wetHere) * gapGrip(c.compound, this.tyreGap) * wearGrip(w) * t * (1 - q) * factor('rain', this.potential.rain * smoothstep(0, .6, wetHere));
   }
   wetHere(env: StepEnv): number {
     if (env.ground && this.film >= 0) return this.film;
@@ -385,11 +390,11 @@ export class Vehicle {
       } else {
         const keep = as.tc === 1 ? 0.8 : 0.45;
         const lim = capR * L * Math.sqrt(1 - sqr(keep * Math.min(1, Math.abs(yr))));
-        if (drive > lim) { spin = clamp01((drive / lim - 1) * (as.tc === 1 ? 0.45 : 1.1)) + (1 - L); drive = lim * lerp(1, 0.86, clamp01(spin)); }
+        if (drive > lim) { spin = clamp01((drive / lim - 1) * (as.tc === 1 ? 0.45 : 1.1)) + (1 - L); drive = lim * lerp(1, 0.86, clamp01(spin) * this.launchSpin); }
       }
     }
     c.lock[0] = damp(c.lock[0], lockF, 18, dt); c.lock[1] = damp(c.lock[1], lockR, 18, dt);
-    c.spin = damp(c.spin, clamp01(spin), 12, dt);
+    c.spin = damp(c.spin, clamp01(spin) * this.launchSpin, 12, dt);
     const dir = u > 0.3 ? 1 : u < -0.3 ? -1 : u / 0.3;
     fxF = -brF * dir;
     fxR = drive - brR * dir;
@@ -420,6 +425,20 @@ export class Vehicle {
     const wantR = clamp(Math.abs(this.ctl.steer) > 0.02 ? ay / uu : 0, -3, 3);
     const over = smoothstep(0.055, 0.2, Math.abs(beta));
     mz -= as.stability * CAR.izz * (over * 7 * (c.r - wantR) - over * 9 * beta * Math.min(1, u / 20)) + CAR.izz * 0.9 * (c.r - wantR) * as.stability;
+
+    // Latch only after a real slide in the loose stuff. Never change initial grip,
+    // surface drag or steering. Help the tail settle as the driver regains control.
+    if (this.potential.rescue) {
+      const slip = Math.abs(beta);
+      if (this.sliding) {
+        if (slip < .045 || u < 4) this.sliding = false;
+        else {
+          const settle = (factor('rescue', this.potential.rescue) - 1) * dt;
+          c.v *= 1 - settle;
+          c.r += (wantR - c.r) * settle;
+        }
+      } else if (u > 4 && slip > .16 && (c.surf.includes(Surface.Grass) || c.surf.includes(Surface.Gravel))) this.sliding = true;
+    }
 
     // integrate in the rotating frame
     const du = ax + c.v * c.r, dv = ay - c.u * c.r;
@@ -551,7 +570,7 @@ export class Vehicle {
       if (imp > 1.2 && c.hitT > 0.12) {
         c.hit = imp; c.hitT = 0;
         env.onWall?.(this, imp);
-        if (env.damage && nose && imp > 7) c.wingDamage = clamp01(c.wingDamage + (imp - 7) * 0.035);
+        if (env.damage && nose && imp > 7) c.wingDamage = clamp01(c.wingDamage + (imp - 7) * 0.035 * this.protection);
       }
     }
     this.locate(t);
@@ -566,7 +585,7 @@ export class Vehicle {
       const ax = i < 2 ? 0 : 1, use = this.tyreFx[ax], outer = (i % 2 === 0 ? -1 : 1) * clamp(c.ay / 32, -1, 1);
       const work = use * use * (1 + 0.55 * outer) * v + c.slip[i] * 1.5 * Math.min(1, v * 1.4);
       const eq = 78 + 40 * Math.min(1.7, work * 1.25) + c.slip[i] * 45 - 26 * wet - (c.surf[i] >= Surface.Grass ? 12 : 0);
-      const rate = (eq > c.temp[i] ? 0.17 * sp.warm : 0.075) * (0.35 + Math.min(1, v * 1.4));
+      const rate = (eq > c.temp[i] ? 0.17 * sp.warm * (c.tyreLaps === 0 && c.temp[i] < 95 ? factor('warm', this.potential.warm) : 1) : 0.075) * (0.35 + Math.min(1, v * 1.4));
       c.temp[i] = damp(c.temp[i], eq, rate, dt);
       const hot = 1 + 1.6 * smoothstep(112, 145, c.temp[i]);
       c.wear[i] = Math.min(1, c.wear[i] + dt * env.tyreWear * this.wearRate * (1 + this.build.wear) * gapWear(c.compound, this.tyreGap) * cond * hot * work * 0.0021);

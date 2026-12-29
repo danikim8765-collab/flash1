@@ -27,7 +27,7 @@ export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score
 export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null; /** the medal is new on the licence, and perhaps the class as well */ card: '' | 'card' | 'up' }
 export type UiSound = 'move' | 'select' | 'back' | 'start' | 'toggle' | 'error' | 'count' | 'slam' | 'sweep' | 'gain' | 'loss' | 'medal' | 'lamp' | 'out' | 'best' | 'coin';
 /** places in the garage to look at the car from, one per screen */
-export type Stage = 'title' | 'first' | 'main' | 'opening' | 'sign' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'garage' | 'engine' | 'front' | 'rear' | 'brake' | 'susp' | 'battery' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
+export type Stage = 'title' | 'first' | 'main' | 'opening' | 'sign' | 'gp' | 'timetrial' | 'season' | 'hub' | 'champion' | 'school' | 'duel' | 'duel1' | 'duel2' | 'settings' | 'controls' | 'team' | 'potential' | 'garage' | 'engine' | 'front' | 'rear' | 'brake' | 'susp' | 'battery' | 'tyres' | 'crew' | 'paint' | 'wheel' | 'helmet' | 'launch';
 export interface UIHost {
   /** the copy of the records on the server; without it there is no account page */
   readonly account?: import('../game/account').Account;
@@ -46,7 +46,7 @@ export interface UIHost {
   nextSeasonRace(compound?: Compound): void;
   showCar(teamId: string, seat: 0 | 1,look?:Look): void;
   /** swing the garage camera over to a screen's place. toward = lean to where the cursor points; circuit = hang its outline over the car. No effect outside the garage */
-  stage(at: Stage, o?: { toward?: Stage; circuit?: string | null }): void;
+  stage(at: Stage, o?: { skill?: import('../data/potential').Skill | null; upgrade?: boolean; toward?: Stage; circuit?: string | null }): void;
   /** these parts on the car in the garage, for a look; null = the ones that are bolted on */
   tryKit(kit: Kit | null): void;
   /** how good a team's car is this year, or will be next year */

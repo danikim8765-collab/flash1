@@ -11,28 +11,31 @@ const PRINT = { sign: at(0, 0, 1024, 224), s0: at(0, 228, 340, 200), s1: at(342,
 /** things that stand on the floor and take its light: centre x, z, half width, half depth */
 export const FOOT: [number, number, number, number][] = [[-2.72, -5.86, 2.85, .34], [-5.92, -2.6, .38, 2.05], [-5.88, 2.25, .36, 1.72], [2.3, -5.0, .95, .62]];
 
-export function roomGeometry(): THREE.BufferGeometry {
+export function roomGeometry(section: 'shell' | 'boom' | 'all' = 'all'): THREE.BufferGeometry {
   const k = new Kit(), { x: X, back: B, front: F, h: H } = ROOM; k.shade(0, .5, .55);
-  // ── shell. Every wall faces in only: from outside you look through it
-  const wall = (len: number, put: (u: number, y: number) => [number, number, number, number]) => {
-    const n = Math.round(len / 1.36), w = len / n;
-    for (let i = 0; i < n; i++) {
-      const u = -len / 2 + (i + .5) * w, panel = (y0: number, y1: number, d: number) => { const [x, y, z, ry] = put(u, (y0 + y1) / 2); k.at(x, y, z, 0, ry).box(0, 0, 0, w - .014, y1 - y0 - .014, d, .012); };
-      k.use('#0b0c0f', .6); panel(0, .16, .10); k.use('#31353c', .42, .1); panel(.16, 1.30, .06); k.use('#4a5059', .4, .1); panel(1.30, 2.92, .06); k.use('#ffffff', .3, .05, S.team, .8); panel(2.92, 3.30, .075); k.use('#15171b', .6); panel(3.30, H, .05);
+  if (section !== 'boom') {
+    // ── shell. Every wall faces in only: from outside you look through it
+    const wall = (len: number, put: (u: number, y: number) => [number, number, number, number]) => {
+      const n = Math.round(len / 1.36), w = len / n;
+      for (let i = 0; i < n; i++) {
+        const u = -len / 2 + (i + .5) * w, panel = (y0: number, y1: number, d: number) => { const [x, y, z, ry] = put(u, (y0 + y1) / 2); k.at(x, y, z, 0, ry).box(0, 0, 0, w - .014, y1 - y0 - .014, d, .012); };
+        k.use('#0b0c0f', .6); panel(0, .16, .10); k.use('#31353c', .42, .1); panel(.16, 1.30, .06); k.use('#4a5059', .4, .1); panel(1.30, 2.92, .06); k.use('#ffffff', .3, .05, S.team, .8); panel(2.92, 3.30, .075); k.use('#15171b', .6); panel(3.30, H, .05);
+      }
+      k.at();
+    };
+    k.wall = true; wall(X * 2, (u, y) => [u, y, B, 0]); wall(F - B, (u, y) => [-X, y, (F + B) / 2 - u, Math.PI / 2]); wall(F - B, (u, y) => [X, y, (F + B) / 2 + u, -Math.PI / 2]); k.wall = false;
+    k.use('#101216', .8); k.quad([-X, H, B], [X, H, B], [X, H, F], [-X, H, F]);
+    // shutter: slats in a frame
+    for (let i = 0; i < 34; i++) { const y = .05 + i * .095; k.use('#6e747d', .34, .75); k.quad([4.4, y, F - .02], [-4.4, y, F - .02], [-4.4, y + .07, F - .05], [4.4, y + .07, F - .05]); k.use('#30343a', .5, .5); k.quad([4.4, y + .07, F - .05], [-4.4, y + .07, F - .05], [-4.4, y + .095, F - .02], [4.4, y + .095, F - .02]); }
+    k.use('#fff', .35, 0, S.team, .8); for (const s of [-1, 1]) k.box(s * 4.6, 1.8, F - .1, .4, 3.6, .2, .02); k.box(0, 3.55, F - .16, 9.6, .5, .32, .03); k.use('#23262c', .5); for (const s of [-1, 1]) k.box(s * 5.55, 2.1, F - .05, 1.5, 4.2, .1, .02);
+    // ── ceiling: five lamps in channels, a truss across them
+    for (let i = 0; i < 5; i++) {
+      const x = (i - 2) * ROOM.gap; k.use('#4a4f57', .4, .8).box(x, ROOM.lamp + .07, .4, .24, .09, 11.4, .012);
+      k.use('#fff', .5, 0, S.lamp); const y = ROOM.lamp + .022, w = .085; k.quad([x - w, y, 6.0], [x - w, y, -5.2], [x + w, y, -5.2], [x + w, y, 6.0], [i, i, i, i]);
     }
-    k.at();
-  };
-  k.wall = true; wall(X * 2, (u, y) => [u, y, B, 0]); wall(F - B, (u, y) => [-X, y, (F + B) / 2 - u, Math.PI / 2]); wall(F - B, (u, y) => [X, y, (F + B) / 2 + u, -Math.PI / 2]); k.wall = false;
-  k.use('#101216', .8); k.quad([-X, H, B], [X, H, B], [X, H, F], [-X, H, F]);
-  // shutter: slats in a frame
-  for (let i = 0; i < 34; i++) { const y = .05 + i * .095; k.use('#6e747d', .34, .75); k.quad([4.4, y, F - .02], [-4.4, y, F - .02], [-4.4, y + .07, F - .05], [4.4, y + .07, F - .05]); k.use('#30343a', .5, .5); k.quad([4.4, y + .07, F - .05], [-4.4, y + .07, F - .05], [-4.4, y + .095, F - .02], [4.4, y + .095, F - .02]); }
-  k.use('#fff', .35, 0, S.team, .8); for (const s of [-1, 1]) k.box(s * 4.6, 1.8, F - .1, .4, 3.6, .2, .02); k.box(0, 3.55, F - .16, 9.6, .5, .32, .03); k.use('#23262c', .5); for (const s of [-1, 1]) k.box(s * 5.55, 2.1, F - .05, 1.5, 4.2, .1, .02);
-  // ── ceiling: five lamps in channels, a truss across them
-  for (let i = 0; i < 5; i++) {
-    const x = (i - 2) * ROOM.gap; k.use('#4a4f57', .4, .8).box(x, ROOM.lamp + .07, .4, .24, .09, 11.4, .012);
-    k.use('#fff', .5, 0, S.lamp); const y = ROOM.lamp + .022, w = .085; k.quad([x - w, y, 6.0], [x - w, y, -5.2], [x + w, y, -5.2], [x + w, y, 6.0], [i, i, i, i]);
+    k.use('#2b2e34', .45, .8); for (const z of [-4.2, -.6, 3.0]) { for (const y of [4.02, 4.22]) k.pipe([[-X, y, z], [X, y, z]], .03, 6, false); for (let i = 0; i < 14; i++) k.pipe([[-X + i * .9, 4.02, z], [-X + .45 + i * .9, 4.22, z], [-X + .9 + i * .9, 4.02, z]], .012, 5, false); }
+    if (section === 'shell') return k.build();
   }
-  k.use('#2b2e34', .45, .8); for (const z of [-4.2, -.6, 3.0]) { for (const y of [4.02, 4.22]) k.pipe([[-X, y, z], [X, y, z]], .03, 6, false); for (let i = 0; i < 14; i++) k.pipe([[-X + i * .9, 4.02, z], [-X + .45 + i * .9, 4.22, z], [-X + .9 + i * .9, 4.02, z]], .012, 5, false); }
   // the boom over the car: air lines come down from it to the four corners
   k.use('#9aa0a8', .3, 1); for (const s of [-1, 1]) k.box(s * 1.62, 3.02, .1, .09, .13, 6.2, .015); for (const z of [-2.7, 0.1, 2.9]) k.box(0, 3.02, z, 3.2, .09, .09, .012);
   k.use('#3a3f47', .4, .8); for (const s of [-1, 1]) for (const z of [-2.2, 2.4]) k.pipe([[s * 1.62, 3.08, z], [s * 1.62, 3.98, z]], .018, 6, false);
@@ -42,6 +45,7 @@ export function roomGeometry(): THREE.BufferGeometry {
     k.use('#c9ced6', .25, 1).at(s * 1.62, 2.16, z).lathe([[0, 0], [.034, 0], [.05, .03], [.05, .15], [.03, .17], [0, .17]], 14); k.use('#0f1114', .4).box(0, .08, .09, .045, .05, .15, .01).box(0, -.02, .14, .04, .14, .05, .01); k.use('#ff3d14', .4).box(0, .165, 0, .06, .012, .06, .004); k.at();
   }
 
+  if (section === 'boom') return k.build();
   // ── a run of cabinets under the sign, steel top, tools and screens on it
   k.shade(0, .5, .35);
   const cabinet = (x: number, z: number, ry: number, w: number, n: number) => {

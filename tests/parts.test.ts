@@ -79,7 +79,7 @@ describe('the garage', () => {
     const old = (power: number) => ({ credits: 77, levels: { crew: 2, power, tyres: 3 }, look: { paint: '#ff0000', wheel: '', helmet: '' }, second: { paint: '', wheel: '', helmet: '' }, owned: ['paint#ff0000'], licenses: {}, missions: { clean: 'gold' }, times: { clean: 50 } });
     for (const [n, engine] of [[0, 'engine0'], [1, 'engine1'], [2, 'engine3'], [3, 'engine4']] as const) {
       useShelf(memoryShelf()); save('career', old(n)); const c = loadCareer(null);
-      expect(c).toMatchObject({ credits: 77, owned: ['paint#ff0000'], missions: { clean: 'gold' }, kit: { ...stockKit(), engine } }); expect(c.levels).toMatchObject({ crew: 2, tyres: 3 }); expect(c.parts).toHaveLength([0, 1, 3, 4][n]);
+      expect(c).toMatchObject({ credits: 1277, owned: ['paint#ff0000'], missions: { clean: 'gold' }, kit: { ...stockKit(), engine } }); expect(c.levels).toMatchObject({ crew: 0, tyres: 0 }); expect(c.parts).toHaveLength([0, 1, 3, 4][n]);
       // worth no less than what was paid
       expect(c.parts.reduce((a, id) => a + PARTS.find((p) => p.id === id)!.price, 0)).toBeGreaterThanOrEqual([0, 220, 580, 1100][n]);
       fitPart(c, 'engine0'); expect((load('career') as { parts: string[] }).parts).toEqual(c.parts); expect(loadCareer(null).kit.engine).toBe('engine0');

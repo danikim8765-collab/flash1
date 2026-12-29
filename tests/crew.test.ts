@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CREW, cleanStop, crewLevel, meanStop, toolsFor, toolsOf } from '../src/data/crew';
 import type { GameMode, PitPhase } from '../src/core/types';
+import { levelsOf } from '../src/data/potential';
 import { TEAMS } from '../src/data/teams';
 import { RaceSession } from '../src/sim/session';
 import { defaultPlayer, makeRaceConfig } from '../src/sim/setup';
@@ -31,6 +32,18 @@ describe('the pit crew of a season', () => {
     // the lane alone, at its limit, costs far more than the crew can ever win back
     const p = track.pit, lane = ((p.s3 - p.s0 + track.length) % track.length) / (80 / 3.6);
     expect(lane).toBeGreaterThan(10); expect(meanStop(0) - meanStop(4)).toBeLessThan(lane * 0.1);
+  });
+  it('applies the new pit crew and wing service separately on the same stop', () => {
+    const time = (crew: number, wing: number, broken: boolean) => {
+      const s = new RaceSession(track, makeRaceConfig({ mode:'season', circuitId:'beodeul', cars:4, laps:5, seed:7, weather:'dry',
+        players:[{ ...defaultPlayer(), potential:levelsOf({crew, wing}) }] }));
+      if (broken) s.playerCar(0)!.st.wingDamage = .5;
+      return stop(s, 0);
+    };
+    const base = time(0,0,false), repair = time(0,0,true) - base;
+    expect(repair).toBeGreaterThan(0);
+    expect(time(9,9,false)).toBeCloseTo(base - .27);
+    expect(time(9,9,true)).toBeCloseTo(base - .27 + repair * .82);
   });
   it('works wherever one races alone: two friends always have the same crew', () => {
     const at = (mode: GameMode, crew: (number | undefined)[], slot = 0) => stop(race(mode, crew), slot);

@@ -1,0 +1,38 @@
+.potential { background: linear-gradient(#06090ebd,transparent 16%,transparent 54%,#080b10e8 75%,#080b10 100%); }
+/* A neighbouring bay can enter the corners as the camera swings in. */
+.potential.is-focused::before {
+  content:''; position:absolute; inset:0; pointer-events:none;
+  background: radial-gradient(ellipse 42% 20% at 0 0, #080b10 56%, transparent),
+    radial-gradient(ellipse 31% 19% at 100% 0, #080b10 56%, transparent);
+}
+.potential button { color: inherit; font: inherit; border: 0; padding: 0; cursor: pointer; appearance: none; touch-action: manipulation; }
+.pot-head { display: flex; align-items: center; position: absolute; top: 3.3%; left: 3.25%; right: 3.25%; gap: 1rem; }
+.pot-head .purse { text-shadow: 0 2px 8px #000; margin-left: auto; font-size: 1.75rem; }
+.potential .pot-back, .potential .pot-overview { height: max(2.7rem,44px); background: #0b0e14ba; padding: 0 .95rem; font-weight: 750; }
+.potential .pot-back { width: max(2.7rem,44px); display:grid; place-content:center; font-size: 1.5rem; }
+.pot-overview.on { box-shadow: inset 0 -3px var(--signal); }
+.pot-deck { position: absolute; inset: auto 3.25% 3.6%; }
+.pot-group { margin: .65rem 0 .4rem; color: #ced5dd; font-weight: 800; font-size: 1.02rem; }
+.pot-row { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap: .38rem; }
+.potential .pot-cell, .pot-info, .potential .pot-buy { padding: 0 .75rem; background: #11151bf5; height: clamp(48px,9.3vh,5rem); font-size:1.12rem; font-weight:850; display:flex; flex-direction:column; justify-content:center; gap:.65rem; text-align:left; letter-spacing:-.045em; }
+.pot-cell.current, .pot-head button:focus { color: var(--ink); background: var(--flash); }
+.pot-head button:focus-visible, .pot-buy:focus-visible { outline: .16rem solid white; outline-offset:.12rem; }
+.pot-bars { display:grid; grid-template-columns:repeat(9,1fr);gap: .14rem; transform:skewX(-13deg); }
+.pot-bars i { height:.46rem; background: #41454b; }
+.pot-cell.current i { background:#caccd0; }
+.pot-row:last-child { grid-template-columns: repeat(5,minmax(0,1fr)) 1.48fr 1.56fr; }
+.pot-info { grid-column:span 1; gap:.24rem; padding:0 .4rem; align-items:center; }
+.pot-info > span { color:#c2cad4; font-size:.76rem; white-space:nowrap; }
+.pot-value { display:flex; align-items:center; font:850 1.25rem/1.1 var(--lat); letter-spacing:-.035em; white-space:nowrap; }
+.pot-value .ico { color: var(--signal); width:.95rem; }
+.potential .pot-buy { grid-column: span 1; flex-direction:row; align-items:center; justify-content:space-between; padding:0 .8rem; background:var(--signal); color:var(--ink); font-size:1.22rem; }
+.pot-buy.is-full { justify-content:center; background:#242933; color:var(--gold); }
+.pot-buy .purse[hidden] { display:none; }
+.pot-buy .purse { font-size:1.33rem; }
+.pot-notice { position:absolute; left:50%; top:12%; transform:translateX(-50%); background:#10151bf5; padding:.8rem 1.5rem; font-weight:750; border-bottom:3px solid var(--gold); }
+@media (max-aspect-ratio: 11/10) {
+  .pot-row,.pot-row:last-child { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .potential .pot-buy { grid-column: span 2; }
+  .potential .pot-cell,.pot-info,.potential .pot-buy { height:6.4vh; padding:0 1rem; font-size:1.6rem; }
+  .pot-info > span,.pot-value { font-size:1.15rem; }
+}

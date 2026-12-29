@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { equip, licenseResult, newCareer, upgrade } from '../src/game/career';
+import { equip, licenseResult, newCareer } from '../src/game/career';
 import { LESSONS } from '../src/sim/school';
 
 describe('career', () => {
@@ -11,7 +11,6 @@ describe('career', () => {
     expect(licenseResult(c, LESSONS[0], { ...pass, medal: 'gold', score: 0 }).earned).toBe(0);
     expect(c.licenses.brake?.medal).toBe('gold');
     expect(licenseResult(newCareer(null, c.licenses), LESSONS[0], pass).earned).toBe(0);
-    expect(upgrade(c, 'tyres')).toBe(false);
     expect(equip(c, 'helmet', '#ffbb14')).toBe(true);
     expect(equip(c, 'helmet', '')).toBe(true);
     expect(equip(c, 'helmet', '#ffbb14')).toBe(true);

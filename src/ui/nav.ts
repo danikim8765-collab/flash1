@@ -16,6 +16,7 @@ export interface Page {
   back?: () => void;
   /** the Start button / a global accept */
   start?: () => void;
+  padInput?: () => void;
   key?: (e: KeyboardEvent) => boolean;
   leave?: () => void;
   /** how far the dark panes reach in from the left and the right edge (rem), and how solid they are */

@@ -36,12 +36,22 @@ function put(key: string, data: unknown, stamp?: Stamp, light = false): boolean 
     const text = data === null || data === undefined ? null : JSON.stringify(data), all = stamps(), s = stamp ?? { rev: (all[key]?.rev ?? 0) + 1, at: Date.now() };
     // no room in there: then the first drawer has to do, slow as it is
     const lost = () => { if (held.get(key)?.at === s.at) try { if (text !== null) shelf.set(key, text); shelf.set(INDEX, JSON.stringify(stamps())); } catch { /* neither has room */ } };
-    if (travels(key)) vault?.put(key, { text, rev: s.rev, at: s.at }, light ? lost : undefined);
+    // A failed career transaction must not reappear after recovery. Commit it to
+    // the vault only after both the synchronous document and its stamp succeeded.
+    const ledger = key === 'career' && !light;
+    const prior = ledger ? shelf.get(key) : null;
+    if (!ledger && travels(key)) vault?.put(key, { text, rev: s.rev, at: s.at }, light ? lost : undefined);
     if (light && vault) { held.set(key, { text, rev: s.rev, at: s.at }); for (const f of watchers) f(key, s); return true; }
-    held.delete(key);
+    if (!ledger) held.delete(key);
     if (text === null) shelf.remove(key); else shelf.set(key, text);
     if (!travels(key)) return true;
-    all[key] = { rev: s.rev, at: s.at }; shelf.set(INDEX, JSON.stringify(all));
+    all[key] = { rev: s.rev, at: s.at };
+    try { shelf.set(INDEX, JSON.stringify(all)); }
+    catch {
+      if (ledger) { if (prior === null) shelf.remove(key); else shelf.set(key, prior); }
+      return false;
+    }
+    if (ledger) { held.delete(key); vault?.put(key, { text, rev: s.rev, at: s.at }); }
     if (!stamp) for (const f of watchers) f(key, s);
     return true;
   } catch { return false; /* storage full or blocked: play on without saving */ }

@@ -182,7 +182,7 @@ export class DamageModel {
   // ───────────────────────── bodywork
   /** marks one car; returns the parts that this blow takes off (bit per PART) */
   private bruise(t: Touch, e: Crash, now: number, seed: number): number {
-    const m = this.cars[t.car].dmg, f = e.force, left = t.px >= 0, side = left ? 1 : -1, across = Math.abs(t.nx) > 0.6, P = m.part;
+    const m = this.cars[t.car].dmg, f = e.force * (t.protection ?? 1), left = t.px >= 0, side = left ? 1 : -1, across = Math.abs(t.nx) > 0.6, P = m.part;
     m.rev++; m.joltT = now;
     if (e.rub) { m.jolt=0; m.rub = clamp01(e.slide / 45); m.rubX = side * HW; m.rubZ = t.pz; }
     else { m.jolt = f; m.joltSide = Math.abs(t.px) < 0.3 ? 0 : side; if (e.slide > 8 && t.flat > 0.4) { m.rub = clamp01(e.slide / 60) * 0.7; m.rubX = side * HW; m.rubZ = t.pz; } }

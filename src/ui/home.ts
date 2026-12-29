@@ -1,4 +1,6 @@
 /** The start screen: the car, and under it one tile per way to play. The season comes first and largest; everything about it is behind its tile. */
+import { potentialPage } from './potential';
+import { total } from '../data/potential';
 import { accountPage } from './account';
 import { circuitById } from '../track/circuits';
 import { formatTime } from '../core/math';
@@ -35,6 +37,7 @@ export function mainPage(c: Ctx): Page {
     T('school', '라이센스', raw(PIC.cone), () => c.open(schoolPage(c)), '', div('dots', ...LESSONS.map((l) => el('i', won[l.id]?.medal ?? '')))),
     T('school', '미션', raw(ICON.chequer), () => c.open(missionsPage(c)), '', `${Object.keys(host.career.missions).length}/${MISSIONS.length}`),
     T('garage', '차고', raw(PIC.gun), () => c.open(garagePage(c)), '', purse(host.career.credits)),
+    T('potential', '잠재력', raw('<svg class="pic" viewBox="0 0 56 56" fill="currentColor"><path d="M6 34 28 21 50 34V44L28 31 6 44ZM6 18 28 5 50 18V28L28 15 6 28Z"/><path fill="#ff471d" d="m16 44 12-7 12 7-12 7Z"/></svg>'), () => c.open(potentialPage(c)), '', total(host.career.potential) + '/117'),
     T('duel', '2인 대결', div('vs', span('', 'P1'), span('', 'P2')), () => c.open(duelCircuits(c))),
     div('tiles__s',
       teamVar(T('team', '팀', teamLogo(team), () => c.open(teamPage(c, 0, () => c.main())), 'tile--s tile--team'), team.id),

@@ -155,6 +155,7 @@ export interface CarDamage {
 }
 /** one car's half of a contact */
 export interface Touch {
+  protection?: number;
   car: number;
   /** where on the car (left, forward), and the push it got: unit vector in the car's frame */
   px: number; pz: number; nx: number; nz: number;
@@ -219,7 +220,8 @@ export interface PlayerConfig {
   seat: 0 | 1;
   assists: Assists;
   compound: Compound;
-  /** garage levels: what the crew does to the tyres' life and how fast they stop the car */
+  potential?: import('../data/potential').Potential;
+  /** Legacy tyre and crew levels for races already under way. */
   tyres?: number;
   /** the parts bolted onto the car, by slot (src/data/parts.ts). They count where one races alone: season, Grand Prix, missions */
   kit?: Record<string, string>;

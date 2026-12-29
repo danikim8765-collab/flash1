@@ -137,6 +137,12 @@ async function sync(req: Request, db: D1) {
       if (r.meta.changes) { done[p.key] = 1; added++; }
       continue;
     }
+    // A tab still running the pre-refund build must not put retired levels back
+    // over a converted balance. The version check below also covers a racing write.
+    if (p.key === 'career' && !(p.data as { refund?: unknown } | null)?.refund) {
+      const paid = await db.prepare("SELECT 1 FROM docs WHERE account = ? AND key = 'career' AND ver = ? AND json_extract(data, '$.refund') IS NOT NULL").bind(a.id, base).first();
+      if (paid) continue;
+    }
     // both or neither: a batch is one transaction
     const list = [db.prepare('UPDATE docs SET ver = ver + 1, data = ?, at = ?, dev = ? WHERE account = ? AND key = ? AND ver = ?').bind(data, now, dev, a.id, p.key, base)];
     if (archived(p.key, !!p.lost)) list.unshift(db.prepare('INSERT INTO history (account, key, data, at, kept) SELECT account, key, data, ?, ? FROM docs WHERE account = ? AND key = ? AND ver = ?').bind(now, p.lost ? 1 : 0, a.id, p.key, base));
