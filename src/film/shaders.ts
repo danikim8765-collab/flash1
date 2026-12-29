@@ -4,7 +4,7 @@
  * that rolls out of it leaves the lamps behind on its lacquer and gets the sky, without a single map of shadows or reflections being drawn.
  */
 import { FILMIC_GLSL } from '../render/engine/filmic';
-import { HEAD as HELM, STEER_AXIS, STEER_PIVOT } from '../render/car/body';
+import { STEER_AXIS, STEER_PIVOT } from '../render/car/body';
 import { SW } from '../render/car/layout';
 import { HALL } from './plot';
 

@@ -2,7 +2,6 @@ import { clamp, clamp01 } from '../core/math';
 import { CATCH, engine } from '../film/plot';
 import type { SampleBank } from './bank';
 import type { Mixer } from './mixer';
-import { ENGINE_RPM } from './synth/engineLoops';
 import { stats } from './nodes';
 
 /** how far ahead the sound knows what comes. The page is busy building the race and may not speak up for a while */
@@ -29,7 +28,7 @@ export class GarageSound {
     if (this.dead) return; const t0 = this.ctx.currentTime, phase = (fire >= 0 ? 1 : 0) + (go >= 0 ? 1 : 0); if (phase === this.phase && this.told >= 0 && t0 - this.told < 0.24) return; this.phase = phase; this.told = t0; if (!phase) return;
     const all = [this.out.gain, this.tone.frequency, this.on.gain, this.off.gain, ...this.loops.flatMap((l) => [l.rate, l.gain]), ...(this.whine ? [this.whine.rate, this.whine.gain] : [])]; all.forEach((p) => p.cancelScheduledValues(t0));
     let was = 0; for (let d = 0; d <= AHEAD; d += STEP) {
-      const t = t0 + d + 0.01, f = fire + d, g = go < 0 ? -1 : go + d, v = go < 0 ? 0 : kmh + Math.max(0, d) * (kmh < 20 ? 3 : 22) * (kmh > 78 && kmh < 84 ? 0 : 1), e = engine(f, g, Math.min(v, 210)), rpm = clamp(3300 + e.rpm * 9200, 3000, 11800), load = clamp01((e.rpm - was) * 5 + (g >= 0 ? 0.35 : 0.08)); was = d ? e.rpm : e.rpm; const to = (p: AudioParam, x: number, tau = 0.045) => p.setTargetAtTime(x, t, tau);
+      const t = t0 + d + 0.01, f = fire + d, g = go < 0 ? -1 : go + d, v = go < 0 ? 0 : kmh + Math.max(0, d) * (kmh < 20 ? 3 : 22) * (kmh > 78 && kmh < 84 ? 0 : 1), e = engine(f, g, Math.min(v, 210)), rpm = clamp(3300 + e.rpm * 9200, 3000, 11800), load = clamp01((e.rpm - was) * 5 + (g >= 0 ? 0.35 : 0.08)); was = e.rpm; const to = (p: AudioParam, x: number, tau = 0.045) => p.setTargetAtTime(x, t, tau);
       let i0 = 0; while (i0 < this.loops.length - 2 && rpm > this.loops[i0 + 1].rpm) i0++; const a = this.loops[i0], b = this.loops[i0 + 1], x = a && b ? clamp01(Math.log(rpm / a.rpm) / Math.log(b.rpm / a.rpm)) : 0;
       this.loops.forEach((l, i) => { to(l.rate, rpm / l.rpm, 0.03); to(l.gain, i === i0 ? Math.pow(1 - x, 0.62) : i === i0 + 1 ? Math.pow(x, 0.62) : 0); });
       to(this.on.gain, e.on * Math.pow(load, 0.8)); to(this.off.gain, e.on * Math.pow(1 - load, 0.7) * 1.15); to(this.tone.frequency, 2400 + 7000 * e.rpm + (g > 3 ? 1500 : 0)); to(this.out.gain, 0.85, 0.02);

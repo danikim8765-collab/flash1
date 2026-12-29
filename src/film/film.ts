@@ -185,7 +185,7 @@ export class FilmStage {
     const p = this.plot!, c = this.cam, w = this.w || 16, h = this.h || 9, tall = clamp01((1.5 - w / h) / 0.5), f = this.fwd; let to: V = [0, 0, 0];
     if (p.view === 'launch' || p.view === 'trail') {
       // behind the car on the way it has come: through the door, round the corner, down the lane. Said as seen from the car, the way the race's cameras speak
-      const R = this.routes[0], r = this.runs[0], a = r.at, far = smoothstep(R.lane - 6, R.lane + 30, r.m), away = lerp(8.6, 9.4, far) + (p.go < 0 ? 0 : 0), up = lerp(1.78, 1.95, far), e = R.at(r.m - away, this.eye), sy = Math.sin(a.yaw), cy = Math.cos(a.yaw), side = p.go < 0 ? Math.sin(this.t * 0.42) * 0.42 : Math.sin(this.t * 0.42) * 0.42 * Math.exp(-p.go * 1.3);
+      const R = this.routes[0], r = this.runs[0], a = r.at, far = smoothstep(R.lane - 6, R.lane + 30, r.m), away = lerp(8.6, 9.4, far), up = lerp(1.78, 1.95, far), e = R.at(r.m - away, this.eye), sy = Math.sin(a.yaw), cy = Math.cos(a.yaw), side = p.go < 0 ? Math.sin(this.t * 0.42) * 0.42 : Math.sin(this.t * 0.42) * 0.42 * Math.exp(-p.go * 1.3);
       const ex = e.x + Math.cos(e.yaw) * side, ez = e.z - Math.sin(e.yaw) * side, ey = Math.max(e.y, a.y - 0.2) + up, tz = lerp(0.9, 2.4, far), ty = 0.82, tx = a.x + sy * tz, tzz = a.z + cy * tz, dx = ex - tx, dy = ey - (a.y + ty), dz = ez - tzz, r3 = Math.hypot(dx, dy, dz);
       const goal: Shot = { az: wrapAngle(Math.atan2(dx, dz) - a.yaw), el: Math.asin(clamp(dy / r3, -1, 1)), r: r3, fov: lerp(43, 52, far), tx: 0, ty, tz, x: 0, y: lerp(0.10, -0.06, far) }; if (goal.az < 0) goal.az += TAU;
       const s = p.view === 'launch' ? mixShot(this.from ?? BEHIND, goal, smoothstep(0, 2.2, p.t)) : goal; this.shot = s;
