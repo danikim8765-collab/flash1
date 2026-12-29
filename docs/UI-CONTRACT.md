@@ -13,7 +13,7 @@ export class UI {
   constructor(root: HTMLElement, host: UIHost);
   showTitle(): void;                            // "press any key", unlocks audio via first gesture (host listens itself)
   showMenu(screen?: 'main' | 'season' | 'school' | 'missions'): void;
-  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode }, film?: Film | null): void; // with a film the page is only its frame
+  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; car?: { team: string; seat: number } }, film?: Film | null): void; // with a film the page is only its frame; `car` names who leaves the garage
   setLoading(p: number, label: string): void;
   showIntro(session: SessionLike): void;        // broadcast lower-thirds over the fly-by: circuit, weather, grid order
   startHud(session: SessionLike & { events: Emitter<RaceEvents> }, split: null | 'horizontal' | 'vertical'): void; // builds HUD per player, subscribes to events

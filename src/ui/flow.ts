@@ -20,47 +20,38 @@ import { WEATHER, difficultyName, gapText, signed, skyName, rainOdds } from './t
 
 // ───────────────────────── loading
 const MODE: Record<GameMode, string> = { gp: '그랑프리', season: '시즌', timetrial: '타임 어택', duel: '2인 대결', practice: '자유 연습', school: '라이센스', mission:'미션' };
-/** what the film adds, act by act */
-const ACTS = ['도형', '재질', '노면 반사', '조명', '색 보정'];
 /**
- * The way into a race. With the film (film/index.ts) the page is only a frame for it: the act that is being added, the speed, five
- * lamps and a bar in five pieces. Without it, the circuit's poster.
+ * The way into a race. With the film (film/index.ts) the page is only the broadcast's frame round it: whose garage that is, where the
+ * race is, how fast the car goes, and a bar for the loading. Without it, the circuit's poster.
  */
 export class Loading {
   readonly el: HTMLElement;
-  private l = lamps(5, 'load__lamps'); private road: SVGPathElement | null; private p = 0; private x = 0; private act = -1;
-  private stage = div('act'); private kmh = new Txt(span('')); private bars: HTMLElement[] = [];
-  constructor(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string }, private film = false) {
+  private l = lamps(5, 'load__lamps'); private road: SVGPathElement | null; private p = 0; private x = 0; private rolling = false; private kmh = new Txt(span('')); private bar = el('i');
+  constructor(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string; car?: { team: string; seat: number } }, private film = false) {
     const d = circuitById(circuitId), name = div('load__name', d.name), map = raw(mapSvg(circuitId, { drs: false, corners: false, pad: 60 }), 'load__map');
     this.road = map.querySelector('.map__road');
     const facts = !isRace(cfg.mode) ? [MODE[cfg.mode], ...(cfg.lesson ? [cfg.lesson] : [])] : [MODE[cfg.mode], `${cfg.laps}랩`, WEATHER[cfg.weather]];
     const fits = div('load__fit', name), sub = div('load__sub', el('strong', '', d.nameKo), ...facts.map((f) => span('', f)));
-    const speed = div('load__kmh', this.kmh.el, el('small', '', 'KM/H')), bar = div('load__bar', ...ACTS.map(() => { const i = el('i'); this.bars.push(i); return el('b', '', i); })), foot = div('load__foot', bar, speed, this.l);
-    map.dataset.in = 'r'; fits.dataset.in = 'r'; sub.dataset.in = 'r'; foot.dataset.in = 'u';
+    const speed = div('load__kmh', this.kmh.el, el('small', '', 'KM/H')), foot = div('load__foot', div('load__bar', this.bar), speed, this.l), t = cfg.car ? teamById(cfg.car.team) : null;
+    const who = t && teamVar(div('load__who', teamLogo(t, undefined, 'load__logo'), span('load__no', String(t.drivers[cfg.car!.seat]?.number ?? '')), span('load__team', t.nameKo)), t.id); map.dataset.in = 'r'; fits.dataset.in = 'r'; sub.dataset.in = 'r'; foot.dataset.in = 'u';
     // light running past: the compositor keeps it going while the circuit is being built
-    this.el = div('scr load poster--' + d.theme + (film ? ' load--film' : ''), div('load__run', el('i'), el('i'), el('i'), el('i'), el('i'), el('i')), div('load__shade'), map, this.stage, div('load__txt', fits, sub), foot);
-    if (film) foot.insertBefore(sub, this.l); else fit(name, 9);
+    this.el = div('scr load poster--' + d.theme + (film ? ' load--film' : ''), div('load__run', el('i'), el('i'), el('i'), el('i'), el('i'), el('i')), div('load__shade'), map, div('load__txt', fits, sub), foot);
+    if (film) { if (who) foot.insertBefore(who, speed); foot.insertBefore(sub, speed); } else fit(name, 9);
     this.set(0, '준비 중');
   }
   set(p: number, label: string) {
     this.p = Math.max(this.p, p); this.el.setAttribute('aria-label', label);
     if (this.road) this.road.style.strokeDashoffset = String(1 - Math.min(1, this.p));
-    if (this.film) { this.fill(this.act < 0 || this.p>=1 ? this.p : 0); return; }
+    if (this.film) { this.fill(this.rolling && this.p < 1 ? 0 : this.p); return; }
     setLamps(this.l, this.p >= 1 ? 0 : Math.min(5, Math.floor(this.p * 5 + 0.35)));
     this.el.classList.toggle('done', this.p >= 1);
   }
   /** the film's first picture is on the screen */
-  roll() { this.el.classList.add('rolling'); this.tick(0, 0, 0); }
-  /** the bar in five pieces: the loading itself until the film rolls, then the film. It never runs back */
-  private fill(x: number) { if (x <= this.x) return; this.x = x; this.bars.forEach((b, i) => { b.style.transform = `scaleX(${Math.min(1, Math.max(0, x * 5 - i)).toFixed(3)})`; }); }
-  tick(act: number, kmh: number, x: number) {
-    if (kmh) this.kmh.set(String(Math.round(kmh))); this.fill(x);
-    if (act === this.act) return; this.act = act; setLamps(this.l, act + 1);
-    const old = this.stage.firstElementChild as HTMLElement | null, e = div('act__in', div('act__n', el('b', '', String(act + 1)), `/${ACTS.length}`), div('act__t', ACTS[act]));
-    this.stage.replaceChildren(e); if (old) { this.stage.append(old); old.className = 'act__in out'; old.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(3rem)', opacity: 0 }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).onfinish = () => old.remove(); }
-    e.animate([{ clipPath: 'polygon(0 0, 0 0, -14% 100%, -14% 100%)', transform: 'translateX(-2.4rem)' }, { clipPath: 'polygon(0 0, 114% 0, 100% 100%, -14% 100%)', transform: 'none' }], { duration: 380, delay: old ? 70 : 0, easing: GLIDE, fill: 'backwards' });
-  }
-  plain() { if (!this.film) return; this.film = false; this.el.classList.remove('load--film', 'rolling'); this.el.querySelector('.load__txt')!.append(this.el.querySelector('.load__sub')!); fit(this.el.querySelector('.load__name')!, 9); this.set(this.p, '준비 중'); }
+  roll() { this.rolling = true; this.el.classList.add('rolling'); this.tick(0, 0); }
+  /** what the loading says until the film rolls, then what the film makes of it. It never runs back */
+  private fill(x: number) { if (x <= this.x) return; this.x = x; this.bar.style.transform = `scaleX(${Math.min(1, x).toFixed(4)})`; }
+  tick(kmh: number, x: number) { if (kmh > 1) { this.kmh.set(String(Math.round(kmh))); this.el.classList.add('away'); } this.fill(x); }
+  plain() { if (!this.film) return; this.film = this.rolling = false; this.el.classList.remove('load--film', 'rolling', 'away'); this.el.querySelector('.load__who')?.remove(); this.el.querySelector('.load__txt')!.append(this.el.querySelector('.load__sub')!); fit(this.el.querySelector('.load__name')!, 9); this.set(this.p, '준비 중'); }
 }
 
 // ───────────────────────── fly-by

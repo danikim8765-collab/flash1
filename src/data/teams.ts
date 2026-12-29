@@ -149,6 +149,11 @@ export const TEAMS: TeamDef[] = [
 ];
 
 export const teamById = (id: string): TeamDef => TEAMS.find((t) => t.id === id) ?? TEAMS[0];
+/** The one team from Korea. Hangul stands on its garage, boards and walls only; all the others write in Latin letters */
+export const isKorean = (t: TeamDef) => t.id === 'mirae';
+/** what a team writes small beside its name on a board, and on the wall of its garage */
+export const boardNote = (t: TeamDef) => (isKorean(t) ? t.nameKo : t.base.toUpperCase());
+export const wallLine = (t: TeamDef) => (isKorean(t) ? t.motto : `${t.full} · ${t.base}`);
 /** how quick a driver is expected to be this year, car and form included; the more the better. Orders a grid */
 export const worthOf = (d: DriverDef, car: { power: number; aero: number }, form = 0) => d.traits.pace + form + (car.power + car.aero - 2) * 6;
 

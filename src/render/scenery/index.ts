@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CarState, QualityTier, WeatherState } from '../../core/types';
 import type { Track } from '../../track/track';
+import { TEAMS, isKorean } from '../../data/teams';
 import { addCommonTiles, addThemeTiles, Atlas, KO, LATIN, SHOPS, VSHOPS } from './atlas';
 import { buildBarriers, buildBoards, Edge, planPads } from './barriers';
 import { CROWD_FRAME, crowdTexture, placeStands, standing } from './crowd';
@@ -29,7 +30,7 @@ function breather(): () => Promise<void> {
 /** canvas text needs the web fonts; never wait long for them */
 async function fonts(track: Track) {
   if (typeof document === 'undefined' || !document.fonts?.load) return;
-  const ko = SHOPS.map((s) => s[0]).join('') + VSHOPS.map((s) => s[0]).join('') + track.corners.map((c) => c.name).join('') + track.def.nameKo + '달빛라면밤에더맛있다바람항공한빛전자그랑프리단청';
+  const signs = SHOPS.map((s) => s[0]).join('') + VSHOPS.map((s) => s[0]).join('') + track.corners.map((c) => c.name).join('') + track.def.nameKo + '달빛라면밤에더맛있다바람항공한빛전자그랑프리단청', ko = (track.def.korean ? signs : '') + TEAMS.filter(isKorean).map((t) => t.nameKo + t.motto).join('');
   const f = [document.fonts.load(`900 40px ${LATIN}`), document.fonts.load(`500 40px ${LATIN}`), document.fonts.load(`900 40px ${KO}`, ko), document.fonts.load(`700 40px ${KO}`, ko)].map((p) => p.catch(() => []));
   await Promise.race([Promise.all(f), new Promise((r) => setTimeout(r, 1800))]);
 }

@@ -1,5 +1,7 @@
 import type { Settings } from '../core/types';
 import { SampleBank } from './bank';
+import type { Cues } from '../film/plot';
+import { GarageSound } from './garage';
 import type { Listener } from './listener';
 import { Mixer } from './mixer';
 import { Music } from './music';
@@ -24,6 +26,7 @@ export class AudioEngine {
   private shots: Shots | null = null;
   private score: Music | null = null;
   private race: RaceAudio | null = null;
+  private hall: GarageSound | null = null;
   private settings: Settings;
   private wanted: 'none' | 'menu' | 'results' = 'none';
   private paused = false; private hidden = false; private aliveT = 0; private quietT = 0;
@@ -111,6 +114,12 @@ export class AudioEngine {
     this.race = null;
     this.guard(() => { this.mix?.silenceRace(0.04); this.aliveT = -1; r.silence(); r.unhook(); setTimeout(() => this.guard(() => r.dispose()), 260); });
   }
+  /** what sounds in the loading film; said again and again while it plays */
+  garage(c: Cues): void {
+    if (!this.ctx || !this.mix || this.hidden || this.ctx.state !== 'running' || (c.fire < 0 && !this.hall)) return;
+    this.guard(() => { if (!this.hall) { if (!this.bank.has('eng3') || !this.bank.has('mgu')) return; this.hall = new GarageSound(this.ctx!, this.bank, this.mix!); } this.hall.tell(c); });
+  }
+  leaveGarage(fade = 0.16): void { const h = this.hall; if (!h) return; this.hall = null; this.guard(() => h.stop(fade)); }
   setPaused(p: boolean): void {
     if (p === this.paused) return;
     this.paused = p;
@@ -124,7 +133,7 @@ export class AudioEngine {
     this.hidden = hidden;
     if (!this.ctx) return;
     if (hidden) {
-      this.mix?.silenceRace(0.04); this.aliveT = -1; this.race?.silence();
+      this.leaveGarage(0.03); this.mix?.silenceRace(0.04); this.aliveT = -1; this.race?.silence();
       setTimeout(() => { if (this.hidden && this.ctx?.state === 'running') void this.ctx.suspend().catch(() => {}); }, 220);
     } else { void this.ctx.resume().catch(() => {}); this.aliveT = 0; }
   }

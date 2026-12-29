@@ -14,10 +14,10 @@ export const volume = (v: number) => Math.pow(Math.max(0, Math.min(1, v)), 1.7);
  * music, ui ──────────────────────────────┘
  */
 export class Mixer {
-  readonly engine: GainNode; readonly sfx: GainNode; readonly ambience: GainNode; readonly music: GainNode; readonly ui: GainNode;
+  readonly engine: GainNode; readonly sfx: GainNode; readonly ambience: GainNode; readonly music: GainNode; readonly ui: GainNode; /** the engine in the loading film, and everything else that sounds there: heard while the race is still silent */ readonly hall: GainNode; readonly hallFx: GainNode;
   readonly race: GainNode;
   private out: GainNode; private comp: DynamicsCompressorNode;
-  private pEngine: Param; private pSfx: Param; private pAmb: Param; private pMusic: Param; private pUi: Param; private pOut: Param;
+  private pEngine: Param; private pSfx: Param; private pAmb: Param; private pMusic: Param; private pUi: Param; private pOut: Param; private pHall: Param; private pHallFx: Param;
   private send: GainNode | null = null; private conv: ConvolverNode | null = null; private pSend: Param | null = null;
   private vol = { master: 1, engine: 1, sfx: 1, ambience: 1, music: 1 };
   private duckTo = 1;
@@ -37,8 +37,9 @@ export class Mixer {
     this.ambience = g(); this.ambience.connect(this.race);
     this.music = g(); this.music.connect(comp);
     this.ui = g(); this.ui.connect(comp);
+    this.hall = g(); this.hall.connect(comp); this.hallFx = g(); this.hallFx.connect(comp);
     this.pEngine = new Param(this.engine.gain, 0); this.pSfx = new Param(this.sfx.gain, 0); this.pAmb = new Param(this.ambience.gain, 0);
-    this.pMusic = new Param(this.music.gain, 0); this.pUi = new Param(this.ui.gain, 0); this.pOut = new Param(this.out.gain, 0);
+    this.pMusic = new Param(this.music.gain, 0); this.pUi = new Param(this.ui.gain, 0); this.pOut = new Param(this.out.gain, 0); this.pHall = new Param(this.hall.gain, 0); this.pHallFx = new Param(this.hallFx.gain, 0);
   }
   /** built once the impulse response exists */
   enableReverb() {
@@ -63,7 +64,7 @@ export class Mixer {
     const t = this.ctx.currentTime, v = this.vol, d = this.duckTo;
     this.pEngine.to(v.engine * TRIM.engine * d, t, tau); this.pSfx.to(v.sfx * TRIM.sfx * (0.4 + 0.6 * d), t, tau);
     this.pAmb.to(v.ambience * TRIM.ambience * (0.4 + 0.6 * d), t, tau); this.pMusic.to(v.music * TRIM.music, t, tau);
-    this.pUi.to(v.sfx * TRIM.ui, t, tau); this.pOut.to(v.master * TRIM.master, t, tau);
+    this.pUi.to(v.sfx * TRIM.ui, t, tau); this.pHall.to(v.engine * TRIM.engine, t, tau); this.pHallFx.to(v.sfx * TRIM.sfx, t, tau); this.pOut.to(v.master * TRIM.master, t, tau);
   }
   /**
    * Open the race buses and re-arm the dead-man switch: if the game stops calling (long hitch, crash, frozen tab)
