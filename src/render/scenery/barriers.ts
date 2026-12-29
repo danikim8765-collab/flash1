@@ -8,6 +8,8 @@ import type { Stage } from './stage';
 export const enum Wall { None = 0, Armco = 1, Concrete = 2, /** a knee-high wall of pale stone along a shore: the water stays in view */ Parapet = 3 }
 export const enum Pad { None = 0, TecPro = 1, Tyres = 2, /** tyres wrapped in tarpaulin: `wrap` paints the blocks, Sheet leaves them white */ Wrap = 3, Sheet = 4 }
 
+/** a barrier as a row of points; `ox oz` points away from the road */
+export interface Line { side: 1 | -1; x: Float32Array; y: Float32Array; z: Float32Array; ox: Float32Array; oz: Float32Array }
 /** Barrier line of one side, sampled like the track. Everything that hangs on or stands behind the barrier uses it. */
 export class Edge {
   readonly x: Float32Array; readonly y: Float32Array; readonly z: Float32Array;
@@ -39,12 +41,12 @@ export class Edge {
 }
 
 /** quad strip segment i→j on an edge between two profile points (outward offset, height) */
-function seg(g: Geo, e: Edge, i: number, j: number, o0: number, y0: number, o1: number, y1: number, t?: Rect) {
+function seg(g: Geo, e: Line, i: number, j: number, o0: number, y0: number, o1: number, y1: number, t?: Rect) {
   const a = e.side > 0 ? i : j, b = e.side > 0 ? j : i;
   g.quad(e.x[a] + e.ox[a] * o0, e.y[a] + y0, e.z[a] + e.oz[a] * o0, e.x[b] + e.ox[b] * o0, e.y[b] + y0, e.z[b] + e.oz[b] * o0,
     e.x[b] + e.ox[b] * o1, e.y[b] + y1, e.z[b] + e.oz[b] * o1, e.x[a] + e.ox[a] * o1, e.y[a] + y1, e.z[a] + e.oz[a] * o1, t);
 }
-const back = (g: Geo, e: Edge, i: number, j: number, o: number, y0: number, y1: number, o1 = o) => {
+const back = (g: Geo, e: Line, i: number, j: number, o: number, y0: number, y1: number, o1 = o) => {
   const a = e.side > 0 ? j : i, b = e.side > 0 ? i : j;
   g.quad(e.x[a] + e.ox[a] * o, e.y[a] + y0, e.z[a] + e.oz[a] * o, e.x[b] + e.ox[b] * o, e.y[b] + y0, e.z[b] + e.oz[b] * o,
     e.x[b] + e.ox[b] * o1, e.y[b] + y1, e.z[b] + e.oz[b] * o1, e.x[a] + e.ox[a] * o1, e.y[a] + y1, e.z[a] + e.oz[a] * o1);
@@ -62,6 +64,24 @@ export const STYLE: Record<ThemeId, BarrierStyle> = {
   paulista: { concrete: '#c3c4bc', stripe: '#e8e8df', belt: '#038460', belt2: '#08745c', armco: '#aab6b6', painted: true, post: '#293937', wrap: ['#077959', '#f8f4e9', '#eab92a', '#f8f4e9'] },
   satoyama: { concrete: '#d6d5ce', stripe: '#eeeee9', belt: '#f4f4f0', belt2: '#ece9df', armco: '#e6e9e8', painted: true, post: '#26332f', wrap: ['#c2352c', '#f1f1ec', '#1f7a4c', '#f1f1ec'] },
 };
+
+/** one length of steel rail, i → j, with the post it starts at */
+export function armco(g: Geo, e: Line, i: number, j: number, off: number, sty: BarrierStyle, low: boolean) {
+  const beams = low ? 2 : 3, h = low ? 0.42 : 0.29;
+  for (let b = 0; b < beams; b++) {
+    const y = 0.16 + b * (h + 0.015);
+    if (low) { g.paint(sty.armco, 0.5, sty.painted ? 0.08 : 0.55, 0, 0.5).ao(0.55, 1); seg(g, e, i, j, off + 0.03, y, off + 0.03, y + h); }
+    else {
+      g.paint(sty.armco, 0.42, sty.painted ? 0.08 : 0.6, 0, 0.6).ao(0.6, 0.95); seg(g, e, i, j, off + 0.09, y, off + 0.02, y + h * 0.36);
+      g.ao(1, 0.72); seg(g, e, i, j, off + 0.02, y + h * 0.36, off + 0.06, y + h * 0.55);
+      g.ao(0.8, 1.05); seg(g, e, i, j, off + 0.06, y + h * 0.55, off + 0.04, y + h);
+    }
+  }
+  g.paint('#7d8284', 0.7, 0.3).ao(0.6, 0.9); back(g, e, i, j, off + 0.12, 0.1, 1.06);
+  // post
+  g.paint('#6c7173', 0.7, 0.4).ao(0.7, 1);
+  g.frame(e.x[i], e.y[i], e.z[i], Math.atan2(-e.ox[i], -e.oz[i])); g.box(0, -0.5, -off - 0.17, 0.12, 1.62, 0.12, low ? 7 : 31); g.frame(0, 0, 0);
+}
 
 /** which stretches get which protection: tyres / TecPro where cars arrive fast */
 export function planPads(edges: Record<1 | -1, Edge>, track: Track) {
@@ -92,20 +112,7 @@ export async function buildBarriers(st: Stage, edges: Record<1 | -1, Edge>, them
       g.frame(0, 0, 0);
       const pad = e.pad[i], off = pad ? 1.35 : 0;
       if (kind === Wall.Armco) {
-        const beams = low ? 2 : 3, h = low ? 0.42 : 0.29;
-        for (let b = 0; b < beams; b++) {
-          const y = 0.16 + b * (h + 0.015);
-          if (low) { g.paint(sty.armco, 0.5, sty.painted ? 0.08 : 0.55, 0, 0.5).ao(0.55, 1); seg(g, e, i, j, off + 0.03, y, off + 0.03, y + h); }
-          else {
-            g.paint(sty.armco, 0.42, sty.painted ? 0.08 : 0.6, 0, 0.6).ao(0.6, 0.95); seg(g, e, i, j, off + 0.09, y, off + 0.02, y + h * 0.36);
-            g.ao(1, 0.72); seg(g, e, i, j, off + 0.02, y + h * 0.36, off + 0.06, y + h * 0.55);
-            g.ao(0.8, 1.05); seg(g, e, i, j, off + 0.06, y + h * 0.55, off + 0.04, y + h);
-          }
-        }
-        g.paint('#7d8284', 0.7, 0.3).ao(0.6, 0.9); back(g, e, i, j, off + 0.12, 0.1, 1.06);
-        // post
-        g.paint('#6c7173', 0.7, 0.4).ao(0.7, 1);
-        g.frame(e.x[i], e.y[i], e.z[i], e.yaw(i)); g.box(0, -0.5, -off - 0.17, 0.12, 1.62, 0.12, low ? 7 : 31); g.frame(0, 0, 0);
+        armco(g, e, i, j, off, sty, low);
         sinceAd += len;
       } else if (kind === Wall.Parapet) {
         const H = 0.32, q = Math.floor((i * track.ds) / 6) % 2;

@@ -7,8 +7,10 @@ import { load, memoryShelf, save, useShelf } from '../src/game/docs';
 import * as S from '../src/game/saga';
 import { createSeason, type Result } from '../src/game/season';
 import { POINTS } from '../src/game/store';
-import { defaultPlayer } from '../src/sim/setup';
-import { CIRCUITS } from '../src/track/circuits';
+import { RaceSession } from '../src/sim/session';
+import { defaultPlayer, makeRaceConfig } from '../src/sim/setup';
+import { CIRCUITS, circuitById } from '../src/track/circuits';
+import { Track } from '../src/track/track';
 
 /** a made-up race: `me` = the place the player comes home in, 0 = retired */
 function race(st: S.Story, me: number, r = new Rng(st.year * 100 + st.season.round)): Result {
@@ -84,6 +86,50 @@ describe('the story', () => {
   it('remembers champions, places and wins', () => {
     const st = start(); play(st, () => 1); const h = st.history[0]; expect(h.champion.id).toBe('player0'); expect(h.me).toMatchObject({ pos: 1, wins: h.rounds.length }); expect(S.totals(st)).toMatchObject({ titles: 1, wins: h.rounds.length, seasons: 1 }); expect(h.top[0].me).toBe(1);
   });
+});
+
+describe('the grid of the next race', () => {
+  const after = (place: number, seed: number, rounds = 1) => { const st = start(seed); for (let i = 0; i < rounds; i++) S.raceDone(st, race(st, place, new Rng(seed * 31 + i)), stockKit()); return st; };
+  const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length, seeds = Array.from({ length: 40 }, (_, i) => i + 1);
+  it('comes from the last race: about fifth after a win, about fifteenth after a last place, always somebody ahead', () => {
+    const at = (place: number) => seeds.map((q) => S.gridOf(after(place, q), stockKit())), win = at(1), mid = at(10), last = at(20), out = at(0);
+    expect(mean(win)).toBeGreaterThan(4.4); expect(mean(win)).toBeLessThan(5.6); expect(mean(last)).toBeGreaterThan(14.4); expect(mean(last)).toBeLessThan(15.6); expect(mean(mid)).toBeGreaterThan(9); expect(mean(mid)).toBeLessThan(11);
+    for (const [g, to] of [[win, 5], [last, 15], [out, 15]] as const) { for (const q of g) expect(Math.abs(q - to)).toBeLessThanOrEqual(1); expect(new Set(g).size).toBeGreaterThan(1); } // a little luck, no more
+    // whoever did better is never sent further back, the luck of the day aside
+    for (const q of [3, 8, 21]) for (let p = 1; p < 20; p++) expect(S.gridOf(after(p + 1, q), stockKit())).toBeGreaterThanOrEqual(S.gridOf(after(p, q), stockKit()));
+  });
+  it('is the same for every length and all parts, and does not change while one looks at it', () => {
+    const st = after(4, 5), was = S.gridOf(st, stockKit()), field = S.rivalsOnGrid(st);
+    for (const l of ['light', 'half', 'full'] as const) { st.length = l; expect(S.gridOf(st, Object.fromEntries(Object.keys(stockKit()).map((s) => [s, s + '4'])) as Kit)).toBe(was); expect(S.rivalsOnGrid(st)).toEqual(field); }
+  });
+  it('puts rivals who did well in front as well, but not simply in the order of the last race', () => {
+    const front: number[] = [], back: number[] = []; let same = 0;
+    for (const q of seeds) { const st = after(10, q), order = st.season.results[0].order.filter((id) => !S.isMe(id)), field = S.rivalsOnGrid(st)!; expect([...field].sort()).toEqual([...order].sort()); front.push(mean(order.slice(0, 5).map((id) => field.indexOf(id) + 1))); back.push(mean(order.slice(-5).map((id) => field.indexOf(id) + 1))); if (field.join() === order.join()) same++; }
+    expect(mean(front)).toBeLessThan(8); expect(mean(back)).toBeGreaterThan(12); expect(same).toBe(0);
+  });
+  it('the first race of every year draws lots as before, and there is nothing to tell', () => {
+    const st = start(); expect(S.lastPlace(st)).toBeNull(); expect(S.rivalsOnGrid(st)).toBeUndefined(); expect(S.gridOf(st, stockKit())).toBe(15); // (what it was before the last race counted)
+    play(st, () => 1); S.sign(st, st.offers[0]); expect(S.lastPlace(st)).toBeNull(); expect(S.rivalsOnGrid(st)).toBeUndefined();
+  });
+  it('the difficulty of the season decides how far back a winner starts', () => {
+    const at = ([0, 1, 2, 3] as const).map((d) => mean(seeds.map((q) => { const st = after(1, q); st.season.difficulty = d; return S.gridOf(st, stockKit()); })));
+    [5, 5, 6, 7].forEach((to, d) => expect(Math.abs(at[d] - to)).toBeLessThan(0.5)); expect(at[3]).toBeGreaterThan(at[2]); expect(at[2]).toBeGreaterThan(at[1]);
+    // a last place is the same for everybody
+    for (const d of [0, 3] as const) expect(Math.abs(mean(seeds.map((q) => { const st = after(20, q); st.season.difficulty = d; return S.gridOf(st, stockKit()); })) - 15)).toBeLessThan(0.6);
+  });
+  it('and what the team hopes for fits it: nobody starts fifth and is asked for a tenth place', () => {
+    for (const q of seeds) for (const p of [1, 5, 12, 20]) { const st = after(p, q, 3), aim = S.aimOf(st, stockKit()).pos; expect(aim).toBeLessThanOrEqual(S.gridOf(st, stockKit()) + 1); if (p === 20) expect(aim).toBeGreaterThanOrEqual(8); }
+  });
+  it('says which result it comes from, a retirement included', () => { expect(S.lastPlace(after(3, 2))).toEqual({ pos: 3, out: false }); expect(S.lastPlace(after(0, 2))).toEqual({ pos: 20, out: true }); });
+  it('is where the car really stands: the number in the menu, the rivals, for a season that began before this rule as well', () => {
+    save('season', (() => { const s = createSeason({ ...defaultPlayer(), teamId: 'mirae', seat: 1 }, 2, 3), st = { year: 2027, season: s } as S.Story, q = race(st, 7); s.results.push({ circuitId: q.circuitId, order: q.order.map((o) => o.id) }); s.round = 1; return s; })());
+    const tracks = new Map<string, Track>(), old = S.loadStory()!; expect(S.lastPlace(old)).toEqual({ pos: 7, out: false });
+    for (const st of [old, ...[1, 6, 12, 20].map((p, i) => after(p, 11 + i, 1 + i)), start(3)]) {
+      const c = st.season.rounds[st.season.round], t = tracks.get(c) ?? new Track(circuitById(c)); tracks.set(c, t); const field = S.rivalsOnGrid(st), grid = S.gridOf(st, stockKit());
+      const s = new RaceSession(t, makeRaceConfig({ mode: 'season', circuitId: c, laps: 5, seed: 99, grid, field, teams: S.fieldNow(st), form: { ...st.form }, players: [st.season.player] }));
+      expect(s.posOf(s.playerCar(0)!.st.id)).toBe(grid); expect(s.cars).toHaveLength(20); if (field) expect(s.standings.map((q) => s.cars[q.car]).filter((q) => q.player < 0).map((q) => q.driver.id)).toEqual(field);
+    }
+  }, 60000);
 });
 
 describe('what was there before', () => {
