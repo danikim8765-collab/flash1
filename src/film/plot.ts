@@ -130,8 +130,8 @@ export function spinning(R: { lane: number }, m: number, go: number): number { r
 export type View = 'launch' | 'nose' | 'side' | 'tail' | 'helmet' | 'door' | 'burst' | 'lane' | 'trail' | 'front';
 const ROUND: View[] = ['nose', 'side', 'door', 'tail', 'helmet'], HOLD: Record<View, number> = { launch: 4.6, nose: 4.2, side: 4.0, tail: 3.8, helmet: 3.4, door: 4.4, burst: 9, lane: 3.2, trail: 1e9, front: 4.2 };
 
-/** what picture, sound and people go by: seconds since the starter was pressed, since the car was called out, since the shutter began to move, since the clutch was let go (below zero: not yet), and km/h */
-export interface Cues { fire: number; call: number; door: number; go: number; kmh: number }
+/** what picture, sound and people go by: seconds since the starter was pressed, since the car was called out, since the shutter began to move, since the clutch was let go (below zero: not yet), km/h, and how wet the lane is, 0..1 */
+export interface Cues { fire: number; call: number; door: number; go: number; kmh: number; wet: number }
 
 export class Plot {
   /** seconds: since the first picture, since the starter was pressed, since the car was called out, since the shutter began to go up, since the clutch was let go (below zero: not yet), since loading was done */
@@ -139,9 +139,11 @@ export class Plot {
   view: View = 'launch'; seen = 0; /** was the shutter down when this camera came on? then it stands inside of it */ shut = true; /** counts up with every cut */ cuts = 0;
   private x = 0; private last = 0; private next = 0;
   /** `hint`: how long loading took here last time, seconds. `quick`: hardly anything is left to load. `lead`: seconds that had passed before the first picture. `out`: seconds the car needs from being called into the lane */
-  constructor(private o: { hint: number; quick: boolean; lead?: number; out: number }) { if (o.hint < 2.6) o.quick = true; if (o.quick) this.fire = CATCH - 0.1; this.brisk = o.quick || o.hint < 9; }
+  constructor(private o: { hint: number; quick: boolean; lead?: number; out: number }) { if (o.hint < 2.6) o.quick = true; this.hurry = o.quick ? 1 : 1 - smoothstep(2.6, 5.5, o.hint); if (this.hurry > 0) this.fire = (CATCH - 0.1) * this.hurry; this.brisk = o.hint < 9; }
   /** little time: the starter is on at once, so that one still sees the car go out of the door */
   private brisk: boolean;
+  /** 0..1: so little time that the story starts later, with the starter already turning */
+  private hurry: number;
   /** share of the loading time that is over, 0..1 */
   feed(x: number) { if (x > this.x) { this.x = x; this.last = this.t; } if (x >= 1 && this.over < 0) this.over = 0; }
   /** what this loading will have taken: at first what it took last time, more and more what it shows */
@@ -154,7 +156,7 @@ export class Plot {
     this.t += dt; this.seen += dt; for (const k of ['over', 'fire', 'call', 'door', 'go'] as const) if (this[k] >= 0) this[k] += dt;
     if (this.fire < 0 && this.t > (this.brisk ? 0.25 : 0.8)) this.fire = 0;
     // enough time for the way out and a look at the lane, not much more: then the car is on its way when the race is ready
-    const lead = this.o.out + 1.7; if (this.call < 0 && this.fire > (this.o.quick ? LAMPS + 0.35 : LIT + 0.1) && (this.o.quick || this.over >= 0 || this.left <= lead)) { this.call = 0; this.waved = this.view !== 'launch'; if (this.door < 0) this.door = 0; }
+    const lead = this.o.out + 1.7; if (this.call < 0 && this.fire > lerp(LIT + 0.1, LAMPS + 0.35, this.hurry) && (this.o.quick || this.over >= 0 || this.left <= lead)) { this.call = 0; this.waved = this.view !== 'launch'; if (this.door < 0) this.door = 0; }
     // somebody who waits for long sees the shutter go up from outside, and the car stand behind it
     if (this.door < 0 && this.view === 'door' && this.seen > 0.7) this.door = 0;
     if (this.go < 0 && this.call > CALL) this.go = 0;

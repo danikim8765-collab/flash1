@@ -347,14 +347,14 @@ layout(location=0) in vec2 q; layout(location=1) in vec4 at; layout(location=2) 
 uniform mat4 uVP; uniform vec3 uRight, uUp; out vec2 vQ; out vec4 vT; out float vFade;
 void main(){ vec3 p = at.xyz; float s = at.w; vQ = q; vT = tint;
   // smoke of the tyres and spray: lit by where it is, thick enough to hide what is behind it. tint: how thick, how white, where in the noise
-  if (tint.a > 5.5) { p += (uRight * q.x + uUp * q.y) * s; vec3 g = (uW2G * vec4(at.xyz, 1.0)).xyz, up = normalize(vec3(0.0, 1.0, 0.0) + (uW2G * vec4(uRight * q.x + uUp * q.y, 0.0)).xyz * 0.8); float in1 = inside(g); vec3 E = hallLight(g, up) * in1 + openLight(g, up, 1.0, sunAt(g)) * (1.0 - in1); vT = vec4(E * tint.y, tint.z); vFade = -tint.x * smoothstep(0.7, 2.6, distance(uCam, at.xyz)); gl_Position = uVP * vec4(p, 1.0); return; }
+  if (tint.a > 5.5) { p += (uRight * q.x + uUp * q.y) * s; vec3 g = (uW2G * vec4(at.xyz, 1.0)).xyz, up = normalize(vec3(0.0, 1.0, 0.0) + (uW2G * vec4(uRight * q.x + uUp * q.y, 0.0)).xyz * 0.8); float in1 = inside(g); vec3 E = hallLight(g, up) * in1 + openLight(g, up, 1.0, sunAt(g)) * (1.0 - in1); vT = vec4(E * tint.y, tint.z); vFade = -tint.x * smoothstep(1.2, 3.6, distance(uCam, at.xyz)); gl_Position = vFade > -0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(p, 1.0); return; }
   if (tint.a > 3.5) { p += (uRight * q.x + uUp * q.y) * s; vFade = smoothstep(0.6, 2.4, distance(uCam, at.xyz)); gl_Position = uVP * vec4(p, 1.0); return; }
   if (tint.a > 1.5) p += uRight * q.x * s + uUp * q.y * s; else if (tint.a > 0.5 && gl_InstanceID % 2 == 1) p += uRight * q.x * s * 0.95 + vec3(0.0, (q.y - 1.0) * 4.6, 0.0); else p += (uRight * q.x + uUp * q.y) * s * 0.5;
   if (tint.a > 0.5 && tint.a < 1.5 && gl_InstanceID % 2 == 1) vT.a = 3.0; float d = distance(uCam, at.xyz); vFade = smoothstep(2.0, 9.0, d) * exp(-d * 0.0022); gl_Position = uVP * vec4(p, 1.0); }`;
 export const GLOW_F = HEAD + /* glsl */ `
 in vec2 vQ; in vec4 vT; in float vFade; out vec4 o; uniform float uMist;
 void main(){ float a, r = length(vQ);
-  if (vFade < 0.0) { float n = vn(vQ * 1.7 + vT.a * 13.0) * 0.6 + vn(vQ * 4.1 - vT.a * 7.0 + uTime * 0.5) * 0.4; a = min(-vFade * pow(max(1.0 - r, 0.0), 1.1) * (0.25 + 1.5 * n), 0.94); o = vec4(vT.rgb * a * (0.80 + 0.35 * n), a); return; }
+  if (vFade < 0.0) { if (r > 1.0) { o = vec4(0.0); return; } float n = vn(vQ * 1.7 + vT.a * 13.0) * 0.6 + vn(vQ * 4.1 - vT.a * 7.0 + uTime * 0.5) * 0.4; a = min(-vFade * pow(max(1.0 - r, 0.0), 1.1) * (0.25 + 1.5 * n), 0.94); o = vec4(vT.rgb * a * (0.80 + 0.35 * n), a); return; }
   if (vT.a > 4.5 && vFade > 0.0 && vT.a < 5.5) { o = vec4(vT.rgb * vFade * (pow(max(1.0 - r, 0.0), 3.0) * 0.7 + exp(-r * r * 22.0)), 0.0); return; }
   if (vT.a > 3.5) { o = vec4(vT.rgb * vFade * pow(max(1.0 - r, 0.0), 1.6) * (0.55 + 0.9 * vn(vQ * 2.6 + vT.a * 7.0 + uTime * 0.6)), 0.0); return; }
   if (vT.a > 2.5) { float y = 1.0 - (vQ.y * 0.5 + 0.5), w = 0.10 + 0.9 * y; a = exp(-pow(vQ.x / w, 2.0) * 3.5) * exp(-y * 1.7) * 0.10 * uMist * smoothstep(1.0, 0.8, y); } else a = exp(-r * r * 26.0) * 1.6 + pow(max(1.0 - r, 0.0), 3.0) * 0.16 * (0.35 + uMist);

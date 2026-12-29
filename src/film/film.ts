@@ -73,7 +73,7 @@ export class FilmStage {
     this.pending = ps;
     this.tri = gl.createVertexArray(); gl.bindVertexArray(this.tri); this.vbo(new Float32Array([-1, -1, 3, -1, -1, 3])); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.drops = gl.createVertexArray(); gl.bindVertexArray(this.drops); this.vbo(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1])); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
-    this.puffs = new Float32Array((9 + (tier === 'low' ? 26 : 56)) * 8); [this.puffVao, this.puffBuf] = this.sprites(this.puffs, true);
+    this.puffs = new Float32Array((9 + (tier === 'low' ? 24 : 40)) * 8); [this.puffVao, this.puffBuf] = this.sprites(this.puffs, true);
   }
   private pending: { p: WebGLProgram; a: WebGLShader; b: WebGLShader }[] | null;
   /** true as soon as the driver is through with the shaders; asking does not hold anything up where the driver can tell */
@@ -151,7 +151,7 @@ export class FilmStage {
   }
   /** one picture with everything in it: whatever the driver wants to build on first use, it builds now */
   trial() { const o = this.tick(); this.start({ rain: 1, shot: null }); this.step(1 / 60, o); this.draw(); }
-  tick(): FilmTick { return { kmh: 0, x: 0, shot: null, fire: -1, call: -1, door: -1, go: -1, view: 'launch' }; }
+  tick(): FilmTick { return { kmh: 0, wet: 0, x: 0, shot: null, fire: -1, call: -1, door: -1, go: -1, view: 'launch' }; }
   set progress(x: number) { this.plot?.feed(x); }
 
   /** `dt` moves the picture, `real` the clock: after a hiccup everybody goes on softly, but the plot knows how late it is */
@@ -161,14 +161,14 @@ export class FilmStage {
     for (const c of this.clouds) { const k = Math.exp(-dt * 1.7); c.age += dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.vx *= k; c.vy *= k; c.vz *= k; }
     this.lag += (clamp(r.v * 0.32, 0, 2.6) * (1 - smoothstep(R.lane - 2, R.lane + 34, r.m)) - this.lag) * (1 - Math.exp(-dt * 5));
     this.x = Math.max(this.x, this.x + (p.part - this.x) * (1 - Math.exp(-real * (p.over >= 0 ? 14 : 5)))); if (p.over >= 0) this.x = Math.max(this.x, Math.min(1, this.x + real * 1.6));
-    this.pose(); this.camera(); o.kmh = r.v * 3.6; o.x = this.x; o.shot = this.shot; o.fire = p.fire; o.call = p.call; o.door = p.door; o.go = p.go; o.view = p.view; return o;
+    this.pose(); this.camera(); o.kmh = r.v * 3.6; o.wet = this.rain; o.x = this.x; o.shot = this.shot; o.fire = p.fire; o.call = p.call; o.door = p.door; o.go = p.go; o.view = p.view; return o;
   }
   private drive(r: Run, R: Route, go: number, dt: number, k = 1) {
     if (go < 0) return; const back = pushes(go) && drive(r, R, dt, k); r.slip = spinning(R, r.m, go); r.spin = (r.spin + (r.v / 0.36) * dt) % TAU; r.rear = (r.rear + ((r.v + r.slip) / 0.36) * dt) % TAU; if (back && r === this.runs[0]) this.plot!.again(); R.car(r.m, r.at);
     // what the rear tyres throw up: smoke where it is dry, spray on a wet lane
-    const a = r.at, low = this.tier === 'low', wet = this.rain > 0.3 && a.gz > 0.5, max = low ? 26 : 56, s = Math.sin(a.yaw), c = Math.cos(a.yaw), h = (n: number) => { const q = Math.sin(this.born * 127.1 + n * 311.7) * 43758.5453; return q - Math.floor(q); };
-    r.owe = Math.min(4, r.owe + r.slip * (low ? 1.5 : 3.2) * dt); while (r.owe >= 1) {
-      r.owe--; const side = this.born % 2 ? 1 : -1, x = side * (0.72 + 0.2 * h(1)), z = -1.72 - 0.25 * h(2), jet = -r.slip * (0.04 + 0.12 * h(3)) + r.v * 0.35, off = (h(4) - 0.5) * 1.5 + side * 0.3; const q: Cloud = { x: a.x + c * x + s * z, y: a.y + 0.16 + 0.1 * h(5), z: a.z - s * x + c * z, vx: s * jet + c * off, vy: (wet ? 0.9 : 0.45) + 0.6 * h(6), vz: c * jet - s * off, age: 0, life: (wet ? 0.7 : 1.1) + 1.0 * h(7), size: 0.22 + 0.10 * h(8), grow: (wet ? 0.8 : 1.0) + 0.5 * h(9), thick: (wet ? 0.30 : a.gz < 0 ? 0.30 : 0.44) * Math.min(1, 0.4 + r.slip / 12), white: wet ? 0.8 : 0.62, seed: h(10) };
+    const a = r.at, low = this.tier === 'low', wet = this.rain > 0.3 && a.gz > 0.5, max = low ? 24 : 40, s = Math.sin(a.yaw), c = Math.cos(a.yaw), h = (n: number) => { const q = Math.sin(this.born * 127.1 + n * 311.7) * 43758.5453; return q - Math.floor(q); };
+    r.owe = Math.min(4, r.owe + r.slip * (low ? 1.4 : 2.3) * dt); while (r.owe >= 1) {
+      r.owe--; const side = this.born % 2 ? 1 : -1, x = side * (0.72 + 0.2 * h(1)), z = -1.72 - 0.25 * h(2), jet = -r.slip * (0.04 + 0.12 * h(3)) + r.v * 0.35, off = (h(4) - 0.5) * 1.5 + side * 0.3; const q: Cloud = { x: a.x + c * x + s * z, y: a.y + 0.16 + 0.1 * h(5), z: a.z - s * x + c * z, vx: s * jet + c * off, vy: (wet ? 0.9 : 0.45) + 0.6 * h(6), vz: c * jet - s * off, age: 0, life: (wet ? 0.7 : 1.1) + 1.0 * h(7), size: 0.22 + 0.10 * h(8), grow: (wet ? 0.8 : 1.0) + 0.5 * h(9), thick: (wet ? 0.30 : a.gz < 0 ? 0.33 : 0.50) * Math.min(1, 0.4 + r.slip / 12), white: wet ? 0.8 : 0.62, seed: h(10) };
       if (this.clouds.length < max) this.clouds.push(q); else this.clouds[this.born % max] = q; this.born++;
     }
   }

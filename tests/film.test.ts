@@ -97,7 +97,7 @@ function tell(t: Track, team: number, o: { load: number; hint: number; quick?: b
     if (o.duel && run[0].m > r[0].lane - 4 && go2 < -90) go2 = -2; if (go2 > -90) { go2 += dt; if (pushes(go2)) drive(run[1], r[1], dt, 0.92); } each({ p, r, run, go2, T });
   }
 }
-const LOADS = [{ load: 0.4, hint: 2, quick: true }, { load: 1.5, hint: 7 }, { load: 3, hint: 4 }, { load: 6, hint: 7 }, { load: 9, hint: 9 }, { load: 14, hint: 14 }, { load: 30, hint: 30 }, { load: 45, hint: 12 }];
+const LOADS = [{ load: 0.4, hint: 2, quick: true }, { load: 1.5, hint: 7 }, { load: 3, hint: 3 }, { load: 4, hint: 4 }, { load: 6, hint: 7 }, { load: 9, hint: 9 }, { load: 14, hint: 14 }, { load: 30, hint: 30 }, { load: 45, hint: 12 }];
 
 describe('the people in the garage', () => {
   it.each(LOADS)('let the car go when loading takes $load s after $hint s last time', (l) => {
@@ -155,6 +155,9 @@ describe('the plot', () => {
   });
   it('has the car out of the door before a short loading is over', () => {
     for (const load of [4.8, 5.5, 6.5]) { const q = play(load, 7, false); expect(q.views, `load ${load}`).toEqual(['launch']); expect(q.r.m, `load ${load}`).toBeGreaterThan(R.door + CAR.back); }
+  });
+  it('has the car out of the door even on a machine that loads in three seconds', () => {
+    for (const load of [2.8, 3.3, 4, 5]) { const q = play(load, load, false); expect(q.views, `load ${load}`).toEqual(['launch']); expect(q.r.m, `load ${load}`).toBeGreaterThan(R.door + CAR.back); }
   });
   it('stays with one camera when there is hardly anything to load', () => {
     for (const load of [0.3, 0.8, 1.6, 2.4]) { const q = play(load, 2, true); expect(q.views).toEqual(['launch']); }
