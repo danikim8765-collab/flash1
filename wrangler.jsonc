@@ -7,5 +7,5 @@
   "main": "server/worker.ts",
   // the game's files are served as before; the worker only runs for these two
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/api/*", "/admin*"] },
-  "d1_databases": [{ "binding": "DB", "database_name": "flash1", "database_id": "PUT-YOUR-D1-DATABASE-ID-HERE" }]
+  "d1_databases": [{ "binding": "DB", "database_name": "flash1", "database_id": "6a11a997-c8f9-4900-aa47-e27b04fd1189" }]
 }

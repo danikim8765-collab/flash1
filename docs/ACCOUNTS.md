@@ -4,11 +4,11 @@
 
 ## 합치기 전에 할 일
 
-1. Cloudflare 대시보드 → Storage & Databases → D1 → 데이터베이스 `flash1` 만들기. Database ID를 복사한다.
-2. 이 브랜치의 `wrangler.jsonc`에서 `PUT-YOUR-D1-DATABASE-ID-HERE`를 그 ID로 바꿔 커밋한다. 바꾸지 않고 합치면 배포가 실패하고 지금 게임이 그대로 남는다. 표는 첫 요청 때 저절로 만들어진다.
-3. `main`에 합치고 배포가 끝나기를 기다린다.
-4. Workers & Pages → `flash1` → Settings → Variables and Secrets → `ADMIN_PASSWORD`를 **Secret**으로 추가한다. 길고 다른 곳에 안 쓰는 값으로. (지금은 정적 파일뿐인 Worker라 배포 전에는 추가할 수 없을 수 있다.)
-5. https://flash1.lexioative.workers.dev/admin 에서 로그인해 본다. 비밀 값이 없으면 404다.
+D1 데이터베이스 `flash1`을 만들고 그 ID를 `wrangler.jsonc`에 넣는 것은 끝났다. 표는 첫 요청 때 저절로 만들어진다.
+
+1. `main`에 합치고 배포가 끝나기를 기다린다.
+2. Workers & Pages → `flash1` → Settings → Variables and Secrets → `ADMIN_PASSWORD`를 **Secret**으로 추가한다. 길고 다른 곳에 안 쓰는 값으로. (지금은 정적 파일뿐인 Worker라 배포 전에는 추가할 수 없을 수 있다.)
+3. https://flash1.lexioative.workers.dev/admin 에서 로그인해 본다. 비밀 값이 없으면 404다.
 
 ## 동작
 
