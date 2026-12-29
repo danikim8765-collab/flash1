@@ -6,9 +6,11 @@ import { buildRibbon, prepareRibbon } from '../src/render/engine/ribbon';
 import { calendar } from '../src/data/calendar';
 import { fullLaps } from '../src/data/lengths';
 import { RaceSession } from '../src/sim/session';
-import { makeRaceConfig, tyresFor } from '../src/sim/setup';
+import { defaultPlayer, makeRaceConfig, tyresFor } from '../src/sim/setup';
 import { CIRCUITS, circuitById } from '../src/track/circuits';
 import { Surface, Track } from '../src/track/track';
+import { PRESET } from '../src/ui/settings';
+import { Novice, SKILL } from '../tools/novice';
 import { mapOf } from '../src/ui/maps';
 import { humanHooks, humanPlayers } from '../tools/ai-humans';
 
@@ -30,6 +32,28 @@ it('runs anticlockwise through the S and climbs out of the last slow turn', () =
     expect(t.kappa[t.idx(apex)] * dir, String(apex)).toBeGreaterThan(0);
     expect(t.surfaceAt(apex, dir * (t.hw[t.idx(apex)] + 0.6)), String(apex)).toBe(Surface.Kerb);
   }
+});
+
+it('keeps automatic DRS shut after braking on the flying start until the next zone', () => {
+  const race = new RaceSession(t, makeRaceConfig({ mode: 'timetrial', circuitId, cars: 1, grid: 1,
+    weather: 'dry', seed: 5, tyreWear: 0, players: [{ ...defaultPlayer(), teamId: 'mirae', compound: 'M', assists: { ...PRESET[1].a } }] }));
+  const c = race.playerCar(0)!.st, driver = new Novice(0, SKILL.good, 5), dt = 1 / 120;
+  const next = t.drs.find(z => z.s0 < z.s1)!;
+  const opened: number[] = [];
+  let closedBeforeLine = false;
+  race.beginStart();
+  // Include the untimed approach. The same DRS zone continues past the timing line.
+  for (let i = 0; i < 30 / dt && c.dist < next.s1; i++) {
+    const wasOpen = c.drsOpen;
+    driver.step(race, dt); race.step(dt);
+    if (!wasOpen && c.drsOpen) opened.push(c.dist);
+    if (wasOpen && !c.drsOpen && c.dist < 0 && c.brake >= 0.05) closedBeforeLine = true;
+  }
+  expect(closedBeforeLine).toBe(true);
+  expect(opened).toHaveLength(2);
+  expect(opened[0]).toBeLessThan(0);
+  expect(opened[1]).toBeGreaterThanOrEqual(next.s0);
+  expect(opened[1]).toBeLessThan(next.s1);
 });
 
 it.each(['low', 'medium'] as const)('anchors the banks to the actual %s terrain triangles', tier => {

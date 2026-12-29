@@ -405,8 +405,12 @@ export class RaceSession implements SessionLike {
     else if (this.tutor?.drives(v)) this.tutor.drive(v, dt);
     else if (c.player >= 0) this.help(v);
     else this.drivers[i]?.update(dt);
-    const s0 = c.s;
+    const s0 = c.s, wingWasOpen = c.drsOpen;
     v.step(dt, this.env);
+    // The Lagos Altos run-up starts inside a zone that spans the timing line.
+    // Braking consumes the flying start's automatic grant. Only the next detection line re-arms it.
+    if (wingWasOpen && !c.drsOpen && c.lap < 0 && v.assists.autoDrs &&
+        this.config.mode === 'timetrial' && this.track.def.id === 'interlagos') this.drsArm[i] = false;
     let ds = loopDelta(c.s, s0, L);
     // (a pit exit that cuts a corner takes the car from one side of it to the other)
     if (Math.abs(ds) > (this.track.pitRoad && c.pit.phase === 'exit' ? 160 : 40)) ds = 0;
