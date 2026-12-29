@@ -129,3 +129,28 @@ it.each(['silverstone', 'monza', 'suzuka'])('%s helps a car out of the gravel th
   for (let k = 0; k < 20 * 120; k++) race.step(1 / 120);
   expect(race.cars[0].offTrack).toBe(false); expect(race.cars[0].speed).toBeGreaterThan(15);
 }, 30000);
+
+// The short rolling grid above starts after the last bend. Enter it at
+// racing speed to exercise the actual handover to the Monza pit guide.
+it.each(['dry', 'rain'] as const)('Querceto stays on pavement through pit entry in %s', weather => {
+  const t = new Track(CIRCUITS.find(d => d.id === 'monza')!, true);
+  const race = new RaceSession(t, makeRaceConfig({
+    circuitId: 'monza', players: [], cars: 2, laps: 3, weather, seed: 1,
+  }));
+  const s = 4950;
+  race.roll([{ id: 0, s, dist: s, d: t.line[t.idx(s)], speed: 65 },
+    { id: 1, s: 3000, dist: 3000, d: 0, speed: 40 }]);
+  const c = race.cars[0];
+  race.requestPit(0, true, 'H');
+  race.beginStart();
+  let jump = 0, grass = 0, walls = 0;
+  race.events.on('wall', e => { if (!e.car) walls++; });
+  for (let k = 0; k < 90 * 120 && c.pit.phase !== 'none'; k++) {
+    const x = c.x, z = c.z;
+    race.step(1 / 120);
+    jump = Math.max(jump, Math.hypot(c.x - x, c.z - z));
+    if (c.surf.includes(Surface.Grass) || c.surf.includes(Surface.Gravel)) grass++;
+  }
+  expect([c.pit.phase, c.pit.stops, walls, grass]).toEqual(['none', 1, 0, 0]);
+  expect(jump).toBeLessThan(1);
+}, 60000);

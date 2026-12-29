@@ -587,7 +587,14 @@ export class RaceSession implements SessionLike {
         if (o.speed < 1 && behind > CAR.noseX + CAR.tailX) return false;
         // Whoever stands behind a teammate that is caught behind us waits for us in the end.
         if (caught && o.speed < 1 && behind > 0) return false;
-        return behind > -8 && behind < Math.max(24, o.speed * 1.8);
+        // A car turning into an earlier stall will never reach our merge.
+        if (o.pit.phase === 'lane' && behind > 8) {
+          const target = pl.boxS[TEAMS.findIndex(team => team.id === o.team.id)];
+          if (loopDelta(c.s, target, L) > 8) return false;
+        }
+        // Allow for the time to accelerate across the service lane. At
+        // walking pace reserve one car length instead of 24 m of empty road.
+        return behind > -8 && behind < Math.max(8, o.speed * 1.8);
       });
       if (!busy) { v.hold = false; p.phase = 'exit'; } else v.hold = true;
     } else if (p.phase === 'exit') {
@@ -679,7 +686,13 @@ export class RaceSession implements SessionLike {
         if (gap <= 0 || gap > 65) continue;
         const sameBox = boxing && o.team.id === c.team.id && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'release');
         if (!sameBox && o.pit.phase !== 'exit' && p.phase !== 'entry' && Math.abs(o.d - c.d) > 2.6) continue;
-        const room = gap - (sameBox ? 12 : 9) - 0.16 * c.speed;
+        // Pace the approach to an occupied stall instead of braking to
+        // zero at the back of the queue and blocking the through lane.
+        const room = gap - (sameBox ? 9 : 8) - 0.18 * c.speed;
+        if (sameBox && o.pit.phase === 'box') {
+          want = Math.min(want, Math.max(0,room) / Math.max(.9, o.pit.total-o.pit.t+.8));
+          continue;
+        }
         want = Math.min(want, Math.max(0, o.u + room * 1.25));
       }
       const ped = pedalToward(v, want);
