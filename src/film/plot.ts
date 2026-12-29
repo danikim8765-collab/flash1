@@ -115,7 +115,7 @@ export class Plot {
     if (this.fire < 0 && this.t > 0.55) this.fire = 0;
     // enough time for the way out, not much more: then the car is in the lane when the race is ready
     const lead = this.o.out + 0.9; if (this.go < 0 && this.fire > (this.o.quick ? 1.1 : 1.5) && (this.o.quick || this.over >= 0 || this.left <= lead)) this.released();
-    if (this.go < 0) { if (this.seen > HOLD[this.view] && this.left - lead > 1.9) this.cut(ROUND[this.next++ % ROUND.length]); return; }
+    if (this.go < 0) { const over = this.seen - HOLD[this.view]; if (over > 0 && (this.left - lead > 1.9 || over > 2)) this.cut(ROUND[this.next++ % ROUND.length]); return; }
     // no picture is shorter than one takes to look at it, whatever loading does
     if (this.view === 'launch' || this.view === 'trail' || this.seen < 1.1) return;
     if (this.waved) { this.waved = false; this.cut(this.left > 5.4 ? 'nose' : 'trail'); } else if (this.view === 'nose') { if (this.seen > 2.05 || this.left < 2.6) this.cut(this.left > 3.6 ? 'lane' : 'trail'); }
