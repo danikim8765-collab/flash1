@@ -8,11 +8,12 @@ import { dressMarea } from './marea';
 import { dressRiver } from './river';
 import { dressSarab } from './sarab';
 import { dressSilverstone } from './silverstone';
+import { dressLagos } from './lagos';
 import { dressSuzune } from './suzune';
 import { dressValfagne } from './valfagne';
 export { foliageFor } from './foliage';
 export type { PlantSet } from './foliage';
 
 export async function dressTheme(st: Stage, e: Record<1 | -1, Edge>, theme: ThemeId, p: PlantSet, breathe: () => Promise<void>) {
-  await { river: dressRiver, city: dressHanbit, coast: dressMarea, airfield: dressSilverstone, forest: dressEisental, desert: dressSarab, ardennes: dressValfagne, satoyama: dressSuzune }[theme](st, e, p, breathe);
+  await { river: dressRiver, city: dressHanbit, coast: dressMarea, airfield: dressSilverstone, forest: dressEisental, desert: dressSarab, ardennes: dressValfagne, paulista: dressLagos, satoyama: dressSuzune }[theme](st, e, p, breathe);
 }

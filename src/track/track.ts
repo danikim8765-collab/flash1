@@ -255,7 +255,7 @@ export class Track {
     const L = this.length, hw = def.halfWidth;
     const wallD = hw + (def.street ? 2.2 : 3.2);
     const pit: PitLane = {
-      side: def.pitSide, approach: sv ? (sv.id === 'monza' ? 240 : 40) : 70,
+      side: def.pitSide, approach: sv ? (sv.id === 'monza' || sv.id === 'interlagos' ? 240 : 40) : 70,
       s0: L - def.pitEntry, s1: L - def.pitEntry + 85, s2: def.pitExit - 105, s3: def.pitExit,
       wallD, laneD: wallD + 3.2, boxD: wallD + 7.2, garageD: wallD + 10.4,
       boxS: [], wall0: L - def.pitEntry + 62, wall1: def.pitExit - 72, speedLimit: 80 / 3.6,

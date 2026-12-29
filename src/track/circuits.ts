@@ -1,6 +1,6 @@
 import type { SurveyId } from './survey';
 
-export type ThemeId = 'river' | 'coast' | 'airfield' | 'city' | 'forest' | 'desert' | 'ardennes' | 'satoyama';
+export type ThemeId = 'river' | 'coast' | 'airfield' | 'city' | 'forest' | 'desert' | 'ardennes' | 'satoyama' | 'paulista';
 
 /**
  * Circuits are drawn as closed polygons whose vertices are rounded with a fillet radius,
@@ -318,6 +318,26 @@ export const CIRCUITS: CircuitDef[] = [
     terrain: { amp: 0, scale: 300 },
     rainChance: 0.45,
     sun: { azimuth: 238, elevation: 47 },
+    night: false,
+    laps: 5,
+    medals: [0, 0, 0],
+  },
+  {
+    id: 'interlagos',
+    name: 'LAGOS ALTOS',
+    nameKo: '라고스 알토스',
+    theme: 'paulista',
+    survey: 'interlagos',
+    verts: [], startEdge: 0, startFrac: 0,
+    halfWidth: 6,
+    elevation: [[0, 0]],
+    relief: 3,
+    pitSide: 1, pitEntry: 460, pitExit: 805,
+    street: false,
+    cornerNames: [],
+    terrain: { amp: 0, scale: 300 },
+    rainChance: 0.52,
+    sun: { azimuth: 300, elevation: 48 },
     night: false,
     laps: 5,
     medals: [0, 0, 0],

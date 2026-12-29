@@ -28,7 +28,7 @@ const KEYS = ['az', 'el', 'r', 'fov', 'tx', 'ty', 'tz', 'x', 'y'] as const;
 const RIDE: Shot = { az: Math.PI, el: 0.115, r: 9.6, fov: 52, tx: 0, ty: 0.95, tz: 1.6, x: 0, y: -0.16 };
 /** the race's own first look from behind a standing car (game/cameras.ts, CHASE) */
 export const CHASE: Shot = { az: Math.PI, el: Math.atan2(2.15 - 1.12, 13.6), r: Math.hypot(13.6, 2.15 - 1.12), fov: 60, tx: 0, ty: 1.12, tz: 7.5, x: 0, y: 0 };
-const FLATSKY: Record<ThemeId, [number, number, number]> = { river: [0.52, 0.72, 0.74], coast: [0.50, 0.71, 0.80], airfield: [0.58, 0.70, 0.79], forest: [0.55, 0.70, 0.78], desert: [0.84, 0.62, 0.42], city: [0.36, 0.38, 0.56], ardennes: [0.56, 0.69, 0.76], satoyama: [0.62, 0.75, 0.84] };
+const FLATSKY: Record<ThemeId, [number, number, number]> = { river: [0.52, 0.72, 0.74], coast: [0.50, 0.71, 0.80], airfield: [0.58, 0.70, 0.79], forest: [0.55, 0.70, 0.78], desert: [0.84, 0.62, 0.42], city: [0.36, 0.38, 0.56], ardennes: [0.56, 0.69, 0.76], paulista: [0.51, 0.73, 0.81], satoyama: [0.62, 0.75, 0.84] };
 const THEMES: ThemeId[] = ['river', 'coast', 'city', 'forest', 'desert'];
 const mul = (a: M4, b: M4, o: M4) => { for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; };
 const hex = (h: string) => [1, 3, 5].map((i) => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2));

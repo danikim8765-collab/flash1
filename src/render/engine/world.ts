@@ -28,6 +28,7 @@ export interface StreetLight { uNeon: THREE.IUniform; uPool: THREE.IUniform; uSt
 export interface WorldStats { road: number; decals: number; terrain: number; triangles: number }
 
 export class World {
+  terrainHeight?: (x: number, z: number) => number;
   readonly group = new THREE.Group();
   private readonly ground = new THREE.Group();
   readonly sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -75,7 +76,7 @@ export class World {
     this.group.name = 'world';
     const tex = sharedTextures(params.detailTex, params.anisotropy);
     this.noise = tex.noise;
-    this.sky = new Sky(tex.noise, params.rich, u);
+    this.sky = new Sky(tex.noise, params.rich, u, def.theme === 'paulista');
     this.lights = new TrackLights(track); this.road = new RoadState(renderer, track.length);
     this.street = { uNeon: { value: this.lights.neon }, uPool: { value: this.lights.pool }, uStreet: { value: new THREE.Vector4(track.length, PALETTES[def.theme].canyon, 0, 0) } };
     u.uAirMap.value = this.lights.air; u.uAirRect.value.copy(this.lights.airRect);
@@ -114,6 +115,13 @@ export class World {
     const decals = buildDecals(track, data, atlas, 400);
     await step(0.56, '지형 올리는 중');
     const tiles = buildTerrain(track, params.terrainNear, params.terrainFar);
+    if (track.def.theme === 'paulista') w.terrainHeight = (x, z) => {
+      for (const tile of tiles) {
+        const y = tile.heightAt?.(x, z);
+        if (y !== undefined) return y;
+      }
+      return track.groundHeight(x, z);
+    };
     await step(0.74, '지형 올리는 중');
 
     const mask = track.survey ? landMask(track) : null; if (mask) w.trash.push(mask.texture);
@@ -139,7 +147,7 @@ export class World {
       w.trash.push(m);
       return m;
     };
-    const road = material('flash-road', { RIBBON: '', ...(track.survey?.strip ? { LAWN: '' } : {}) });
+    const road = material('flash-road', { RIBBON: '', ...(track.survey?.id === 'interlagos' ? { TRICOLOUR_KERBS: '' } : {}), ...(track.survey?.strip ? { LAWN: '' } : {}) });
     const paint = material('flash-paint', { DECAL: '' }, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     const land = material('flash-land', { TERRAIN: '' });
     const add = (g: THREE.BufferGeometry, m: THREE.Material, name: string, order: number, receive = true) => {
@@ -165,15 +173,15 @@ export class World {
     });
     w.trash.push(horizon);
     add(buildHorizon(track, theme, params.rich), horizon, 'horizon', 20, false).frustumCulled = false;
-    if (theme === 'coast' || track.def.water) { // the practice ground has the village's colours but no canals: its dip would fill up
+    if (theme === 'coast' || track.def.water || theme === 'paulista') { // the practice ground has the village's colours but no canals: its dip would fill up
       const h = heightTexture(track), t = track.terrain, level = track.def.terrain.cape ? CAPE.sea : 0;
       const sea = new THREE.ShaderMaterial({
         name: 'flash-sea', vertexShader: SEA_VERT, fragmentShader: SEA_FRAG, fog: true,
         uniforms: { ...fogUniforms(), uNoise: { value: tex.noise }, uHeight: { value: h }, uEnv: u.uEnv, uEnvMaxLod: u.uEnvMaxLod, uSunDir: { value: w.sky.discDir }, uSunColor: u.uSunColor, uAmbSky: u.uAmbSky, uTime: u.uTime, uRain: u.uRain, uLevel: { value: level }, uFarF: { value: theme === 'coast' ? 0.2 : 0.5 }, uDeep: { value: new THREE.Vector3(0.004, 0.066, 0.135) }, uShallow: { value: new THREE.Vector3(0.045, 0.34, 0.33) }, uHeightMap: { value: new THREE.Vector4(t.x0, t.z0, 1 / (t.w * t.cell), 1 / (t.h * t.cell)) } },
       });
-      const canal = theme === 'river'; if (canal) { sea.uniforms.uDeep.value.set(0.012, 0.050, 0.046); sea.uniforms.uShallow.value.set(0.035, 0.115, 0.085); sea.defines = { CALM: '' }; }
-      const g = canal ? new THREE.PlaneGeometry((t.w - 1) * t.cell, (t.h - 1) * t.cell, 8, 8) : new THREE.RingGeometry(1, 9000, 48, 10); g.rotateX(-Math.PI / 2);
-      g.translate((track.bounds.minX + track.bounds.maxX) / 2, level, (track.bounds.minZ + track.bounds.maxZ) / 2);
+      const lake = theme === 'paulista', canal = theme === 'river' || lake; if (canal) { sea.uniforms.uDeep.value.set(0.012, 0.050, 0.046); sea.uniforms.uShallow.value.set(0.035, 0.115, 0.085); sea.defines = { CALM: '' }; }
+      const g = lake ? new THREE.PlaneGeometry(350, 680, 4, 8) : canal ? new THREE.PlaneGeometry((t.w - 1) * t.cell, (t.h - 1) * t.cell, 8, 8) : new THREE.RingGeometry(1, 9000, 48, 10); g.rotateX(-Math.PI / 2);
+      if (lake) g.translate(823, level, -151); else g.translate((track.bounds.minX + track.bounds.maxX) / 2, level, (track.bounds.minZ + track.bounds.maxZ) / 2);
       w.trash.push(h, sea);
       add(g, sea, 'sea', 10, false).frustumCulled = false;
     }

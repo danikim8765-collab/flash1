@@ -118,13 +118,14 @@ export function buildDecals(track: Track, data: RibbonData, atlas: DecalAtlas, s
     cross(s + 0.7 * dir, p.laneD - 2.9, p.laneD + 3.2, 0.45, W);
   }
   quad('limit', p.s1 + 5, p.s1 + 10.5, sg * p.laneD + 1.7, sg * p.laneD - 1.7, W, 0.85);
-  if (track.survey?.id === 'monza') {
+  const arrows = track.survey?.id === 'monza' || track.survey?.id === 'interlagos';
+  if (arrows) {
     for (const s of [p.s0 + 58, p.s0 + 97, p.s0 + 130, p.s3 - 105, p.s3 - 56]) {
       const d = sg * track.pitPathD(s + 3);
       quad('arrow', s, s + 6, d + 1.15, d - 1.15, W, 0.92);
     }
   }
-  const label = p.s0 + (track.survey?.id === 'monza' ? 80 : 37);
+  const label = p.s0 + (arrows ? 80 : 37);
   quad('PIT', label - 3, label + 3, sg * track.pitPathD(label) + 1.8, sg * track.pitPathD(label) - 1.8, W, 0.8);
   {
     // line between fast lane and boxes, dashed on the release side
