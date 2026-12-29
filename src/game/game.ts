@@ -401,6 +401,12 @@ export class Game implements UIHost {
       stage(1, '출발 준비'); await nextFrame(); await nextFrame();
       if (stale()) return;
       if (!quick && !document.hidden) save('loading', { s: Math.round((performance.now() - t0) / 100) / 10 });
+      // Keep the simulation parked in loading. The saved estimate covers preparation alone.
+      if (film?.playing) {
+        await film.finish(show => this.ui.filmSkip(show));
+        if (stale()) return;
+        this.input.leaveFilm();
+      }
       this.lens.fill(0); this.last = performance.now(); this.resultsShown = false; this.ttRecord = false; this.lights = 0;
       const veil = this.ui.veil, me = session.playerCar(0)?.st ?? session.cars[0];
       // the race's camera takes over from the film's: the car stays where it is on the screen, the world round it becomes the real one

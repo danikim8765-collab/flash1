@@ -9,7 +9,7 @@ const scope = self as unknown as { document?: unknown; fonts: FontFaceSet; reque
 scope.document = { createElement: () => new OffscreenCanvas(1, 1), fonts: scope.fonts };
 const say = (m: FilmNews) => scope.postMessage(m);
 
-let film: FilmStage | null = null, gl: WebGL2RenderingContext | null = null, canvas: OffscreenCanvas | null = null, on = false, first = true, last = 0, sync: WebGLSync | null = null, sent = 0, done = 0, cost = 0, scale = 1, told = 0, w = 1280, h = 720, want: { circuit: string; cars: FilmCar[] } | null = null, force = false, wait: Extract<FilmCall, { t: 'play' }> | null = null, busy = false;
+let film: FilmStage | null = null, gl: WebGL2RenderingContext | null = null, canvas: OffscreenCanvas | null = null, on = false, first = true, last = 0, sync: WebGLSync | null = null, sent = 0, scale = 1, told = 0, w = 1280, h = 720, want: { circuit: string; cars: FilmCar[] } | null = null, force = false, wait: Extract<FilmCall, { t: 'play' }> | null = null, busy = false;
 const tick: FilmTick = { kmh: 0, wet: 0, x: 0, shot: null, fire: -1, call: -1, door: -1, go: -1, view: 'launch' };
 const fonts = Promise.all([['Flash Latin', latin, '75% 125%'], ['Flash Korean', korean, 'normal']].map(([n, u, stretch]) => { const f = new FontFace(n, `url(${u}) format('woff2')`, { weight: '400 900', stretch }); scope.fonts.add(f); return f.load(); })).catch(() => []);
 const lettering = Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))]);
@@ -22,9 +22,13 @@ async function through() { const t = performance.now(), q = gl!.fenceSync(gl!.SY
 async function judge(force: boolean) {
   if (judged || !film || !gl) return true; judged = true;
   const time = async () => { const t = performance.now(); film!.trial(); await through(); return performance.now() - t; };
-  await through(); if ((await time()) < 14) { wake(false); await through(); if ((await time()) < 20) { fit(true); const ms = await time(); if (ms < 24) { if (ms > 13) { scale = 0.8; fit(); } return true; } } film.lite = true; }
-  scale = 0.7; fit(true); if (force) return true;
-  const ms = await time(); if (ms > 24) { scale = 0.6; fit(); } return ms <= 40;
+  await through(); const stamp = await time();
+  if (stamp < 14) { wake(false); await through(); if ((await time()) < 20) { fit(true); const ms = await time(); if (ms < 24) { if (ms > 13) { scale = 0.8; fit(); } return true; } } film.lite = true; }
+  // If even 160x90 misses the budget, start with the cheapest targets.
+  // Still require the normal admission test on the actual picture.
+  film.economy = stamp > 40;
+  scale = film.economy ? 0.375 : 0.7; fit(true); if (force) return true;
+  const ms = await time(); if (ms > 24 && !film.economy) { scale = 0.6; fit(); } return ms <= 40;
 }
 /** Builds whatever was asked for last; a newer wish overtakes an older one. What needs no lettering is done while the fonts are still on their way. */
 async function prepare() {
@@ -41,15 +45,61 @@ async function prepare() {
   } catch (e) { say({ t: 'no', why: String(e) }); }
   busy = false; if (want) void prepare();
 }
-function play(q: Extract<FilmCall, { t: 'play' }>) { film!.start({ rain: q.rain, shot: q.shot, quick: q.quick, hint: q.hint, lead: (performance.now() - asked) / 1000 }); film!.progress = held; first = true; last = 0; if (!on) { on = true; last = 0; scope.requestAnimationFrame(frame); } }
+function play(q: Extract<FilmCall, { t: 'play' }>) { film!.start({ rain: q.rain, shot: q.shot, quick: q.quick, hint: q.hint, lead: (performance.now() - asked) / 1000 }); film!.progress = held; exited = false; late = resume = 0; first = true; last = 0; if (!on) { on = true; last = 0; scope.requestAnimationFrame(frame); } }
 let held = 0, asked = 0;
+// Count late pictures, not animation callbacks. Two or three misses warrant a
+// cheaper picture; a single long upload should not spoil the rest of the film.
+let late = 0, resume = 0, exited = false;
+function adapt(stage: FilmStage, now: number) {
+  const ms = now - sent;
+  // A driver that takes over a second for even a lite frame needs the
+  // smallest targets immediately. Leave the race a turn before trying again.
+  if (ms > 1000 && stage.lite) {
+    if (scale > 0.375) { stage.economy = true; scale = 0.375; fit(true); }
+    resume = now + Math.min(2500, ms * 1.5); late = 0; return;
+  }
+  late = Math.max(0, late + (ms < 25 ? -1 : ms >= 45 ? 2 : 1));
+  if (late < 3) return;
+  // Only step down during this load. Rebuild targets after the fence, so the
+  // mirror, MSAA and sun shadows really go away even on a high-tier device.
+  if (!stage.lite) { stage.lite = true; scale = 0.7; }
+  else if (!stage.economy) { stage.economy = true; scale = 0.5; }
+  else if (scale > 0.375) scale = 0.375;
+  else {
+    // At the floor leave time for the race on severely overloaded devices.
+    // This pause must never be included in the next fence measurement.
+    late = 3;
+    if (ms >= 50) resume = now + Math.min(100, ms);
+    return;
+  }
+  late = 0; fit(true);
+}
 function frame(now: number) {
   if (!on || !film || !gl) return; scope.requestAnimationFrame(frame);
-  // never more than one picture on its way: the graphics card belongs to the race that is being loaded
-  if (sync) { const s = gl.clientWaitSync(sync, 0, 0); if (s === gl.TIMEOUT_EXPIRED && now - sent < 400) return; gl.deleteSync(sync); sync = null; cost += (now - sent - cost) * 0.2; done = now; if (cost > 26 && scale > 0.6) { scale *= 0.86; cost = 14; fit(); } }
-  // too much for this machine even when small: most of the time belongs to the loading, a picture now and then to the film
-  if (cost > 40 && now - done < cost * 2.5) return;
-  const real = last ? (now - last) / 1000 : 1 / 60; last = now; film.step(Math.min(0.1, real), tick, Math.min(0.6, real)); film.draw(); sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); sent = now;
+  // Never queue another picture behind a pending one, however long an upload takes.
+  if (sync) {
+    const status = gl.clientWaitSync(sync, 0, 0);
+    if (status === gl.TIMEOUT_EXPIRED) return;
+    gl.deleteSync(sync); sync = null;
+    if (status === gl.WAIT_FAILED) { on = false; say({ t: 'no', why: 'fence failed' }); return; }
+    // Hand off only after the GPU has finished the shot with the car straight.
+    if (!exited && film.out && tick.shot) { exited = true; say({ t: 'out', shot: tick.shot }); }
+    if (held < 1) adapt(film, now);
+  }
+  if (held < 1 && now < resume) return;
+  // Once ready, run through the remaining cues without the loading-time pauses.
+  const pace = held >= 1 && !exited ? (tick.go < 0 ? 1.8 : 1.3) : 1;
+  const real = last ? (now - last) * pace / 1000 : 1 / 60; last = now;
+  if (pace > 1) {
+    // A slow last upload can span most of the turn. Keep the car on the
+    // same clock as the cues, with short integration steps through the skid.
+    let left = Math.min(real, 0.6);
+    while (left > 0.1) { film.step(0.1, tick); left -= 0.1; }
+    film.step(left, tick);
+  } else film.step(Math.min(0.1, real), tick, Math.min(0.6, real));
+  film.draw(); sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!sync) { on = false; say({ t: 'no', why: 'missing fence' }); return; }
+  gl.flush(); sent = now;
   if (first) { first = false; say({ t: 'first' }); }
   if (now - told > 60) { told = now; say({ t: 'tick', kmh: tick.kmh, wet: tick.wet, x: tick.x, fire: tick.fire, call: tick.call, door: tick.door, go: tick.go, shot: tick.shot && { ...tick.shot } }); }
 }

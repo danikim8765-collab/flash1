@@ -46,6 +46,10 @@ export class Loading {
     setLamps(this.l, this.p >= 1 ? 0 : Math.min(5, Math.floor(this.p * 5 + 0.35)));
     this.el.classList.toggle('done', this.p >= 1);
   }
+  skip(show: boolean) {
+    if (show) this.el.append(span('load__skip', '눌러서 넘기기'));
+    else this.el.querySelector('.load__skip')?.remove();
+  }
   /** the film's first picture is on the screen */
   roll() { this.rolling = true; this.el.classList.add('rolling'); this.tick(0, 0); }
   /** what the loading says until the film rolls, then what the film makes of it. It never runs back */

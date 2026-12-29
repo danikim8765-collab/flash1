@@ -281,6 +281,7 @@
 .load__lamps { font-size: 2.6rem; }
 /* with the film: the broadcast's frame round the picture, nothing over the car */
 .film { position: absolute; inset: 0; overflow: hidden; background: var(--ink); pointer-events: none; } .film canvas { display: block; width: 100%; height: 100%; }
+.load__skip { position: absolute; top: max(1.6rem, env(safe-area-inset-top)); right: max(2rem, env(safe-area-inset-right)); padding: .5rem .85rem; background: rgba(11, 13, 17, .68); color: white; font-size: max(12px, 1.15rem); font-weight: 700; }
 .load__kmh, .load__bar { display: none; }
 .load--film { background: none; } .load--film .load__run, .load--film .load__fit, .load--film .load__map, .load--film .load__lamps { display: none; } .load--film .load__shade { background: linear-gradient(0deg, rgba(11, 13, 17, .5), rgba(11, 13, 17, 0) 26%); }
 .load--film .load__foot { height: 5.6rem; padding: 0 3rem 0 0; gap: 2rem; align-items: stretch; }
