@@ -13,31 +13,33 @@ export const BONES = 15, TW = BONES * 3;
 export function personMesh(bare = false, fine = false): MeshData {
   const b = new MeshBuilder(), k = (kind: number, rough = .8, metal = 0) => { b.surf = { rough, metal, kind }; };
   // Cut the contrasting panels into the same surface as the cloth. The
-  // narrowing side seams turn outwards over the shoulder and upper thigh.
+  // narrowing side seams turn outwards over the shoulder.
   const rings = (bone: number, r: [number, number, number, number, number][], n: number, kind: (i: number) => number, rough = .8) => {
     b.part = bone;
     const body = bone === B.torso, leg = bone === B.thL || bone === B.thR;
     n = fine ? n : Math.round(n * .72);
     for (let i = 0; i < r.length - 1; i++) {
       const colour = kind(i);
-      const panel = !bare && (body && colour === 0 || leg && i < 5);
-      const width = (j: number) => body ? [.06,.24,.39,.55,.55,.55,.55,.45,.19,.10,.37,.73,1.12,1.48,0,0,0][j] : [.45,.48,.48,.39,.24,.01][j];
+      const panel = !bare && body && i >= 6 && i < 13;
+      const width = (j: number) => [.05,.13,.36,.50,.50,.50,.50,.45,.19,.10,.37,.73,1.12,1.48,0,0,0][j];
       const arc = (a: number, z: number, count: number) => b.grid(2, count + 1, (q, j) => {
         const s = r[i + q], w = width(i + q);
         const start = panel ? a * Math.PI - w : 0, end = panel ? z * Math.PI - w : Math.PI * 2;
         const angle = panel && a === z ? start + 2*w*j/count : start + (panel ? 2*w : 0) + (end-start-(panel ? 2*w : 0))*j/count;
-        const bulk = body ? 1.06 : leg ? 1.09 : 1.08;
+        const bulk = body ? 1.09 : leg ? 1.18 : 1.15;
         return [s[4] + Math.cos(angle) * s[1]*bulk, s[0], s[3] + Math.sin(angle) * s[2]*bulk];
       }, { group: 'b' + bone, crease: 75, from: [0, (r[i][0]+r[i+1][0])/2, 0] });
       if (!panel) { k(colour, rough); arc(0,2,n); continue; }
       for (let side = 0; side < 2; side++) {
-        k(body || side === +(bone === B.thR) ? 1 : 0); arc(side,side,2);
+        k(1); arc(side,side,2);
         k(0); arc(side,side+1, fine ? 6 : 4);
       }
     }
   };
   limbs(rings);
   b.part = B.torso; k(3);
+  b.tube([[0,.055,.127],[0,.27,.148],[0,.36,.139],[0,.45,.108]],5,.003,.003,[1,0,0]);
+  b.tube([[0,.485,0],[0,.53,0]],12,.085,.086,[1,0,0]);
   b.box([0,.04,.123],[.035,0,0],[0,.022,0],[0,0,.008]);
   for (const ft of [B.ftL, B.ftR]) {
     b.part = ft; k(3,.65);
@@ -47,7 +49,8 @@ export function personMesh(bare = false, fine = false): MeshData {
   }
   for (const sh of [B.shL,B.shR]) {
     b.part = sh; k(3,.56);
-    b.ellipsoid([0,.022,.046],[.069,.095,.046],5,8,{e:.78});
+    b.ellipsoid([0,0,0],[.074,.077,.078],4,8,{});
+    b.ellipsoid([0,.015,.028],[.077,.096,.058],5,8,{e:.78});
   }
   for (const f of [B.faL,B.faR]) {
     b.part = f; k(3,.64);
@@ -71,6 +74,11 @@ export function personMesh(bare = false, fine = false): MeshData {
       k(7,.28,.8); b.tube([[side*.132,.148,.054],[side*.134,.148,.054]],7,.009,.009,[0,1,0],{cap:true});
     }
   }
+  // Ribbed housing and two grips.
+  b.part = B.gun; k(3,.52);
+  for (const y of [-.035,.012,.132])
+    b.tube([[0,y,0],[0,y+.017,0]],9,.055,.055,[1,0,0],{cap:true});
+  b.tube([[0,.106,-.012],[0,.106,-.092]],8,.023,.023,[1,0,0],{cap:true});
   // wheel gun: axis +Y points at the nut
   b.part = B.gun; k(7, .35, .8); b.tube([[0, -.06, 0], [0, -.04, 0], [0, .15, 0], [0, .17, 0]], 8, (t) => (t < .1 || t > .9 ? .030 : .048), (t) => (t < .1 || t > .9 ? .030 : .048), [1, 0, 0], { cap: true });
   k(3, .5); b.tube([[0, .16, 0], [0, .27, 0]], 8, .034, .034, [1, 0, 0], { cap: true }); b.box([0, .0, -.085], [.020, 0, 0], [0, .026, 0], [0, 0, .060]); k(7, .3, .8); b.tube([[0,.235,0],[0,.28,0]],10,.039,.039,[1,0,0],{cap:true}); k(3, .6); b.box([0, .06, .052], [.018, 0, 0], [0, .06, 0], [0, 0, .008]);
@@ -125,10 +133,18 @@ export class Poser {
     const ox = cy, oz = -sy, sx = nx - sy * sl * .07, syy = ny - cl * .07, sz = nz - cy * sl * .07;
     this.limb(row, B.uaL, B.faL, sx + ox * .19, syy, sz + oz * .19, lx, ly, lz, UA, FA, ox * .7 - sy * .35, -.75, oz * .7 - cy * .35); this.limb(row, B.uaR, B.faR, sx - ox * .19, syy, sz - oz * .19, rx, ry, rz, UA, FA, -ox * .7 - sy * .35, -.75, -oz * .7 - cy * .35);
     const leg = (s: number, l: number, f: number, y: number, t: number, q: number, ft: number) => { const ax = bx + ox * l + sy * f, az = bz + oz * l + cy * f, ay = y + .075; this.limb(row, t, q, bx + ox * .092 * s, hy - .05, bz + oz * .092 * s, ax, ay, az, TH, SH, sy + ox * s * .25, .15, cy + oz * s * .25); const tip = y > .02 ? .9 : 0; this.bone(row, ft, ax, ay, az, ax + sy * tip, ay + 1 - tip * .4, az + cy * tip, sy, -tip, cy); };
-    leg(1, fl, ff, fh, B.thL, B.shL, B.ftL); if (kneel) {
-      const x = bx+ox*gl+sy*gf, z = bz+oz*gl+cy*gf;
-      this.limb(row,B.thR,B.shR,bx-ox*.092,hy-.05,bz-oz*.092,x,gh+.075,z,TH,SH,sy,-1,cy);
-      this.bone(row,B.ftR,x,gh+.075,z,x+sy,gh+.36,z+cy,sy,-1,cy);
+    leg(1, fl, ff, fh, B.thL, B.shL, B.ftL);
+    if (kneel) {
+      // Solve from the pad up, rather than driving the knee through
+      // the floor when the mechanic reaches forward with both hands.
+      const ky = Math.max(.087,hy-.45), spread = gl+.092;
+      const reach = Math.sqrt(Math.max(0, TH*TH - (hy-.05-ky)**2 - spread**2));
+      const kx = bx+ox*gl+sy*reach, kz = bz+oz*gl+cy*reach;
+      const heel = gh+.075, back = Math.sqrt(SH*SH - (heel-ky)**2);
+      const x = kx-sy*back, z = kz-cy*back;
+      this.bone(row,B.thR,bx-ox*.092,hy-.05,bz-oz*.092,kx,ky,kz,sy,0,cy);
+      this.bone(row,B.shR,kx,ky,kz,x,heel,z,sy,-1,cy);
+      this.bone(row,B.ftR,x,heel,z,x+sy,heel+.28,z+cy,sy,-1,cy);
     } else leg(-1, gl, gf, gh, B.thR, B.shR, B.ftR); this.hide(row, B.gun); this.hide(row, B.jack); this.hide(row, B.stand);
   }
 }

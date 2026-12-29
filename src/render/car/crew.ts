@@ -13,7 +13,7 @@ import { B, Poser, TW, personMesh } from './person';
 const PEOPLE = 14, STOPS = 3, NOMINAL = 2.3;
 const WX = [.81, -.81, .78, -.78], WZ = [1.95, 1.95, -1.55, -1.55], HUB = .356;
 
-interface Stop { car: number; on: boolean; lit: number; /** seconds since release, <0 while busy */ gone: number; m: THREE.Matrix4; yaw: number; x: number; z: number; p: number; k: number; /** livery colours: suit, panels, cuffs */ rgb: Float32Array }
+interface Stop { dirty: boolean; old: Compound; car: number; on: boolean; lit: number; /** seconds since release, <0 while busy */ gone: number; m: THREE.Matrix4; yaw: number; x: number; z: number; p: number; k: number; /** livery colours: suit, panels, cuffs */ rgb: Float32Array }
 /** wheel batch of the fleet; used for the tyres in people's hands */
 interface WheelSink { push(m: Float32Array, mo: number, a: Float32Array, b: Float32Array, c: Float32Array, o: number): void }
 
@@ -46,7 +46,7 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
     this.mat.customProgramCacheKey = () => 'flash-crew';
     this.depth = new THREE.MeshDepthMaterial(); this.depth.onBeforeCompile = (s) => { s.uniforms.uBones = uB; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + head).replace('#include <begin_vertex>', 'vec3 transformed = (crewBone() * vec4(position, 1.0)).xyz;'); }; this.depth.customProgramCacheKey = () => 'flash-crew-d';
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, PEOPLE * STOPS); this.mesh.name = 'pit-crew'; this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.customDepthMaterial = this.depth; this.mesh.castShadow = tier !== 'low'; this.mesh.receiveShadow = tier !== 'low'; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.visible = false; parent.add(this.mesh);
-    for (let i = 0; i < STOPS; i++) this.stops.push({ car: -1, on: false, lit: 0, gone: -1, m: new THREE.Matrix4(), yaw: 0, x: 0, z: 0, p: 0, k: 0, rgb: new Float32Array(9) });
+    for (let i = 0; i < STOPS; i++) this.stops.push({ dirty: true, old: 'M', car: -1, on: false, lit: 0, gone: -1, m: new THREE.Matrix4(), yaw: 0, x: 0, z: 0, p: 0, k: 0, rgb: new Float32Array(9) });
   }
   /** lets the crew stand ready before their car stops */
   attachTrack(t: Track) { this.track = t; }
@@ -86,10 +86,15 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
       }
       // One physical crew per team, including back-to-back stops.
       const previous = this.stops.find(q => q.on && this.carOf(q.car)?.team.id === c.team.id);
-      if (previous && previous.gone < 0) continue;
+      if (previous && previous.gone < 0) {
+        const other = this.carOf(previous.car)!;
+        if (other.pit.phase !== 'lane' || !this.track || loopDelta(other.s,c.s,this.track.length) > 0) continue;
+      }
       if (previous) previous.on = false;
       // a free slot, else the one that has been empty-handed longest
-      let s: Stop | null = null; for (const q of this.stops) if (!q.on) { s = q; break; } if (!s) for (const q of this.stops) if (q.gone >= 0 && (!s || q.gone > s.gone)) s = q; if (!s) continue;
+      let s: Stop | null = null; for (const q of this.stops) if (!q.on) { s = q; break; } if (!s) for (const q of this.stops) if (q.gone >= 0 && (!s || q.gone > s.gone)) s = q; if (!s && c.player >= 0) s = this.stops.find(q => this.carOf(q.car)!.player < 0) ?? null;
+      if (!s) continue;
+      s.old = c.compound; s.dirty = true;
       s.on = true; s.car = c.id; s.gone = -1; s.lit = 0; s.k = 0;
       { const t = c.team; this.col.set(t.primary).toArray(s.rgb, 0); this.col.set(t.secondary).toArray(s.rgb, 3); this.col.set(t.accent).toArray(s.rgb, 6); }
       if (ph === 'box') this.place(s, c.x, c.y, c.z, c.yaw, c.roadPitch, c.roadRoll);
@@ -97,12 +102,14 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
     }
     for (let i = 0; i < STOPS; i++) {
       const s = this.stops[i]; if (!s.on) continue; const c = this.carOf(s.car); if (!c) { s.on = false; continue; }
-      const ph = c.pit.phase; if (s.gone < 0 && (ph === 'none' || ph === 'exit' || c.retired)) s.gone = 0;
+      const ph = c.pit.phase; if (s.gone < 0 && (ph === 'none' || ph === 'requested' || ph === 'exit' || c.retired)) s.gone = 0;
       if (s.gone >= 0) { s.gone += dt; if (s.gone > 6) { s.on = false; continue; } }
       if ((ph === 'box' || ph === 'release') && s.k === 0) { s.k = 1; this.place(s, c.x, c.y, c.z, c.yaw, c.roadPitch, c.roadRoll); }
-      s.p = s.gone >= 0 ? 1 : this.clock(c); s.lit = s.p > .955 ? 1 : 0; any = true; this.solve(i, s, c, i * PEOPLE);
+      const p = s.gone >= 0 ? 1 : this.clock(c);
+      if (p !== s.p) s.dirty = true;
+      s.p = p; s.lit = ph === 'exit' || s.gone >= 0 ? 1 : 0; any = true;
     }
-    if (any) this.tex.needsUpdate = true; this.mesh.visible = any; if (!any) this.mesh.count = 0;
+    this.mesh.visible = any; if (!any) this.mesh.count = 0;
   }
   private place(s: Stop, x: number, y: number, z: number, yaw: number, rp: number, rr: number) { mE.set(-rp, yaw, -rr); s.m.compose(mP.set(x, y, z), mQ.setFromEuler(mE), mS.set(1, 1, 1)); s.x = x; s.z = z; s.yaw = yaw; }
 
@@ -122,8 +129,8 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
         + ease(.57+delay,.66+delay,p) - ease(.74+delay,.84+delay,p);
       const pull = 1-engaged, gx = wx + sg*(.41+.77*pull);
       const gy = HUB + lift + pull*.17 + bob*pull + engaged*Math.sin(T*95+w)*.003;
-      const bx = sg*(2.17-.37*engaged), stand = 1-ready;
-      this.pose.person(r, bx, wz, face, .42+.17*stand, .64-.23*pull,
+      const bx = sg*(2.38-.58*engaged), stand = 1-ready;
+      this.pose.person(r, bx, wz, face, .42+.115*stand, .79-.45*pull,
         .19,.27,0, -.15,-.24,.105,
         gx-sg*.105,gy-.025,wz+sg*.041, gx+sg*.016,gy-.089,wz-sg*.024,.32, true);
       this.pose.bone(r++, B.gun, gx,gy,wz, gx-sg,gy,wz, 0,1,0);
@@ -135,12 +142,12 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
         const cx = wx+sg*x, cy = HUB+lift*(1-Math.min(1,x*1.6))+y, cz = wz+z;
         const free = off ? 1-ease(0,.15,p) : ease(.61,.8,p);
         // Stagger the hips along the car so the gunner works between them.
-        const px = sg*(1.28+.74*free+.55*x), pz = wz+end*(.68+.7*Math.abs(z)+.24*free);
+        const px = sg*(1.27+.68*free+.60*x), pz = wz+end*(.62+.78*Math.abs(z)+.34*free);
         const yaw = Math.atan2(cx-px,cz-pz), dx = Math.cos(yaw), dz = -Math.sin(yaw);
-        const hx = cx+sg*(.07+.68*free), hy = cy+.13+free*.25, hz = cz+end*(.18+.42*free);
+        const hx = cx+sg*(.066+.68*free), hy = cy+.11+free*.25, hz = cz+end*(.17+.42*free);
         this.pose.person(r++,px,pz,yaw,.615+.19*free+.08*x+bob,.91-.55*free-.24*x,
           .21,.16,0, -.21,-.22,0,
-          hx+dx*.23,hy,hz+dz*.29, hx-dx*.23,hy,hz-dz*.29,.29);
+          hx+dx*.17,hy+.14,hz+dz*.215, hx-dx*.17,hy-.03,hz-dz*.215,.29);
       }
       // At the handoff the fleet and crew exchange which wheel they render.
       const h = slot*4+w;
@@ -166,11 +173,19 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
     if (!this.mesh.visible) return; let n = 0;
     for (let i = 0; i < STOPS; i++) {
       const s = this.stops[i]; if (!s.on) continue; const dx = s.x - cam.x, dz = s.z - cam.z; if (dx * dx + dz * dz > 95 * 95) continue; sph.center.setFromMatrixPosition(s.m); sph.center.y += .8; if (!fr.intersectsSphere(sph)) continue;
-      const c = this.carOf(s.car); if (!c) continue; const g = s.rgb;
-      for (let k = 0; k < this.people; k++, n++) {
-        this.mesh.setMatrixAt(n, s.m); const h = 6; this.c1.setXYZW(n, g[0], g[1], g[2], i * PEOPLE + k); this.c2.setXYZW(n, g[3], g[4], g[5], s.lit); this.c3.setXYZW(n, g[h], g[h + 1], g[h + 2], 0);
+      const c = this.carOf(s.car); if (!c) continue;
+      // Solve only visible crews, once for both split-screen cameras.
+      // Waiting crews keep their last pose without another texture upload.
+      if (s.dirty) {
+        this.solve(i,s,c,i*PEOPLE);
+        this.tex.needsUpdate = true;
+        s.dirty = false;
       }
-      const busy = s.gone < 0, late = busy ? s.p > .37 : true, cc = rgb[late ? (busy ? c.compound : (c.pit.history[c.pit.history.length - 2]?.compound ?? c.compound)) : c.pit.next], cm = late ? (busy ? c.compound : (c.pit.history[c.pit.history.length - 2]?.compound ?? c.compound)) : c.pit.next;
+      const g = s.rgb;
+      for (let k = 0; k < this.people; k++, n++) {
+        this.mesh.setMatrixAt(n, s.m); this.c1.setXYZW(n, g[0], g[1], g[2], i * PEOPLE + k); this.c2.setXYZW(n, g[3], g[4], g[5], s.lit); this.c3.setXYZW(n, g[6], g[7], g[8], 0);
+      }
+      const cm = s.p >= .37 ? s.old : c.pit.next, cc = rgb[cm];
       for (let w = 0; w < 4; w++) { const o = (i * 4 + w) * 4; this.hb[o] = cc[0]; this.hb[o + 1] = cc[1]; this.hb[o + 2] = cc[2]; this.hb[o + 3] = cm === 'W' ? 1 : cm === 'I' ? .5 : 0; this.hc[o] = .3; this.hc[o + 1] = .3; this.hc[o + 2] = .32; wheels.push(this.hm, (i * 4 + w) * 16, this.ha, this.hb, this.hc, o); }
     }
     this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; this.c1.needsUpdate = this.c2.needsUpdate = this.c3.needsUpdate = true;
@@ -190,17 +205,17 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
       const x = tech ? side * 1.72 : helper ? side * 2.55 : i < 12 ? -3.38 : side * 1.25;
       const z = tech ? WZ[i] : helper ? WZ[i - 4] + (i < 6 ? -.46 : .46) : i < 12 ? (i - 9.5) * 1.18 : -3.34;
       const yaw = i >= 12 ? -side * .55 : -side * Math.PI / 2;
-      const h = tech ? .48 : helper && !far ? .59 : .88;
+      const h = tech ? .42 : helper && !far ? .59 : .88;
       const hand = x + Math.sin(yaw) * (tech ? .57 : .34), reach = z + Math.cos(yaw) * .34;
       const y = tech ? HUB : h + .11;
-      this.pose.person(i, x, z, yaw, tech ? h : h + .015 * Math.cos(i), tech ? .54 : .15,
-        .16, .21, 0, -.15, -.22, 0, hand, y, reach - .12, hand, y - .06, reach + .12, .12);
+      this.pose.person(i, x, z, yaw, tech ? h : h + .015 * Math.cos(i), tech ? .79 : .15,
+        .16, .21, 0, -.15, -.22, tech ? .105 : 0, hand, y, reach - .06, hand, y - .06, reach + .06, .26, tech);
       if (tech) this.pose.bone(i, B.gun, hand, HUB, z, hand - side, HUB, z, 0, 1, 0);
-      const suit = team, helmet = trim;
+
       this.mesh.setMatrixAt(i, new THREE.Matrix4());
-      this.c1.setXYZW(i, suit.r, suit.g, suit.b, i);
+      this.c1.setXYZW(i, team.r, team.g, team.b, i);
       this.c2.setXYZW(i, stripe.r, stripe.g, stripe.b, 0);
-      this.c3.setXYZW(i, helmet.r, helmet.g, helmet.b, 0);
+      this.c3.setXYZW(i, trim.r, trim.g, trim.b, 0);
       feet.push([x, z]);
     }
     this.mesh.count = count; this.mesh.visible = !!count;
