@@ -10,7 +10,7 @@ const SAYS: Record<Status, string> = {
   off: '', syncing: '맞추는 중', ok: '서버와 맞춤', offline: '연결 안 됨. 기록은 이 기기에 저장되고, 연결되면 보냅니다', login: '다시 로그인해 주세요', wrong: '닉네임이나 비밀번호가 맞지 않습니다', taken: '이미 있는 닉네임입니다',
   blocked: '막힌 계정입니다', slow: '여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요', error: '서버를 쓸 수 없습니다. 게임은 그대로 할 수 있습니다',
 };
-const about = (s: Summary) => `${s.credits.toLocaleString('en-US')} 크레딧 · 잠재력 ${s.potential}/117 · ${s.year === null ? '시즌 없음' : `${s.year} 시즌 ${(s.round ?? 0) + 1}라운드`} · 라이센스 ${s.licenses} · 랩 기록 ${s.records}`;
+const about = (s: Summary) => `${s.credits.toLocaleString('en-US')} 골드 · ${s.points.toLocaleString('en-US')} 포인트 · 잠재력 ${s.potential}/117 · ${s.year === null ? '시즌 없음' : `${s.year} 시즌 ${(s.round ?? 0) + 1}라운드`} · 라이센스 ${s.licenses} · 랩 기록 ${s.records}`;
 
 export function accountPage(c: Ctx): Page {
   const account = c.host.account as Account, body = div('acc'), say = div('acc__say');

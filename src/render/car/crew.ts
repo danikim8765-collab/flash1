@@ -195,33 +195,60 @@ if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd
   reset() { for (const s of this.stops) { s.on = false; s.gone = -1; } }
   /** where every shoe of the first stop stands */
   shoes(f: (x: number, z: number) => void) { if (this.stops[0].on) for (let r = 0; r < this.people; r++) for (const b of [B.ftL, B.ftR]) { const o = (r * TW + b * 3) * 4; f(this.data[o + 3], this.data[o + 11]); } }
-  /** Static rehearsal poses. Keep the near side clear of the nose and driver. */
+  /** One instance per mechanic, with the same suit and equipment as race day. */
   lineup(level: number, paint: string, accent: string, secondary: string) {
-    const count = level < 3 ? 0 : level < 6 ? 4 : level < 9 ? 8 : PEOPLE;
+    const count = 8 + 2 * Math.floor(level / 3);
     const team = new THREE.Color(paint), trim = new THREE.Color(accent), stripe = new THREE.Color(secondary);
     const feet: [number, number][] = [];
+    this.mesh.count = count;
+    this.rehearse(0, feet);
     for (let i = 0; i < count; i++) {
-      const far = i % 2 === 0, side = far ? -1 : 1;
-      const tech = i < 4, helper = i < 8;
-      const x = tech ? side * 1.72 : helper ? side * 2.55 : i < 12 ? -3.38 : side * 1.25;
-      const z = tech ? WZ[i] : helper ? WZ[i - 4] + (i < 6 ? -.46 : .46) : i < 12 ? (i - 9.5) * 1.18 : -3.34;
-      const yaw = i >= 12 ? -side * .55 : -side * Math.PI / 2;
-      const h = tech ? .42 : helper && !far ? .59 : .88;
-      const hand = x + Math.sin(yaw) * (tech ? .57 : .34), reach = z + Math.cos(yaw) * .34;
-      const y = tech ? HUB : h + .11;
-      this.pose.person(i, x, z, yaw, tech ? h : h + .015 * Math.cos(i), tech ? .79 : .15,
-        .16, .21, 0, -.15, -.22, tech ? .105 : 0, hand, y, reach - .06, hand, y - .06, reach + .06, .26, tech);
-      if (tech) this.pose.bone(i, B.gun, hand, HUB, z, hand - side, HUB, z, 0, 1, 0);
-
       this.mesh.setMatrixAt(i, new THREE.Matrix4());
       this.c1.setXYZW(i, team.r, team.g, team.b, i);
       this.c2.setXYZW(i, stripe.r, stripe.g, stripe.b, 0);
       this.c3.setXYZW(i, trim.r, trim.g, trim.b, 0);
-      feet.push([x, z]);
     }
-    this.mesh.count = count; this.mesh.visible = !!count;
-    this.mesh.instanceMatrix.needsUpdate = this.c1.needsUpdate = this.c2.needsUpdate = this.c3.needsUpdate = this.tex.needsUpdate = true;
+    this.mesh.visible = true;
+    this.mesh.instanceMatrix.needsUpdate = this.c1.needsUpdate = this.c2.needsUpdate = this.c3.needsUpdate = true;
     return feet;
+  }
+  /** Shift weight and look down at the work. Hands remain anchored to the tools. */
+  rehearse(time: number, feet?: [number, number][]) {
+    for (let i = 0; i < this.mesh.count; i++) {
+      const side = i % 2 ? 1 : -1;
+      const lean = .067 * Math.sin(2.4*time + i*2.1), nod = .12 * Math.sin(3.7*time + i);
+      let x: number, z: number;
+      if (i < 4) {
+        x = side * 1.72; z = WZ[i];
+        const gun = side * 1.24;
+        this.pose.person(i, x, z, -side * Math.PI / 2, .42, .79 + lean,
+          .16, .21, 0, -.15, -.22, .105,
+          gun - side*.105, HUB-.025, z+side*.041, gun+side*.016, HUB-.089, z-side*.024, .32 + nod, true);
+        this.pose.bone(i, B.gun, gun, HUB, z, gun - side, HUB, z, 0, 1, 0);
+      } else if (i < 6) {
+        // Jack handles follow the same arc as the race crew's lowered jacks.
+        const end = -side, pad = end > 0 ? 2.92 : -2.32, handle = pad + end * .377;
+        x = 0; z = handle + end * .33;
+        this.pose.person(i, x, z, end > 0 ? Math.PI : 0, .84, .22 + lean,
+          .15,.16,0, -.15,-.18,0, -end*.16,.95,handle, end*.16,.95,handle, -.1 + nod);
+        this.pose.bone(i, B.jack, 0,.1,pad, 0,.95,handle, 0,.5,end);
+        if (i === 4) this.pose.bone(i, B.stand, -1.17,0,3.68, -1.17,1,3.68, .32,0,1);
+      } else if (i < 10) {
+        const w = i - 6, end = w < 2 ? -1 : 1;
+        x = side * 1.32; z = WZ[w] + end * .78;
+        const yaw = Math.atan2(WX[w]-x,WZ[w]-z), hand = side * .96;
+        this.pose.person(i, x,z,yaw, .63,.91+lean, .21,.16,0, -.21,-.22,0,
+          hand+.17*Math.cos(yaw),.62,WZ[w]+end*.18-.17*Math.sin(yaw),
+          hand-.17*Math.cos(yaw),.44,WZ[w]+end*.18+.17*Math.sin(yaw),.29+nod);
+      } else {
+        x = side * 2.65; z = i < 12 ? -1.96 : 2.39;
+        const hand = x - side * .38;
+        this.pose.person(i, x,z,-side*1.57, .86,.22+lean, .16,.21,0, -.15,-.22,0,
+          hand,1,z+side*.11, hand,.95,z-side*.11,.23+nod);
+      }
+      feet?.push([x, z]);
+    }
+    this.tex.needsUpdate = true;
   }
   get stats() { return { tris: this.mesh.visible ? this.mesh.count * this.tris : 0, calls: this.mesh.visible && this.mesh.count ? 1 : 0 }; }
   dispose() { this.parent.remove(this.mesh); this.mesh.dispose(); this.geo.dispose(); this.mat.dispose(); this.depth.dispose(); this.tex.dispose(); }

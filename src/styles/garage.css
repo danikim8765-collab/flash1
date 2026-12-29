@@ -56,3 +56,7 @@
 .p3 > * { grid-area: 1 / 1; } .p3 > .pic { width: 7.6rem; height: 7.6rem; transition: opacity .2s linear; } .p3.is-3d > .pic { opacity: 0; } .p3 > canvas { position: relative; width: 100%; height: 100%; } .p3__s { animation: p3in .24s linear; } .p3.is-live > .p3__s { visibility: hidden; } .p3__g { animation: p3out .24s linear both; }
 @keyframes p3in { from { opacity: 0; } } @keyframes p3out { to { opacity: 0; } }
 .pc.is-on::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: .32rem; background: var(--signal); }
+
+.currency-gold { color: #ffc33c; filter: drop-shadow(0 1px 1px #764000aa); }
+.purse__unit { font: 800 .64em/1 var(--kor); white-space: nowrap; }
+.mission-pay { display: flex; gap: .8rem; }

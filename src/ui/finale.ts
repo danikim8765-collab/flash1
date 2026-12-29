@@ -21,6 +21,7 @@ export interface FinaleInfo {
   figure: { label: string; text?: string; value?: number; show?: (v: number) => string; from?: number } | null;
   best: boolean;
   earned: number;
+  training?: number;
   /** when it went wrong: what happened, and how close it was */
   reason?: string; near?: [figure: string, label: string];
   /** what to do better, at most two lines */
@@ -36,11 +37,32 @@ export interface FinaleView { page: Page; beat(b: Beat, quick: boolean): void }
 /** a slab with a figure and what it is, cut at the slant everything here is cut at */
 export const slab = (big: Kid, label: Kid, cls = '') => div('slab ' + cls, div('slab__n', big), div('slab__x', div('slab__in', label)));
 
+/** Both rewards share the same reveal beat. Season bonuses have their own news item. */
+export function rewards(career: Ctx['host']['career'], gold: number, points = 0, bonus = 0) {
+  const amounts = [
+    { icon: ICON.point, name: '포인트', gain: points, balance: career.points },
+    { icon: ICON.coin, name: '골드', gain: gold, balance: career.credits - bonus },
+  ].filter(item => item.gain).map(item => ({ ...item, won: span('', '+0'), sum: span('trp__sum') }));
+  const el = div('rewards', ...amounts.map(({ icon, name, won, sum }) =>
+    div('reward', span('trp__pay', raw(icon), won), span('reward__balance', name, sum))));
+  const plus = (v: number) => '+' + Math.round(v).toLocaleString('en-US');
+  const count = (v: number) => Math.round(v).toLocaleString('en-US');
+  return { el, show(quick: boolean, delay = 0) {
+    for (const { won, sum, gain, balance } of amounts) {
+      if (quick) { won.textContent = plus(gain); sum.textContent = count(balance); }
+      else {
+        roll(won, gain, plus, { ms: 420, delay });
+        roll(sum, balance, count, { from: balance - gain, ms: 620, delay: delay + 80 });
+      }
+    }
+  } };
+}
+
 export function finalePage(c: Ctx, x: FinaleInfo): FinaleView {
-  const { host } = c, sound = host.uiSound.bind(host), won = !!x.tier, total = host.career.credits;
-  const name = el('h1', 'trp__m', won ? MEDAL_NAME[x.tier!] : '실패'), row = lamps(5, 'trp__lamps'), num = span('', ''), money = span('', '+0'), purse = span('trp__sum', String(total - x.earned));
+  const { host } = c, sound = host.uiSound.bind(host), won = !!x.tier;
+  const name = el('h1', 'trp__m', won ? MEDAL_NAME[x.tier!] : '실패'), row = lamps(5, 'trp__lamps'), num = span('', '');
   const what = div('trp__what', x.what), time = x.figure ? slab(num, x.figure.label, 'slab--time') : null, best = x.best ? div('trp__best', '신기록') : null;
-  const pay = x.earned ? slab(span('trp__pay', raw(ICON.coin), money), purse, 'slab--pay') : null;
+  const payment = rewards(host.career, x.earned, x.training), pay = x.earned ? payment.el : null;
   const why = x.reason ? div('trp__why', x.reason) : null, near = x.near ? slab(x.near[0], x.near[1], 'slab--near') : null;
   const tips = x.tips?.length ? div('trp__tips', ...x.tips.slice(0, 2).map((t) => div('trp__tip' + (t.good ? ' good' : ''), el('i'), t.text))) : null;
   const acts = div('trp__acts', ...x.acts);
@@ -82,9 +104,9 @@ export function finalePage(c: Ctx, x: FinaleInfo): FinaleView {
         setTimeout(() => { head(); say('slam', 0.8); say('best'); show(name, 'slam', false); }, 700);
       });
     } else if (b === 'pay') {
-      if (!pay) return; show(pay, 'side', quick); const put = (v: number) => '+' + Math.round(v), sum = (v: number) => Math.round(v).toLocaleString('en-US');
-      if (quick) { money.textContent = put(x.earned); purse.textContent = sum(total); }
-      else { roll(money, x.earned, put, { ms: 420 }); roll(purse, total, sum, { from: total - x.earned, ms: 620, delay: 80 }); if (!reducedMotion()) for (let i = 0; i < 7; i++) setTimeout(() => { if (!done) sound('coin', 1 + i * 0.045); }, i * 62); }
+      if (!pay) return; show(pay, 'side', quick);
+      payment.show(quick);
+      if (!quick && !reducedMotion()) for (let i = 0; i < 7; i++) setTimeout(() => { if (!done) sound('coin', 1 + i * 0.045); }, i * 62);
     // without motion the style sheet still takes a moment to make the buttons visible, and what is hidden cannot be focused
     } else if (b === 'acts') { done = true; show(tips, 'up', quick); show(acts, 'up', quick, 60); e.lastElementChild!.classList.remove('wait'); const take = () => { if (e.isConnected) x.acts[0].focus({ preventScroll: true }); }; take(); if (document.activeElement !== x.acts[0]) setTimeout(take, 30); if (quick) sound('select'); }
   };

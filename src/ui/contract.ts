@@ -18,6 +18,7 @@ export interface ResultsExtra {
   gained: { slot: number; from: number; to: number }[];
   /** what a season race paid */
   earned?: number;
+  training?: number;
   /** on top of that: my own team is happy */
   bonus?: number;
 }

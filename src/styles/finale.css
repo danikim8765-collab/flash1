@@ -13,7 +13,12 @@
 .slab__x { margin-left: -.66rem; overflow: hidden; clip-path: polygon(.66rem 0, 100% 0, calc(100% - .66rem) 100%, 0 100%); }
 .slab__in { height: 100%; display: grid; place-items: center; min-width: 7.6rem; padding: 0 1.7rem 0 1.5rem; background: rgba(11, 13, 17, .88); font-weight: 800; font-size: 1.15rem; letter-spacing: -.04em; }
 .trp__best { display: grid; place-items: center; margin-left: -.62rem; padding: 0 1.6rem 0 1.5rem; background: var(--purple); color: var(--ink); font-weight: 900; font-size: 1.3rem; letter-spacing: -.05em; white-space: nowrap; clip-path: polygon(.66rem 0, 100% 0, calc(100% - .66rem) 100%, 0 100%); }
-.slab--pay { margin-top: .5rem; } .trp__pay { display: flex; align-items: center; gap: .5rem; } .trp__pay .ico { width: 1.7rem; height: 1.7rem; } .trp__sum { font: 800 1.35rem/1 var(--lat); letter-spacing: -.03em; }
+.rewards { display: flex; gap: 2px; margin-top: .5rem; }
+.reward { background: #0b0d11ed; display: grid; justify-items: center; min-width: 10rem; padding: .28rem .6rem; gap: .24rem; }
+.trp__pay { display: flex; align-items: center; gap: .36rem; font: 900 1.48rem/1 var(--lat); }
+.trp__pay .ico { width: 1.4rem; height: 1.4rem; }
+.reward__balance { display: flex; gap: .44rem; color: #d2d8df; font: 750 .85rem/1 var(--kor); }
+.trp__sum { font-family: var(--lat); }
 .slab--near { margin-top: 1.2rem; }
 .trp__acts { display: flex; justify-content: center; gap: 2px; margin-top: 1.5rem; } .trp__acts .btn { height: 3.3rem; min-width: 7rem; padding: 0 1.6rem; background: rgba(11, 13, 17, .9); } .trp__acts .btn--main { min-width: 10.5rem; background: var(--signal); font-weight: 900; font-size: 1.35rem; }
 .trp__lamps { font-size: 1.7rem; gap: .5em; margin-bottom: 1.5rem; } .trp__lamps i { background: rgba(11, 13, 17, .7); box-shadow: inset 0 0 0 .14em rgba(247, 246, 242, .16); } .trp__lamps i.on { box-shadow: 0 0 1em rgba(255, 61, 20, .8); }

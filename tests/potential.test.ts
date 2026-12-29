@@ -38,37 +38,37 @@ describe('potential ledger', () => {
   });
   it('can start anywhere and pays exactly 480 per ability across all three tiers', () => {
     const c = newCareer(null,{});
-    c.credits = 6240;
+    c.points = 6240;
     expect(keys.length).toBe(13);
     for (const k of [...keys].reverse()) {
       for (const price of [25,25,25,50,50,50,85,85,85]) {
-        const before = c.credits;
+        const before = c.points;
         expect(train(c,k)).toBe(true);
-        expect(loadCareer(null).credits).toBe(before-price);
+        expect(loadCareer(null).points).toBe(before-price);
       }
       expect(train(c,k)).toBe(false);
     }
     expect(total(loadCareer(null).potential)).toBe(117);
-    expect(c.credits).toBe(0); expect(cost(9)).toBe(0);
+    expect(c.points).toBe(0); expect(cost(9)).toBe(0);
     expect(new Set(Array.from({length:9},(_,i)=>tierColor(i+1))).size).toBe(3);
   });
   it('rolls back a failed index write in both local storage and the crash recovery vault', async () => {
     const shelf = memoryShelf(), vault = memoryVault(), c = newCareer(null, {});
-    c.credits = 25;
+    c.points = 25;
     useShelf(shelf); await recover(vault);
     save('career', c);
     useShelf({ ...shelf, set(k, t) { if (k === 'index') throw Error('full'); shelf.set(k, t); } });
     await recover(vault);
     expect(train(c,'rain')).toBe(false);
     useShelf(shelf); await recover(vault);
-    expect(loadCareer(null)).toMatchObject({ credits:25, potential:{rain:0} });
+    expect(loadCareer(null)).toMatchObject({ points:25, potential:{rain:0} });
   });
   it('never spends on failure, and cannot buy on credit', () => {
     const c = newCareer(null,{});
-    c.credits = 24; expect(train(c,'rain')).toBe(false);
+    c.points = 24; expect(train(c,'rain')).toBe(false);
     useShelf({...memoryShelf(),set:()=>{ throw Error('full'); }});
-    c.credits = 25; expect(train(c,'rain')).toBe(false);
-    expect(c.credits).toBe(25); expect(total(c.potential)).toBe(0);
+    c.points = 25; expect(train(c,'rain')).toBe(false);
+    expect(c.points).toBe(25); expect(total(c.potential)).toBe(0);
   });
 });
 
@@ -139,4 +139,12 @@ describe('race settings', () => {
     expect(errorChance(9)).toBeCloseTo(.009); expect(errorLoss(9)).toBeCloseTo(.73);
     expect(prize(1000,9)).toBe(1180); expect(prize(0,9)).toBe(0);
   });
+});
+
+it('keeps pre-split gold and purchases intact and never spends them on training', () => {
+  const { points, ...legacy } = newCareer(null, {});
+  save('career', { ...legacy, credits: 990, potential: levelsOf({ start: 3 }), parts: ['engine1'], owned: ['paint#ff0000'] });
+  const c = loadCareer(null);
+  expect(train(c, 'start')).toBe(false);
+  expect(loadCareer(null)).toMatchObject({ credits: 990, points: 0, potential: { start: 3 }, parts: ['engine1'], owned: ['paint#ff0000'] });
 });

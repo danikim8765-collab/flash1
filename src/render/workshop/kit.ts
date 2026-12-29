@@ -16,7 +16,8 @@ const C = new THREE.Color(), TAU = Math.PI * 2;
 
 export class Kit {
   /** everything about a corner in a row: place, normal, colour, surface, picture, step */
-  private d = new Float32Array(ROW * 24000); private count = 0;
+  private d: Float32Array<ArrayBuffer>; private count = 0;
+  constructor(vertices = 24000) { this.d = new Float32Array(ROW * vertices); }
   private rgb: V3 = [1, 1, 1]; private rough = .5; private metal = 0; private kind: number = S.plain; private mat = new THREE.Matrix4(); private nm = new THREE.Matrix3(); private flip = false;
   /** which move of the fitting this part belongs to, and how much light its lower end gets */
   step = 0; /** the boxes that follow have no back: from behind you look through them */

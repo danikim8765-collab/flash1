@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { equip, licenseResult, newCareer } from '../src/game/career';
+import { equip, fitPart, licenseResult, newCareer } from '../src/game/career';
 import { LESSONS } from '../src/sim/school';
 
 describe('career', () => {
@@ -16,4 +16,15 @@ describe('career', () => {
     expect(equip(c, 'helmet', '#ffbb14')).toBe(true);
     expect(c.credits).toBe(0);
   });
+});
+
+it('never uses training points for parts or paint', () => {
+  const c = newCareer(null, {});
+  c.points = 500;
+  expect(fitPart(c, 'rear1')).toBe(false);
+  expect(equip(c, 'paint', '#ffbb14')).toBe(false);
+  c.credits = 430;
+  expect(fitPart(c, 'rear1')).toBe(true);
+  expect(equip(c, 'paint', '#ffbb14')).toBe(true);
+  expect(c).toMatchObject({ points: 500, credits: 0, parts: ['rear1'], owned: ['paint#ffbb14'] });
 });

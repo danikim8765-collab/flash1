@@ -17,7 +17,8 @@ export const ICON = {
   bolt: `<svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2 5 13.5h5.5L9 22l9-12h-5.8z"/></svg>`,
   chequer: `<svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 4h5v5H2zM12 4h5v5h-5zM7 9h5v5H7zM17 9h5v5h-5zM2 14h5v5H2zM12 14h5v5h-5z"/></svg>`,
   /** the currency: a coin with the slant of the lettering cut into it */
-  coin: `<svg class="ico" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M12 1.6a10.4 10.4 0 1 1 0 20.8 10.4 10.4 0 0 1 0-20.8zM10.1 6h8l-1 3h-5l-.7 2h4.3l-.9 2.8h-4.4L9 18H5.700z"/></svg>`,
+  point: `<svg class="ico currency-point" viewBox="0 0 24 24"><path fill="#53e8ff" stroke="#168da9" d="M12 1 23 12 12 23 1 12Z"/><path fill="#082338" d="M11 5h5l-3 5h4l-7 9 1-6H7Z"/></svg>`,
+  coin: `<svg class="ico currency-gold" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M12 1.6a10.4 10.4 0 1 1 0 20.8 10.4 10.4 0 0 1 0-20.8zM10.1 6h8l-1 3h-5l-.7 2h4.3l-.9 2.8h-4.4L9 18H5.700z"/></svg>`,
   pad: w('<path d="M7.5 7h9a5 5 0 0 1 4.9 6l-.8 3.6a2.4 2.4 0 0 1-4.2 1L15 16H9l-1.4 1.6a2.4 2.4 0 0 1-4.2-1L2.6 13a5 5 0 0 1 4.9-6zM8 10v3M6.5 11.5h3M15.5 11.5h2"/>'),
 };
 export type IconName = keyof typeof ICON;

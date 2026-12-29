@@ -282,7 +282,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     // never quite still: a slow walk round the subject, less when standing close
     const power = active ? training!.update(dt,rig) : 1;
     rig.step(dt, active ? 0 : Math.sin(t * .16) * .16 * clamp01((rig.goal.r - 2) / 9));
-    if (pend) { dim = Math.max(0, dim - dt * 6.5); if (dim <= 0) { car.setTeam(...pend); cur = pend[0]; shop?.setTeam(dress(teamById(cur), pend[2])); training?.setTeam(dress(teamById(cur),pend[2])); pend = null; since = 0; } }
+    if (pend) { dim = Math.max(0, dim - dt * 6.5); if (dim <= 0) { car.setTeam(...pend); cur = pend[0]; shop?.setTeam(dress(teamById(cur), pend[2])); training?.setTeam(teamById(cur)); pend = null; since = 0; } }
     else if (cur) dim = damp(dim, since > .16 ? 1 : 0, 6.5, dt);
     for (let i = 0; i < 5; i++) { const v = pend ? wallU.uLit.value[i] * Math.exp(-dt * 14) : cur ? clamp01((since - i * .055) * 16) : 0; wallU.uLit.value[i] = v; }
     // from one place to the other through the dark: everything goes out, and what comes on is somewhere else
@@ -318,7 +318,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     setTraining(visit) {
       if (visit) {
         if (!training) {
-          training = new Training(car,tier,dress(teamById(pend?.[0] ?? (cur || 'mirae')),look));
+          training = new Training(car,tier,teamById(pend?.[0] ?? (cur || 'mirae')));
           pivot.add(training.group);
         }
         active = training.group.visible = true;

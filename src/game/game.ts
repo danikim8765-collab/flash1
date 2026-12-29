@@ -42,7 +42,7 @@ import { Replay, type Highlight } from './replay';
 import { Keeper, drop, fits, kept, revive, slotOf, waiting, type KeptRace, type Slot } from './keep';
 import * as saga from './saga';
 import { assistsFor } from './assists';
-import { pointsFor, raceCredits, resultOf } from './season';
+import { pointsFor, raceRewards, resultOf } from './season';
 import { Showroom } from './showroom';
 import { eligible } from '../data/potential';
 import { kitCode, type Kit } from '../data/parts';
@@ -91,7 +91,7 @@ export class Game implements UIHost {
     reload: () => location.reload(),
     money: (list, full) => {
       const n = bookGrants(this.career, list), turned = setFull(this.career, full);
-      if (n) this.ui.toast(`+${n.toLocaleString('en-US')} 크레딧 받음`); if ((n || turned) && this.state === 'menu' && this.ui.page === 'main') this.ui.showMenu('main');
+      if (n) this.ui.toast(`+${n.toLocaleString('en-US')} 골드 받음`); if ((n || turned) && this.state === 'menu' && this.ui.page === 'main') this.ui.showMenu('main');
     },
   });
   /** what happens after the line of a mission or a lesson */
@@ -198,7 +198,7 @@ export class Game implements UIHost {
   season(): SeasonState | null { return this.tale?.season ?? null; }
   story() { return this.tale; }
   private keepTale() { if (this.tale) saga.keepStory(this.tale); }
-  private earn(n: number) { if (n) { this.career.credits += n; save('career', this.career); } return n; }
+  private earn(n: number, training = 0) { if (n || training) { this.career.credits += n; this.career.points += training; save('career', this.career); } return n; }
   newStory(p: StartRequest['players'][0], difficulty: Settings['difficulty'], seed: number) { drop('season'); this.tale = saga.newStory(p, difficulty, seed); this.keepTale(); }
   seasonRace(o: Parameters<UIHost['seasonRace']>[0]) { const st = this.tale; if (!st) return; if (o.length) st.length = o.length; if (o.light) st.light = o.light; if (o.difficulty !== undefined) st.season.difficulty = o.difficulty; this.keepTale(); }
   outlook() { const st = this.tale; if (!st || st.phase !== 'race') return null; const c = st.season.rounds[st.season.round], kit = this.career.kit; return { aim: saga.aimOf(st, kit).pos, pay: saga.aimPay(saga.seasonLaps(st), mapOf(c).ref), grid: saga.gridOf(st, kit), last: saga.lastPlace(st) }; }
@@ -759,13 +759,13 @@ export class Game implements UIHost {
     // the tables come in over one side: the car moves over to the other
     this.tvCar = 0; this.orbits[0].to(isRace(s.config.mode) ? { az: 0.82, el: 0.09, r: 11.8, fov: 40, ty: 0.6, x: -0.57, y: 0.23 } : { az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.52 }, 3.6);
     if (!this.resultsShown) {
-      this.resultsShown = true; s.classify(); this.keeper?.done(); let earned = 0;
+      this.resultsShown = true; s.classify(); this.keeper?.done();
       const points = pointsFor(s);
-      earned = raceCredits(s, points); let bonus = 0;
+      const { earned, training } = raceRewards(s, points); let bonus = 0;
       if (this.inSeason && this.tale?.phase === 'race' && this.request?.tag === saga.tagOf(this.tale)) { bonus = saga.raceDone(this.tale, resultOf(s, points), this.career.kit); this.keepTale(); }
-      this.earn(earned + bonus);
+      this.earn(earned + bonus, training);
       this.lastExtra = {
-        earned, bonus, points, season: this.inSeason ? this.season() : null, newRecord: this.ttRecord, medal: s.config.mode === 'timetrial' && s.laps[0].best > 0 ? medalFor(s.laps[0].best, this.medalTimes(s.track.def.id)) : null, canReplay: !!this.replay && this.replay.highlights.length > 0,
+        earned, training, bonus, points, season: this.inSeason ? this.season() : null, newRecord: this.ttRecord, medal: s.config.mode === 'timetrial' && s.laps[0].best > 0 ? medalFor(s.laps[0].best, this.medalTimes(s.track.def.id)) : null, canReplay: !!this.replay && this.replay.highlights.length > 0,
         gained: s.config.players.map((_, slot) => { const v = s.playerCar(slot)!, st = s.standings.find((q) => q.car === v.st.id)!; return { slot, from: st.startPos, to: st.pos }; }),
       };
     }
