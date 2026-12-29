@@ -111,6 +111,12 @@ describe('the grid of the next race', () => {
     const st = start(); expect(S.lastPlace(st)).toBeNull(); expect(S.rivalsOnGrid(st)).toBeUndefined(); expect(S.gridOf(st, stockKit())).toBe(15); // (what it was before the last race counted)
     play(st, () => 1); S.sign(st, st.offers[0]); expect(S.lastPlace(st)).toBeNull(); expect(S.rivalsOnGrid(st)).toBeUndefined();
   });
+  it('the difficulty of the season decides how far back a winner starts', () => {
+    const at = ([0, 1, 2, 3] as const).map((d) => mean(seeds.map((q) => { const st = after(1, q); st.season.difficulty = d; return S.gridOf(st, stockKit()); })));
+    [5, 5, 6, 7].forEach((to, d) => expect(Math.abs(at[d] - to)).toBeLessThan(0.5)); expect(at[3]).toBeGreaterThan(at[2]); expect(at[2]).toBeGreaterThan(at[1]);
+    // a last place is the same for everybody
+    for (const d of [0, 3] as const) expect(Math.abs(mean(seeds.map((q) => { const st = after(20, q); st.season.difficulty = d; return S.gridOf(st, stockKit()); })) - 15)).toBeLessThan(0.6);
+  });
   it('and what the team hopes for fits it: nobody starts fifth and is asked for a tenth place', () => {
     for (const q of seeds) for (const p of [1, 5, 12, 20]) { const st = after(p, q, 3), aim = S.aimOf(st, stockKit()).pos; expect(aim).toBeLessThanOrEqual(S.gridOf(st, stockKit()) + 1); if (p === 20) expect(aim).toBeGreaterThanOrEqual(8); }
   });

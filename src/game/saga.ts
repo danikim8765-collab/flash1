@@ -134,8 +134,8 @@ export const seasonLaps = (st: Story, circuit = st.season.rounds[st.season.round
 const lastOrder = (st: Story): string[] | null => { const r = st.season.results; return st.season.round > 0 && r.length ? r[r.length - 1].order : null; };
 /** where I came home in it: what my place on the next grid is made of. null = it does not count (the first race of a year) */
 export function lastPlace(st: Story): { pos: number; out: boolean } | null { const at = lastOrder(st)?.findIndex(isMe) ?? -1; return at < 0 ? null : { pos: at + 1, out: st.log[st.log.length - 1]?.p === 0 }; }
-/** a win starts about here, a last place about there: whoever did well is in front, but there is always somebody left to overtake */
-const GRID = { win: 5, last: 15, luck: 0.7 };
+/** a win starts about here (by the difficulty of the season: the harder, the further back), a last place about there: whoever did well is in front, but there is always somebody left to overtake */
+const GRID = { win: [5, 5, 6, 7], last: 15, luck: 0.7 };
 /** how much of a rival's place is the last race, the rest is how quick driver and car are; and the luck in it, in places */
 const RIVAL = { last: 0.65, luck: 1.5 };
 /** the rivals in the order they start in, from the race before. Before the first of a year there is none: the race draws lots as ever */
@@ -150,7 +150,7 @@ export function rivalsOnGrid(st: Story): string[] | undefined {
  * decides alone, in a short one there is always somebody to overtake
  */
 export function gridOf(st: Story, kit: Kit): number {
-  const last = lastPlace(st); if (last) { const n = st.season.drivers.length, luck = clamp(rngFor(st, 100 + st.season.round).gauss() * GRID.luck, -1.2, 1.2); return Math.round(lerp(GRID.win, GRID.last, (last.pos - 1) / Math.max(1, n - 1)) + luck); }
+  const last = lastPlace(st); if (last) { const n = st.season.drivers.length, luck = clamp(rngFor(st, 100 + st.season.round).gauss() * GRID.luck, -1.2, 1.2); return Math.round(lerp(GRID.win[st.season.difficulty] ?? 5, GRID.last, (last.pos - 1) / Math.max(1, n - 1)) + luck); }
   const c = st.season.rounds[st.season.round], r = rngFor(st, 100 + st.season.round), e = expected(st, c, kit) + r.gauss() * 2.2;
   return Math.round(clamp(st.length === 'light' ? clamp(e + 3, 7, 14) + r.range(-1, 1) : e + (st.length === 'half' ? 2 : 1), 1, 18));
 }

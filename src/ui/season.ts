@@ -127,7 +127,7 @@ function racePage(c: Ctx, st: Story): Page {
   // where one starts and what the team pays depend on how long the race is
   const tell = () => { const look = host.outlook(), b = brief([`${s.round + 1}라운드`, `비 ${rainOdds(d.rainChance)}`, ...(look ? [look.last ? `전 경기 ${look.last.out ? '리타이어' : look.last.pos + '위'} → ${look.grid}번 그리드` : `${look.grid}번 그리드`] : [])], d.nameKo, look ? span('aim', `팀 목표 ${look.aim === 1 ? '우승' : look.aim + '위'}`, purse(look.pay)) : null, []); text.replaceChildren(b.facts, b.name, b.goal); };
   const slabs = lengthSlabs(host, next, () => [st.length, st.light], (l, n) => { host.seasonRace({ length: l, light: n }); tell(); }, () => start.focus());
-  const level = choice(host, { label: '난이도', values: DIFFS, get: () => s.difficulty, set: (v) => host.seasonRace({ difficulty: v }), show: difficultyName }); tell();
+  const level = choice(host, { label: '난이도', values: DIFFS, get: () => s.difficulty, set: (v) => { host.seasonRace({ difficulty: v }); tell(); }, show: difficultyName }); tell();
   const e = page('jobs seasr', `${st.year} 시즌`, [H_OK, H_BACK], text, purse(host.career.credits, 'purse--top'), div('hubx', slabs, start, div('hubx__r', tyre.el, level.el)));
   scenery(e, c, next); teamVar(e, s.player.teamId);
   return { id: 'season', el: e, first: () => start, back: () => c.season(), start: () => start.click(), depth: 3, full: true };
