@@ -18,6 +18,8 @@ const SCHEMA = [
   // kept = 1: lost in a choice between two records, never thrown away
   'CREATE TABLE IF NOT EXISTS history (n INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, key TEXT NOT NULL, data TEXT, at INTEGER NOT NULL, kept INTEGER NOT NULL DEFAULT 0)',
   'CREATE INDEX IF NOT EXISTS history_doc ON history (account, key, kept, n)',
+  // its own table: `accounts` is already out there, and nothing in it has to change for this
+  'CREATE TABLE IF NOT EXISTS supers (account TEXT PRIMARY KEY)',
   'CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL, amount INTEGER NOT NULL, at INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, n INTEGER NOT NULL, since INTEGER NOT NULL)',
 ];
@@ -152,7 +154,8 @@ async function sync(req: Request, db: D1) {
   const rows = (await db.prepare('SELECT key, ver, data, dev FROM docs WHERE account = ?').bind(a.id).all<{ key: string; ver: number; data: string | null; dev: string }>()).results;
   const docs = rows.map((r) => ({ key: r.key, ver: r.ver, mine: !!dev && r.dev === dev, ...(done[r.key] === r.ver || known[r.key] === r.ver ? {} : { data: r.data === null ? null : JSON.parse(r.data) }) }));
   const grants = (await db.prepare('SELECT id, amount FROM grants WHERE account = ? ORDER BY at').bind(a.id).all<{ id: string; amount: number }>()).results;
-  return json({ id: a.id, name: a.name, docs, done, grants });
+  const full = !!(await db.prepare('SELECT 1 FROM supers WHERE account = ?').bind(a.id).first());
+  return json({ id: a.id, name: a.name, docs, done, grants, super: full });
 }
 
 // ───────────────────────── the owner's page
@@ -168,13 +171,14 @@ async function owner(req: Request, env: Env, db: D1) {
 async function users(db: D1) {
   const accounts = (await db.prepare('SELECT id, name, created, seen, blocked FROM accounts ORDER BY seen DESC').all<{ id: string; name: string; created: number; seen: number; blocked: number }>()).results;
   const rows = (await db.prepare("SELECT account, key, CASE WHEN key IN ('career', 'story') THEN data END AS data FROM docs WHERE data IS NOT NULL").all<{ account: string; key: string; data: string | null }>()).results;
+  const supers = (await db.prepare('SELECT account FROM supers').all<{ account: string }>()).results.map((r) => r.account);
   const grants = (await db.prepare('SELECT account, id, amount FROM grants').all<{ account: string; id: string; amount: number }>()).results;
   return json({
     users: accounts.map((a) => {
       const mine = rows.filter((r) => r.account === a.id), read = (key: string) => { try { return JSON.parse(mine.find((r) => r.key === key)?.data ?? 'null'); } catch { return null; } };
       const c = read('career'), s = read('story'), got: unknown[] = Array.isArray(c?.grants) ? c.grants : [];
       return {
-        ...a, blocked: !!a.blocked,
+        ...a, blocked: !!a.blocked, super: supers.includes(a.id),
         credits: c?.credits ?? null, parts: c?.parts?.length ?? 0, licenses: Object.keys(c?.licenses ?? {}).length, missions: Object.keys(c?.missions ?? {}).length,
         year: s?.year ?? null, round: s?.season?.round ?? null, rounds: s?.season?.rounds?.length ?? null, records: mine.filter((r) => r.key.startsWith('tt/')).length,
         /** given and not in the driver's account yet */
@@ -204,6 +208,10 @@ async function act(req: Request, db: D1) {
       db.prepare('UPDATE accounts SET salt = ?, pass = ? WHERE id = ?').bind(s.salt, await sha(s.key), id),
       db.prepare('DELETE FROM sessions WHERE account = ?').bind(id),
     ]);
+  } else if (b.act === 'super') {
+    await db.prepare('INSERT OR IGNORE INTO supers (account) VALUES (?)').bind(id).run();
+  } else if (b.act === 'unsuper') {
+    await db.prepare('DELETE FROM supers WHERE account = ?').bind(id).run();
   } else if (b.act === 'block' || b.act === 'unblock') {
     await db.prepare('UPDATE accounts SET blocked = ? WHERE id = ?').bind(b.act === 'block' ? 1 : 0, id).run();
   } else throw new Fail(400, 'bad-request');
