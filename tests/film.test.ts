@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
+import { TEAMS } from '../src/data/teams';
 import { STRIDE, buildSet } from '../src/film/build';
+import { Cast } from '../src/film/cast';
+import { ROW, buildHall } from '../src/film/garage';
+import { HALL, Plot, Route, blankSpot, drive, engine, hallOf, setEnd, type View } from '../src/film/plot';
+import { B, TW } from '../src/render/car/person';
 import { CIRCUITS, YARD } from '../src/track/circuits';
 import { Track } from '../src/track/track';
 
+const ALL = [...CIRCUITS, YARD], tracks = new Map<string, Track>();
+const track = (id: string) => { let t = tracks.get(id); if (!t) tracks.set(id, (t = new Track(ALL.find((c) => c.id === id)!))); return t; };
+/** half the width of a car, and how far it reaches ahead of and behind its middle */
+const CAR = { w: 1.0, front: 2.9, back: 2.7 };
+
 /** the loading film builds a kilometre and a half of every circuit by itself: whole, small, and with the road where the road is */
 describe('the set of the loading film', () => {
-  it.each([...CIRCUITS, YARD])('$id', (def) => {
-    const t = new Track(def);
+  it.each(ALL)('$id', (def) => {
+    const t = track(def.id);
     for (const low of [false, true]) {
       const q = buildSet(t, low), n = q.verts.byteLength / STRIDE, f = new Float32Array(q.verts.buffer.slice(q.verts.byteOffset, q.verts.byteOffset + q.verts.byteLength)); let worst = 0, bad = 0;
       for (let i = 0; i < q.index.length; i++) worst = Math.max(worst, q.index[i]); expect(worst).toBeLessThan(n); expect(q.index.length % 3).toBe(0); expect(q.flat).toBeGreaterThan(0); expect(q.flat).toBeLessThan(q.index.length);
@@ -14,5 +24,96 @@ describe('the set of the loading film', () => {
       // light enough to be drawn twice a frame while a race is being loaded
       expect(q.index.length / 3).toBeLessThan(low ? 60000 : 110000); expect(q.to - q.from).toBeGreaterThan(900);
     }
+  });
+});
+
+/** what the car drives on and past, sorted into squares so that one can ask what is at a place */
+function survey(t: Track) {
+  const q = buildSet(t, false), S = STRIDE / 4, f = new Float32Array(q.verts.buffer.slice(q.verts.byteOffset, q.verts.byteOffset + q.verts.byteLength)), cell = 12, flat = new Map<string, number[]>(), solid = new Map<string, number[]>(), key = (x: number, z: number) => Math.floor(x / cell) + ',' + Math.floor(z / cell);
+  for (let i = 0; i < q.index.length; i += 3) {
+    const v = [0, 1, 2].map((k) => q.index[i + k] * S), xs = v.map((k) => Math.floor(f[k] / cell)), zs = v.map((k) => Math.floor(f[k + 2] / cell)), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs), m = i < q.flat ? flat : solid; if ((x1 - x0) * (z1 - z0) > 400) continue; // the sea
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x + ',' + z, a = m.get(k); if (a) a.push(i); else m.set(k, [i]); }
+  }
+  const ground = (x: number, z: number) => { let y = -Infinity; for (const i of flat.get(key(x, z)) ?? []) { const [a, b, c] = [0, 1, 2].map((k) => q.index[i + k] * S), ux = f[b] - f[a], uz = f[b + 2] - f[a + 2], vx = f[c] - f[a], vz = f[c + 2] - f[a + 2], n = ux * vz - uz * vx; if (Math.abs(n) < 1e-9) continue; const px = x - f[a], pz = z - f[a + 2], u = (px * vz - pz * vx) / n, v = (ux * pz - uz * px) / n; if (u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001) y = Math.max(y, f[a + 1] + u * (f[b + 1] - f[a + 1]) + v * (f[c + 1] - f[a + 1])); } return y; };
+  /** is there anything between ankle and roll hoop within r metres? */
+  const blocked = (x: number, y: number, z: number, r: number) => (solid.get(key(x, z)) ?? []).some((i) => {
+    const v = [0, 1, 2].map((k) => q.index[i + k] * S); if (Math.max(...v.map((k) => f[k + 1])) < y + 0.15 || Math.min(...v.map((k) => f[k + 1])) > y + 1.3) return false;
+    return v.some((a, k) => { const b = v[(k + 1) % 3], ex = f[b] - f[a], ez = f[b + 2] - f[a + 2], l = ex * ex + ez * ez, u = l ? Math.max(0, Math.min(1, ((x - f[a]) * ex + (z - f[a + 2]) * ez) / l)) : 0; return Math.hypot(x - f[a] - ex * u, z - f[a + 2] - ez * u) < r; });
+  });
+  return { ground, blocked };
+}
+
+/** Out of the door, down the lane, back on the lap: on tarmac that is really there, past everything that stands around */
+describe('the way out of the garage', () => {
+  it.each(ALL)('$id', (def) => {
+    const t = track(def.id), { ground, blocked } = survey(t), p = t.pit;
+    for (const team of [0, 4, 9]) for (const bay of [1, -1] as const) {
+      const h = hallOf(t, team), r = new Route(t, h, bay), o = blankSpot(), e = blankSpot(), where = `${def.id} team ${team} bay ${bay}`; r.at(0, o);
+      expect(o.gz, where).toBeCloseTo(HALL.park, 1); expect(Math.abs(o.gx), where).toBeCloseTo(HALL.bay, 1); expect(r.length - r.free, where).toBeGreaterThan(400);
+      // straight in the lane, in its middle, along the race
+      r.at(r.lane + 4, o); expect(Math.abs(p.garageD - o.gz - p.laneD), where).toBeLessThan(0.35); expect(Math.sin(o.yaw) * o.tx + Math.cos(o.yaw) * o.tz, where).toBeGreaterThan(0.99);
+      let jump = 0, turn = 0, high = 0, low = 0, hits = 0; r.at(0, e);
+      for (let m = 0.25; m < r.length - 12; m += 0.25) { r.at(m, o); jump = Math.max(jump, Math.hypot(o.x - e.x, o.y - e.y, o.z - e.z)); turn = Math.max(turn, Math.abs(Math.atan2(Math.sin(o.yaw - e.yaw), Math.cos(o.yaw - e.yaw)))); [e.x, e.y, e.z, e.yaw] = [o.x, o.y, o.z, o.yaw]; }
+      expect(jump, where).toBeLessThan(0.45); expect(turn, where).toBeLessThan(0.12);
+      for (let m = r.door + 3; m < r.length - 12; m += 3) { r.at(m, o); const y = ground(o.x, o.z) - o.y; high = Math.max(high, y); low = Math.min(low, y); if (blocked(o.x, o.y, o.z, 1.2)) hits++; }
+      expect(high, where).toBeLessThan(0.32); expect(low, where).toBeGreaterThan(-0.2); expect(hits, where).toBe(0);
+      const s = t.rel(o.s); expect(s < 0 ? s + t.length : s, where).toBeLessThan(setEnd(t) - 60);
+    }
+  });
+});
+
+const box = (o: { gx: number; gz: number; turn: number }, side: number, x: number, z: number) => { const c = Math.cos(o.turn), s = Math.sin(o.turn) * side, dx = x - o.gx, dz = z - o.gz; return { along: dx * s + dz * c, across: Math.abs(dx * c - dz * s) }; };
+/** the hall of every team: whole, small, and with nothing left standing where the cars go */
+describe('the garage', () => {
+  it.each(TEAMS.map((q, i) => ({ id: q.id, i })))('$id', ({ i }) => {
+    for (const id of ['beodeul', 'hanbit', 'spa']) for (const low of [false, true]) {
+      const t = track(id), h = hallOf(t, i), s = buildHall(t, h, i, low), f = new Float32Array(s.rows.buffer.slice(s.rows.byteOffset, s.rows.byteOffset + s.rows.byteLength)), R = ROW / 4; let bad = 0; expect(s.n * ROW).toBe(s.rows.byteLength);
+      for (let k = 0; k < s.n; k++) for (let c = 0; c < 3; c++) if (!Number.isFinite(f[k * R + c])) bad++; expect(bad).toBe(0); expect(s.n / 3).toBeLessThan(low ? 45000 : 90000);
+      const shut: string[] = []; for (const bay of [1, -1] as const) {
+        const r = new Route(t, h, bay), way = Array.from({ length: 60 }, (_, k) => r.at((k / 59) * r.lane, blankSpot())).map((o) => ({ ...o }));
+        for (let k = 0; k < s.n * R; k += R * 3) for (let e = 0; e < 3; e++) { const a = k + e * R, b = k + ((e + 1) % 3) * R; for (const u of [0, 0.5]) { const x = f[a] + (f[b] - f[a]) * u, y = f[a + 1] + (f[b + 1] - f[a + 1]) * u, z = f[a + 2] + (f[b + 2] - f[a + 2]) * u; if (y < 0.16 || y > 0.9 || z < -9 || z > 16 || Math.abs(x) > 24) continue; for (const o of way) { const q = box(o, h.side, x, z); if (q.across < CAR.w - 0.05 && q.along < CAR.front && q.along > -CAR.back) { shut.push([x, y, z].map((v) => v.toFixed(2)).join(' ')); break; } } } }
+      }
+      expect(shut.slice(0, 5), `${id} low ${low}`).toEqual([]);
+    }
+  });
+});
+
+describe('the people in the garage', () => {
+  it.each([1.6, 4, 9, 20])('let the car go after %s s', (wait) => {
+    for (const id of ['beodeul', 'hanbit', 'spa']) for (const duel of [false, true]) {
+      const t = track(id), h = hallOf(t, 2), b = -h.side as 1 | -1, r = [new Route(t, h, 1), new Route(t, h, -1)], c = new Cast(b, false, duel), run = [{ m: 0, v: 0 }, { m: 0, v: 0 }], o = blankSpot(), near: string[] = [], dt = 1 / 30; let go2 = -99;
+      expect(Math.sign(r[0].at(0, o).gx)).toBe(b);
+      for (let k = 0; k * dt < wait + 16; k++) {
+        const T = k * dt, fire = T - 0.5, go = T - 0.5 - wait; if (go > 0.25) drive(run[0], r[0], dt); if (duel && run[0].m > r[0].lane - 4 && go2 < -90) go2 = -2; if (go2 > -90) { go2 += dt; if (go2 > 0) drive(run[1], r[1], dt, 0.92); }
+        c.update({ t: T, fire, go, rpm: engine(fire, go).rpm, go2 }); expect(c.data.some((v) => !Number.isFinite(v))).toBe(false);
+        run.forEach((q, i) => { if (q.m < 0.05 || q.m > r[i].lane + 20) return; r[i].at(q.m, o); c.actors.forEach((_, row) => { for (const bone of [B.torso, B.head, B.ftL, B.ftR, B.faL, B.faR]) { const a = (row * TW + bone * 3) * 4, x = c.data[a + 3], y = c.data[a + 7], z = c.data[a + 11], d = box(o, h.side, x, z); if (y < 1.0 && d.across < CAR.w + 0.08 && d.along < CAR.front && d.along > -CAR.back) near.push(`${id} duel ${duel} car ${i} at ${q.m.toFixed(1)} m: person ${row} bone ${bone}`); } }); });
+      }
+      expect([...new Set(near)].slice(0, 6)).toEqual([]);
+    }
+  });
+});
+
+/** Loading takes as long as it takes: short, long, longer than last time, stuck */
+describe('the plot', () => {
+  const t = track('beodeul'), R = new Route(t, hallOf(t, 2), 1);
+  const play = (load: number, hint: number, quick: boolean, share: (k: number) => number = (k) => k) => {
+    const p = new Plot({ hint, quick, out: R.out }), r = { m: 0, v: 0 }, dt = 1 / 60, views: View[] = [p.view]; // still: neither has the car moved nor the camera changed (the crew and the engine always do something)
+    let still = 0, stillest = 0, part = 0, back = false, wave = -1, cut = -9, shortest = 99;
+    for (let T = 0; T < load; T += dt) { p.feed(Math.min(0.999, share(T / load))); const n = p.cuts; p.step(dt); if (p.go > 0.25 && drive(r, R, dt)) p.again(); if (p.cuts !== n) { views.push(p.view); if (cut > 0) shortest = Math.min(shortest, T - cut); cut = T; } still = p.cuts !== n || r.v > 0.3 || p.t < 0.6 ? 0 : still + dt; stillest = Math.max(stillest, still); if (p.part < part - 1e-9) back = true; part = p.part; if (wave < 0 && p.go >= 0) wave = T; }
+    p.feed(1); return { p, r, views, stillest, back, part, wave, shortest };
+  };
+  it('never stands still for long and never goes back', () => {
+    for (const load of [0.4, 1.5, 3, 5, 7, 10, 14, 20, 30, 60, 120]) for (const hint of [2, 7, 14, 40]) for (const share of [(k: number) => k, (k: number) => Math.min(k, 0.45), (k: number) => k ** 3, (k: number) => Math.sqrt(k)]) {
+      const q = play(load, hint, false, share), what = `load ${load} hint ${hint} ${share}`; expect(q.stillest, what).toBeLessThan(6.8); expect(q.back, what).toBe(false); expect(q.part, what).toBeLessThan(1); expect(q.shortest, what).toBeGreaterThan(1); expect(q.p.part).toBe(1);
+    }
+  });
+  it('has the car in the lane when a loading of the usual length ends', () => {
+    for (const load of [7, 9, 14, 25, 40]) { const q = play(load, load, false); expect(['launch', 'trail'], `load ${load}`).toContain(q.p.view); expect(q.r.m, `load ${load}`).toBeGreaterThan(R.bend); }
+  });
+  it('stays with one camera when there is hardly anything to load', () => {
+    for (const load of [0.3, 0.8, 1.6, 2.4]) { const q = play(load, 2, true); expect(q.views).toEqual(['launch']); }
+  });
+  it('waves the car out soon where loading was quicker than thought', () => {
+    const p = new Plot({ hint: 40, quick: false, out: R.out }); for (let k = 0; k < 180; k++) { p.feed(0.1); p.step(1 / 60); } expect(p.go).toBeLessThan(0); p.feed(1); for (let k = 0; k < 90; k++) p.step(1 / 60); expect(p.go).toBeGreaterThan(0);
   });
 });

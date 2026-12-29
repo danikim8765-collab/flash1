@@ -93,9 +93,9 @@ export class UI {
     this.dropHud(); this.dropReplay(); this.session = null;
     this.open(screen === 'missions' ? missionsPage(this.ctx) : screen === 'season' ? seasonPage(this.ctx) : screen === 'school' ? schoolPage(this.ctx) : mainPage(this.ctx));
   }
-  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string }, film: Film | null = null): void {
+  showLoading(circuitId: string, cfg: { mode: GameMode; laps: number; weather: WeatherMode; lesson?: string; /** whose garage it is */ car?: { team: string; seat: number } }, film: Film | null = null): void {
     this.dropHud(); this.dropReplay();
-    const l = new Loading(circuitId, cfg, !!film); if (film) { film.onFirst = () => l.roll(); film.onTick = (act, kmh, x) => l.tick(act, kmh, x); film.onLost = () => l.plain(); }
+    const l = new Loading(circuitId, cfg, !!film); if (film) { film.onFirst = () => l.roll(); film.onTick = (kmh, x) => l.tick(kmh, x); film.onLost = () => l.plain(); }
     this.open({ id: 'loading', el: l.el }); this.loading = l;
   }
   get profile() { return this.ctx.profile; }

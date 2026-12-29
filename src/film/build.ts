@@ -1,15 +1,16 @@
 /**
  * The set of the loading film: the first kilometre and a half of the chosen circuit, reduced to simple shapes. Made in the worker
  * from the same Track the race uses, so road, corners, kerbs and barriers are the real ones; what stands beside it is one flat
- * colour per face, which is what the film starts from.
+ * colour per face, and the shader gives it its texture. It is what one sees through the door of the garage and along the pit lane.
  */
 import { CAPE } from '../track/cape';
 import { Rng, clamp, lerp, loopDelta, mod, noise2, smoothstep } from '../core/math';
 import { PALETTES } from '../render/engine/palette';
 import { Surface, blankSample, type Track, type TrackSample } from '../track/track';
 import { TEAMS } from '../data/teams';
+import { heights, setEnd } from './plot';
 
-/** what a face is made of; the shader gives it its texture in the second act */
+/** what a face is made of */
 export const K = { road: 0, kerb: 1, grass: 2, gravel: 3, pave: 4, wall: 5, facade: 6, roof: 7, leaf: 8, sign: 9, crowd: 10, water: 11, plain: 12, bark: 13 } as const;
 export const STRIDE = 36;
 export interface FilmSet {
@@ -79,12 +80,15 @@ function blob(g: Geo, x: number, y: number, z: number, rx: number, ry: number, t
 /** the glow of a shop window: the shader puts frames and shelves into whatever carries exactly this one */
 const SHOP = 0.42;
 export function buildSet(t: Track, tierLow: boolean): FilmSet {
-  const g = new Geo(), rng = new Rng(77), theme = t.def.theme, pal = PALETTES[theme], L = t.length, S0 = -470, S1 = Math.min(1150, L - 620), smp = blankSample(), glows: number[] = [], open = !!t.inner;
+  const g = new Geo(), rng = new Rng(77), theme = t.def.theme, pal = PALETTES[theme], L = t.length, S0 = -470, S1 = setEnd(t), smp = blankSample(), glows: number[] = [], open = !!t.inner;
   const at = (s: number, d: number, o: TrackSample = smp) => t.at(mod(s, L), d, o), idx = (s: number) => t.idx(mod(s, L)), P = (s: number, d: number, up = 0): V => { const q = at(s, d); return [q.x, q.y + up, q.z]; };
   const glow = (x: number, y: number, z: number, size: number, hex: string, kind = 0) => { const c = rgb(hex); glows.push(x, y, z, size, c[0] ** 2.2, c[1] ** 2.2, c[2] ** 2.2, kind); };
   const wall = (i: number, side: 1 | -1) => (side > 0 ? t.wallL[i] : t.wallR[i]);
   const ground = (x: number, z: number, r: number): number => { const y = t.groundHeight(x, z); return y - 1.6 * (1 - smoothstep(6, 19, r)) - 1.2 * (1 - smoothstep(-6, 4, r)); };
-  const rim = (x: number, z: number): number => { const p = t.project(x, z); const ad = Math.hypot(p.x - t.x[p.i], p.z - t.z[p.i]); return Math.max(Math.abs(p.d), ad - 3) - wall(p.i, p.d > 0 ? 1 : -1); };
+  // the way out of the pits of a measured circuit, which leaves the side of the road
+  const way: V[] = []; if (t.pitRoad) { const r = t.pitRoad, X: number[] = [], Z: number[] = []; for (let i = Math.max(0, r.s2 - 8); i < r.n; i++) { X.push(r.x[i]); Z.push(r.z[i]); } heights(t, X, Z).forEach((y, i) => way.push([X[i], y, Z[i]])); }
+  const beside = (x: number, z: number): number => { let e = 1e18; for (let i = 0; i < way.length; i += 2) e = Math.min(e, (way[i][0] - x) ** 2 + (way[i][2] - z) ** 2); return Math.sqrt(e) - 5.5; };
+  const rim = (x: number, z: number): number => { const p = t.project(x, z); const ad = Math.hypot(p.x - t.x[p.i], p.z - t.z[p.i]), e = Math.max(Math.abs(p.d), ad - 3) - wall(p.i, p.d > 0 ? 1 : -1); return e < 40 && way.length ? Math.min(e, beside(x, z)) : e; };
 
   // ── the ground ──
   const step = 5, rows = Math.floor((S1 - S0) / step), GA = lin(pal.grassA, 1.5), GB = lin(pal.grassB, 1.5), tar = lin(pal.tar), grav = lin(pal.gravel);
@@ -102,13 +106,22 @@ export function buildSet(t: Track, tierLow: boolean): FilmSet {
   const hw = each((i) => t.hw[i]);
   for (let k = -2; k < 2; k++) { const a = hw.map((h) => (h * k) / 2), b = hw.map((h) => (h * (k + 1)) / 2); strip(K.road, tar, a, b, (s, e) => [(t.hw[idx(s)] * (k + e)) / 2, s]); }
   for (const side of [1, -1] as const) {
-    const kw = each((i) => (side > 0 ? t.kerbL[i] : t.kerbR[i])), in0 = hw.map((h) => h * side), in1 = hw.map((h, r) => (h + kw[r]) * side), out = each((i) => Math.max(t.hw[i] + 0.4, wall(i, side)) * side), inner = t.inner === side;
+    const kw = each((i) => (side > 0 ? t.kerbL[i] : t.kerbR[i])), in0 = hw.map((h) => h * side), in1 = hw.map((h, r) => (h + kw[r]) * side), boxes = each((_, s) => +(!!t.survey && side === t.pit.side && t.inPitRange(mod(s, L), t.pit.s1 - 16, t.pit.s2 + 6))), out = each((i) => Math.max(t.hw[i] + 0.4, wall(i, side)) * side).map((o, r) => (boxes[r] ? Math.max(Math.abs(o), t.pit.garageD + 2) * side : o)), inner = t.inner === side;
     strip(K.kerb, lin(pal.kerbA), in0, in1, (s, e) => [s, e], [0.01, 0.06]);
-    // run-off changes its material along the lap: one strip per material, empty where it is another
-    for (const m of [Surface.Grass, Surface.Gravel, Surface.Asphalt, Surface.Runoff]) { const [k, c] = surf(m), on = each((i) => +((side > 0 ? t.runL[i] : t.runR[i]) === m || (inner && m === Surface.Asphalt))); strip(k, c, in1, out.map((o, r) => (on[r] ? o : in1[r])), (s, e) => { const r = Math.round((s - S0) / step); return [e ? out[r] : in1[r], s]; }, [-0.01, -0.02]); }
+    // run-off changes its material along the lap: one strip per material, up to where the next begins
+    // (a measured circuit is not level across: the pit lane lies higher or lower than the road, so there the strip is laid in three parts)
+    const cols = t.survey ? [in1, in1.map((a, r) => (boxes[r] ? (t.pit.laneD - 5) * side : lerp(a, out[r], 0.33))), in1.map((a, r) => (boxes[r] ? (t.pit.laneD - 0.7) * side : lerp(a, out[r], 0.66))), out] : [in1, out];
+    for (const m of [Surface.Grass, Surface.Gravel, Surface.Asphalt, Surface.Runoff]) { const [k, c] = surf(m), own = each((i) => +((side > 0 ? t.runL[i] : t.runR[i]) === m || (inner && m === Surface.Asphalt))).map((v, r) => (boxes[r] ? +(m === Surface.Asphalt) : v)), on = own.map((v, r) => v || (boxes[r - 1] > boxes[r] ? 0 : own[r - 1])); for (let q = 1; q < cols.length; q++) { const a = cols[q - 1], b = cols[q]; strip(k, c, a, b.map((o, r) => (on[r] ? o : a[r])), (s, e) => { const r = Math.round((s - S0) / step); return [e ? b[r] : a[r], s]; }, [-0.01 * q, q === cols.length - 1 ? -0.02 : -0.01 * (q + 1)]); } }
     if (inner) continue;
     // out to the land, a little lower with every metre so it dips under the terrain
-    const far = out.map((o) => o + side * 15); strip(theme === 'city' ? K.pave : K.grass, theme === 'city' ? lin(pal.grassB) : GB, out, far, (s, e) => { const r = Math.round((s - S0) / step), q = P(s, e ? far[r] : out[r]); return [q[0], q[2]]; }, [-0.02, 0], [0, 1.1]);
+    const far = out.map((o, r) => { const q = way.length ? P(S0 + r * step, o + side * 5) : null; return q && beside(q[0], q[2]) < 5 ? o : o + side * 15; }); strip(theme === 'city' ? K.pave : K.grass, theme === 'city' ? lin(pal.grassB) : GB, out, far, (s, e) => { const r = Math.round((s - S0) / step), q = P(s, e ? far[r] : out[r]); return [q[0], q[2]]; }, [-0.02, 0], [0, 1.1]);
+  }
+  // the lane itself, with its two lines, and grass that falls away from it
+  for (let i = 0, p = -1; i < way.length; i++) {
+    const [x, y, z] = way[i], b = way[Math.min(way.length - 1, i + 1)], a = way[Math.max(0, i - 1)], l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1, nx = (b[2] - a[2]) / l, nz = -(b[0] - a[0]) / l, m = t.project(x, z), k = g.n; if (Math.abs(m.d) < t.hw[m.i] - 1) { p = -1; continue; }
+    const put = (d: number, up: number) => g.v(x + nx * d, y + up, z + nz * d, 0, 1, 0, 90 + d, i * 2);
+    g.kind = K.grass; g.col = GB; for (const e of [-1, 1]) { put(e * 13, -1.3); put(e * 4.3, 0); } g.kind = K.pave; g.col = lin(pal.tar, 1.25); put(-4.4, 0.03); put(4.4, 0.03); g.col = rgb('#d9d9d3'); for (const e of [-3.25, 3.13]) { put(e, 0.045); put(e + 0.12, 0.045); }
+    if (p >= 0) for (let q = 0; q < 10; q += 2) g.idx.push(p + q, p + q + 1, k + q + 1, p + q, k + q + 1, k + q); p = k;
   }
   // land
   {
@@ -128,7 +141,7 @@ export function buildSet(t: Track, tierLow: boolean): FilmSet {
   const pit = t.pit, ps = pit.side, inPit = (s: number) => { const q = mod(s, L); return pit.wall0 <= pit.wall1 ? q > pit.wall0 && q < pit.wall1 : q > pit.wall0 || q < pit.wall1; };
   // barriers: panels in one colour each, 10 m long
   for (const side of t.sides) for (let s = S0; s < S1; s += 10) {
-    if (side === ps && inPit(s) && !open) continue; const a = idx(s), b = idx(s + 10), A = P(s, (wall(a, side) + 0.1) * side), B = P(s + 10, (wall(b, side) + 0.1) * side), q = at(s, 0), n: V = [-q.lx * side, 0, -q.lz * side], H = theme === 'city' ? 1.15 : 1.0, bright = rng.chance(theme === 'city' ? 0.5 : 0.34);
+    if (side === ps && inPit(s) && !open) continue; const a = idx(s), b = idx(s + 10), A = P(s, (wall(a, side) + 0.1) * side), B = P(s + 10, (wall(b, side) + 0.1) * side); if (side === ps && way.length && Math.min(beside(A[0], A[2]), beside(B[0], B[2]), beside((A[0] + B[0]) / 2, (A[2] + B[2]) / 2)) < -0.5) continue; const q = at(s, 0), n: V = [-q.lx * side, 0, -q.lz * side], H = theme === 'city' ? 1.15 : 1.0, bright = rng.chance(theme === 'city' ? 0.5 : 0.34);
     g.kind = K.wall; g.seed = rng.next(); g.base = A[1]; g.col = bright ? accents[Math.floor(rng.next() * accents.length)] : rgb('#c9ccd2');
     g.quad(A, B, [B[0], B[1] + H, B[2]], [A[0], A[1] + H, A[2]], n, s, 0, s + 10, 1); const o: V = [q.lx * side * 0.3, 0, q.lz * side * 0.3]; g.col = rgb('#8d929b');
     g.quad([A[0], A[1] + H, A[2]], [B[0], B[1] + H, B[2]], [B[0] + o[0], B[1] + H, B[2] + o[2]], [A[0] + o[0], A[1] + H, A[2] + o[2]], [0, 1, 0]);
@@ -136,13 +149,14 @@ export function buildSet(t: Track, tierLow: boolean): FilmSet {
     if (theme === 'city' || inPit(s) || Math.abs(s) < 220) for (const h of [0, 5]) { const p = P(s + h, (wall(a, side) + 0.35) * side); g.kind = K.plain; g.col = rgb('#5b626d'); box(g, p[0], p[2], p[1], p[1] + 3.6, Math.atan2(q.tx, q.tz), 0.09, 0.09); }
   }
   g.seed = 0;
-  // pit wall and garages
-  for (let s = S0; s < S1; s += 8) if (inPit(s)) {
-    const q = at(s, 0), yaw = Math.atan2(q.tx, q.tz), w = P(s + 4, pit.wallD * ps), G = P(s + 4, (pit.garageD + 6.2) * ps), k = Math.floor(mod(s, 80) / 8), h = 6.4; g.base = w[1]; g.kind = K.wall; g.col = k % 2 ? rgb('#e9eaec') : teams[k % teams.length]; box(g, w[0], w[2], w[1], w[1] + 1.05, yaw, 0.28, 8);
-    g.base = G[1]; g.kind = K.plain; g.col = rgb('#aeb4bd'); box(g, G[0], G[2], G[1], G[1] + h, yaw, 12, 8, { side: K.plain, topCol: rgb('#dfe2e6') });
-    const f = P(s + 4, (pit.garageD + 0.12) * ps); g.col = rgb('#3b424d'); box(g, f[0], f[2], f[1], f[1] + 3.1, yaw, 0.12, 6.6); g.kind = K.sign; g.glow = 0.55; g.col = teams[k % teams.length]; box(g, f[0], f[2], f[1] + 3.4, f[1] + 4.5, yaw, 0.2, 7.6); g.kind = K.facade; g.glow = 0; g.seed = 0.3; g.col = rgb('#9fb4c4'); box(g, f[0], f[2], f[1] + 4.7, f[1] + 6.2, yaw, 0.2, 8); g.seed = 0;
+  // the pit wall; the building behind the lane belongs to the garage (garage.ts)
+  for (let s = S0, k = 0; s < S1; s += 8, k++) if (inPit(s)) {
+    const q = at(s, 0), yaw = Math.atan2(q.tx, q.tz), w = P(s + 4, t.pitWallD(mod(s + 4, L)) * ps), n = Math.floor(rng.next() * 20); g.base = w[1]; g.kind = K.wall; g.seed = 0.1; g.col = n < 10 && k % 2 ? teams[n] : n > 16 ? rgb('#ff3d14') : rgb('#d6d3ca'); box(g, w[0], w[2], w[1] - 0.3, w[1] + 1.02, yaw, 0.3, 8, { top: K.plain, topCol: rgb('#c4c1b8') });
+    g.kind = K.plain; g.col = rgb('#6a7077'); for (const h of [0, 4]) { const f = P(s + h, t.pitWallD(mod(s + h, L)) * ps); box(g, f[0], f[2], f[1] + 1, f[1] + 2.55, yaw, 0.07, 0.07); } box(g, w[0], w[2], w[1] + 2.5, w[1] + 2.56, yaw, 0.05, 8); g.seed = 0;
   }
   const arch = (s: number, col: V, w0: number, h: number, start: boolean) => {
+    // its feet stay off the way out of the pits
+    if (!start && way.length) while (s < S1 - 90 && [1, -1].some((e) => { const f = P(s, (t.hw[idx(s)] + w0) * e); return beside(f[0], f[2]) < 1; })) s += 20;
     const q = at(s, 0), yaw = Math.atan2(q.tx, q.tz), hw0 = t.hw[idx(s)] + w0, y = q.y, cx = q.x, cz = q.z, lx = q.lx, lz = q.lz; g.base = y; g.kind = K.plain; g.col = rgb('#4a515c'); for (const e of [1, -1]) box(g, cx + lx * hw0 * e, cz + lz * hw0 * e, y - 0.5, y + h + 1.7, yaw, 0.7, 0.7);
     g.kind = K.sign; g.glow = 0.35; const n = start ? 14 : 9, W = (hw0 * 2) / n; for (let k = 0; k < n; k++) { const d = -hw0 + W * (k + 0.5); g.col = start ? (k % 2 ? rgb('#f7f6f2') : rgb('#20252d')) : k % 3 === 1 ? rgb('#f7f6f2') : col; box(g, cx + lx * d, cz + lz * d, y + h, y + h + 1.6, yaw, W, 0.8); }
     if (start) { g.glow = 1; g.col = rgb('#ff2a14'); for (let k = 0; k < 5; k++) { const d = (k - 2) * 1.5; box(g, cx + lx * d - q.tx * 0.6, cz + lz * d - q.tz * 0.6, y + h - 1.1, y + h - 0.25, yaw, 0.85, 0.3); glow(cx + lx * d - q.tx * 0.9, y + h - 0.68, cz + lz * d - q.tz * 0.9, 1.7, '#ff2a14'); } }
