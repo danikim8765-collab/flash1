@@ -592,6 +592,9 @@ export class RaceSession implements SessionLike {
           const target = pl.boxS[TEAMS.findIndex(team => team.id === o.team.id)];
           if (loopDelta(c.s, target, L) > 8) return false;
         }
+        // A fast car already beside the stall will have cleared the
+        // merge by the time we reach it. Its driver keeps right of way.
+        if (o.speed > 14 && behind + 18 < o.speed * 1.35) return false;
         // Allow for the time to accelerate across the service lane. At
         // walking pace reserve one car length instead of 24 m of empty road.
         return behind > -8 && behind < Math.max(8, o.speed * 1.8);
@@ -685,6 +688,8 @@ export class RaceSession implements SessionLike {
         if (gap > 0 && (t.cut || t.exit)) gap = Math.min(gap, Math.hypot(o.x - c.x, o.z - c.z)); // a way in of its own is shorter than the lap beside it
         if (gap <= 0 || gap > 65) continue;
         const sameBox = boxing && o.team.id === c.team.id && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'release');
+        if (o.pit.phase === 'exit' && Math.abs(o.d - c.d) > 2.6 &&
+            c.speed > 14 && gap + 18 < c.speed * 1.35) continue;
         if (!sameBox && o.pit.phase !== 'exit' && p.phase !== 'entry' && Math.abs(o.d - c.d) > 2.6) continue;
         // Pace the approach to an occupied stall instead of braking to
         // zero at the back of the queue and blocking the through lane.
