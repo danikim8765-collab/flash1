@@ -1,7 +1,7 @@
 import { dress, rim } from '../data/look';
 import { MissionRun, missionById } from '../sim/mission';
 import { loadCareer, licenseResult, missionResult } from './career';
-import { Account, bookGrants } from './account';
+import { Account, bookGrants, setFull } from './account';
 import { DemoFilm } from './demo';
 import { Finale } from './finale';
 import { Trophy } from '../render/trophy/medal';
@@ -89,9 +89,9 @@ export class Game implements UIHost {
   readonly account = new Account({
     idle: () => this.state === 'menu' && ['title', 'main', 'account'].includes(this.ui.page),
     reload: () => location.reload(),
-    grants: (list) => {
-      const n = bookGrants(this.career, list); if (!n) return;
-      this.ui.toast(`+${n.toLocaleString('en-US')} 크레딧 받음`); if (this.state === 'menu' && this.ui.page === 'main') this.ui.showMenu('main');
+    money: (list, full) => {
+      const n = bookGrants(this.career, list), turned = setFull(this.career, full);
+      if (n) this.ui.toast(`+${n.toLocaleString('en-US')} 크레딧 받음`); if ((n || turned) && this.state === 'menu' && this.ui.page === 'main') this.ui.showMenu('main');
     },
   });
   /** what happens after the line of a mission or a lesson */
