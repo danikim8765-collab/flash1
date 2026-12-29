@@ -15,16 +15,15 @@ const fonts = Promise.all([['Flash Latin', latin, '75% 125%'], ['Flash Korean', 
 const lettering = Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))]);
 const breathe = () => new Promise((r) => setTimeout(r, 0));
 
-/** Is this machine good for a film? One stamp-sized picture wakes the driver (that takes the longest, and other things are done meanwhile), a second tells whether a big one is worth trying. On a slow machine the film does without the mirror in the floor and gets smaller; where even that would eat into the loading there is none. */
+/** Is this machine good for a film? One stamp-sized picture without the extras wakes the driver (that takes the longest, and other things are done meanwhile), a second tells whether more is worth trying: only a quick machine is asked for the mirror in the floor, the shadows of the sun and smooth edges. The others do without, in a smaller picture; where even that would eat into the loading there is no film. */
 let judged = false, woken = false;
-function wake() { woken = true; film!.size(160, 90, true); film!.trial(); gl!.flush(); }
+function wake(lite: boolean) { woken = true; film!.lite = lite; film!.size(160, 90, true); film!.trial(); gl!.flush(); }
 async function through() { const t = performance.now(), q = gl!.fenceSync(gl!.SYNC_GPU_COMMANDS_COMPLETE, 0)!; gl!.flush(); while (gl!.clientWaitSync(q, 0, 0) === gl!.TIMEOUT_EXPIRED && performance.now() - t < 1500) await new Promise((r) => setTimeout(r, 1)); gl!.deleteSync(q); }
 async function judge(force: boolean) {
   if (judged || !film || !gl) return true; judged = true;
   const time = async () => { const t = performance.now(); film!.trial(); await through(); return performance.now() - t; };
-  await through(); let slow = (await time()) > 20; if (!slow) { fit(true); const ms = await time(); slow = ms > 24; if (ms > 13 && !slow) { scale = 0.8; fit(); } }
-  if (!slow) return true;
-  film.lite = true; scale = 0.7; if (film.tier !== 'low') wake(); fit(true); if (force) return true;
+  await through(); if ((await time()) < 14) { wake(false); await through(); if ((await time()) < 20) { fit(true); const ms = await time(); if (ms < 24) { if (ms > 13) { scale = 0.8; fit(); } return true; } } film.lite = true; }
+  scale = 0.7; fit(true); if (force) return true;
   const ms = await time(); if (ms > 24) { scale = 0.6; fit(); } return ms <= 40;
 }
 /** Builds whatever was asked for last; a newer wish overtakes an older one. What needs no lettering is done while the fonts are still on their way. */
@@ -35,7 +34,7 @@ async function prepare() {
     for (;;) {
       while (want) { const q = want; want = null; film.place(q.circuit); await breathe(); if (want) continue; await lettering; film.paint(q.cars); await breathe(); film.furnish(); await breathe(); }
       while (!film.compiled()) await new Promise((r) => setTimeout(r, 12));
-      if (!woken) { wake(); await breathe(); } if (!want) break;
+      if (!woken) { wake(true); await breathe(); } if (!want) break;
     }
     if (!(await judge(force))) { on = false; film = null; say({ t: 'no', why: 'too slow here' }); return; }
     if (!want) { say({ t: 'ready' }); if (wait) { const q = wait; wait = null; play(q); } }
