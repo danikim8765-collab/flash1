@@ -149,6 +149,11 @@ export function buildSet(t: Track, tierLow: boolean): FilmSet {
     if (theme === 'city' || inPit(s) || Math.abs(s) < 220) for (const h of [0, 5]) { const p = P(s + h, (wall(a, side) + 0.35) * side); g.kind = K.plain; g.col = rgb('#5b626d'); box(g, p[0], p[2], p[1], p[1] + 3.6, Math.atan2(q.tx, q.tz), 0.09, 0.09); }
   }
   g.seed = 0;
+  // the steel rails of a pit exit that runs by itself, where the race has them
+  if (t.exit) {
+    const e = t.exit, w = e.way; for (const side of [1, -1] as const) { const outer = side === ps, end = Math.floor(outer ? e.shut : e.open), pt = (i: number): V => { const o = side * (outer ? e.rim[i] : 4.7); return [w.x[i] + w.tz[i] * o, w.y[i] + w.lean![i] * o, w.z[i] - w.tx[i] * o]; };
+      for (let i = 0; i + 2 <= end; i += 2) { const A = pt(i), B = pt(i + 2), n: V = [-w.tz[i] * side, 0, w.tx[i] * side]; g.kind = K.plain; g.base = A[1]; for (const [y0, y1, c] of [[0.2, 0.44, '#a3a9ac'], [0.5, 0.74, '#b4babc'], [0.8, 1.04, '#c3c8ca']] as const) { g.col = rgb(c); g.quad([A[0], A[1] + y0, A[2]], [B[0], B[1] + y0, B[2]], [B[0], B[1] + y1, B[2]], [A[0], A[1] + y1, A[2]], n); } g.col = rgb('#6c7173'); box(g, A[0] - n[0] * 0.12, A[2] - n[2] * 0.12, A[1] - 0.4, A[1] + 1.08, Math.atan2(w.tx[i], w.tz[i]), 0.12, 0.12); } }
+  }
   // the pit wall; the building behind the lane belongs to the garage (garage.ts)
   for (let s = S0, k = 0; s < S1; s += 8, k++) if (inPit(s)) {
     const q = at(s, 0), yaw = Math.atan2(q.tx, q.tz), w = P(s + 4, t.pitWallD(mod(s + 4, L)) * ps), n = Math.floor(rng.next() * 20); g.base = w[1]; g.kind = K.wall; g.seed = 0.1; g.col = n < 10 && k % 2 ? teams[n] : n > 16 ? rgb('#ff3d14') : rgb('#d6d3ca'); box(g, w[0], w[2], w[1] - 0.3, w[1] + 1.02, yaw, 0.3, 8, { top: K.plain, topCol: rgb('#c4c1b8') });

@@ -25,7 +25,7 @@ import { LESSONS, LessonRun, SCHOOL, lessonById, type Lesson } from '../sim/scho
 import { RaceSession } from '../sim/session';
 
 import { missionConfig, tyresFor } from '../sim/setup';
-import { circuitById } from '../track/circuits';
+import { circuitById, YARD } from '../track/circuits';
 import { isLightRace } from '../data/lengths';
 import { Track } from '../track/track';
 import { UI, type UIHost } from '../ui/index';
@@ -40,6 +40,7 @@ import { GhostRecorder } from './ghost';
 import { Replay, type Highlight } from './replay';
 import { Keeper, drop, fits, kept, revive, slotOf, waiting, type KeptRace, type Slot } from './keep';
 import * as saga from './saga';
+import { assistsFor } from './assists';
 import { pointsFor, raceCredits, resultOf } from './season';
 import { Showroom } from './showroom';
 import { meanStop } from '../data/crew';
@@ -159,12 +160,7 @@ export class Game implements UIHost {
     this.fx?.setTier(this.engine.tier);
     if (patch.splitDir) this.ui.setSplit(patch.splitDir);
     if (patch.hud) this.hudLevel = patch.hud;
-    if (this.session) for (const v of this.session.vehicles) if (v.st.player >= 0) Object.assign(v.assists, this.assistsFor(this.session.config.mode, this.settings.assists, this.request?.lesson));
-  }
-  /** two people on one keyboard have no keys to spare for gears and DRS: the car does both */
-  private assistsFor(mode: string, a: Settings['assists'], lesson?: string): Settings['assists'] {
-    // a lesson switches on or off what it is about, whatever the settings say
-    return mode === 'duel' ? { ...a, autoGear: true, autoDrs: true } : mode === 'school' ? { ...a, guide: 0, autoGas: false, ...lessonById(lesson).assists } : { ...a };
+    if (this.session) for (const v of this.session.vehicles) if (v.st.player >= 0) Object.assign(v.assists, assistsFor(this.session.config.mode, this.session.config.circuitId, this.settings.assists, this.request?.lesson));
   }
   perf() { return { fps: this.engine.stats.fps, tier: this.engine.tier, scale: this.engine.stats.scale }; }
   uiSound(kind: Parameters<AudioEngine['ui']>[0], rate = 1) { this.audio.ui(kind, rate); }
@@ -193,12 +189,12 @@ export class Game implements UIHost {
   private earn(n: number) { if (n) { this.career.credits += n; save('career', this.career); } return n; }
   newStory(p: StartRequest['players'][0], difficulty: Settings['difficulty'], seed: number) { drop('season'); this.tale = saga.newStory(p, difficulty, seed); this.keepTale(); }
   seasonRace(o: Parameters<UIHost['seasonRace']>[0]) { const st = this.tale; if (!st) return; if (o.length) st.length = o.length; if (o.light) st.light = o.light; if (o.difficulty !== undefined) st.season.difficulty = o.difficulty; this.keepTale(); }
-  outlook() { const st = this.tale; if (!st || st.phase !== 'race') return null; const c = st.season.rounds[st.season.round], kit = this.career.kit; return { aim: saga.aimOf(st, kit).pos, pay: saga.aimPay(saga.seasonLaps(st), mapOf(c).ref), grid: saga.gridOf(st, kit) }; }
+  outlook() { const st = this.tale; if (!st || st.phase !== 'race') return null; const c = st.season.rounds[st.season.round], kit = this.career.kit; return { aim: saga.aimOf(st, kit).pos, pay: saga.aimPay(saga.seasonLaps(st), mapOf(c).ref), grid: saga.gridOf(st, kit), last: saga.lastPlace(st) }; }
   closeYear() { const st = this.tale; if (!st || st.phase !== 'gala') return 0; const n = saga.closeYear(st); this.keepTale(); return this.earn(n); }
   sign(o: saga.Offer) { const st = this.tale; if (!st) return; const fee = saga.sign(st, o); this.keepTale(); this.earn(fee); }
   nextSeasonRace(compound?: Compound) {
     const st = this.tale; if (!st || st.phase !== 'race') return; const s = st.season; drop('season');
-    this.startRace({ mode: 'season', tag: saga.tagOf(st), circuitId: s.rounds[s.round], laps: saga.seasonLaps(st), difficulty: s.difficulty, weather: 'dynamic', grid: saga.gridOf(st, this.career.kit), cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
+    this.startRace({ mode: 'season', tag: saga.tagOf(st), circuitId: s.rounds[s.round], laps: saga.seasonLaps(st), difficulty: s.difficulty, weather: 'dynamic', grid: saga.gridOf(st, this.career.kit), field: saga.rivalsOnGrid(st), cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
   }
   records(id: string, weather: StartRequest['weather'] = 'dry') {
     const r = load<TimeRecord>(ttKey(id, weather)); if (!r) return null;
@@ -312,7 +308,7 @@ export class Game implements UIHost {
     if (lesson) { req.circuitId = SCHOOL; req.weather = lesson.weather; req.cars = lesson.kind === 'pass' ? 2 : 1; req.players = [{ ...req.players[0], compound: lesson.compound }]; }
     // whoever races alone brings along what they have bought
     if ((req.mode === 'mission' || req.mode === 'season' || req.mode === 'gp') && req.players.length === 1 && !back) { const p = req.players[0]; p.crew = this.career.levels.crew; p.tyres = this.career.levels.tyres; p.kit = { ...this.career.kit }; }
-    for (const p of req.players) p.assists = this.assistsFor(req.mode, p.assists, req.lesson);
+    for (const p of req.players) p.assists = assistsFor(req.mode, req.circuitId, p.assists, req.lesson);
     const stale = () => token !== this.token, garage = this.state === 'menu' && !!this.showroom?.shot, again = !garage && !!this.session && req.circuitId === this.session.config.circuitId && req.mode === this.session.config.mode && req.mode !== 'school';
     // Both the road paint and the signs are baked into the cached world.
     const lightRace = isLightRace(back?.cfg ?? req);
@@ -362,7 +358,7 @@ export class Game implements UIHost {
         cars: tt || req.mode === 'practice' ? 1 : Math.max(req.cars, req.players.length), grid: req.grid, players: req.players, seed: (Math.random() * 2 ** 31) | 0,
         ...(solo ? { tyreWear: 0 } : tyresFor(req.laps, track)), damage: !solo, lesson: lesson?.id, ...this.fieldFor(req),
         // the one to be passed never wears the pupil's own colours
-        field: lesson ? [teamById(req.players[0].teamId === 'aurelio' ? 'solveig' : 'aurelio').drivers[0].id] : undefined,
+        field: lesson ? [teamById(req.players[0].teamId === 'aurelio' ? 'solveig' : 'aurelio').drivers[0].id] : req.field,
       };
       const session = (this.session = new RaceSession(track, cfg));
       if (mission) new MissionRun(session, mission);
@@ -380,7 +376,7 @@ export class Game implements UIHost {
       const savedCam = load<CameraMode>('camera'); if (savedCam) this.rigs.forEach((r) => (r.mode = savedCam));
       this.guides = req.players.map(() => new GuideLine(track, this.engine.scene));
       this.engineers = solo ? [] : req.players.map((_, i) => new RaceEngineer(session, i));
-      if (back) { await revive(back, session, this.engineers); Object.assign(session.playerCar(0)!.assists, this.assistsFor(req.mode, this.settings.assists)); }
+      if (back) { await revive(back, session, this.engineers); Object.assign(session.playerCar(0)!.assists, assistsFor(req.mode, req.circuitId, this.settings.assists)); }
       this.tv = new TvDirector(track); this.replay = solo || req.mode==='mission' ? null : new Replay(session, track);
       const slot = slotOf(req.mode, req.players.length); this.keeper = slot ? new Keeper(slot, session, this.engineers, req, back?.ground) : null;
       this.orbits = []; this.shown = [null, null]; this.blends.forEach((b) => b.stop());
@@ -416,7 +412,7 @@ export class Game implements UIHost {
         this.state = 'race'; this.input.clear(); this.input.driving = true; this.ui.startHud(session, null); this.wait = 3.2; this.reveal = shown ? melt : from ? () => veil.melt(520) : () => veil.slash(1, 420);
         this.updateCameras(1 / 60);
       } else if (flying) {
-        if (this.run) this.showDemo(); else { this.state = 'race'; this.input.driving = true; this.ui.startHud(session, null); }
+        if (this.run) this.showDemo(); else { this.state = 'race'; this.input.driving = true; this.ui.startHud(session, null); if (!again) this.tellYard(); }
         if (seen && this.run) { this.demo!.update(me, 0, 0, this.fleet!); this.reveal = melt; } else if (seen) { this.rigs[0].update(me, 1 / 60, this.fleet!, false); placeShot(this.filmCam, seen, me.x, me.y, me.z, me.yaw); this.blends[0].start(this.filmCam, me, 0.7); this.reveal = melt; } else if (shown) { if (this.run) this.demo!.update(me, 0, 0, this.fleet!); this.reveal = melt; } else { this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1; }
       } else if (again) { this.toGrid(); this.reveal = () => veil.slash(1, 420); this.whip = 1; this.whipWay = 1; }
       else { this.intro = new IntroCamera(track, me, from); this.state = 'intro'; this.input.driving = true; this.ui.showIntro(session); this.audio.ui('sweep'); this.reveal = shown ? melt : from ? () => veil.melt(520) : () => veil.slash(1, 420); }
@@ -461,8 +457,11 @@ export class Game implements UIHost {
     this.state = 'race'; this.input.clear(); this.input.driving = true; this.rigs.forEach((r) => r.reset());
     this.ui.startHud(s, s.config.players.length > 1 ? this.settings.splitDir : null);
     if (s.startSwap) this.ui.toast(s.startSwap === 'I' || s.startSwap === 'W' ? `노면 젖음, ${COMPOUNDS[s.startSwap].nameKo} 장착` : '노면 마름, 미디엄 장착');
+    else if (fly) this.tellYard();
     s.beginStart();
   }
+  /** the help with the steering that the settings promise is off on the practice ground: say so on the way in */
+  private tellYard() { if (this.session?.config.circuitId === YARD.id && this.settings.assists.guide > 0) this.ui.toast('훈련장: 트랙 유지 꺼짐'); }
   private endRace(keepScreen = false) {
     this.unhook.forEach((f) => f()); this.unhook = []; this.finale.stop();
     this.keeper?.detach(); this.keeper = null; this.wait = 0; this.ui.countdown(0);

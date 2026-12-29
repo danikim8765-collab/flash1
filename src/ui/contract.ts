@@ -21,7 +21,7 @@ export interface ResultsExtra {
   /** on top of that: my own team is happy */
   bonus?: number;
 }
-export interface StartRequest { /** which round of which story this race belongs to */ tag?: string; mission?:string; mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
+export interface StartRequest { /** which round of which story this race belongs to */ tag?: string; mission?:string; mode: GameMode; circuitId: string; laps: number; difficulty: Difficulty; weather: WeatherMode; grid: number; /** the rivals in the order they start in, driver ids; without it the race draws lots */ field?: string[]; cars: number; players: PlayerConfig[]; /** mode 'school': which lesson; circuit, weather, tyre and cars follow from it */ lesson?: LessonId }
 /** best result per lesson; only lessons with a medal are in here */
 export type SchoolRecords = Partial<Record<LessonId, { medal: LessonMedal; score: number }>>;
 export interface LessonReport { earned:number; run: LessonRun; /** better than anything before */ best: boolean; /** what stood on record before this run */ before: { medal: LessonMedal; score: number } | null; /** the medal is new on the licence, and perhaps the class as well */ card: '' | 'card' | 'up' }
@@ -72,8 +72,8 @@ export interface UIHost {
   newStory(p: PlayerConfig, difficulty: Difficulty, seed: number): void;
   /** how the next season race is driven; remembered for the ones after it */
   seasonRace(o: { length?: RaceLength; light?: number; difficulty?: Difficulty }): void;
-  /** what my team hopes for in the next race and where I start */
-  outlook(): { aim: number; pay: number; grid: number } | null;
+  /** what my team hopes for in the next race, where I start, and the result that put me there (none before the first race of a year) */
+  outlook(): { aim: number; pay: number; grid: number; last: { pos: number; out: boolean } | null } | null;
   /** the title has been celebrated: the year goes into the book, the prize is paid and the offers are on the table */
   closeYear(): number;
   /** next year's contract */

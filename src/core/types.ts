@@ -323,6 +323,8 @@ export interface RaceEvents {
   clatter: { piece: Piece; speed: number; broken: boolean };
   lockup: { car: number };
   spinout: { car: number };
+  /** the player had the car put back on the road */
+  rescue: { car: number };
   mistake: { car: number; kind: 'lockup' | 'wide' | 'spin' };
   penalty: { car: number; seconds: number; reason: string };
   trackLimits: { car: number; count: number };

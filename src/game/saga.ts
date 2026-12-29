@@ -6,11 +6,11 @@
  * it into words.
  */
 import type { Difficulty, PlayerConfig } from '../core/types';
-import { Rng, clamp } from '../core/math';
+import { Rng, clamp, lerp } from '../core/math';
 import { calendar } from '../data/calendar';
 import { LIGHT, lapsFor, minutesFor, type RaceLength } from '../data/lengths';
 import { buildOf, kitLevel, lapGain, noBuild, roomFor, teamBuild, type Kit } from '../data/parts';
-import { TEAMS, teamById } from '../data/teams';
+import { TEAMS, teamById, worthOf } from '../data/teams';
 import { CIRCUITS } from '../track/circuits';
 import type { SeasonState } from '../ui/contract';
 import { mapOf } from '../ui/maps';
@@ -124,12 +124,33 @@ export function newStory(p: PlayerConfig, difficulty: Difficulty, seed = (Math.r
 /** what my own team hopes for in the next race, and what it is worth to them */
 export function aimOf(st: Story, kit: Kit): { pos: number; share: number } {
   const c = st.season.rounds[st.season.round], e = expected(st, c, kit), lately = st.log.slice(-3).map((q) => q.p || 18), mean = lately.length ? lately.reduce((a, b) => a + b, 0) / lately.length : e;
-  return { pos: Math.max(1, Math.min(15, Math.round(e * 0.55 + mean * 0.45 - 0.6))), share: 0.4 };
+  // who starts in front because of the last race is not asked for less than about that place: over a long distance the car has more of a say
+  const slot = lastPlace(st) ? gridOf(st, kit) + (st.length === 'light' ? 1 : 3) : 20;
+  return { pos: Math.max(1, Math.min(15, slot, Math.round(e * 0.55 + mean * 0.45 - 0.6))), share: 0.4 };
 }
 export const aimPay = (laps: number, refLap: number) => Math.round((minutesFor(laps, refLap) * 24 * 0.4) / 5) * 5 + 10;
 export const seasonLaps = (st: Story, circuit = st.season.rounds[st.season.round]) => lapsFor(st.length, mapOf(circuit).length, st.light);
-/** where the race starts from. In a long race the car decides, in a short one there is always somebody to overtake */
+/** the race before this one, first to last; null before the first of a year */
+const lastOrder = (st: Story): string[] | null => { const r = st.season.results; return st.season.round > 0 && r.length ? r[r.length - 1].order : null; };
+/** where I came home in it: what my place on the next grid is made of. null = it does not count (the first race of a year) */
+export function lastPlace(st: Story): { pos: number; out: boolean } | null { const at = lastOrder(st)?.findIndex(isMe) ?? -1; return at < 0 ? null : { pos: at + 1, out: st.log[st.log.length - 1]?.p === 0 }; }
+/** a win starts about here (by the difficulty of the season: the harder, the further back), a last place about there: whoever did well is in front, but there is always somebody left to overtake */
+const GRID = { win: [5, 5, 6, 7], last: 15, luck: 0.7 };
+/** how much of a rival's place is the last race, the rest is how quick driver and car are; and the luck in it, in places */
+const RIVAL = { last: 0.65, luck: 1.5 };
+/** the rivals in the order they start in, from the race before. Before the first of a year there is none: the race draws lots as ever */
+export function rivalsOnGrid(st: Story): string[] | undefined {
+  const order = lastOrder(st); if (!order || !lastPlace(st)) return undefined;
+  const f = fieldNow(st), r = rngFor(st, 300 + st.season.round), all = TEAMS.flatMap((t) => t.drivers.map((d) => ({ id: d.id, worth: worthOf(d, f[t.id], st.form[d.id]) })));
+  const quick = all.filter((q) => st.season.drivers.some((d) => d.id === q.id)).sort((a, b) => b.worth - a.worth), n = quick.length;
+  return quick.map((q, i) => { const at = order.indexOf(q.id); return { id: q.id, k: lerp(i + 1, at < 0 ? n : at + 1, RIVAL.last) + r.gauss() * RIVAL.luck }; }).sort((a, b) => a.k - b.k).map((q) => q.id);
+}
+/**
+ * where the race starts from. After the first race of a year the last result decides. The first one asks for the car: in a long race it
+ * decides alone, in a short one there is always somebody to overtake
+ */
 export function gridOf(st: Story, kit: Kit): number {
+  const last = lastPlace(st); if (last) { const n = st.season.drivers.length, luck = clamp(rngFor(st, 100 + st.season.round).gauss() * GRID.luck, -1.2, 1.2); return Math.round(lerp(GRID.win[st.season.difficulty] ?? 5, GRID.last, (last.pos - 1) / Math.max(1, n - 1)) + luck); }
   const c = st.season.rounds[st.season.round], r = rngFor(st, 100 + st.season.round), e = expected(st, c, kit) + r.gauss() * 2.2;
   return Math.round(clamp(st.length === 'light' ? clamp(e + 3, 7, 14) + r.range(-1, 1) : e + (st.length === 'half' ? 2 : 1), 1, 18));
 }

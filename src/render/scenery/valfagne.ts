@@ -3,9 +3,9 @@
  * Shapes and colours are our own; nobody's name or logo is copied.
  */
 import { clamp, lerp, mod } from '../../core/math';
-import { blankSample } from '../../track/track';
+import { blankSample, type Track } from '../../track/track';
 import type { Survey } from '../../track/survey';
-import { type Edge, Pad, Wall } from './barriers';
+import { armco, type Edge, type Line, Pad, STYLE, Wall } from './barriers';
 import { grandstand, standing } from './crowd';
 import type { PlantSet } from './foliage';
 import { Face } from './geo';
@@ -87,6 +87,7 @@ export function planValfagne(st: Stage, edges: Edges) {
   // tyre walls with a painted belt where cars arrive fast; concrete along the pits, both old and new
   for (const [e, a, b] of [[L, 236, 318], [L, 1066, 1236], [R, 1172, 1330], [L, 2284, 2372], [R, 2388, 2452], [L, 2510, 2590], [L, 2860, 2990], [R, 3140, 3230], [R, 3760, 4020], [L, 4376, 4452], [R, 4520, 4604], [L, 4800, 4886], [L, 5030, 5230], [R, 5700, 5890], [R, 6010, 6140], [L, 6592, 6650]] as const) e.set(e.pad, a, b, Pad.Tyres);
   R.set(R.kind, 556, 880, Wall.Concrete); L.set(L.kind, 6700, 7004, Wall.Concrete); L.set(L.kind, 0, 190, Wall.Concrete); R.set(R.kind, 150, 214, Wall.Concrete);
+  exitGaps(track, R);
   for (const [e, a, b] of [[L, 6680, 7004], [L, 0, 330], [L, 420, 820], [R, 556, 900], [L, 960, 1340], [R, 1040, 1500], [L, 2180, 2600], [R, 2520, 2700], [L, 2840, 3020], [R, 3700, 4060], [L, 6500, 6620]] as const) e.set(e.fence, a, b, 1); L.set(L.fence, 6620, 6690, 0);
   for (const raw of sv.buildings) {
     const b = blockOf(st, raw), s = track.project(b.x, b.z, -1).s, fx = b.x + Math.sin(b.yaw) * b.d / 2, fz = b.z + Math.cos(b.yaw) * b.d / 2;
@@ -146,18 +147,49 @@ export async function dressValfagne(st: Stage, _edges: Edges, P: PlantSet, breat
   for (let q = 0; q < (low ? 120 : 520); q++) { const s = rng.next() * track.length, side = rng.chance(0.5) ? 1 : -1, d = site.wall(s, side) + rng.range(4, 26); track.at(s, side * d, p); if (site.pitSide(s, side, 20) || !site.free(p.x, p.z, 2) || noise2(p.x / 60, p.z / 60, 9) < 0.45) continue; const k = rng.range(0.22, 0.5); st.plant(rng.pick([K.leafy, K.birch, K.leafy]), p.x, site.ground(p.x, p.z) - 0.3, p.z, k, rng.range(0, 6.28), [0.92, 1, 0.8]); }
 }
 
-/** the way out of the pits, cut through the inside of the hairpin on its own strip of tarmac between low rails */
+/** the way out of the pits: cut through the inside of the hairpin on its own strip of tarmac between rails, then along the road, first beside it and then behind its barrier, and in the end back onto it */
 function exitLane(st: Stage, sv: Survey) {
-  const { track, site } = st, X = sv.exit.x, Z = sv.exit.z, n = X.length, p = blankSample(), Y = new Float64Array(n); let last = -1;
-  for (let i = 0; i < n; i++) { track.project(X[i], Z[i], last, p); last = p.i; Y[i] = p.y; } for (let q = 0; q < 4; q++) for (let i = 1; i < n - 1; i++) Y[i] = (Y[i - 1] + Y[i] * 2 + Y[i + 1]) / 4;
+  const { track, site } = st, E = track.exit!, W = E.way, X = sv.exit.x, Z = sv.exit.z, n = X.length, p = blankSample(), low = st.spec.tier === 'low', sty = STYLE.ardennes, first = 33, side = track.pit.side;
   const row = (i: number) => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1; return [(Z[b] - Z[a]) / l, -(X[b] - X[a]) / l]; };
-  for (let i = 14; i < n - 1; i++) {
-    const s = track.project(X[i], Z[i], -1, p).s; if (i > 58) break; const g = st.nearAt(s), [ax, az] = row(i), [bx, bz] = row(i + 1), up = 0.035;
-    const strip = (d0: number, d1: number, h: number, hex: string) => { g.frame(0, 0, 0).paint(hex, 0.9, 0, 0, 1).ao(1, 1); g.quad(X[i] + ax * d0, Y[i] + h, Z[i] + az * d0, X[i + 1] + bx * d0, Y[i + 1] + h, Z[i + 1] + bz * d0, X[i + 1] + bx * d1, Y[i + 1] + h, Z[i + 1] + bz * d1, X[i] + ax * d1, Y[i] + h, Z[i] + az * d1); };
-    strip(-4.4, 4.4, up, '#55585c'); for (const e of [-1, 1]) strip(e * 3.2 - 0.07, e * 3.2 + 0.07, up + 0.012, '#dcdcd6');
-    if (i > 20 && i < 54) for (const e of [-1, 1]) { const d = e * 4.7; g.paint('#aeb4b2', 0.45, 0.55, 0, 0.5).ao(0.6, 1); const A = [X[i] + ax * d, Y[i], Z[i] + az * d], B = [X[i + 1] + bx * d, Y[i + 1], Z[i + 1] + bz * d]; for (const f of [0, 1]) { const [u, v] = f ? [A, B] : [B, A]; g.quad(u[0], u[1] + 0.35, u[2], v[0], v[1] + 0.35, v[2], v[0], v[1] + 0.85, v[2], u[0], u[1] + 0.85, u[2]); } if (i % 2) g.box(A[0], A[1] - 0.4, A[2], 0.12, 1.2, 0.12); }
+  // the ground under a point `o` metres left of node i: the lane's own inside the hairpin, the road's before that
+  const top = (i: number, o: number) => { const k = i - first; if (k >= 0) return W.y[Math.min(k, W.n - 1)] + W.lean![Math.min(k, W.n - 1)] * o; const [ax, az] = row(i); return track.project(X[i] + ax * o, Z[i] + az * o, track.idx(104 + 2 * i), p).y; };
+  // the tarmac lies on whatever the ground does there: the bank of the first leg reaches into the lane, and so does that of the second
+  const lay = (i: number, o: number) => { let y = top(i, o); if (i < first) return y + 0.05; const [ax, az] = row(i), x = X[i] + ax * o, z = Z[i] + az * o; for (const s of [i < 50 ? 104 + 2 * i : -1, i > 44 ? 306 + 2 * (i - 52) : -1]) if (s >= 0) { let k = track.idx(s), bd = 1e18; for (let j = k - 12; j < k + 12; j++) { const q = (track.x[j] - x) ** 2 + (track.z[j] - z) ** 2; if (q < bd) { bd = q; k = j; } } const d = (x - track.x[k]) * track.lx[k] + (z - track.z[k]) * track.lz[k]; if (Math.abs(d) < 26) y = Math.max(y, Math.min(track.topAt(k, d), top(i, o) + 0.9)); } return y + 0.09; }, flat = new Map<number, number>();
+  const col = (i: number, q: number) => { const k = i * 8 + q; let y = flat.get(k); if (y === undefined) flat.set(k, (y = lay(i, q * 2.2 - 4.4))); return y; }, on = (i: number, o: number) => { const f = (o + 4.4) / 2.2, q = Math.min(3, Math.max(0, Math.floor(f + 1e-6))); return lerp(col(i, q), col(i, q + 1), f - q); };
+  for (let i = 14; i < first + W.n - 1; i++) {
+    const g = st.nearAt(i < 45 ? 104 + 2 * i : E.gate0), [ax, az] = row(i), [bx, bz] = row(i + 1), up = 0.035;
+    const strip = (d0: number, d1: number, h: number, hex: string) => { g.frame(0, 0, 0).paint(hex, 0.9, 0, 0, 1).ao(1, 1); g.quad(X[i] + ax * d0, on(i, d0) + h, Z[i] + az * d0, X[i + 1] + bx * d0, on(i + 1, d0) + h, Z[i + 1] + bz * d0, X[i + 1] + bx * d1, on(i + 1, d1) + h, Z[i + 1] + bz * d1, X[i] + ax * d1, on(i, d1) + h, Z[i] + az * d1); };
+    for (let q = -2; q < 2; q++) strip(q * 2.2, q * 2.2 + 2.2, up, '#5d5e60'); for (const e of [-1, 1]) if (i < first + E.open || e === side) strip(e * 3.2 - 0.07, e * 3.2 + 0.07, up + 0.03, '#dcdcd6');
     site.claim(X[i], Z[i], 5);
   }
+  const rail = (pts: [number, number, number][], sd: 1 | -1, s0: number, s1: number) => {
+    const m = pts.length, e: Line = { side: sd, x: new Float32Array(m), y: new Float32Array(m), z: new Float32Array(m), ox: new Float32Array(m), oz: new Float32Array(m) };
+    pts.forEach((q, i) => { [e.x[i], e.y[i], e.z[i]] = q; }); for (let i = 0; i < m; i++) { const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1), dx = e.x[b] - e.x[a], dz = e.z[b] - e.z[a], l = Math.hypot(dx, dz) || 1; e.ox[i] = sd * dz / l; e.oz[i] = -sd * dx / l; }
+    for (let i = 0; i < m - 1; i += 2) armco(st.nearAt(lerp(s0, s1, i / m)), e, i, Math.min(m - 1, i + 2), 0, sty, low);
+  };
+  const road = (s: number, w: number): [number, number, number] => { const i = track.idx(s), d = side * w; return [track.x[i] + track.lx[i] * d, track.topAt(i, d), track.z[i] + track.lz[i] * d]; }, edge = side > 0 ? track.wallL : track.wallR;
+  for (const e of [1, -1] as const) {
+    const end = e === side ? first + W.n - 5 : Math.floor(first + E.open), pts: [number, number, number][] = [];
+    for (let i = 21; i <= end; i++) { const [ax, az] = row(i), o = e * 4.7; if (e === side && i > first + E.shut) break; pts.push([X[i] + ax * o, top(i, o), Z[i] + az * o]); }
+    const s = e === side ? Math.ceil(E.gate1 / track.ds) * track.ds : Math.floor(E.gate0 / track.ds) * track.ds; pts.push(road(s, edge[track.idx(s)])); rail(pts, e, 146, s);
+  }
+  const outer: [number, number, number][] = []; for (let s = Math.floor(E.run0 / track.ds) * track.ds; s <= E.run1 + track.ds; s += track.ds) outer.push(road(s, track.exitRail(s))); rail(outer, side, E.run0, E.run1); for (const q of outer) site.claim(q[0], q[2], 3.5);
+  // its tarmac behind the barrier of the road, white lines on both sides
+  for (let s = Math.floor(E.run0 / track.ds) * track.ds - 6; s < E.wall1 + 18; s += track.ds) {
+    const i = track.idx(s), t = s + track.ds, j = track.idx(t), g = st.nearAt(s); g.frame(0, 0, 0);
+    const band = (a: number, b: number, c: number, d: number, h: number, hex: string) => { g.paint(hex, 0.9, 0, 0, 1).ao(1, 1); const [p0, p1, p2, p3] = side < 0 ? [road(s, c), road(t, d), road(t, b), road(s, a)] : [road(s, a), road(t, b), road(t, d), road(s, c)]; g.quad(p0[0], p0[1] + h, p0[2], p1[0], p1[1] + h, p1[2], p2[0], p2[1] + h, p2[2], p3[0], p3[1] + h, p3[2]); };
+    const a0 = Math.min(edge[i], track.pitD[i] - 1) + 0.15, a1 = Math.min(edge[j], track.pitD[j] - 1) + 0.15, b0 = track.pitD[i] + 3.6, b1 = track.pitD[j] + 3.6; for (let q = 0; q < 3; q++) band(lerp(a0, b0, q / 3), lerp(a1, b1, q / 3), lerp(a0, b0, (q + 1) / 3), lerp(a1, b1, (q + 1) / 3), 0.065, '#5d5e60');
+    band(track.pitD[i] + 3.13, track.pitD[j] + 3.13, track.pitD[i] + 3.27, track.pitD[j] + 3.27, 0.085, '#dcdcd6');
+  }
+  // cushions on both ends of the rail between road and lane
+  for (const [s, way] of [[E.wall0, -1], [E.wall1, 1]] as const) for (let q = 0; q < 3; q++) { const i = track.idx(s), a = way * (0.5 + q * 0.85), d = side * (edge[i] + 0.1), g = st.nearAt(s); g.frame(track.x[i] + track.lx[i] * d + track.tx[i] * a, track.topAt(i, d), track.z[i] + track.lz[i] * d + track.tz[i] * a, Math.atan2(track.tx[i], track.tz[i])); g.paint(q % 2 ? '#e8e6dd' : '#c5281f', 0.6, 0, 0, 0.6).ao(0.7, 1); g.box(0, 0, 0, 0.62 - q * 0.08, 0.95, 0.8); g.frame(0, 0, 0); }
+}
+/** … and the gaps it needs in the barrier of the road */
+export function exitGaps(track: Track, R: Edge) {
+  const E = track.exit; if (!E) return; const ds = track.ds;
+  for (const [a, b] of [[Math.floor(E.gate0 / ds), Math.ceil(E.gate1 / ds)], [Math.floor(E.run0 / ds), Math.round(E.wall0 / ds)], [Math.round(E.wall1 / ds), Math.floor(E.run1 / ds) + 1]]) for (let i = a; i < b; i++) R.kind[i] = Wall.None;
+  // nobody could read a board on the lane's side of the rail, and it would stand in the way
+  R.bare = new Uint8Array(track.n); for (let i = Math.floor(E.run0 / ds) - 5; i < E.run1 / ds + 1; i++) R.bare[i] = 1;
 }
 
 /** the pits of the long-distance races: small white bays stepping down the hill in a red steel frame, their own lane in front with the red stripe down its middle */
