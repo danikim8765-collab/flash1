@@ -915,12 +915,15 @@ export class RaceSession implements SessionLike {
       const spun = Math.abs(c.relYaw) > 1.45 && c.speed > 4;
       if (spun && this.spinT[i] <= 0) { this.spinT[i] = 6; this.events.emit('spinout', { car: i }); }
       this.spinT[i] -= dt;
-      // on the way into the pits the car drives itself, so not even its driver can get it out of the gravel it was already in: onto the pit road with it
-      if (c.pit.phase === 'entry' && c.speed < 2 && c.throttle > 0.5 && this.isLoose(c)) { // (no throttle: it is only waiting in the queue)
-        if ((this.stuckT[i] += dt) > 4.5) {
-          this.stuckT[i] = 0; const t = this.track, R = t.pitRoad, k = this.roadAt[i], q = R ? { ...t.project(R.x[k], R.z[k], c.ti) } : null, dist = c.dist + (q ? loopDelta(q.s, c.s, t.length) : 0);
-          v.place(t, q ? q.s : c.s, q ? q.d : clamp(t.line[c.ti], -5, 5), 12); c.dist = dist; v.ghost = 2.5;
-        }
+      // A stranded car gets a progressive push on the way in. Keep
+      // integrating its position and lap distance, even on wet gravel.
+      // A car braking for the queue never receives this assistance.
+      if (c.pit.phase === 'entry') {
+        const pushing = this.stuckT[i] > 4.5;
+        if (this.isLoose(c) && c.throttle > .5 && (pushing || c.speed < 2)) {
+          this.stuckT[i] += dt;
+          if (pushing) c.u = Math.max(c.u, Math.min(6, (this.stuckT[i] - 4.5) * 3));
+        } else this.stuckT[i] = 0;
       } else if (c.player < 0 && this.time > 6) {
         // (who has asked for the pits may stand in the queue in front of them, but not in the gravel)
         const slow = c.speed < 5 && !v.hold && (c.pit.phase === 'none' || (c.pit.phase === 'requested' && c.offTrack));

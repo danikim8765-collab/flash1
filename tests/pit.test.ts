@@ -154,3 +154,25 @@ it.each(['dry', 'rain'] as const)('Querceto stays on pavement through pit entry 
   expect([c.pit.phase, c.pit.stops, walls, grass]).toEqual(['none', 1, 0, 0]);
   expect(jump).toBeLessThan(1);
 }, 60000);
+
+it('rolls off wet gravel on slicks without jumping to the pit road', () => {
+  const t = new Track(CIRCUITS.find(d => d.id === 'monza')!);
+  const race = new RaceSession(t, makeRaceConfig({
+    circuitId: 'monza', players: [], cars: 2, laps: 3, weather: 'rain', seed: 1,
+  }));
+  race.roll([{ id: 0, s: 5050, dist: 5050, d: 10, speed: 0 },
+    { id: 1, s: 3000, dist: 3000, d: 0, speed: 40 }]);
+  const c = race.cars[0];
+  race.requestPit(0, true, 'H');
+  race.beginStart();
+  c.pit.phase = 'entry';
+  c.compound = 'M';
+  let jump = 0;
+  for (let k = 0; k < 35 * 120 && c.pit.phase === 'entry'; k++) {
+    const x = c.x, z = c.z;
+    race.step(1/120);
+    jump = Math.max(jump, Math.hypot(c.x-x,c.z-z));
+  }
+  expect(jump).toBeLessThan(1);
+  expect(c.pit.phase).toBe('lane');
+}, 60000);
