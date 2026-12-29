@@ -690,10 +690,13 @@ export class RaceSession implements SessionLike {
         const sameBox = boxing && o.team.id === c.team.id && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'release');
         if (o.pit.phase === 'exit' && Math.abs(o.d - c.d) > 2.6 &&
             c.speed > 14 && gap + 18 < c.speed * 1.35) continue;
-        if (!sameBox && o.pit.phase !== 'exit' && p.phase !== 'entry' && Math.abs(o.d - c.d) > 2.6) continue;
+        // As we pull out, keep following a passing car even before the
+        // lateral gap closes. It can be braking for the very next box.
+        const merging = p.phase === 'exit' && toBox > -25 && o.pit.phase === 'lane';
+        if (!sameBox && !merging && o.pit.phase !== 'exit' && p.phase !== 'entry' && Math.abs(o.d - c.d) > 2.6) continue;
         // Pace the approach to an occupied stall instead of braking to
         // zero at the back of the queue and blocking the through lane.
-        const room = gap - (sameBox ? 9 : 8) - 0.18 * c.speed;
+        const room = gap - (sameBox ? 9 : 8) - .18 * c.speed;
         if (sameBox && o.pit.phase === 'box') {
           want = Math.min(want, Math.max(0,room) / Math.max(.9, o.pit.total-o.pit.t+.8));
           continue;
