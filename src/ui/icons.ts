@@ -59,3 +59,16 @@ export const PIC = {
 };
 /** a driver's helmet from the side, in their own two colours */
 export const helmet = (a: string, b: string) => p('72 64', `<path fill="${a}" d="M36 5c17 0 29 11 30 27 .5 8-1 15-4 21-1 3-3 5-7 5H27c-5 0-8-1-11-4L8 46c-3-3-4-6-4-11C4 17 18 5 36 5z"/><path fill="${b}" d="M36 5c9 0 16 3 21 8L18 13c5-5 11-8 18-8z"/><path fill="#0b0d11" d="M5 28c.5-2 1-4 2-6h33c4 0 6 2 6 5v7c0 4-2 6-6 6H5c-.7-2-1-3.5-1-5 0-2.5.3-5 1-7z"/><path fill="${b}" d="M8 46l4 4h52l1.5-5H8z"/><path fill="rgba(255,255,255,.32)" d="M9 25h25l-4 4H8z"/>`);
+
+/** the season's own picture on the start screen: the championship cup in gold facets in front of the five leaning bars */
+export const TITLE_CUP = `<svg class="cup" viewBox="0 0 260 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<g class="cup__bars">${[[139, 4], [153, 7], [170, 12], [192, 18], [221, 110]].map(([x, w]) => `<path d="M${x} -10h${w}l-52 240h${-w}z"/>`).join('')}</g>
+<g transform="translate(166 24) scale(.93)">
+<path fill="#c98a1c" d="M-46 18h-34c-4 40 12 62 46 66l-4-12c-20-4-30-18-30-42h23z"/><path fill="#94600f" d="M46 18h34c4 40-12 62-46 66l4-12c20-4 30-18 30-42H45z"/>
+<path fill="#ffd45e" d="M-50 6H0v112c-28-6-50-44-50-112z"/><path fill="#d99a24" d="M50 6H0v112c28-6 50-44 50-112z"/>
+<path fill="#fff0b8" d="M-38 6h15c0 48 6 78 17 104-20-16-32-50-32-104z"/><path fill="#b57816" d="M34 6h16c0 68-22 106-50 112 22-22 34-58 34-112z"/>
+<path fill="#fff6d6" d="M-56 0H56v10H-56z"/><path fill="#ffc93c" d="M0 0h56v10H0z"/>
+<path fill="#ffd45e" d="M-10 114H0v36h-18c6-10 8-22 8-36z"/><path fill="#b57816" d="M10 114H0v36h18c-6-10-8-22-8-36z"/>
+<path fill="#fff0b8" d="M-26 146H0v10h-26z"/><path fill="#d99a24" d="M0 146h26v10H0z"/>
+<path fill="#20262f" d="M-38 156H0v28h-46z"/><path fill="#12161c" d="M38 156H0v28h46z"/>
+<path fill="#ff3d14" d="M0 28l7.6 15.6 17.2 2.4-12.5 12 3 17L0 66.9l-15.3 8.100 3-17-12.5-12 17.2-2.4z"/></g></svg>`;

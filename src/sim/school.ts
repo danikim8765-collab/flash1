@@ -53,11 +53,11 @@ export const LESSONS: Lesson[] = [
     goal: '1번 코너 전에 추월', say: '앞차 바로 뒤에 붙어서 바람을 피해. 속도가 붙으면 배터리를 켜고 옆으로 빠져나가.',
   },
   {
-    id: 'up', name: '시프트 업', kind: 'shift', corner: 0, from: 3932, to: 300, abs: true, kmh: 48, weather: 'dry', compound: 'M', assists: { autoGear: false }, medals: [7, 5, 3],
+    id: 'up', name: '시프트 업', kind: 'shift', corner: 0, from: 3932, to: 300, abs: true, kmh: 48, weather: 'dry', compound: 'M', assists: { autoGear: false, autoDown: false }, medals: [7, 5, 3],
     goal: '램프 다섯 개에 기어 업', say: '1단부터 8단까지 간다. 램프 다섯 개가 다 켜지면 바로 올려.',
   },
   {
-    id: 'down', name: '시프트 다운', kind: 'time', corner: 1, from: 330, to: 120, weather: 'dry', compound: 'M', assists: { autoGear: false, autoBrake: false }, medals: [0.4, 0.9, 2.2],
+    id: 'down', name: '시프트 다운', kind: 'time', corner: 1, from: 330, to: 120, weather: 'dry', compound: 'M', assists: { autoGear: false, autoDown: false, autoBrake: false }, medals: [0.4, 0.9, 2.2],
     goal: '8단에서 2단까지', say: '브레이크부터 밟고, 속도가 줄어드는 대로 하나씩 내려. 너무 빠르면 기어가 안 들어가.',
   },
   {

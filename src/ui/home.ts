@@ -1,4 +1,4 @@
-/** The start screen: the car, and under it one tile per way to play. The season is one of them, everything about it is behind its tile. */
+/** The start screen: the car, and under it one tile per way to play. The season comes first and largest; everything about it is behind its tile. */
 import { circuitById } from '../track/circuits';
 import { formatTime } from '../core/math';
 import { MISSIONS } from '../data/missions';
@@ -8,7 +8,7 @@ import type { Ctx } from './ctx';
 import type { Stage } from './contract';
 import { div, el, raw, span, type Kid } from './dom';
 import { garagePage } from './garage';
-import { ICON, PIC } from './icons';
+import { ICON, PIC, TITLE_CUP } from './icons';
 import { lengthsPage } from './lengths';
 import { schoolPage } from './lessons';
 import { mapSvg } from './maps';
@@ -18,7 +18,7 @@ import type { Page } from './nav';
 import { H_OK, brand, page, purse, teamLogo, teamVar, tile } from './parts';
 
 /** the tile the cursor was on when the start screen was left */
-let mem = '그랑프리';
+let mem = '시즌';
 
 export function mainPage(c: Ctx): Page {
   const { host, profile: p } = c, me = p.players[0], team = teamById(me.teamId), won = host.lessons(), tt = host.records(p.ttCircuit, p.ttWet ? 'rain' : 'dry');
@@ -27,9 +27,9 @@ export function mainPage(c: Ctx): Page {
     const e = tile(name, pic, () => { host.uiSound('select'); mem = name; f(); }, cls, live);
     e.addEventListener('focus', () => host.stage('main', { toward: at })); if (name === mem) first = e; return e;
   };
-  const gp = T('gp', '그랑프리', raw(mapSvg(p.circuit, { corners: false, drs: false, pad: 60 })), () => c.open(lengthsPage(c)), 'tile--gp poster--' + circuitById(p.circuit).theme);
-  const tiles = div('tiles', gp,
-    T('season', '시즌', raw(PIC.cup), () => c.season()),
+  const season = T('season', '시즌', raw(TITLE_CUP), () => c.season(), 'tile--season');
+  const tiles = div('tiles', season,
+    T('gp', '그랑프리', raw(mapSvg(p.circuit, { corners: false, drs: false, pad: 60 })), () => c.open(lengthsPage(c)), 'tile--gp poster--' + circuitById(p.circuit).theme),
     T('timetrial', '타임 어택', raw(PIC.watch), () => c.open(timeTrialCircuits(c)), '', tt ? formatTime(tt.best) : null),
     T('school', '라이센스', raw(PIC.cone), () => c.open(schoolPage(c)), '', div('dots', ...LESSONS.map((l) => el('i', won[l.id]?.medal ?? '')))),
     T('school', '미션', raw(ICON.chequer), () => c.open(missionsPage(c)), '', `${Object.keys(host.career.missions).length}/${MISSIONS.length}`),
@@ -41,5 +41,5 @@ export function mainPage(c: Ctx): Page {
       T('controls', '조작', raw(PIC.pad), () => c.controls(() => c.main()), 'tile--s'),
       T('controls', '도움말', raw(PIC.help), () => c.help(() => c.main()), 'tile--s')));
   host.showCar(me.teamId, me.seat);
-  return { id: 'main', el: page('main', null, [H_OK], brand('main__brand'), tiles), first: () => first ?? gp, depth: 1 };
+  return { id: 'main', el: page('main', null, [H_OK], brand('main__brand'), tiles), first: () => first ?? season, depth: 1 };
 }
