@@ -3,7 +3,7 @@
  * the player's run is laid over that one every two metres, which is where the medals and the advice come from.
  * Pure simulation, no rendering: tests drive it headless.
  */
-import { clamp, lerp, loopDelta, mod, wrapAngle } from '../core/math';
+import { clamp, lerp, loopDelta, mod, smoothstep, wrapAngle } from '../core/math';
 import type { Assists, CarState, Compound, ShiftGrade, WeatherMode } from '../core/types';
 import type { Corner, Track } from '../track/track';
 import { TEAMS } from '../data/teams';
@@ -244,6 +244,7 @@ export class LessonRun implements Tutor {
     const c = v.st, t = this.s.track, wet = this.s.weather.wetLine;
     if (this.show && this.phase === 'drive') { this.teach(v); return; }
     v.ctl.steer = steerToward(v, t, (i) => t.line[i], wet); v.ctl.boost = false; v.ctl.drs = false;
+    if (this.phase === 'roll' && v === this.v) v.ctl.steer *= this.rollWeight(this.p);
     const home = this.phase === 'done', want = home ? Math.min(this.coach.profile[t.idx(c.s + c.u * 0.12)] * 0.8, 62) : this.coach.u0, ped = pedalToward(v, want, true);
     v.ctl.throttle = clamp(ped, 0, home ? 0.8 : 1); v.ctl.brake = clamp(-ped, 0, 1);
     if (!v.assists.autoGear) v.ctl.shift = Math.sign(v.autoGearFor(c.u) - c.gear);
@@ -262,10 +263,34 @@ export class LessonRun implements Tutor {
     if (!v.assists.autoGear) coachShift(v);
   }
 
+  // The racing line can still be crossing the straight. Unwind the wheel over
+  // the last 0.3 s of roll-in and match the coach's initial road heading.
+  private rollWeight(p: number) { return smoothstep(0, 0.3 * this.coach.u0, -p); }
+
+  private settle(previousP: number) {
+    const weight = this.rollWeight(this.p);
+    if (weight === 1) return;
+    // Apply only this step's share of the fade, independent of frame rate.
+    const keep = weight === 0 ? 0 : weight / this.rollWeight(previousP), c = this.v.st;
+    c.yaw += wrapAngle(this.coach.trace.yaw[0] - c.yaw) * (1 - keep);
+    c.r *= keep; c.v *= keep; c.speed = Math.hypot(c.u, c.v);
+    c.steerAngle *= keep; this.v.ctl.steer *= keep;
+    this.v.locate(this.s.track);
+  }
+
   after(dt: number) {
-    const c = this.v.st, w = this.w;
+    const c = this.v.st, w = this.w, previousP = this.p;
     this.p = c.dist - this.base;
-    if (this.phase === 'roll') { const n = this.count; if (n !== this.said) { this.said = n; this.s.events.emit('lesson', { phase: 'count', n }); } if (this.p >= 0) { this.phase = 'drive'; this.t = this.p / Math.max(5, c.u); this.lastGear = c.gear; this.s.events.emit('lesson', { phase: 'drive' }); } return; }
+    if (this.phase === 'roll') {
+      this.settle(previousP);
+      const n = this.count;
+      if (n !== this.said) { this.said = n; this.s.events.emit('lesson', { phase: 'count', n }); }
+      if (this.p >= 0) {
+        this.phase = 'drive'; this.t = this.p / Math.max(5, c.u); this.lastGear = c.gear;
+        this.s.events.emit('lesson', { phase: 'drive' });
+      }
+      return;
+    }
     if (this.phase === 'done') {
       // nobody waits in a wall for the results
       this.stuck = c.speed < 4 || Math.abs(c.relYaw) > 1.6 ? this.stuck + dt : 0;

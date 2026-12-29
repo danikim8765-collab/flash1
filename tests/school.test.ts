@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { wrapAngle } from '../src/core/math';
+import { emptyControls } from '../src/core/types';
 import { CIRCUITS, circuitById } from '../src/track/circuits';
 import { Track } from '../src/track/track';
 import { coachShift, LESSONS, LessonRun, SCHOOL } from '../src/sim/school';
@@ -14,6 +16,34 @@ import { attend, lessonSession, schoolTrack, STUDENTS } from '../tools/school';
 const rank = { gold: 3, silver: 2, bronze: 1 } as const, val = (m: keyof typeof rank | null) => (m ? rank[m] : 0);
 
 describe('driving school', () => {
+  it.each(LESSONS)('$id: hands over a settled car that coasts straight for a second, including after restart', ({ id }) => {
+    const run = lessonSession(id), c = run.v.st, idle = emptyControls();
+    const tick = () => { run.s.setControls(0, idle); run.s.step(1 / 120); };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) run.restart();
+      let yaw = c.yaw;
+      for (let i = 0; i < 600 && run.phase === 'roll'; i++) { yaw = c.yaw; tick(); }
+      // A one-frame snap to the right heading would also pass the coast check.
+      expect(Math.abs(wrapAngle(c.yaw - yaw))).toBeLessThan(0.005);
+      expect(run.phase).toBe('drive');
+      expect(run.drives(run.v)).toBe(false);
+      expect(Math.abs(c.relYaw)).toBeLessThan(0.01);
+      expect(Math.abs(c.r)).toBeLessThan(0.02);
+      expect(Math.abs(c.v)).toBeLessThan(0.1);
+      expect(Math.abs(c.steerAngle)).toBeLessThan(0.005);
+      expect(Math.abs(run.v.ctl.steer)).toBeLessThan(0.02);
+      const d = c.d, start = run.p;
+      let drift = 0;
+      for (let i = 0; i < 120; i++) {
+        tick();
+        drift = Math.max(drift, Math.abs(c.d - d));
+      }
+      expect(drift).toBeLessThan(0.5);
+      expect(run.p - start).toBeGreaterThan(run.coach.u0 * 0.75);
+      expect(run.out).toBe(false);
+      expect(run.wall).toBe(0);
+    }
+  });
   it.each(LESSONS.map((l) => [l.id, l] as const))('%s: gold is within reach of the keys, a beginner gets something, and advice always comes', (id, l) => {
     const run = lessonSession(id), seeds = [11, 77, 5, 31];
     // the instructor himself is clean and uses the whole lesson
