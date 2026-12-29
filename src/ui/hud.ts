@@ -369,6 +369,8 @@ export class HudView {
       };
       N(m[e.kind]);
     });
+    // the key has done its work: nobody asks for it again while the car stands there and waits for the gas
+    on('rescue', (e) => { if (e.car === me) this.stuckT = this.wrongT = -4; });
     on('pitRequest', (e) => { if (e.car === me) this.tyr.peek = this.now + 3; });
     // a lesson has its goal on the screen already
     if (!this.run) on('radio', (e) => { if (e.player === this.slot) this.rad.say(brief(e.text), e.tone, this.now); });
@@ -431,7 +433,7 @@ export class HudView {
     if (inPit) { if (p === 'lane') { this.stopS.set('피트 레인'); this.stopT.set(''); setLamps(this.stopL, 0); } else if (p === 'box') { this.stopS.set(COMPOUNDS[c.pit.next].nameKo); setLamps(this.stopL, Math.min(4, Math.floor((c.pit.t / Math.max(1, c.pit.total)) * 4.6))); } else setLamps(this.stopL, 4); }
     const free = p === 'none' || p === 'requested', back = racing && !s.track.inner && Math.abs(c.relYaw) > 2 && c.speed > 4 && free;
     this.wrongT = back ? this.wrongT + dt : 0; this.wrong.set(this.wrongT > 0.9);
-    this.stuckT = racing && s.time > 5 && c.speed < 3 && free ? this.stuckT + dt : 0;
+    this.stuckT = racing && s.time > 5 && c.speed < 3 && free ? this.stuckT + dt : Math.min(0, this.stuckT + dt);
     // the same conditions as RaceSession.resetCar: never offer a key that would do nothing
     const works = racing && free && s.time >= 5 && (s.track.inner ? s.track.room(c.x, c.z, Math.sin(c.yaw), Math.cos(c.yaw)) < 7 : c.speed <= 10 || c.offTrack || Math.abs(c.relYaw) >= 1);
     this.hint.set(works && (this.stuckT > 1.6 || this.wrongT > 2.5));

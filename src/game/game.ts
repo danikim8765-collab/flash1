@@ -190,12 +190,12 @@ export class Game implements UIHost {
   private earn(n: number) { if (n) { this.career.credits += n; save('career', this.career); } return n; }
   newStory(p: StartRequest['players'][0], difficulty: Settings['difficulty'], seed: number) { drop('season'); this.tale = saga.newStory(p, difficulty, seed); this.keepTale(); }
   seasonRace(o: Parameters<UIHost['seasonRace']>[0]) { const st = this.tale; if (!st) return; if (o.length) st.length = o.length; if (o.light) st.light = o.light; if (o.difficulty !== undefined) st.season.difficulty = o.difficulty; this.keepTale(); }
-  outlook() { const st = this.tale; if (!st || st.phase !== 'race') return null; const c = st.season.rounds[st.season.round], kit = this.career.kit; return { aim: saga.aimOf(st, kit).pos, pay: saga.aimPay(saga.seasonLaps(st), mapOf(c).ref), grid: saga.gridOf(st, kit) }; }
+  outlook() { const st = this.tale; if (!st || st.phase !== 'race') return null; const c = st.season.rounds[st.season.round], kit = this.career.kit; return { aim: saga.aimOf(st, kit).pos, pay: saga.aimPay(saga.seasonLaps(st), mapOf(c).ref), grid: saga.gridOf(st, kit), last: saga.lastPlace(st) }; }
   closeYear() { const st = this.tale; if (!st || st.phase !== 'gala') return 0; const n = saga.closeYear(st); this.keepTale(); return this.earn(n); }
   sign(o: saga.Offer) { const st = this.tale; if (!st) return; const fee = saga.sign(st, o); this.keepTale(); this.earn(fee); }
   nextSeasonRace(compound?: Compound) {
     const st = this.tale; if (!st || st.phase !== 'race') return; const s = st.season; drop('season');
-    this.startRace({ mode: 'season', tag: saga.tagOf(st), circuitId: s.rounds[s.round], laps: saga.seasonLaps(st), difficulty: s.difficulty, weather: 'dynamic', grid: saga.gridOf(st, this.career.kit), cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
+    this.startRace({ mode: 'season', tag: saga.tagOf(st), circuitId: s.rounds[s.round], laps: saga.seasonLaps(st), difficulty: s.difficulty, weather: 'dynamic', grid: saga.gridOf(st, this.career.kit), field: saga.rivalsOnGrid(st), cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
   }
   records(id: string, weather: StartRequest['weather'] = 'dry') {
     const r = load<TimeRecord>(ttKey(id, weather)); if (!r) return null;
@@ -356,7 +356,7 @@ export class Game implements UIHost {
         cars: tt || req.mode === 'practice' ? 1 : Math.max(req.cars, req.players.length), grid: req.grid, players: req.players, seed: (Math.random() * 2 ** 31) | 0,
         ...(solo ? { tyreWear: 0 } : tyresFor(req.laps, track)), damage: !solo, lesson: lesson?.id, ...this.fieldFor(req),
         // the one to be passed never wears the pupil's own colours
-        field: lesson ? [teamById(req.players[0].teamId === 'aurelio' ? 'solveig' : 'aurelio').drivers[0].id] : undefined,
+        field: lesson ? [teamById(req.players[0].teamId === 'aurelio' ? 'solveig' : 'aurelio').drivers[0].id] : req.field,
       };
       const session = (this.session = new RaceSession(track, cfg));
       if (mission) new MissionRun(session, mission);

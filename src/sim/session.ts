@@ -4,7 +4,7 @@ import type { CarState, Compound, Controls, LapInfo, RaceConfig, RaceEvents, Rac
 import { CREW, cleanStop } from '../data/crew';
 import { buildOf, kitCode, roomFor, teamBuild, teamKit } from '../data/parts';
 import { CAR, TYRE_LIFE_PERCENT } from './spec';
-import { TEAMS, teamById } from '../data/teams';
+import { TEAMS, teamById, worthOf } from '../data/teams';
 import { Surface, blankSample, type Track } from '../track/track';
 import { isLong, isLightRace, LIGHT_PIT_SPEED } from '../data/lengths';
 import { createAiDriver, type AiDriver } from './ai/driver';
@@ -19,6 +19,8 @@ import { AI_ASSISTS, Vehicle, makeCarState, type StepEnv } from './vehicle';
 import { Weather } from './weather';
 
 const MARK = 40; // metres between gap-timing marks
+/** a car put back on the road cannot be hit for `ghost` seconds, counted from the moment it is `rolling` (m/s); it may take `wait` seconds to get there */
+const RESCUE = { ghost: 2.5, rolling: 12, wait: 8 };
 
 /** Somebody who can take the wheel from the player for a moment, and who watches every step: the driving school, and rewinding in free practice. */
 export interface Tutor {
@@ -139,7 +141,7 @@ export class RaceSession implements SessionLike {
     // qualifying order: pace with a little luck
     const score = (e: (typeof entries)[0]) => {
       const t = TEAMS[e.team], d = t.drivers[e.seat], now = cfg.teams?.[t.id] ?? t;
-      return d.traits.pace + (cfg.form?.[d.id] ?? 0) + (now.power + now.aero - 2) * 6 + this.rng.gauss() * 0.2; // enough luck that quick cars start behind slow ones
+      return worthOf(d, now, cfg.form?.[d.id]) + this.rng.gauss() * 0.2; // enough luck that quick cars start behind slow ones
     };
     const ai = entries.filter((e) => e.player < 0).map((e) => ({ e, q: score(e) })).sort((a, b) => b.q - a.q).map((x) => x.e);
     const humans = entries.filter((e) => e.player >= 0).sort((a, b) => a.player - b.player);
@@ -247,7 +249,7 @@ export class RaceSession implements SessionLike {
   /** a fresh start for one car anywhere on the track, as the driving school needs it */
   setCar(id: number, s: number, d: number, speed: number, dist: number) {
     const v = this.vehicles[id], c = v.st;
-    v.fitTyres(c.compound); c.temp.fill(98); v.place(this.track, s, d, speed); v.ghost = 0; v.hold = false; v.limiter = Infinity;
+    v.fitTyres(c.compound); c.temp.fill(98); v.place(this.track, s, d, speed); v.ghost = v.parked = 0; v.hold = false; v.limiter = Infinity;
     c.dist = dist; c.lap = 0; c.battery = 1; c.hit = 0; c.hitT = 9; c.tow = c.dirty = 0; c.boosting = c.drsOpen = false; c.shiftT = 9; c.shiftGrade = ''; c.denyT = 9; c.throttle = c.brake = 0;
     this.damage.fix(id, this.time);
     c.pit.phase = 'none'; this.marks[id].fill(0); this.offT[id] = this.stuckT[id] = this.spinT[id] = 0; this.drsArm[id] = false;
@@ -298,10 +300,12 @@ export class RaceSession implements SessionLike {
     if (this.time < 5 || (c.speed > 10 && !c.offTrack && Math.abs(c.relYaw) < 1)) return;
     const keep = c.dist, lap = c.lap;
     const d = clamp(this.track.line[c.ti], -5, 5);
-    v.place(this.track, c.s, d, 12);
-    c.dist = keep; c.lap = lap; v.ghost = 2.5; c.hit = 0;
+    v.place(this.track, c.s, d, 0);
+    // from a standstill: whoever comes from behind passes through until the car is rolling, and then for as long as ever
+    c.dist = keep; c.lap = lap; v.ghost = RESCUE.ghost; v.parked = RESCUE.wait; c.hit = 0;
     if (!this.racing) this.damage.fix(id, this.time);
     this.laps[id].valid = false;
+    this.events.emit('rescue', { car: id });
   }
 
   // ───────────────────────── stepping
@@ -399,7 +403,8 @@ export class RaceSession implements SessionLike {
     const v = this.vehicles[i], c = v.st, L = this.track.length;
     if (c.retired && !this.tutor?.drives(v)) { this.retiredStep(v, dt); return; }
     if (this.racing) this.launchCar(i);
-    if (v.ghost > 0) v.ghost -= dt;
+    if (v.parked > 0) v.parked = c.speed < RESCUE.rolling && v.ghost > 0 ? v.parked - dt : 0;
+    if (v.ghost > 0 && v.parked <= 0) v.ghost -= dt;
     this.pitLogic(v, dt);
     if (this.autopiloted(v)) this.autopilot(v, dt);
     else if (this.tutor?.drives(v)) this.tutor.drive(v, dt);
@@ -527,7 +532,7 @@ export class RaceSession implements SessionLike {
       const to = mod(pl.s0 - c.s, L);
       const lastLap = c.lap >= this.config.laps - 1 && this.racing;
       if (lastLap) { p.phase = 'none'; return; }
-      if (to < pl.approach && c.speed > 8) { p.phase = 'entry'; v.ghost = 0; this.events.emit('pitEntry', { car: c.id }); }
+      if (to < pl.approach && c.speed > 8) { p.phase = 'entry'; v.ghost = v.parked = 0; this.events.emit('pitEntry', { car: c.id }); }
       return;
     }
     const boxS = pl.boxS[TEAMS.findIndex((q) => q.id === c.team.id)];

@@ -132,6 +132,8 @@ export class Vehicle {
   private dry = false;
   /** collision impulse share, lets the session protect cars briefly after a respawn */
   ghost = 0;
+  /** put back on the road at a standstill: for so long (s) the ghost waits for the car to get going */
+  parked = 0;
 
   /** manual gearbox: time on the limiter in this gear, a downshift waiting for the revs to fall, and turbo pressure kept by clean shifts */
   private limT = 0; private downT = 0; private song = 0;

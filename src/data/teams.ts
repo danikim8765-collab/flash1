@@ -149,6 +149,8 @@ export const TEAMS: TeamDef[] = [
 ];
 
 export const teamById = (id: string): TeamDef => TEAMS.find((t) => t.id === id) ?? TEAMS[0];
+/** how quick a driver is expected to be this year, car and form included; the more the better. Orders a grid */
+export const worthOf = (d: DriverDef, car: { power: number; aero: number }, form = 0) => d.traits.pace + form + (car.power + car.aero - 2) * 6;
 
 export type Compound = 'S' | 'M' | 'H' | 'I' | 'W';
 export interface CompoundDef {
