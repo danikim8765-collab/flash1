@@ -7,7 +7,11 @@ await Promise.all(['900 20px "Flash Latin"', '800 20px "Flash Korean"'].map((x) 
 const start = () => f.start({ rain: +(q.get('r') ?? 0), shot: null, hint: +(q.get('hint') ?? 8), quick: q.has('quick') }), o = f.tick(); start();
 window.film = f; window.info = { car: t2 - t1, place: t3 - t2, paint: t4 - t3, hall: t5 - t4 };
 window.go = (sec, x, dt = 1 / 30) => { f.progress = x; for (let t = 0; t < sec; t += dt) f.step(dt, o); f.draw(); gl.finish(); return { ...o }; };
-// one camera at one moment of the story, whatever the plot would cut to
-window.look = (view, seen = 2, out = -1) => { start(); const p = f.plot; f.step(1 / 60, o); for (let t = 0; t < 2.2 + Math.max(0, out); t += 1 / 30) { if (out >= 0 && t > 2.2 && p.go < 0) p.go = 0; f.step(1 / 30, o); } p.view = view; p.seen = seen; f.camera(); f.draw(); gl.finish(); return { view, fire: p.fire, go: p.go, m: f.runs[0].m }; };
+// one camera at one moment of the story, whatever the plot would cut to: `out` seconds after the clutch was let go (below zero: the car waits), `door` seconds after the shutter began to move
+window.look = (view, seen = 2, out = -1, door = out >= 0 ? out + 0.55 : -1, dt = 1 / 30) => {
+  start(); const p = f.plot, T = 3; f.step(1 / 60, o); p.fire = 0;
+  for (let t = 0; t < T + Math.max(0, out); t += dt) { p.call = -1; p.view = view; p.seen = seen; if (door >= 0 && p.door < 0 && t > T + Math.max(0, out) - door) p.door = 0; if (out >= 0 && p.go < 0 && t > T) { p.go = 0; p.call = 0.55; } f.step(dt, o); }
+  p.view = view; p.seen = seen; p.shut = p.door < 0; f.camera(); f.draw(); gl.finish(); return { view, fire: p.fire, door: p.door, go: p.go, m: f.runs[0].m };
+};
 go(0.03, 0); window.ready = true;
 </script>

@@ -1,6 +1,7 @@
 /**
- * The loading film, seen from the page. While the race is being built our own car leaves the garage of its team: the starter, the
- * engine, a wave of the hand, then slowly out of the door and away down the pit lane of the chosen circuit, in its weather. How long
+ * The loading film, seen from the page. While the race is being built our own car leaves the garage of its team: it is dark, the starter
+ * turns, the engine catches, the lamps come on, the shutter goes up, and the car is out sideways on smoking tyres and away down the pit
+ * lane of the chosen circuit, in its weather. How long
  * each part takes follows from how far the loading is (plot.ts); at the end the camera stands behind the car the way the race's own
  * does, and one picture dissolves into the other.
  *
@@ -11,6 +12,7 @@
 import type { Shot } from '../render/shot';
 import { reducedMotion } from '../ui/dom';
 import type { FilmCar } from './film';
+import type { Cues } from './plot';
 import { tyrePicture, type TyrePicture } from './tyre';
 
 export type FilmCall =
@@ -18,7 +20,7 @@ export type FilmCall =
   | { t: 'want'; circuit: string; cars: FilmCar[] }
   | { t: 'play'; rain: number; shot: Shot | null; quick: boolean; hint: number }
   | { t: 'x'; x: number } | { t: 'size'; w: number; h: number } | { t: 'stop' };
-export type FilmNews = { t: 'ready' } | { t: 'first' } | { t: 'no'; why: string } | { t: 'tick'; kmh: number; x: number; fire: number; go: number; shot: Shot | null };
+export type FilmNews = { t: 'ready' } | { t: 'first' } | { t: 'no'; why: string } | ({ t: 'tick'; x: number; shot: Shot | null } & Cues);
 
 /** loading progress → share of the time it takes: the steps of the loading are not equally long, the long wait for the graphics driver comes last */
 const PACE = [[0, 0], [0.069, 0.16], [0.465, 0.25], [0.5, 0.46], [0.65, 0.56], [0.8, 0.64], [0.82, 0.66], [0.88, 0.84], [0.94, 0.87], [0.999, 0.93], [1, 1]];
@@ -34,13 +36,13 @@ export class Film {
   playing = false;
   /** the set stands: from now on play() has a picture within a frame or two */
   ready = false;
-  /** speed, share of the bar, seconds since the starter began to turn and since the car was waved out (negative: not yet) */
-  onTick: ((kmh: number, x: number, fire: number, go: number) => void) | null = null;
+  /** speed, share of the bar */
+  onTick: ((kmh: number, x: number) => void) | null = null;
   onFirst: (() => void) | null = null;
   /** the browser took the film away in the middle: the plain loading screen has to do */
   onLost: (() => void) | null = null;
-  /** the same figures for the sound, and one last word when the picture is gone for any reason */
-  onSound: ((fire: number, go: number, kmh: number) => void) | null = null; onQuiet: (() => void) | null = null;
+  /** what the sound goes by, and one last word when the picture is gone for any reason */
+  onSound: ((c: Cues) => void) | null = null; onQuiet: (() => void) | null = null;
   constructor(private tier: () => 'low' | 'medium' | 'high') { this.el.className = 'film'; this.el.hidden = true; window.addEventListener('resize', () => this.worker && this.send({ t: 'size', ...this.dims() })); }
   private dims() { return { w: Math.max(2, Math.round(innerWidth * Math.min(devicePixelRatio || 1, 2))), h: Math.max(2, Math.round(innerHeight * Math.min(devicePixelRatio || 1, 2))) }; }
   private send(m: FilmCall, move: Transferable[] = []) { this.worker?.postMessage(m, move); }
@@ -63,7 +65,7 @@ export class Film {
     if (m.t === 'ready') this.ready = true;
     if (!this.playing) return;
     if (m.t === 'first') { this.el.hidden = false; this.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }); this.onFirst?.(); }
-    else if (m.t === 'tick') { this.shot = m.shot; this.onTick?.(m.kmh, m.x, m.fire, m.go); this.onSound?.(m.fire, m.go, m.kmh); }
+    else if (m.t === 'tick') { this.shot = m.shot; this.onTick?.(m.kmh, m.x); this.onSound?.(m); }
   }
   /** `from`: the picture that is on the screen now, as seen from the car; the film's camera starts there. `quick`: the circuit is still standing, so there is little to load; `hint`: seconds it took the last time */
   play(rain: number, from: Shot | null, quick: boolean, hint: number): boolean { if (!this.worker) { this.lost(); return false; } this.shot = null; this.playing = true; this.el.getAnimations().forEach((a) => a.cancel()); this.send({ t: 'play', rain, shot: from, quick, hint }); return true; }

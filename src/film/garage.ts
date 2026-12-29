@@ -4,7 +4,7 @@
  * that the door one leaves in the film is the door one comes back to at the stop. Everything printed is on one sheet (paintPrints).
  */
 import { drawLogo } from '../data/logos';
-import { TEAMS } from '../data/teams';
+import { TEAMS, boardNote, isKorean, wallLine } from '../data/teams';
 import type { TeamDef } from '../core/types';
 import { LATIN } from '../render/car/livery';
 import { PIT_LOOK } from '../render/scenery/pitLook';
@@ -12,8 +12,8 @@ import { Kit, S, bend, type Rect, type V3 } from '../render/workshop/kit';
 import type { Track } from '../track/track';
 import { HALL, type Hall } from './plot';
 
-/** surfaces the workshop does not have: the polished floor, what stands in daylight, its panes, rooms that light themselves */
-export const G = { ...S, floor: 8, facade: 9, glass: 10, lit: 11, day: 12 } as const;
+/** surfaces the workshop does not have: the polished floor, what stands in daylight, its panes, rooms that light themselves, the shutters: those go up with uGap, and the picture on them says how high each point hung when they were down */
+export const G = { ...S, floor: 8, facade: 9, glass: 10, lit: 11, day: 12, shut: 13 } as const;
 export const ROW = 28;
 /** `inside`, `row`: corners up to here are the hall, then the building in front of it; the rest stands on the lane and throws a shadow */
 export interface HallSet { rows: Uint8Array; inside: number; row: number; n: number; /** boxes on the floor that take its light: x, z, half width, half depth */ feet: number[]; /** the building along the lane, x from, to; its height */ x0: number; x1: number; top: number }
@@ -94,7 +94,9 @@ export function buildHall(t: Track, hall: Hall, team: number, low: boolean): Hal
   k.shade(0, .8, .6); k.use('#1a1d22', .5, .2).box(0, (DO + H) / 2, -.22, X * 2, H - DO, .44, .02); k.use('#ffffff', .35, .05, S.team).box(0, DO + .03, -.46, X * 2, .10, .06, .01); k.use('#30343a', .4, .6).box(0, 4.0, -.70, X * 2 - .1, .46, .42, .10);
   k.use('#ffffff', .35, .05, S.team).box(0, 1.94, -.25, .72, 3.52, .52, .03); k.use('#101216', .5).box(0, .09, -.25, .76, .18, .56, .02); k.use('#ffffff', .4, 0, S.print); for (const s of both) { k.at(s * .364, .55, -.25, 0, (s * Math.PI) / 2); k.quad([-.24, -.05, 0], [.24, -.05, 0], [.24, .05, 0], [-.24, .05, 0], PRINT.haz); } k.at(); k.at(0, 2.7, -.514, 0, Math.PI); k.quad([-.3, -.3, 0], [.3, -.3, 0], [.3, .3, 0], [-.3, .3, 0], PRINT.mark[0]); k.at();
   for (const s of both) k.use('#ffffff', .35, .05, S.team).box(s * (X - .07), DO / 2, -.16, .16, DO, .32, .02);
-  // the light that says go, at the door
+  // a shutter in each door, and beside it the box with the buttons
+  k.shade(0, 0, 1); for (const s of both) { const a = s * .34, b = s * (X - .10), l = Math.min(a, b), r = Math.max(a, b); k.use('#ffffff', .42, .35, G.shut); k.quad([l, 0, -.20], [r, 0, -.20], [r, DO + .04, -.20], [l, DO + .04, -.20], [0, 1, 1, 0]); }
+  for (const s of both) { k.use('#e2b714', .4, .1).box(s * (X - .10), 1.24, -1.0, .10, .26, .16, .015); for (const [y, c] of [[1.30, '#2fbf5a'], [1.18, '#d8281c']] as const) k.use(c, .3).box(s * (X - .16), y, -1.0, .03, .055, .055, .01); }
   const inside = k.tris * 3;
 
   // ─────────────── the building in front of it: the doors of all ten, with their names over them
@@ -138,13 +140,13 @@ export function paintPrints(c: OffscreenCanvasRenderingContext2D, k: number, tea
   c.setTransform(k, 0, 0, k, 0, 0); c.fillStyle = '#0a0b0d'; c.fillRect(0, 0, A, A); c.textBaseline = 'middle';
   const box = (r: Rect, f: (w: number, h: number) => void) => { c.save(); c.translate(r[0] * A, r[1] * A); const w = (r[2] - r[0]) * A, h = (r[3] - r[1]) * A; c.beginPath(); c.rect(0, 0, w, h); c.clip(); f(w, h); c.restore(); };
   const text = (s: string, x: number, y: number, max: number, px: number, col: string, o: { font?: string; w?: number; align?: CanvasTextAlign; stretch?: string } = {}) => { c.fillStyle = col; c.textAlign = o.align ?? 'left'; (c as unknown as { fontStretch: string }).fontStretch = o.stretch ?? 'normal'; do c.font = `${o.w ?? 900} ${px}px ${o.font ?? LATIN}`; while (c.measureText(s).width > max && --px > 8); c.fillText(s, x, y); };
-  TEAMS.forEach((q, i) => box(PRINT.board(i), (w, h) => { const fg = inkOf(q); c.fillStyle = wallOf(q); c.fillRect(0, 0, w, h); c.fillStyle = trimOf(q); c.fillRect(0, h - 5, w, 5); drawLogo(c as unknown as CanvasRenderingContext2D, q.id, 14, 7, 46, { primary: fg, secondary: q.secondary, accent: q.accent }, fg); text(q.name, 74, h * .47, 250, 44, fg, { stretch: 'expanded' }); text(q.nameKo, w - 16, h * .47, 140, 27, fg, { font: KO, w: 800, align: 'right' }); }));
+  TEAMS.forEach((q, i) => box(PRINT.board(i), (w, h) => { const fg = inkOf(q); c.fillStyle = wallOf(q); c.fillRect(0, 0, w, h); c.fillStyle = trimOf(q); c.fillRect(0, h - 5, w, 5); drawLogo(c as unknown as CanvasRenderingContext2D, q.id, 14, 7, 46, { primary: fg, secondary: q.secondary, accent: q.accent }, fg); text(q.name, 74, h * .47, 250, 44, fg, { stretch: 'expanded' }); const ko = isKorean(q); text(boardNote(q), w - 16, h * .47, 140, ko ? 27 : 21, fg, { font: ko ? KO : LATIN, w: 800, align: 'right' }); }));
   teams.forEach(({ team: q, seat }, b) => {
     const d = q.drivers[seat] ?? q.drivers[0], dark = wallOf(q), fg = inkOf(q);
     box(PRINT.sign[b], (w, h) => { c.fillStyle = '#060709'; c.fillRect(0, 0, w, h); const g = c.createLinearGradient(0, 0, w, 0); g.addColorStop(0, q.ui + '66'); g.addColorStop(.55, q.ui + '18'); g.addColorStop(1, q.ui + '00'); c.fillStyle = g; c.fillRect(0, 0, w, h); drawLogo(c as unknown as CanvasRenderingContext2D, q.id, 22, 14, 68, { primary: q.ui, secondary: q.secondary === '#15171c' ? '#f7f6f2' : q.secondary, accent: q.accent }); text(q.name, 108, h * .53, 380, 62, '#f7f6f2', { stretch: 'expanded' }); });
     // the wall itself is painted in the shade of the team; this is only what is printed on it
     box(PRINT.mark[b], (w, h) => { c.fillStyle = dark; c.fillRect(0, 0, w, h); drawLogo(c as unknown as CanvasRenderingContext2D, q.id, 14, 14, w - 28, { primary: fg, secondary: fg, accent: trimOf(q) === dark ? fg : trimOf(q) }); });
-    box(PRINT.plate[b], (w, h) => { c.fillStyle = dark; c.fillRect(0, 0, w, h); text(String(d.number), 8, h * .55, 150, 84, trimOf(q) === dark ? fg : trimOf(q), { stretch: 'expanded' }); const x = String(d.number).length > 1 ? 168 : 96; text(d.last.toUpperCase(), x, h * .40, w - x - 8, 46, fg, { stretch: 'expanded' }); text(`${d.first}  ·  ${d.nameKo}`, x + 2, h * .80, w - x - 8, 20, fg, { w: 700 }); });
+    box(PRINT.plate[b], (w, h) => { c.fillStyle = dark; c.fillRect(0, 0, w, h); text(String(d.number), 8, h * .55, 150, 84, trimOf(q) === dark ? fg : trimOf(q), { stretch: 'expanded' }); const x = String(d.number).length > 1 ? 168 : 96; text(d.last.toUpperCase(), x, h * .40, w - x - 8, 46, fg, { stretch: 'expanded' }); text(`${d.first}  ·  ${isKorean(q) ? d.nameKo : d.nat}`, x + 2, h * .80, w - x - 8, 20, fg, { w: 700 }); });
   });
   const line = (y: number, h: number, col: string, s: number, W: number) => { c.strokeStyle = col; c.lineWidth = 2.2; c.beginPath(); for (let x = 0; x <= W; x += 3) { const q = (x / W) * 17 + s, v = Math.max(0, Math.min(1, .5 + .42 * Math.sin(q) + .3 * Math.sin(q * 2.7 + s) + .12 * Math.sin(q * 7))); if (x) c.lineTo(x, y + h * (1 - v)); else c.moveTo(x, y + h * (1 - v)); } c.stroke(); };
   box(PRINT.map, (w, h) => { // the circuit that waits outside
@@ -160,7 +162,7 @@ export function paintPrints(c: OffscreenCanvasRenderingContext2D, k: number, tea
     for (let i = 0; i < 6; i++) { const x = 226 + i * 20; c.fillStyle = i % 2 ? '#ff3d14' : own.ui; c.fillRect(x - 6, 16, 12, 52); c.fillStyle = steel[1]; c.fillRect(x - 2, 68, 4, 56 - i * 5); } for (let i = 0; i < 2; i++) { const x = 362 + i * 30; c.fillStyle = steel[0]; c.fillRect(x - 3, 30, 6, 130); c.fillRect(x - 13, 18, 26, 20); } c.strokeStyle = steel[2]; c.lineWidth = 4; for (let i = 0; i < 6; i++) { const x = 222 + i * 20; c.beginPath(); c.moveTo(x, 142); c.lineTo(x, 184 - i * 3); c.lineTo(x + 10, 184 - i * 3); c.stroke(); }
   });
   box(PRINT.haz, (w, h) => { c.fillStyle = '#f2c417'; c.fillRect(0, 0, w, h); c.fillStyle = '#14161a'; for (let x = -h; x < w; x += 24) { c.beginPath(); c.moveTo(x, h); c.lineTo(x + h, 0); c.lineTo(x + h + 12, 0); c.lineTo(x + 12, h); c.fill(); } });
-  box(PRINT.motto, (w, h) => { c.fillStyle = wallOf(own); c.fillRect(0, 0, w, h); text(own.motto, w / 2, h * .54, w - 20, 32, inkOf(own), { w: 800, align: 'center' }); });
+  box(PRINT.motto, (w, h) => { c.fillStyle = wallOf(own); c.fillRect(0, 0, w, h); text(wallLine(own), w / 2, h * .54, w - 20, 32, inkOf(own), { font: isKorean(own) ? KO : LATIN, w: 800, align: 'center' }); });
   box(PRINT.label, (w, h) => { c.fillStyle = '#e8ebef'; c.fillRect(0, 0, w, h); text('F1-07', 10, h * .54, 100, 26, '#15171b'); });
   box(PRINT.ads, (w, h) => { c.fillStyle = '#f7f6f2'; c.fillRect(0, 0, w, h); text('FLASH ONE', w / 2, h * .55, w - 20, 44, '#15171b', { align: 'center', stretch: 'expanded' }); });
 }

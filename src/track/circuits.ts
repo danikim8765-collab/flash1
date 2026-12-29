@@ -11,6 +11,8 @@ export interface CircuitDef {
   id: string;
   name: string;
   nameKo: string;
+  /** in Korea: only here do boards, signs and lettering along the road carry Hangul */
+  korean?: true;
   theme: ThemeId;
   verts: [x: number, z: number, radius: number][];
   /** which polygon edge the start line sits on (from verts[i] to verts[i+1]) and how far along it (0..1) */
@@ -59,6 +61,7 @@ export const CIRCUITS: CircuitDef[] = [
     id: 'beodeul',
     name: 'BEODEULLAE',
     nameKo: '버들내',
+    korean: true,
     theme: 'river',
     verts: [
       [-470, 350, 0],
@@ -131,6 +134,7 @@ export const CIRCUITS: CircuitDef[] = [
     id: 'hanbit',
     name: 'HANBIT CITY',
     nameKo: '한빛 시티',
+    korean: true,
     theme: 'city',
     verts: [
       [-520, 260, 0],
@@ -349,6 +353,7 @@ export const YARD: CircuitDef = {
   id: 'yard',
   name: 'YARD',
   nameKo: '훈련장',
+  korean: true,
   theme: 'river',
   verts: [[-450, 130, 146], [450, 130, 146], [450, -170, 146], [-450, -170, 146]],
   startEdge: 0, startFrac: 0.42,

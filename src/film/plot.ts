@@ -1,7 +1,8 @@
 /**
  * The story of the loading film in numbers, without a picture: the way of the car out of its garage (Route), and what happens when,
- * seen from where (Plot). Loading takes as long as it takes, so the plot has a middle that can be stretched: the engine is running, the
- * crew holds the car, the cameras change. Only when the end is near is the car waved out.
+ * seen from where (Plot). It is dark; the starter turns, the engine catches, the lamps come on row by row, the shutter goes up and the car
+ * is out on smoking tyres. Loading takes as long as it takes, so the plot has a middle that can be stretched: the lamps are on, the engine
+ * is running, the crew holds the car, the cameras change. Only when the end is near does the door open.
  */
 import { clamp, clamp01, lerp, mod, smoothstep, wrapAngle } from '../core/math';
 import { blankSample, type Track } from '../track/track';
@@ -10,6 +11,8 @@ import { blankSample, type Track } from '../track/track';
 export const HALL = { half: 6.8, door: 3.7, h: 4.3, depth: 15.6, bay: 3.4, park: -5.7, slab: 4.7, eave: 1.8 } as const;
 /** the axle that does not steer, behind the middle of the car, and the distance between the axles */
 const REAR = 1.55, BASE = 3.5;
+/** ahead of the axle that does not steer: the point a sliding car turns about */
+const PIVOT = 1.2;
 /** pit lane at the limiter, m/s */
 export const LIMIT = 80 / 3.6;
 
@@ -49,6 +52,7 @@ export class Route {
     for (let q = from; q < z0; q += STEP) { this.u.push(u0); this.w.push(q); this.a.push(0); this.k.push(0); }
     this.bend = this.u.length * STEP; this.door = -HALL.park - 2.9; for (const [tx, tz, ta, tk] of turn) { this.u.push(u0 + tx); this.w.push(z0 + tz); this.a.push(ta * fix); this.k.push(tk); }
     this.lane = (this.u.length - 1) * STEP; this.end = this.u.length - 1; this.free = this.lane + mod(p.s2 - (hall.s + this.u[this.end]), track.length); this.road(hall.s + this.u[this.end] + REAR);
+    const r = { m: 0, v: 0 }; let s = CALL + BITE; for (; r.m < this.lane; s += 1 / 60) drive(r, this, 1 / 60); this.out = s;
   }
   /** from the end of the turn on: down the lane, back on the lap and round it, as points one step apart */
   private road(from: number) {
@@ -77,32 +81,66 @@ export class Route {
     const dx = h.ox * Math.cos(a) + h.lx * Math.sin(a), dz = h.oz * Math.cos(a) + h.lz * Math.sin(a);
     o.x = p.x; o.y = p.y; o.z = p.z; o.tx = p.tx; o.tz = p.tz; o.slope = p.slope; o.s = h.s + u; o.yaw = Math.atan2(dx, dz); o.steer = Math.atan(BASE * k) * h.side; o.gx = u * h.side; o.gz = w; o.turn = a; return o;
   }
+  /** which way round, seen from above, the turn into the lane goes */
+  private get sense() { const h = this.hall; return Math.sign(h.lx * h.oz - h.lz * h.ox) || 1; }
+  /** how far the tail hangs out, in radians. It wags as the tyres bite, comes round in the turn, is caught, and swings once the other way. By metres, so that it is the same slide however fast this machine draws */
+  slip(m: number): number {
+    const q = m - this.bend, L = this.lane - this.bend, wag = 0.055 * Math.sin(m * 1.45) * smoothstep(0, 0.5, m) * Math.exp(-Math.max(0, m) * 0.34), back = q - L - 1.5;
+    return wag + SLIDE * smoothstep(0.8, 5.4, q) * (1 - smoothstep(L - 4.6, L + 1.5, q)) - (back > 0 ? SLIDE * 0.30 * Math.sin(clamp01(back / 7) * Math.PI) - SLIDE * 0.09 * Math.sin(clamp01((back - 7) / 7) * Math.PI) : 0);
+  }
+  /** the car itself: on the line, but with its tail out and the front wheels against it */
+  car(m: number, o: Spot): Spot {
+    this.at(m, o); const a = this.slip(m); if (Math.abs(a) < 1e-4) return o; const h = this.hall, c = PIVOT - REAR, x0 = Math.sin(o.yaw), z0 = Math.cos(o.yaw), y = o.yaw + a * this.sense, dx = (x0 - Math.sin(y)) * c, dz = (z0 - Math.cos(y)) * c;
+    o.x += dx; o.z += dz; o.gx += (dx * h.lx + dz * h.lz) * h.side; o.gz += dx * h.ox + dz * h.oz; o.yaw = y; o.turn += a; o.steer = clamp(o.steer - a * 1.6 * h.side, -0.42, 0.42); return o;
+  }
   /** metres one can drive before the way ends */
   get length() { return this.lane + (this.lap.length / 7 - 12) * STEP; }
-  /** how fast it goes here: at walking pace through the door, gently round, then up to the limiter, and flat out where the limit ends */
-  pace(m: number): number { return m < this.bend ? 3.3 : m < this.lane - 3 ? 4.5 : m < this.free ? LIMIT : 62; }
-  /** seconds from being waved out until the car runs straight in the lane */
-  get out() { return 0.9 + this.bend / 3.1 + (this.lane - this.bend) / 4.4; }
+  /** how fast it goes here: as much as the turn takes with the tail out, then up to the limiter, and flat out where the limit ends */
+  pace(m: number): number { return m < this.bend ? 8.8 : m < this.lane - 3 ? 8.2 : m < this.free ? LIMIT : 62; }
+  /** seconds from being called out, that is from when the shutter starts to move, until the car runs straight in the lane */
+  readonly out: number;
 }
+/** the angle of the slide */
+const SLIDE = 0.44;
 
-/** let the clutch bite, roll, turn, then away. Whoever still waits after a whole kilometre sees the last part of it again: true when the car was put back */
+/** full throttle, and round, and away. Whoever still waits after a whole kilometre sees the last part of it again: true when the car was put back */
 export function drive(r: { m: number; v: number }, R: Route, dt: number, k = 1): boolean {
-  const want = R.pace(r.m) * k, up = r.m < R.lane - 3 ? 2.3 : r.v < 9 ? 6.5 : 8.5; r.v += clamp(want - r.v, -7 * dt, up * dt); r.m += r.v * dt;
+  const want = R.pace(r.m) * k; r.v += clamp(want - r.v, -7 * dt, (r.v < 9 ? 8 : 9) * dt); r.m += r.v * dt;
   if (r.m <= R.length - 12) return false; r.m -= Math.min(520, R.length - R.free - 60); return true;
 }
 
-/** launch: behind the parked car, where the menu left off · nose, side, tail, helmet, door: the broadcast in the garage · lane: from the pit wall as it comes out · trail: behind it */
-export type View = 'launch' | 'nose' | 'side' | 'tail' | 'helmet' | 'door' | 'lane' | 'trail' | 'front';
-const ROUND: View[] = ['nose', 'tail', 'side', 'door', 'helmet'], HOLD: Record<View, number> = { launch: 3.6, nose: 4.4, side: 4.0, tail: 3.8, helmet: 3.4, door: 4.2, lane: 3.5, trail: 1e9, front: 4.2 };
+/** The engine has caught `CATCH` seconds after the starter was pressed; the lamps come on row by row from `LAMPS` on, `LIT`: all of them */
+export const CATCH = 0.85, LAMPS = 0.97, LIT = 1.55;
+/** seconds the shutter takes, seconds of it that pass before the clutch is let go, and until the tyres push */
+export const SHUTTER = 1.15, CALL = 0.55; const BITE = 0.12;
+/** seconds from one row of lamps to the next */
+export const ROW = 0.23;
+/** how bright the lamps on the ceiling are, back, middle and front of the hall, by the seconds since the starter was pressed. They only ever get brighter: nothing flashes */
+export function lamps(fire: number): [number, number, number] { return [0, 1, 2].map((k) => { const f = fire - LAMPS - k * ROW; return f <= 0 ? 0 : smoothstep(0, 0.09, f); }) as [number, number, number]; }
+/** how high the shutter stands open, metres, by the seconds since it began to move (below zero: shut) */
+export const gapOf = (door: number) => CRACK + (door <= 0 ? 0 : (HALL.door - CRACK) * clamp01((door / SHUTTER) * 1.12 - 0.12 * smoothstep(0, SHUTTER, door)));
+/** it never quite reaches the floor: a line of light shows what waits outside */
+const CRACK = 0.035;
+/** does the car push yet? */
+export const pushes = (go: number) => go > BITE;
+/** how much faster the driven wheels turn than the car runs, m/s: that is what smokes, squeals and draws black lines */
+export function spinning(R: { lane: number }, m: number, go: number): number { return go < 0 ? 0 : 15 * smoothstep(0, 0.1, go) * (1 - 0.5 * smoothstep(0.1, 1.3, go)) * (1 - smoothstep(R.lane + 1, R.lane + 12, m)); }
+
+/** launch: behind the parked car, where the menu left off · nose, side, tail, helmet, door: the broadcast in the garage and before it · burst: from the wall as it shoots out · lane: as it comes down the lane · trail: behind it */
+export type View = 'launch' | 'nose' | 'side' | 'tail' | 'helmet' | 'door' | 'burst' | 'lane' | 'trail' | 'front';
+const ROUND: View[] = ['nose', 'side', 'door', 'tail', 'helmet'], HOLD: Record<View, number> = { launch: 4.6, nose: 4.2, side: 4.0, tail: 3.8, helmet: 3.4, door: 4.4, burst: 9, lane: 3.2, trail: 1e9, front: 4.2 };
+
+/** what picture, sound and people go by: seconds since the starter was pressed, since the car was called out, since the shutter began to move, since the clutch was let go (below zero: not yet), and km/h */
+export interface Cues { fire: number; call: number; door: number; go: number; kmh: number }
 
 export class Plot {
-  /** seconds: since the first picture, since the starter was pressed, since the car was waved out (below zero: not yet), since loading was done */
-  t = 0; fire = -1; go = -1; over = -1;
-  view: View = 'launch'; seen = 0; /** counts up with every cut */ cuts = 0;
+  /** seconds: since the first picture, since the starter was pressed, since the car was called out, since the shutter began to go up, since the clutch was let go (below zero: not yet), since loading was done */
+  t = 0; fire = -1; call = -1; door = -1; go = -1; over = -1;
+  view: View = 'launch'; seen = 0; /** was the shutter down when this camera came on? then it stands inside of it */ shut = true; /** counts up with every cut */ cuts = 0;
   private x = 0; private last = 0; private next = 0;
-  /** `hint`: how long loading took here last time, seconds. `quick`: hardly anything is left to load. `lead`: seconds that had passed before the first picture. `out`: seconds the car needs from its place into the lane */
-  constructor(private o: { hint: number; quick: boolean; lead?: number; out: number }) { if (o.hint < 2.6) o.quick = true; if (o.quick) this.fire = 0.9; this.brisk = o.quick || o.hint < 9; }
-  /** little time: the starter is on at once and nobody waits for long, so that one still sees the car go out of the door */
+  /** `hint`: how long loading took here last time, seconds. `quick`: hardly anything is left to load. `lead`: seconds that had passed before the first picture. `out`: seconds the car needs from being called into the lane */
+  constructor(private o: { hint: number; quick: boolean; lead?: number; out: number }) { if (o.hint < 2.6) o.quick = true; if (o.quick) this.fire = CATCH - 0.1; this.brisk = o.quick || o.hint < 9; }
+  /** little time: the starter is on at once, so that one still sees the car go out of the door */
   private brisk: boolean;
   /** share of the loading time that is over, 0..1 */
   feed(x: number) { if (x > this.x) { this.x = x; this.last = this.t; } if (x >= 1 && this.over < 0) this.over = 0; }
@@ -113,30 +151,48 @@ export class Plot {
   get part(): number { if (this.over >= 0) return 1; const run = this.t + (this.o.lead ?? 0); return (this.most = Math.max(this.most, clamp01(Math.max(this.x, Math.min(run / this.total, this.x + 0.12) * 0.97)))); }
   private most = 0;
   step(dt: number) {
-    this.t += dt; this.seen += dt; if (this.over >= 0) this.over += dt; if (this.fire >= 0) this.fire += dt; if (this.go >= 0) this.go += dt;
-    if (this.fire < 0 && this.t > (this.brisk ? 0.2 : 0.55)) this.fire = 0;
-    // enough time for the way out, not much more: then the car is in the lane when the race is ready
-    const lead = this.o.out + 0.9; if (this.go < 0 && this.fire > (this.brisk ? 1.1 : 1.5) && (this.o.quick || this.over >= 0 || this.left <= lead)) this.released();
-    if (this.go < 0) { const over = this.seen - HOLD[this.view]; if (over > 0 && (this.left - lead > 1.9 || over > 2)) this.cut(ROUND[this.next++ % ROUND.length]); return; }
+    this.t += dt; this.seen += dt; for (const k of ['over', 'fire', 'call', 'door', 'go'] as const) if (this[k] >= 0) this[k] += dt;
+    if (this.fire < 0 && this.t > (this.brisk ? 0.25 : 0.8)) this.fire = 0;
+    // enough time for the way out and a look at the lane, not much more: then the car is on its way when the race is ready
+    const lead = this.o.out + 1.7; if (this.call < 0 && this.fire > (this.o.quick ? LAMPS + 0.35 : LIT + 0.1) && (this.o.quick || this.over >= 0 || this.left <= lead)) { this.call = 0; this.waved = this.view !== 'launch'; if (this.door < 0) this.door = 0; }
+    // somebody who waits for long sees the shutter go up from outside, and the car stand behind it
+    if (this.door < 0 && this.view === 'door' && this.seen > 0.7) this.door = 0;
+    if (this.go < 0 && this.call > CALL) this.go = 0;
+    if (this.call < 0) { const over = this.seen - HOLD[this.view]; if (over > 0 && (this.left - lead > 1.9 || over > 2)) this.cut(ROUND[this.next++ % ROUND.length]); return; }
     // no picture is shorter than one takes to look at it, whatever loading does
     if (this.view === 'launch' || this.view === 'trail' || this.seen < 1.1) return;
-    if (this.waved) { this.waved = false; this.cut(this.left > 5.4 ? 'nose' : 'trail'); } else if (this.view === 'nose') { if (this.seen > 2.05 || this.left < 2.6) this.cut(this.left > 3.6 ? 'lane' : 'trail'); }
-    else if (this.seen > HOLD[this.view] || this.left < 2.6) this.cut('trail');
+    if (this.waved) { this.waved = false; this.cut(this.left > this.o.out - this.call + 0.7 ? 'burst' : 'trail'); } else if (this.view === 'burst') { if (this.call > this.o.out - 0.35) this.cut(this.left > 5 ? 'lane' : 'trail'); }
+    else if (this.seen > HOLD[this.view] || this.left < 2.4) this.cut('trail');
   }
-  /** the car was let go while a camera of the broadcast was on it */
+  /** the car was called out while a camera of the broadcast was on it */
   private waved = false;
-  private released() { this.go = 0; this.waved = this.view !== 'launch'; }
   /** somebody waits so long that the car comes past here a second time: seen from ahead, one does not notice where it was put back */
   again() { this.cut('front'); }
-  private cut(v: View) { this.view = v; this.seen = 0; this.cuts++; }
+  private cut(v: View) { this.view = v; this.seen = 0; this.shut = this.door < 0; this.cuts++; }
 }
 
-/** The engine by the seconds since the starter was pressed and since the car was waved out: turns 0..1 and what the starter motor does. The picture, the sound and the people all go by this. */
-export const CATCH = 0.85;
-export function engine(fire: number, go: number, kmh = 0): { rpm: number; crank: number; on: number } {
+/** Where the cameras of the broadcast stand and look, in the garage's space. `b`: side of our bay, `out`: metres from the door to the middle of the lane, `t`: seconds since the cut, `x`, `z`: where the car is */
+export function stand(v: View, t: number, b: number, out: number, x: number, z: number, shut: boolean, go: number): { p: [number, number, number]; q: [number, number, number]; fov: number } {
+  const B = HALL.bay, P = HALL.park, k = smoothstep(0, 5, t);
+  switch (v) {
+    case 'nose': return shut ? { p: [b * (1.25 + 0.75 * k), 0.50 + 0.10 * k, -0.62], q: [x - b * 0.1, 0.62, z + 1.0], fov: 47 } : { p: [b * (0.75 + 0.7 * k), 0.62 + 0.10 * k, 3.1 - 0.4 * k], q: [x - b * 0.1, 0.80, z + 1.1], fov: 33 };
+    case 'side': return { p: [-b * (0.95 - 0.25 * k), 1.02, P - 0.9 + 1.0 * k], q: [b * B, 0.80, P - 0.35 + 0.5 * k], fov: 36 };
+    case 'tail': return { p: [b * (B + 1.15), 0.58 + 0.1 * k, -11.5 + 0.5 * k], q: [b * (B - 0.15), 0.90, P + 0.6], fov: 40 };
+    case 'helmet': return { p: [b * (B - 1.15 + 0.5 * k), 1.36, P + 3.7], q: [b * (B + 0.05), 0.74, P + 0.1], fov: 25 };
+    case 'door': return { p: [-b * (4.6 - 1.6 * k), 1.45, out + 1.4], q: [b * 2.3, 1.9, -2.5], fov: 44 };
+    // it waits for the car low at the foot of the wall, then goes with it
+    case 'burst': { const f = smoothstep(0.5, 1.5, go); return { p: [-b * (9.4 - 0.25 * t), 0.46, out + 1.9], q: [lerp(b * 2.6, x, f), lerp(1.25, 0.7, f), lerp(-0.5, z, f)], fov: lerp(31, 37, smoothstep(0.4, 2.2, go)) }; }
+    case 'lane': return { p: [-b * (24 - 0.35 * t), 1.05, out + 1.95], q: [x, 0.75, z], fov: lerp(24, 36, clamp01(t / 2.4)) };
+    default: return { p: [b * B, 1.8, P - 9], q: [b * B, 0.8, P], fov: 40 };
+  }
+}
+
+/** The engine by the seconds since the starter was pressed, since the car was called out and since the clutch was let go: turns 0..1 and what the starter motor does. The picture, the sound and the people all go by this. */
+export function engine(fire: number, go: number, kmh = 0, call = go): { rpm: number; crank: number; on: number } {
   if (fire < 0) return { rpm: 0, crank: 0, on: 0 }; const f = fire - CATCH, crank = f < 0 ? smoothstep(0, 0.25, fire) : 1 - smoothstep(0, 0.35, f); if (f < 0) return { rpm: 0.06 * smoothstep(0, 0.5, fire), crank, on: 0 };
   // it catches with a bark, falls to a hunting idle, and gets a blip now and then while it waits
-  const bark = 0.5 * Math.exp(-f * 3.2) * smoothstep(0, 0.12, f), w = mod(f - 1.9, 4.3), blip = f > 1.9 && go < 0 ? 0.42 * smoothstep(0, 0.1, w) * Math.exp(-Math.max(0, w - 0.1) * 4.2) + 0.30 * smoothstep(0.45, 0.55, w) * Math.exp(-Math.max(0, w - 0.55) * 4.6) : 0;
-  const roll = go < 0 ? 0 : 0.16 * smoothstep(0, 0.35, go) * (1 - smoothstep(0.9, 1.8, go)) + clamp01(kmh / 80) * 0.5;
-  return { rpm: Math.min(1, 0.2 + 0.012 * Math.sin(f * 9) + bark + blip + roll), crank, on: smoothstep(0, 0.1, f) };
+  const calm = 1 - smoothstep(0, 0.2, call), bark = 0.5 * Math.exp(-f * 3.2) * smoothstep(0, 0.12, f), w = mod(f - 1.9, 4.3), blip = f > 1.9 ? calm * (0.42 * smoothstep(0, 0.1, w) * Math.exp(-Math.max(0, w - 0.1) * 4.2) + 0.30 * smoothstep(0.45, 0.55, w) * Math.exp(-Math.max(0, w - 0.55) * 4.6)) : 0;
+  // called out, it is held at high revs; they fly up as the tyres let go and come down to what the speed asks for
+  const held = call < 0 ? 0 : (0.36 + 0.05 * Math.sin(call * 23)) * smoothstep(0.05, 0.4, call) * (1 - smoothstep(0, 0.3, go)), spin = go < 0 ? 0 : (0.62 + 0.03 * Math.sin(go * 31)) * smoothstep(0, 0.18, go) * (1 - smoothstep(1.6, 3.2, go)), road = go < 0 ? 0 : clamp01(kmh / 80) * 0.5 * smoothstep(1.4, 3.0, go);
+  return { rpm: Math.min(1, 0.2 + 0.012 * Math.sin(f * 9) + bark * (1 - 0.6 * smoothstep(0, 0.4, call)) + blip + held + Math.max(spin, road)), crank, on: smoothstep(0, 0.1, f) };
 }

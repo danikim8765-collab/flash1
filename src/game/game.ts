@@ -330,7 +330,7 @@ export class Game implements UIHost {
     }
     // how long the last loading took on this machine tells the film when to let the car go. Nobody knows yet: rather too early than still in the garage when the race is ready
     const t0 = performance.now(), quick = this.worldKey === worldKey(), took = load<{ s: number }>('loading')?.s ?? 7;
-    if (film) { film.onSound = (fire, go, kmh) => this.audio.garage(fire, go, kmh); film.onQuiet = () => this.audio.leaveGarage(); }
+    if (film) { film.onSound = (c) => this.audio.garage(c); film.onQuiet = () => this.audio.leaveGarage(); }
     film?.play(req.weather === 'rain' || req.weather === 'storm' ? 1 : 0, from, quick, quick ? 2 : took);
     await nextFrame(); await nextFrame();
     try {

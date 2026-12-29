@@ -10,7 +10,7 @@ scope.document = { createElement: () => new OffscreenCanvas(1, 1), fonts: scope.
 const say = (m: FilmNews) => scope.postMessage(m);
 
 let film: FilmStage | null = null, gl: WebGL2RenderingContext | null = null, canvas: OffscreenCanvas | null = null, on = false, first = true, last = 0, sync: WebGLSync | null = null, sent = 0, done = 0, cost = 0, scale = 1, told = 0, w = 1280, h = 720, want: { circuit: string; cars: FilmCar[] } | null = null, force = false, wait: Extract<FilmCall, { t: 'play' }> | null = null, busy = false;
-const tick: FilmTick = { kmh: 0, x: 0, shot: null, fire: -1, go: -1, view: 'launch' };
+const tick: FilmTick = { kmh: 0, x: 0, shot: null, fire: -1, call: -1, door: -1, go: -1, view: 'launch' };
 const fonts = Promise.all([['Flash Latin', latin, '75% 125%'], ['Flash Korean', korean, 'normal']].map(([n, u, stretch]) => { const f = new FontFace(n, `url(${u}) format('woff2')`, { weight: '400 900', stretch }); scope.fonts.add(f); return f.load(); })).catch(() => []);
 const lettering = Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))]);
 const breathe = () => new Promise((r) => setTimeout(r, 0));
@@ -51,7 +51,7 @@ function frame(now: number) {
   if (cost > 40 && now - done < cost * 2.5) return;
   const real = last ? (now - last) / 1000 : 1 / 60; last = now; film.step(Math.min(0.1, real), tick, Math.min(0.6, real)); film.draw(); sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); sent = now;
   if (first) { first = false; say({ t: 'first' }); }
-  if (now - told > 60) { told = now; say({ t: 'tick', kmh: tick.kmh, x: tick.x, fire: tick.fire, go: tick.go, shot: tick.shot && { ...tick.shot } }); }
+  if (now - told > 60) { told = now; say({ t: 'tick', kmh: tick.kmh, x: tick.x, fire: tick.fire, call: tick.call, door: tick.door, go: tick.go, shot: tick.shot && { ...tick.shot } }); }
 }
 function fit(anew = false) { if (!canvas || !film) return; const cap = { low: 960, medium: 1280, high: 1600 }[film.tier], k = Math.min(1, cap / w) * scale; canvas.width = Math.round(w * k); canvas.height = Math.round(h * k); film.size(canvas.width, canvas.height, anew); }
 

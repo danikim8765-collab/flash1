@@ -42,7 +42,7 @@ export class DecalAtlas {
     for (let i = 0; i < 24; i++) put('n' + (i + 1), 4 + (i % 12) * 100, 180 + Math.floor(i / 12) * 84, 92, 76, () => text(String(i + 1), 92, 76));
     put('FLASH', 4, 360, 1400, 200, () => text('FLASH ONE', 1400, 200, 900, 1.25));
     put('circuit', 4, 580, 1400, 200, () => text(track.def.name, 1400, 200, 900, 1.15));
-    put('nameKo', 4, 800, 1000, 200, () => text(track.def.nameKo, 1000, 200, 800, 1.1));
+    put('nameKo', 4, 800, 1000, 200, () => text(track.def.korean ? track.def.nameKo : 'GRAND PRIX', 1000, 200, 800, track.def.korean ? 1.1 : 1));
     // speed slashes: the championship's own mark, five bars that lean forward
     put('slashes', 1430, 360, 600, 200, () => { for (let i = 0; i < 5; i++) { const x = 20 + i * 112, w = 30 + i * 13; g.beginPath(); g.moveTo(x, 200); g.lineTo(x + 70, 0); g.lineTo(x + 70 + w, 0); g.lineTo(x + w, 200); g.fill(); } });
     if (track.inner) { YARD_WORDS.forEach((w, i) => put('yard:' + w, 1430 + (i % 2) * 304, 580 + (i >> 1) * 136, 296, 130, () => text(w, 296, 130, 800))); put('yard:' + HILLS.name, 1040, 806, 296, 130, () => text(HILLS.name, 296, 130, 800)); }

@@ -1,13 +1,13 @@
 /**
  * The people in the garage of the loading film. Everybody has a job that follows the plot: the starter behind the car, four at the wheels who
- * get up and step back when the engine runs, one at the door who holds the car and waves it out, engineers at the screens. The bodies and the
+ * get up and step back when the engine runs, one who works the shutter and whirls the car out, engineers at the screens. The bodies and the
  * sums that move them are those of the pit crew (render/car/person.ts). All places are in the garage's own space; `b` is the bay of our car (±1).
  */
 import { clamp01, lerp, smoothstep } from '../core/math';
 import { B, Poser, TW } from '../render/car/person';
-import { CATCH, HALL } from './plot';
+import { CATCH, HALL, LIT } from './plot';
 
-export interface Scene { t: number; fire: number; go: number; /** turns of the engine 0..1 */ rpm: number; /** the second car, seconds since it was waved out */ go2: number }
+export interface Scene { t: number; fire: number; call: number; door: number; go: number; /** turns of the engine 0..1 */ rpm: number; /** the second car, seconds since it was waved out */ go2: number }
 type P = readonly [number, number];
 type H = readonly [number, number, number];
 /** where hands are, from the body: left, up, forward */
@@ -51,14 +51,12 @@ export class Cast {
     this.walk(r, way, (f - 1.3) * 1.25, GUN, () => this.up(r, way[0][0], way[0][1], yaw * .5, GUN, .1, 1, s.t), () => { const y = lerp(Math.PI, -b * .7, ease(3.4, 4.3, f)); this.up(r, last[0], last[1], y, GUN, .05, 1, s.t); hold(last[0], last[1], y); });
     if (f < 3.4) hold(lerp(way[0][0], last[0], clamp01((f - 1.3) / 2)), lerp(way[0][1], last[1], clamp01((f - 1.3) / 2)), 2.6 * b);
   }
-  /** at the door, on the side the car does not turn to: the palm up as long as the lane is not free, then round with the arm */
+  /** beside the door, on the side the car does not turn to: works the shutter, turns round, holds the car with a palm as long as it has to wait, then whirls it out with the arm */
   private doorman(r: number, s: Scene) {
-    const b = this.b, back = ease(.5, 1.6, s.go), look = s.go < 0 ? ease(.35, .65, Math.sin(s.t * .8 + .6) * .5 + .5) : 0, x = this.x + b * (2.05 + back * .35), z = .55 + back * .2, inner = (h: H): H => [-b * h[0], h[1], h[2]];
-    // while he waits he looks up the lane now and then, where the others come from
-    const yaw = b * (3.46 - 1.2 * look + .5 * ease(0, .5, s.go) * (1 - ease(2.4, 3.4, s.go))), order = (near: H, far: H): [H, H] => (b > 0 ? [far, near] : [near, far]); // near: the hand on the side of the car
-    if (s.go < 0) { this.up(r, x, z, yaw, order(inner([-.25, .86, .10]), inner([.30, 1.74 + Math.sin(s.t * 1.3) * .012, .30])), .03, 3, s.t); return; }
-    // both arms swing out of the door and along the lane, three times, then a last nod
-    const q = Math.sin(clamp01(s.go / 2.4) * Math.PI * 3), k = ease(0, .35, s.go) * (1 - ease(2.4, 3.0, s.go)); this.up(r, x, z, yaw, order(mix(inner([-.25, .86, .10]), inner([-.12 + .30 * q, 1.22 + .08 * q, .42]), k), mix(inner([.25, .86, .10]), inner([.10 + .42 * q, 1.34 + .10 * q, .46 - .12 * Math.abs(q)]), k)), .03 + .06 * k, 3, s.t);
+    const b = this.b, x = this.x + b * 2.62, z = -.98, round = ease(.5, 1.15, s.door), at = ease(LIT - .9, LIT - .1, s.fire) * (1 - round), push = s.door < 0 ? 0 : ease(0, .10, s.door) * (1 - ease(.35, .6, s.door)), stop = ease(1.0, 1.5, s.door) * (1 - ease(0, .2, s.call)), whirl = ease(0, .22, s.go) * (1 - ease(1.7, 2.5, s.go)), a = s.go * 12;
+    // `near`: the hand on the side of the lane while he looks at the car, the one at the button while he looks at the wall
+    const yaw = b * (lerp(Math.PI / 2, -1.45, round) + .95 * ease(.7, 2.0, s.go)), sd = (h: H): H => [b * h[0], h[1], h[2]], near = mix(mix(mix(sd([.25, .85, .10]), sd([.05, 1.30, .36 + .19 * push]), at), sd([.28, 1.72 + Math.sin(s.t * 1.3) * .012, .30]), stop), sd([.24 + .10 * Math.cos(a), 1.70 + .15 * Math.sin(a), .26]), whirl), far = sd([-.25, .86, .10]);
+    this.up(r, x, z, yaw, b > 0 ? [near, far] : [far, near], .03 + .05 * whirl, 3, s.t);
   }
   /** one at each wheel: a last turn of the nut, then up and back to the wall */
   private wheelman(r: number, s: Scene, w: number) {
@@ -71,7 +69,7 @@ export class Cast {
   private engineer(r: number, s: Scene) { const b = this.b, k = Math.sin(s.t * 6.1) * .012, q = Math.sin(s.t * 4.7) * .012; this.up(r, b * 1.10, -11.5, -b * Math.PI / 2, [[.17, 1.05 + k, .43], [-.15, 1.05 + q, .45]], .16, 1.4, s.t, .1); }
   /** turned to the car, a hand at the headset */
   private listener(r: number, s: Scene) { const b = this.b, k = ease(0, 1.5, s.go), e = ease(.2, .8, Math.sin(s.t * .5) * .5 + .5); this.up(r, b * 1.16, -9.35, b * lerp(1.15, .45, k), [EAR[0], mix(EAR[1], CROSS[1], e)], .03, 4, s.t); }
-  private boss(r: number, s: Scene) { const b = this.b, k = ease(.6, 2.6, s.go), y = b * lerp(-2.3, -.9, k); this.up(r, this.x + b * 2.42, -1.75, y, CROSS, -.02, 6, s.t); }
+  private boss(r: number, s: Scene) { const b = this.b, k = ease(.6, 2.6, s.go), y = b * lerp(-2.3, -.9, k); this.up(r, this.x + b * 2.42, -2.85, y, CROSS, -.02, 6, s.t); }
   private still(r: number, s: Scene, x: number, z: number, side: number, h: [H, H], lean: number, seed: number, yaw = side * Math.PI / 2) { this.up(r, x, z, yaw, h, lean, seed, s.t); }
 
   // ───────── the other bay

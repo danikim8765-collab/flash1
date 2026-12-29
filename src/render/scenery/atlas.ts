@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TEAMS } from '../../data/teams';
+import { TEAMS, boardNote, isKorean, wallLine } from '../../data/teams';
 import { drawLogo } from '../../data/logos';
 import type { ThemeId } from '../../track/circuits';
 import type { Rect } from './geo';
@@ -86,25 +86,25 @@ export function text(c: CanvasRenderingContext2D, s: string, x: number, y: numbe
 // ───────────────────────── sponsors ─────────────────────────
 
 type Mark = 'ring' | 'bars' | 'tri' | 'dot' | 'wave' | 'hex' | 'slash' | 'star' | 'none' | 'leaf' | 'arc';
-interface Ad { t: string; sub?: string; bg: string; fg: string; ac: string; st?: number; sl?: number; wt?: number; tr?: number; ko?: boolean; serif?: boolean; mark: Mark }
+interface Ad { t: string; sub?: string; bg: string; fg: string; ac: string; st?: number; sl?: number; wt?: number; tr?: number; ko?: boolean; /** how a Korean brand signs abroad */ abroad?: [name: string, sub?: string]; serif?: boolean; mark: Mark }
 /** Invented brands only. The first block are series partners, the rest come from the teams. */
 const ADS: Ad[] = [
   { t: 'FLASH ONE', sub: 'RACING SERIES', bg: '#0c0d12', fg: '#ffffff', ac: '#ff3b1f', st: 1.2, sl: 0.18, wt: 900, mark: 'slash' },
   { t: 'TAVRO', sub: 'TYRES', bg: '#f7c600', fg: '#111111', ac: '#111111', st: 1.35, wt: 900, mark: 'ring' },
-  { t: '달빛라면', sub: '밤에 더 맛있다', bg: '#c5121f', fg: '#fff6df', ac: '#ffd23f', wt: 900, ko: true, mark: 'dot' },
+  { t: '달빛라면', sub: '밤에 더 맛있다', bg: '#c5121f', fg: '#fff6df', ac: '#ffd23f', wt: 900, ko: true, abroad: ['DALBIT', 'RAMYUN'], mark: 'dot' },
   { t: 'ORRIN', sub: 'CHRONOGRAPH', bg: '#2b1638', fg: '#f4ecff', ac: '#ff9a6b', wt: 500, tr: 0.22, serif: true, mark: 'arc' },
   { t: 'VIREO', sub: 'CLOUD', bg: '#e9eef2', fg: '#123a63', ac: '#19b5a5', st: 1.15, wt: 700, mark: 'leaf' },
-  { t: '바람항공', sub: 'BARAM AIR', bg: '#0f4fa8', fg: '#ffffff', ac: '#7fd4ff', wt: 800, ko: true, mark: 'wave' },
+  { t: '바람항공', sub: 'BARAM AIR', bg: '#0f4fa8', fg: '#ffffff', ac: '#7fd4ff', wt: 800, ko: true, abroad: ['BARAM', 'AIR'], mark: 'wave' },
   { t: 'KASTELL', sub: 'LOGISTIK', bg: '#f2f0ea', fg: '#b3161b', ac: '#b3161b', st: 1.25, wt: 900, mark: 'bars' },
   { t: 'SOLUNE', bg: '#1a1330', fg: '#ffdca8', ac: '#ff7a4d', wt: 400, tr: 0.3, mark: 'arc' },
-  { t: '한빛전자', sub: 'HANBIT ELECTRONICS', bg: '#ffffff', fg: '#15181d', ac: '#e8112d', wt: 900, ko: true, mark: 'hex' },
+  { t: '한빛전자', sub: 'HANBIT ELECTRONICS', bg: '#ffffff', fg: '#15181d', ac: '#e8112d', wt: 900, ko: true, abroad: ['HANBIT', 'ELECTRONICS'], mark: 'hex' },
   { t: 'PETROVA', sub: 'RACING FUELS', bg: '#e4470f', fg: '#ffffff', ac: '#ffd9a0', st: 1.2, sl: 0.2, wt: 900, mark: 'tri' },
 ];
-const TEAM_ADS: { bg: string; fg: string; ac: string; mark: Mark; st?: number; sl?: number; tr?: number; wt?: number; ko?: boolean; serif?: boolean }[] = [
+const TEAM_ADS: { bg: string; fg: string; ac: string; mark: Mark; st?: number; sl?: number; tr?: number; wt?: number; ko?: boolean; abroad?: [string, string?]; serif?: boolean }[] = [
   { bg: '#ffffff', fg: '#1238e0', ac: '#ff5a1f', mark: 'arc', st: 1.2 }, { bg: '#0d1f4d', fg: '#ffffff', ac: '#7da2ff', mark: 'bars', wt: 600, tr: 0.1 }, { bg: '#ff5a1f', fg: '#ffffff', ac: '#101318', mark: 'ring', st: 1.1 },
   { bg: '#ffc21a', fg: '#15171c', ac: '#ffffff', mark: 'dot', st: 1.15 }, { bg: '#143f5c', fg: '#e8f6ff', ac: '#ffc21a', mark: 'wave', sl: 0.15 }, { bg: '#f4f4f0', fg: '#d6331c', ac: '#15171c', mark: 'slash', st: 1.3, sl: 0.2, wt: 900 },
   { bg: '#f4e9d8', fg: '#8c0d2c', ac: '#d8a24a', mark: 'none', serif: true, tr: 0.18, wt: 500 }, { bg: '#8c0d2c', fg: '#ffffff', ac: '#d8a24a', mark: 'tri', st: 1.35, sl: 0.18, wt: 900 }, { bg: '#23150f', fg: '#e9c98a', ac: '#e9c98a', mark: 'arc', serif: true, tr: 0.14, wt: 600 },
-  { bg: '#ff4a2b', fg: '#ffffff', ac: '#00a38d', mark: 'star', ko: true, wt: 900 }, { bg: '#e8fbf7', fg: '#00806f', ac: '#ff4a2b', mark: 'wave', sl: 0.14 }, { bg: '#00a38d', fg: '#ffffff', ac: '#f2f0e8', mark: 'ring', st: 1.3 },
+  { bg: '#ff4a2b', fg: '#ffffff', ac: '#00a38d', mark: 'star', ko: true, abroad: ['DANCHEONG'], wt: 900 }, { bg: '#e8fbf7', fg: '#00806f', ac: '#ff4a2b', mark: 'wave', sl: 0.14 }, { bg: '#00a38d', fg: '#ffffff', ac: '#f2f0e8', mark: 'ring', st: 1.3 },
   { bg: '#17131f', fg: '#c3a1ff', ac: '#8f45ff', mark: 'dot', tr: 0.24, wt: 500 }, { bg: '#8f45ff', fg: '#ffffff', ac: '#17131f', mark: 'slash', st: 1.2, sl: 0.2, wt: 900 }, { bg: '#0a0a0f', fg: '#ffffff', ac: '#e6dcff', mark: 'arc', st: 1.3, wt: 300 },
   { bg: '#23324d', fg: '#ff8a4d', ac: '#ffffff', mark: 'tri', st: 1.15 }, { bg: '#d8eefb', fg: '#23324d', ac: '#ff5c12', mark: 'wave', sl: 0.18 }, { bg: '#3b2a1c', fg: '#f6f1e7', ac: '#ff5c12', mark: 'none', serif: true, wt: 700 },
   { bg: '#0b2540', fg: '#37c4f2', ac: '#ffffff', mark: 'leaf', st: 1.2, sl: 0.12 }, { bg: '#37c4f2', fg: '#0b2540', ac: '#ffffff', mark: 'bars', wt: 700, tr: 0.1 }, { bg: '#ffffff', fg: '#0b2540', ac: '#37c4f2', mark: 'hex', st: 1.1, wt: 900 },
@@ -113,6 +113,8 @@ const TEAM_ADS: { bg: string; fg: string; ac: string; mark: Mark; st?: number; s
   { bg: '#f0b23c', fg: '#0d3d22', ac: '#0d6638', mark: 'arc', st: 1.2 }, { bg: '#0d6638', fg: '#f7f3e8', ac: '#f0b23c', mark: 'star', wt: 700, tr: 0.08 }, { bg: '#7a2f14', fg: '#ffe2b0', ac: '#f0b23c', mark: 'bars', st: 1.15, wt: 800 },
 ];
 TEAMS.forEach((t, i) => t.sponsors.forEach((s, k) => ADS.push({ t: s, ...TEAM_ADS[(i * 3 + k) % TEAM_ADS.length] })));
+/** the advertisements as they hang on a circuit: Hangul in Korea, everywhere else the same brands in Latin letters */
+const adsFor = (korean: boolean): Ad[] => (korean ? ADS : ADS.map((a) => (a.ko ? { ...a, ko: false, t: a.abroad![0], sub: a.abroad![1], st: 1.2 } : a)));
 export const AD_COUNT = ADS.length;
 export const HERO_COUNT = 5;
 
@@ -157,10 +159,11 @@ function paintAd(c: CanvasRenderingContext2D, w: number, h: number, ad: Ad) {
 
 // ───────────────────────── shared tiles ─────────────────────────
 
-export function addCommonTiles(a: Atlas, corners: { number: number; name: string }[], circuit: { name: string; nameKo: string }, pitLimit: number) {
-  ADS.forEach((ad, i) => a.add(`ad${i}`, 512, 64, (c, w, h) => paintAd(c, w, h, ad)));
+export function addCommonTiles(a: Atlas, corners: { number: number; name: string }[], circuit: { name: string; nameKo: string; korean?: boolean }, pitLimit: number) {
+  const korean = !!circuit.korean, ads = adsFor(korean);
+  ads.forEach((ad, i) => a.add(`ad${i}`, 512, 64, (c, w, h) => paintAd(c, w, h, ad)));
   for (let i = 0; i < HERO_COUNT; i++) {
-    const ad = ADS[[0, 2, 5, 9, 8][i]];
+    const ad = ads[[0, 2, 5, 9, 8][i]];
     a.add(`hero${i}`, 1024, 128, (c, w, h) => paintAd(c, w, h, ad));
   }
   a.add('title', 1024, 128, (c, w, h) => {
@@ -168,7 +171,7 @@ export function addCommonTiles(a: Atlas, corners: { number: number; name: string
     c.fillStyle = '#ff3b1f'; c.beginPath(); c.moveTo(-PAD, -PAD); c.lineTo(54, -PAD); c.lineTo(20, h + PAD); c.lineTo(-PAD, h + PAD); c.fill();
     c.beginPath(); c.moveTo(w + PAD, -PAD); c.lineTo(w - 20, -PAD); c.lineTo(w - 54, h + PAD); c.lineTo(w + PAD, h + PAD); c.fill();
     text(c, circuit.name, w * 0.36, h * 0.5, w * 0.5, 84, '#ffffff', { stretch: 1.12, slant: 0.16, weight: 900 });
-    text(c, circuit.nameKo + ' 그랑프리', w * 0.79, h * 0.5, w * 0.3, 52, '#ffb39f', { font: KO, weight: 800 });
+    if (korean) text(c, circuit.nameKo + ' 그랑프리', w * 0.79, h * 0.5, w * 0.3, 52, '#ffb39f', { font: KO, weight: 800 }); else text(c, 'GRAND PRIX', w * 0.79, h * 0.5, w * 0.3, 48, '#ffb39f', { stretch: 1.1, slant: 0.16, weight: 800 });
   });
   for (const n of [200, 150, 100, 50]) a.add(`brake${n}`, 192, 128, (c, w, h) => {
     bg(c, w, h, '#f7f7f2');
@@ -181,7 +184,8 @@ export function addCommonTiles(a: Atlas, corners: { number: number; name: string
   for (const k of corners) a.add(`corner${k.number}`, 256, 64, (c, w, h) => {
     bg(c, w, h, '#10131a'); c.fillStyle = '#ff3b1f'; c.fillRect(-PAD, -PAD, 62 + PAD, h + PAD * 2);
     text(c, String(k.number), 31, h / 2, 54, 46, '#ffffff', { weight: 900 });
-    text(c, k.name.replace(/\(.*\)/, ''), 62 + (w - 62) / 2, h / 2, w - 78, 38, '#ffffff', { font: KO, weight: 800 });
+    // the corners have Korean names in this game; abroad the board shows whose corner it is
+    if (korean) text(c, k.name.replace(/\(.*\)/, ''), 62 + (w - 62) / 2, h / 2, w - 78, 38, '#ffffff', { font: KO, weight: 800 }); else text(c, circuit.name, 62 + (w - 62) / 2, h / 2, w - 82, 34, '#ffffff', { weight: 900, stretch: 1.1 });
   });
   TEAMS.forEach((t) => {
     a.add(`team-${t.id}`, 512, 64, (c, w, h) => {
@@ -191,13 +195,13 @@ export function addCommonTiles(a: Atlas, corners: { number: number; name: string
       const fg = dark ? '#ffffff' : t.id === 'graphen' ? '#14181c' : t.secondary;
       drawLogo(c, t.id, 14, 7, 46, { primary: fg, secondary: t.secondary, accent: t.accent }, fg);
       text(c, t.name, 74, h * 0.47, 250, 44, fg, { weight: 900, stretch: 1.15, align: 'left' });
-      text(c, t.nameKo, w - 16, h * 0.47, 140, 28, fg, { font: KO, weight: 700, align: 'right' });
+      text(c, boardNote(t), w - 16, h * 0.47, 140, isKorean(t) ? 28 : 22, fg, { font: isKorean(t) ? KO : LATIN, weight: 700, align: 'right' });
     });
     a.add(`bay-${t.id}`, 192, 128, (c, w, h) => { // back wall of the garage
       const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#f4f6f8'); g.addColorStop(1, '#c4cad2'); bg(c, w, h, g);
       c.fillStyle = t.primary; c.fillRect(-PAD, -PAD, w + 2 * PAD, 26 + PAD); c.fillRect(w * 0.33, 0, w * 0.34, h + PAD);
       drawLogo(c, t.id, w / 2 - 25, 34, 50, { primary: t.id === 'noctis' ? t.ui : '#ffffff', secondary: t.secondary, accent: t.accent });
-      text(c, t.motto, w / 2, 13, w * 0.86, 15, t.id === 'solveig' || t.id === 'graphen' || t.id === 'tidewater' ? '#111' : '#fff', { font: KO, weight: 700 });
+      text(c, wallLine(t), w / 2, 13, w * 0.86, 15, t.id === 'solveig' || t.id === 'graphen' || t.id === 'tidewater' ? '#111' : '#fff', { font: isKorean(t) ? KO : LATIN, weight: 700 });
       // monitors and tool cabinets
       for (const x of [6, 134]) {
         c.fillStyle = '#0b1118'; c.fillRect(x, 34, 52, 26);
