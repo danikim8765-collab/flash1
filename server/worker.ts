@@ -1,7 +1,7 @@
 /**
  * The Cloudflare Worker behind `/api/*` and `/admin*`; everything else is the game's own files. See docs/ACCOUNTS.md.
  *
- * A code is 100 random bits and only its SHA-256 is stored. A document is only replaced by somebody who has seen the version that is
+ * A password arrives already stretched (src/game/secret.ts) and only a hash of that is stored; a device then holds a random token. A document is only replaced by somebody who has seen the version that is
  * there (`base`), and what gets replaced goes to `history`.
  */
 import { travels } from '../src/game/docs';
@@ -12,7 +12,8 @@ export interface D1 { prepare(sql: string): Stmt; batch(list: Stmt[]): Promise<{
 export interface Env { DB?: D1; ADMIN_PASSWORD?: string; ASSETS: { fetch(r: Request): Promise<Response> } }
 
 const SCHEMA = [
-  'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, login TEXT NOT NULL UNIQUE, name TEXT NOT NULL, salt TEXT NOT NULL, pass TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, account TEXT NOT NULL, created INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS docs (account TEXT NOT NULL, key TEXT NOT NULL, ver INTEGER NOT NULL, data TEXT, at INTEGER NOT NULL, dev TEXT NOT NULL, PRIMARY KEY (account, key))',
   // kept = 1: lost in a choice between two records, never thrown away
   'CREATE TABLE IF NOT EXISTS history (n INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, key TEXT NOT NULL, data TEXT, at INTEGER NOT NULL, kept INTEGER NOT NULL DEFAULT 0)',
@@ -28,12 +29,15 @@ class Fail extends Error { constructor(readonly status: number, message: string)
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 const sha = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-/** 32 signs without the ones that look alike (no I, L, O, U) */
-const ABC = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-function newCode() { const r = crypto.getRandomValues(new Uint8Array(20)); return [...r].map((v, i) => (i && i % 5 === 0 ? '-' : '') + ABC[v & 31]).join(''); }
-/** as typed: any case, with or without dashes and spaces */
-const normalCode = (s: string) => s.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-const cleanName = (s: unknown) => (typeof s === 'string' ? s.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 16) : '');
+const cleanName = (s: unknown) => (typeof s === 'string' ? s.normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 16) : '');
+/** two names that differ only in capitals are the same name */
+const loginOf = (name: string) => name.toLowerCase();
+const random = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** salt and stretched password as the browser sends them */
+function secret(b: any) {
+  if (!/^[0-9a-f]{32}$/.test(b.salt) || !/^[0-9a-f]{64}$/.test(b.key)) throw new Fail(400, 'bad-request');
+  return { salt: b.salt as string, key: b.key as string };
+}
 
 const ready = new WeakMap<D1, Promise<unknown>>();
 function open(env: Env): Promise<D1> {
@@ -62,21 +66,45 @@ async function body(req: Request): Promise<any> {
 }
 
 // ───────────────────────── the game
+async function session(db: D1, id: string, name: string) {
+  const token = random();
+  await db.prepare('INSERT INTO sessions (token, account, created) VALUES (?, ?, ?)').bind(await sha(token), id, Date.now()).run();
+  return json({ id, token, name });
+}
+const byName = (db: D1, name: string) => db.prepare('SELECT id, name, salt, pass, blocked FROM accounts WHERE login = ?').bind(loginOf(name)).first<{ id: string; name: string; salt: string; pass: string; blocked: number }>();
+
 async function signup(req: Request, db: D1) {
-  const name = cleanName((await body(req)).name); if (!name) throw new Fail(400, 'no-name');
+  const b = await body(req), name = cleanName(b.name), s = secret(b); if (!name) throw new Fail(400, 'no-name');
+  if (await byName(db, name)) throw new Fail(409, 'name-taken');
   const now = Date.now(); if (await count(db, 'new:' + address(req), now) > SIGNUPS) throw new Fail(429, 'slow-down');
-  const id = crypto.randomUUID(), code = newCode();
-  await db.prepare('INSERT INTO accounts (id, code, name, created, seen) VALUES (?, ?, ?, ?, ?)').bind(id, await sha(normalCode(code)), name, now, now).run();
-  return json({ id, code, name });
+  const id = crypto.randomUUID();
+  const r = await db.prepare('INSERT INTO accounts (id, login, name, salt, pass, created, seen) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(id, loginOf(name), name, s.salt, await sha(s.key), now, now).run();
+  if (!r.meta.changes) throw new Fail(409, 'name-taken');
+  return session(db, id, name);
+}
+
+/** the salt of a name, so that the browser can stretch the password; then, with `key`, the login itself */
+async function login(req: Request, db: D1) {
+  const b = await body(req), name = cleanName(b.name), ip = 'in:' + address(req), by = 'name:' + loginOf(name), now = Date.now();
+  if ((await blocked(db, ip, TRIES, now)) || (await blocked(db, by, TRIES, now))) throw new Fail(429, 'slow-down');
+  const a = await byName(db, name);
+  if (b.key === undefined) {
+    if (a) return json({ salt: a.salt });
+    await count(db, ip, now); throw new Fail(401, 'wrong');
+  }
+  // counted before it is compared, so that many tries at once are counted as well
+  const n = Math.max(await count(db, ip, now), await count(db, by, now));
+  if (n > TRIES || !a || (await sha(String(b.key))) !== a.pass) throw new Fail(401, 'wrong');
+  await db.batch([db.prepare('DELETE FROM tries WHERE who = ?').bind(by), db.prepare('UPDATE tries SET n = n - 1 WHERE who = ?').bind(ip)]);
+  if (a.blocked) throw new Fail(403, 'blocked');
+  return session(db, a.id, a.name);
 }
 
 async function who(req: Request, db: D1) {
-  const ip = 'code:' + address(req), now = Date.now();
-  if (await blocked(db, ip, TRIES, now)) throw new Fail(429, 'slow-down');
-  const a = await db.prepare('SELECT id, name, blocked FROM accounts WHERE code = ?').bind(await sha(normalCode(bearer(req)))).first<{ id: string; name: string; blocked: number }>();
-  if (!a) { await count(db, ip, now); throw new Fail(401, 'wrong-code'); }
+  const a = await db.prepare('SELECT a.id, a.name, a.blocked FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ?').bind(await sha(bearer(req))).first<{ id: string; name: string; blocked: number }>();
+  if (!a) throw new Fail(401, 'logged-out');
   if (a.blocked) throw new Fail(403, 'blocked');
-  await db.prepare('UPDATE accounts SET seen = ? WHERE id = ?').bind(now, a.id).run();
+  await db.prepare('UPDATE accounts SET seen = ? WHERE id = ?').bind(Date.now(), a.id).run();
   return a;
 }
 
@@ -166,11 +194,16 @@ async function act(req: Request, db: D1) {
     await db.prepare('INSERT OR IGNORE INTO grants (id, account, amount, at) VALUES (?, ?, ?, ?)').bind(grant, id, amount, Date.now()).run();
   } else if (b.act === 'rename') {
     const name = cleanName(b.name); if (!name) throw new Fail(400, 'no-name');
-    await db.prepare('UPDATE accounts SET name = ? WHERE id = ?').bind(name, id).run();
-  } else if (b.act === 'code') {
-    const code = newCode();
-    await db.prepare('UPDATE accounts SET code = ? WHERE id = ?').bind(await sha(normalCode(code)), id).run();
-    return json({ code });
+    const other = await byName(db, name); if (other && other.id !== id) throw new Fail(409, 'name-taken');
+    await db.prepare('UPDATE accounts SET name = ?, login = ? WHERE id = ?').bind(name, loginOf(name), id).run();
+  } else if (b.act === 'password') {
+    // every device has to log in again with the new one
+    const s = secret(b);
+    await db.batch([
+      db.prepare("DELETE FROM tries WHERE who = (SELECT 'name:' || login FROM accounts WHERE id = ?)").bind(id),
+      db.prepare('UPDATE accounts SET salt = ?, pass = ? WHERE id = ?').bind(s.salt, await sha(s.key), id),
+      db.prepare('DELETE FROM sessions WHERE account = ?').bind(id),
+    ]);
   } else if (b.act === 'block' || b.act === 'unblock') {
     await db.prepare('UPDATE accounts SET blocked = ? WHERE id = ?').bind(b.act === 'block' ? 1 : 0, id).run();
   } else throw new Fail(400, 'bad-request');
@@ -191,6 +224,7 @@ export default {
         throw new Fail(404, 'not-found');
       }
       if (path === '/api/signup' && post) return await signup(req, await open(env));
+      if (path === '/api/login' && post) return await login(req, await open(env));
       if (path === '/api/sync' && post) return await sync(req, await open(env));
       if (path.startsWith('/api/')) throw new Fail(404, 'not-found');
       return env.ASSETS.fetch(req);

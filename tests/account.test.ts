@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { TRIES } from '../server/limits';
 import worker, { type D1, type Env, type Stmt } from '../server/worker';
 import { Account, bookGrants } from '../src/game/account';
+import { newSalt, stretch } from '../src/game/secret';
 import { load, memoryShelf, save, useShelf, forget, type Shelf } from '../src/game/docs';
 
 /** D1 as far as the worker uses it, on a real SQLite */
@@ -22,7 +23,8 @@ function d1(sql = new DatabaseSync(':memory:')) {
 }
 
 let env: Env, sql: DatabaseSync, online = true;
-const PASS = 'test-only-password';
+const PASS = 'test-only-password', PW = 'friend-password';
+const post = (path: string, body: object, ip?: string, token?: string) => call(path, { method: 'POST', body: JSON.stringify(body), headers: token ? { authorization: 'Bearer ' + token } : {}, ip });
 const call = async (path: string, o: RequestInit & { ip?: string } = {}) => {
   const req = new Request('https://game.test' + path, o); if (o.ip) req.headers.set('cf-connecting-ip', o.ip);
   return worker.fetch(req, env);
@@ -41,29 +43,29 @@ const credits = () => load<any>('career').credits as number;
 const count = (q: string) => (sql.prepare(q).get() as { n: number }).n;
 
 /** device A with records and an account, device B still empty */
-async function pair() {
+async function pair(name = '하나') {
   const a = device(), b = device();
   a.on(); save('career', career(500, { parts: ['engine1'] })); save('story', { year: 2028, season: { round: 3 } }); save('tt/spa', { best: 100 });
-  expect(await a.on().signup('하나')).toBeNull();
-  return { a, b, code: a.on().user!.code };
+  expect(await a.on().signup(name, PW)).toBeNull();
+  return { a, b };
 }
 
 beforeEach(() => { const made = d1(); sql = made.sql; env = { DB: made.db, ADMIN_PASSWORD: PASS, ASSETS: { fetch: async () => new Response('page') } }; online = true; });
 
 describe('account', () => {
-  it('a code brings everything to another device', async () => {
-    const { b, code } = await pair();
+  it('a nickname and password bring everything to another device', async () => {
+    const { b } = await pair();
     b.on(); save('career', career(0)); // what the game writes by itself at the first start
-    expect(await b.on().login(code.toLowerCase().replace(/-/g, ' '))).toBeNull();
+    expect(await b.on().login('하나', PW)).toBeNull();
     expect(b.on().conflict).toBeNull();
     expect(credits()).toBe(500); expect(load<any>('story').year).toBe(2028); expect(load<any>('tt/spa').best).toBe(100); expect(b.reloads).toBe(1);
   });
 
   it('asks when both have records, and keeps the side that was not chosen', async () => {
     for (const side of ['device', 'server'] as const) {
-      const { a, b, code } = await pair();
+      const { a, b } = await pair(side);
       b.on(); save('career', career(70)); save('tt/monza', { best: 80 });
-      await b.on().login(code);
+      await b.on().login(side, PW);
       expect(b.on().conflict).toMatchObject({ first: true, device: { credits: 70 }, server: { credits: 500 } });
       expect(credits()).toBe(70); // nothing moves before the answer
       a.on(); await a.on().sync(); expect(credits()).toBe(500);
@@ -77,8 +79,8 @@ describe('account', () => {
   });
 
   it('asks when two devices went their own ways, and takes the faster lap without asking', async () => {
-    const { a, b, code } = await pair();
-    b.on(); await b.on().login(code);
+    const { a, b } = await pair();
+    b.on(); await b.on().login('하나', PW);
     online = false;
     b.on(); save('career', career(900)); save('tt/spa', { best: 90 }); await b.on().sync();
     expect(b.on().status).toBe('offline'); expect(credits()).toBe(900);
@@ -92,7 +94,7 @@ describe('account', () => {
 
   it('uploads many records a few at a time', async () => {
     const a = device(); a.on(); for (let i = 0; i < 30; i++) save(`tt/c${i}`, { best: 60 + i });
-    await a.on().signup('많음'); expect(a.on().status).toBe('ok'); expect(count('SELECT COUNT(*) AS n FROM docs')).toBe(30);
+    await a.on().signup('많음', PW); expect(a.on().status).toBe('ok'); expect(count('SELECT COUNT(*) AS n FROM docs')).toBe(30);
   });
 
   it('does not ask about its own write when only the answer was lost', async () => {
@@ -107,8 +109,8 @@ describe('account', () => {
   });
 
   it('does not exchange records in the middle of a race, and keeps what is written meanwhile', async () => {
-    const { a, b, code } = await pair();
-    b.on(); await b.on().login(code);
+    const { a, b } = await pair();
+    b.on(); await b.on().login('하나', PW);
     a.on(); save('career', career(800)); save('race/season', { lap: 4 }); await a.on().sync();
     b.busy(true); await b.on().sync(); expect(credits()).toBe(500);
     b.busy(false); await b.on().sync(); expect(credits()).toBe(800); expect(load<any>('race/season').lap).toBe(4);
@@ -116,40 +118,48 @@ describe('account', () => {
   });
 
   it('pays money once, whatever happens to the records', async () => {
-    const { a, b, code } = await pair();
+    const { a, b } = await pair();
     const id = (sql.prepare('SELECT id FROM accounts').get() as { id: string }).id;
     const gift = { id, act: 'grant', amount: 1000, grant: 'gift-0001' };
     await admin('act', gift); await admin('act', gift); // the same press twice
     a.on(); save('career', career(520)); // earned while the gift was on its way
     await a.on().sync(); await a.on().sync(); await a.on().sync();
     expect(credits()).toBe(1520);
-    b.on(); await b.on().login(code); await b.on().sync(); expect(credits()).toBe(1520);
+    b.on(); await b.on().login('하나', PW); await b.on().sync(); expect(credits()).toBe(1520);
     // a device with records of its own takes over the account: its career gets the gift, once
-    const c = device(); c.on(); save('career', career(10)); await c.on().login(code); await c.on().choose('device'); await c.on().sync();
+    const c = device(); c.on(); save('career', career(10)); await c.on().login('하나', PW); await c.on().choose('device'); await c.on().sync();
     expect(credits()).toBe(1010);
     await a.on().sync(); expect(credits()).toBe(1010);
     expect((await (await admin('users')).json() as any).users[0]).toMatchObject({ credits: 1010, waiting: 0, year: null });
   });
 
   it('keeps others out', async () => {
-    const { a, code } = await pair();
-    expect(code).toMatch(/^([0-9A-Z]{5}-){3}[0-9A-Z]{5}$/);
-    expect(JSON.stringify(sql.prepare('SELECT * FROM accounts').all())).not.toContain(code.replace(/-/g, ''));
-    const try_ = (c: string, ip: string) => call('/api/sync', { method: 'POST', headers: { authorization: 'Bearer ' + c }, body: '{}', ip });
-    for (let i = 0; i < TRIES; i++) expect((await try_('WRONG' + i, '9.9.9.9')).status).toBe(401);
-    expect((await try_(code, '9.9.9.9')).status).toBe(429);
-    expect((await try_(code, '1.1.1.1')).status).toBe(200);
-    // another account sees only its own
-    const other = await (await call('/api/signup', { method: 'POST', body: '{"name":"둘"}' })).json() as any;
-    expect((await (await try_(other.code, '2.2.2.2')).json() as any).docs).toEqual([]);
+    const { a, b } = await pair();
+    const row = sql.prepare('SELECT * FROM accounts').get() as { id: string; salt: string };
+    const stored = JSON.stringify([row, sql.prepare('SELECT * FROM sessions').all()]);
+    expect(stored).not.toContain(PW); expect(stored).not.toContain(await stretch(PW, row.salt));
+    expect(await b.on().signup('하나', 'another-password')).toBe('taken');
+    expect(await b.on().login('하나', 'not-the-password')).toBe('wrong');
+    expect(await b.on().login('없는사람', PW)).toBe('wrong'); expect(b.on().user).toBeNull();
+    // guessing one name is slowed down from wherever it comes, and the right password has to wait too
+    const guess = (key: string, ip: string) => post('/api/login', { name: '하나', key }, ip);
+    for (let i = 0; i < TRIES; i++) await guess('0'.repeat(64), `9.9.9.${i}`);
+    expect((await guess(await stretch(PW, row.salt), '8.8.8.8')).status).toBe(429);
+    a.on(); await a.on().sync(); expect(a.on().status).toBe('ok'); // whoever is in stays in
+    // another account sees only its own, and no token is no way in
+    const salt = newSalt(), other = await (await post('/api/signup', { name: '둘', salt, key: await stretch(PW, salt) })).json() as any;
+    expect((await (await post('/api/sync', {}, undefined, other.token)).json() as any).docs).toEqual([]);
+    expect((await post('/api/sync', {}, undefined, 'guess')).status).toBe(401);
 
-    const id = (sql.prepare("SELECT id FROM accounts WHERE name = '하나'").get() as { id: string }).id;
-    await admin('act', { id, act: 'block' }); await a.on().sync(); expect(a.on().status).toBe('blocked');
-    await admin('act', { id, act: 'unblock' }); await admin('act', { id, act: 'rename', name: '새이름' });
-    await a.on().sync(); expect(a.on().user!.name).toBe('새이름');
-    const fresh = (await (await admin('act', { id, act: 'code' })).json() as any).code;
-    save('career', career(777)); await a.on().sync(); expect(a.on().status).toBe('code'); expect(credits()).toBe(777);
-    expect(await a.on().login(fresh)).toBeNull(); expect(a.on().conflict).toBeNull();
+    await admin('act', { id: row.id, act: 'block' }); await a.on().sync(); expect(a.on().status).toBe('blocked');
+    await admin('act', { id: row.id, act: 'unblock' });
+    expect((await admin('act', { id: row.id, act: 'rename', name: '둘' })).status).toBe(409);
+    await admin('act', { id: row.id, act: 'rename', name: '새이름' }); await a.on().sync(); expect(a.on().user!.name).toBe('새이름');
+    // a new password: every device logs in again, and nothing is lost on the way
+    const fresh = newSalt(); await admin('act', { id: row.id, act: 'password', salt: fresh, key: await stretch('brand-new-password', fresh) });
+    save('career', career(777)); await a.on().sync(); expect(a.on().status).toBe('login'); expect(credits()).toBe(777);
+    expect(await a.on().login('새이름', PW)).toBe('wrong');
+    expect(await a.on().login('새이름', 'brand-new-password')).toBeNull(); expect(a.on().conflict).toBeNull();
     expect(count("SELECT COUNT(*) AS n FROM docs WHERE key = 'career' AND data LIKE '%777%'")).toBe(1);
   });
 
@@ -170,6 +180,6 @@ describe('account', () => {
   it('leaves the game alone without an account or without a database', async () => {
     const a = device(); a.on(); save('career', career(5)); await a.on().sync(); expect(a.on().status).toBe('off');
     env.DB = undefined;
-    expect(await a.on().signup('셋')).toBe('error'); expect(a.on().user).toBeNull(); expect(credits()).toBe(5);
+    expect(await a.on().signup('셋', PW)).toBe('error'); expect(a.on().user).toBeNull(); expect(credits()).toBe(5);
   });
 });

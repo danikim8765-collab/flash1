@@ -6,14 +6,15 @@
  * (lap times). Nothing is thrown away before the server has it, and nothing here ever makes the game wait.
  */
 import { forget, load, onWrite, pack, save, unpack, type Doc } from './docs';
+import { newSalt, stretch } from './secret';
 
 interface Seen { /** the server's version */ ver: number; rev: number; at: number }
-interface State { /** tells the server which writes were this device's own */ dev: string; id: string; code: string; name: string; /** the first meeting of the two records is over */ ready: boolean; seen: Record<string, Seen> }
+interface State { /** tells the server which writes were this device's own */ dev: string; id: string; token: string; name: string; /** the first meeting of the two records is over */ ready: boolean; seen: Record<string, Seen> }
 export interface Grant { id: string; amount: number }
 export type Side = 'device' | 'server';
 export interface Summary { credits: number; year: number | null; round: number | null; licenses: number; records: number }
 export interface Conflict { first: boolean; device: Summary; server: Summary }
-export type Status = 'off' | 'syncing' | 'ok' | 'offline' | 'code' | 'blocked' | 'slow' | 'error';
+export type Status = 'off' | 'syncing' | 'ok' | 'offline' | 'login' | 'wrong' | 'taken' | 'blocked' | 'slow' | 'error';
 export interface AccountHost {
   /** in a menu where the records may be exchanged and the page loaded again */
   idle(): boolean;
@@ -21,7 +22,7 @@ export interface AccountHost {
   /** books the money that is not in the career yet */
   grants(list: Grant[]): void;
 }
-interface Reply { id: string; code?: string; name: string; docs: { key: string; ver: number; mine: boolean; data?: unknown }[]; done: Record<string, number>; grants: Grant[] }
+interface Reply { id: string; token: string; salt: string; name: string; docs: { key: string; ver: number; mine: boolean; data?: unknown }[]; done: Record<string, number>; grants: Grant[] }
 
 const KEY = 'account';
 const text = (d: unknown) => JSON.stringify(d ?? null);
@@ -47,7 +48,7 @@ export class Account {
   private listeners = new Set<() => void>();
   constructor(private host: AccountHost, private send: typeof fetch = (...a) => fetch(...a)) {}
 
-  get user() { const s = load<State>(KEY); return s ? { name: s.name, code: s.code } : null; }
+  get user() { const s = load<State>(KEY); return s?.token ? { name: s.name } : null; }
   onChange(f: () => void): () => void { this.listeners.add(f); return () => this.listeners.delete(f); }
   private tell(status = this.status) { this.status = status; for (const f of this.listeners) f(); }
 
@@ -64,28 +65,29 @@ export class Account {
     clearTimeout(this.timer); this.due = at; this.timer = setTimeout(() => { this.due = Infinity; void this.sync(); }, ms) as unknown as number;
   }
 
-  private async call(path: string, code: string, body: object): Promise<Reply> {
+  private async call(path: string, token: string, body: object): Promise<Reply> {
     let res: Response;
-    try { res = await this.send(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(code ? { authorization: 'Bearer ' + code } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) }); }
+    try { res = await this.send(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) }); }
     catch { throw 'offline' satisfies Status; }
     if (res.ok) return await res.json().catch(() => { throw 'offline' satisfies Status; }) as Reply;
-    throw ({ 401: 'code', 403: 'blocked', 429: 'slow' } as Record<number, Status>)[res.status] ?? ('error' satisfies Status);
+    if (res.status === 401) throw (token ? 'login' : 'wrong') satisfies Status;
+    throw ({ 409: 'taken', 403: 'blocked', 429: 'slow' } as Record<number, Status>)[res.status] ?? ('error' satisfies Status);
   }
 
   /** a new account for the records on this device; null = done, otherwise what went wrong */
-  async signup(name: string): Promise<Status | null> {
+  async signup(name: string, password: string): Promise<Status | null> {
     try {
-      const r = await this.call('/api/signup', '', { name });
-      if (!save(KEY, { dev: crypto.randomUUID(), id: r.id, code: r.code!, name: r.name, ready: false, seen: {} } satisfies State)) return 'error';
+      const salt = newSalt(), r = await this.call('/api/signup', '', { name, salt, key: await stretch(password, salt) });
+      if (!save(KEY, { dev: crypto.randomUUID(), id: r.id, token: r.token, name: r.name, ready: false, seen: {} } satisfies State)) return 'error';
       await this.sync(); return null;
     } catch (e) { return e as Status; }
   }
-  async login(typed: string): Promise<Status | null> {
-    const code = typed.trim();
+  async login(name: string, password: string): Promise<Status | null> {
     try {
-      const r = await this.call('/api/sync', code, {}), was = load<State>(KEY);
-      // the same account under a new code: what has been seen still holds
-      if (!save(KEY, was?.id === r.id ? { ...was, code, name: r.name } : ({ dev: crypto.randomUUID(), id: r.id, code, name: r.name, ready: false, seen: {} } satisfies State))) return 'error';
+      const { salt } = await this.call('/api/login', '', { name });
+      const r = await this.call('/api/login', '', { name, key: await stretch(password, salt) }), was = load<State>(KEY);
+      // logging in again to the same account: what has been seen still holds
+      if (!save(KEY, was?.id === r.id ? { ...was, token: r.token, name: r.name } : ({ dev: crypto.randomUUID(), id: r.id, token: r.token, name: r.name, ready: false, seen: {} } satisfies State))) return 'error';
       this.conflict = null; this.choice = null;
       await this.sync(); return null;
     } catch (e) { return e as Status; }
@@ -106,12 +108,12 @@ export class Account {
   private async once() {
     const st = load<State>(KEY); if (!st) return;
     /** signed out or in as somebody else while waiting for the server */
-    const gone = () => load<State>(KEY)?.code !== st.code;
+    const gone = () => load<State>(KEY)?.token !== st.token;
     this.tell('syncing');
     try {
       // money and season are always sent in full: a choice may have to go back to them although only this side has changed
       const known = Object.fromEntries(Object.entries(st.seen).filter(([k]) => k !== 'career' && k !== 'story').map(([k, s]) => [k, s.ver]));
-      const look = await this.call('/api/sync', st.code, { known, dev: st.dev }); if (gone()) return;
+      const look = await this.call('/api/sync', st.token, { known, dev: st.dev }); if (gone()) return;
       st.name = look.name;
       const local = new Map<string, Doc>(pack().map((d) => [d.key, d])), server = new Map(look.docs.map((d) => [d.key, d]));
       const keys = [...new Set([...local.keys(), ...server.keys()])];
@@ -169,7 +171,7 @@ export class Account {
       const send = [...keep.map((d) => ({ keep: d })), ...put.map((d) => ({ put: d }))];
       for (let i = 0; i < send.length; i += 8) {
         const part = send.slice(i, i + 8), puts = part.flatMap((q) => ('put' in q ? [q.put] : []));
-        const r = await this.call('/api/sync', st.code, { known, dev: st.dev, put: puts, keep: part.flatMap((q) => ('keep' in q ? [q.keep] : [])) }); if (gone()) return;
+        const r = await this.call('/api/sync', st.token, { known, dev: st.dev, put: puts, keep: part.flatMap((q) => ('keep' in q ? [q.keep] : [])) }); if (gone()) return;
         for (const p of puts) if (r.done[p.key]) note(p.key, r.done[p.key]); else complete = false;
         // a long upload that is cut off goes on where it was
         if (st.ready) save(KEY, st);

@@ -5,6 +5,7 @@ import '../styles/menu.css';
 import './admin.css';
 import { div, el, span } from '../ui/dom';
 import { button, field } from '../ui/parts';
+import { MIN_PASSWORD, newSalt, stretch } from '../game/secret';
 import type { UIHost } from '../ui/contract';
 
 interface User { id: string; name: string; created: number; seen: number; blocked: boolean; credits: number | null; parts: number; licenses: number; missions: number; year: number | null; round: number | null; rounds: number | null; records: number; waiting: number }
@@ -18,7 +19,7 @@ root.append(el('h1', 'scr__title', '관리자'), say, body);
 async function call(path: string, send?: object): Promise<any> {
   const res = await fetch('/api/admin/' + path, { method: send ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + password }, body: send ? JSON.stringify(send) : undefined }).catch(() => null);
   if (res?.ok) return res.json();
-  const why = !res ? '연결 안 됨' : res.status === 401 ? '비밀번호가 틀립니다' : res.status === 429 ? '여러 번 틀렸습니다. 10분 뒤에 다시' : res.status === 404 ? '관리자 화면이 꺼져 있습니다' : '서버 오류 ' + res.status;
+  const why = !res ? '연결 안 됨' : res.status === 401 ? '비밀번호가 틀립니다' : res.status === 409 ? '이미 있는 닉네임입니다' : res.status === 429 ? '여러 번 틀렸습니다. 10분 뒤에 다시' : res.status === 404 ? '관리자 화면이 꺼져 있습니다' : '서버 오류 ' + res.status;
   if (res?.status === 401) { login(); } say.textContent = why; throw new Error(why);
 }
 
@@ -32,9 +33,15 @@ function login() {
 
 const when = (t: number) => new Date(t).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
 function row(u: User): HTMLElement {
-  const act = (what: object, done: string) => call('act', { id: u.id, ...what }).then(async (r) => { await list(); say.textContent = r.code ? `${u.name}의 새 코드: ${r.code} (지금만 보입니다)` : done; }, () => {});
+  const act = (what: object, done: string) => call('act', { id: u.id, ...what }).then(async () => { await list(); say.textContent = done; }, () => {});
   const input = (type: string, label: string, value = '') => { const i = el('input', 'adm__in f'); i.type = type; i.value = value; i.setAttribute('aria-label', label); i.placeholder = label; return i; };
   const money = input('number', '금액'), name = input('text', '닉네임', u.name); name.maxLength = 16; money.min = '1';
+  const pass = input('text', '새 비밀번호'); pass.maxLength = 64; pass.autocomplete = 'off';
+  const setPassword = async () => {
+    const p = pass.value.trim(); if (p.length < MIN_PASSWORD) { say.textContent = `비밀번호는 ${MIN_PASSWORD}자 이상`; return; }
+    if (!confirm(`${u.name}의 비밀번호를 바꿀까요? 모든 기기에서 다시 로그인해야 합니다.`)) return;
+    const salt = newSalt(); await act({ act: 'password', salt, key: await stretch(p, salt) }, `${u.name}의 비밀번호를 바꿨습니다`);
+  };
   // one number per gift: a press that is sent again after a lost answer pays once
   let gift = '';
   money.addEventListener('input', () => (gift = ''));
@@ -44,7 +51,7 @@ function row(u: User): HTMLElement {
     div('adm__acts',
       money, button('돈 주기', () => { const amount = +money.value; if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000) { say.textContent = '1에서 1,000,000 사이의 정수'; return; } gift ||= crypto.randomUUID(); void act({ act: 'grant', amount, grant: gift }, `${u.name}에게 ${amount.toLocaleString('en-US')} 크레딧`); }, 'btn--sub'),
       name, button('이름 바꾸기', () => void act({ act: 'rename', name: name.value }, '바꿨습니다'), 'btn--sub'),
-      button('새 코드', () => { if (confirm(`${u.name}의 지금 코드를 못 쓰게 하고 새로 만들까요?`)) void act({ act: 'code' }, ''); }, 'btn--sub'),
+      pass, button('비밀번호 바꾸기', () => void setPassword(), 'btn--sub'),
       button(u.blocked ? '막기 풀기' : '계정 막기', () => { if (u.blocked || confirm(`${u.name} 계정을 막을까요?`)) void act({ act: u.blocked ? 'unblock' : 'block' }, u.blocked ? '풀었습니다' : '막았습니다'); }, 'btn--sub')));
 }
 async function list() {

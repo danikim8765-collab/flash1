@@ -3,7 +3,7 @@
 .acc { position: absolute; left: 4rem; top: 7.6rem; width: 34rem; display: grid; gap: .45rem; }
 .ui .acc__h { font-weight: 800; font-size: 1.4rem; margin-bottom: .4rem !important; }
 .ui .acc__sub { color: var(--mute); margin-top: .5rem !important; }
-.ui .acc__code { font: 900 1.6rem/1.3 var(--lat); letter-spacing: .02em; white-space: nowrap; user-select: text; -webkit-user-select: text; pointer-events: auto; }
+.acc__fld { grid-template-columns: 7rem 1fr; }
 .acc .btn--sub { justify-self: start; }
 .acc .acc__pick { flex-direction: column; align-items: flex-start; gap: .3rem; height: auto; padding: .9rem 1.2rem; }
 .acc__sum { font-size: .95rem; font-weight: 600; white-space: normal; text-align: left; }
