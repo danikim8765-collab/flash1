@@ -89,7 +89,9 @@ export class Film {
         this.release = null; hint(false); resolve();
       };
       // Guard a silent worker, without cutting off a film still moving.
-      const silence = this.visible ? 10000 : 4000;
+      // The race submits three full rehearsal frames before handover. A live
+      // film may be queued behind all three even though the worker is healthy.
+      const silence = this.visible ? 30000 : 4000;
       this.lastTick = ready;
       const check = () => {
         const left = silence - (performance.now() - this.lastTick);

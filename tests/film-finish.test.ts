@@ -70,3 +70,14 @@ it('holding the skip key cannot open the throttle until a fresh press', async ()
   press('keyup'); press('keydown');
   expect(input.poll(1 / 60, [0, 0])[0].throttle).toBe(1);
 });
+
+it('does not mistake a long race rehearsal for a lost visible film', async () => {
+  const { film, hint, report } = await playing();
+  film.el.hidden = false;
+  const wait = film.finish(hint);
+  await vi.advanceTimersByTimeAsync(12000);
+  expect(hint.mock.calls).toEqual([[true]]);
+  report({ t: 'out', shot: { az: 3 } });
+  await wait;
+  expect(hint.mock.calls).toEqual([[true], [false]]);
+});
