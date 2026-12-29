@@ -45,7 +45,7 @@ interface Coat { key: string; tex: WebGLTexture; finish: number[]; accent: V; se
 interface Run { m: number; v: number; spin: number; rear: number; slip: number; owe: number; at: Spot }
 const run = (): Run => ({ m: 0, v: 0, spin: 0, rear: 0, slip: 0, owe: 0, at: blankSpot() });
 /** a cloud of tyre smoke, or of spray */
-interface Cloud { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; grow: number; thick: number; white: number; seed: number }
+interface Cloud { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; grow: number; thick: number; white: number; seed: number; /** height of the road under it */ road: number }
 
 /** what the page has to know: speed, share of the bar, the camera as seen from the car (only while it stands behind it: then the race can take the picture over), and what the sound goes by */
 export interface FilmTick extends Cues { x: number; shot: Shot | null; view: View }
@@ -168,7 +168,7 @@ export class FilmStage {
     // what the rear tyres throw up: smoke where it is dry, spray on a wet lane
     const a = r.at, low = this.tier === 'low', wet = this.rain > 0.3 && a.gz > 0.5, max = low ? 24 : 40, s = Math.sin(a.yaw), c = Math.cos(a.yaw), h = (n: number) => { const q = Math.sin(this.born * 127.1 + n * 311.7) * 43758.5453; return q - Math.floor(q); };
     r.owe = Math.min(4, r.owe + r.slip * (low ? 1.4 : 2.3) * dt); while (r.owe >= 1) {
-      r.owe--; const side = this.born % 2 ? 1 : -1, x = side * (0.72 + 0.2 * h(1)), z = -1.72 - 0.25 * h(2), jet = -r.slip * (0.04 + 0.12 * h(3)) + r.v * 0.35, off = (h(4) - 0.5) * 1.5 + side * 0.3; const q: Cloud = { x: a.x + c * x + s * z, y: a.y + 0.16 + 0.1 * h(5), z: a.z - s * x + c * z, vx: s * jet + c * off, vy: (wet ? 0.9 : 0.45) + 0.6 * h(6), vz: c * jet - s * off, age: 0, life: (wet ? 0.7 : 1.1) + 1.0 * h(7), size: 0.22 + 0.10 * h(8), grow: (wet ? 0.8 : 1.0) + 0.5 * h(9), thick: (wet ? 0.30 : a.gz < 0 ? 0.33 : 0.50) * Math.min(1, 0.4 + r.slip / 12), white: wet ? 0.8 : 0.62, seed: h(10) };
+      r.owe--; const side = this.born % 2 ? 1 : -1, x = side * (0.72 + 0.2 * h(1)), z = -1.72 - 0.25 * h(2), jet = -r.slip * (0.05 + 0.13 * h(3)) + r.v * (a.gz < 0 ? 0.35 : 0.12), off = (h(4) - 0.5) * 1.5 + side * 0.3; const q: Cloud = { x: a.x + c * x + s * z, y: a.y + 0.16 + 0.1 * h(5), z: a.z - s * x + c * z, vx: s * jet + c * off, vy: (wet ? 0.9 : 0.45) + 0.6 * h(6), vz: c * jet - s * off, age: 0, life: (wet ? 0.7 : 1.0) + 0.9 * h(7), size: 0.22 + 0.10 * h(8), grow: (wet ? 0.8 : 1.0) + 0.5 * h(9), thick: (wet ? 0.30 : a.gz < 0 ? 0.32 : 0.36) * Math.min(1, 0.4 + r.slip / 12), white: wet ? 0.8 : 0.62, seed: h(10), road: a.y };
       if (this.clouds.length < max) this.clouds.push(q); else this.clouds[this.born % max] = q; this.born++;
     }
   }
@@ -190,7 +190,7 @@ export class FilmStage {
     const f = p.fire - CATCH, a = this.runs[0].at, s = Math.sin(a.yaw), q = Math.cos(a.yaw), L = 1 / this.look.exposure; for (let i = 0; i < 8; i++) { const T = 1.7, u = (this.t * 0.9 + i * T / 8) % T, born = u, alive = f - u > 0 ? Math.max(Math.exp(-(f - u) * 1.1), 0.12) : 0, back = 2.45 + born * 0.9, k = Math.sin((born / T) * Math.PI) * 0.055 * alive * L * (this.rain > 0.3 ? 1.5 : 1); this.puffs.set([a.x - s * back + 0.05 * Math.sin(i * 3), a.y + 0.55 + born * 0.38, a.z - q * back + 0.05 * Math.cos(i * 5), 0.16 + born * 0.55, k, k * 1.02, k * 1.06, 4 + i * 0.05], i * 8); }
     // a flame out of the tail as the engine catches, then the clouds the tyres have made
     const bang = f > 0 && f < 0.22 ? Math.sin((f / 0.22) * Math.PI) ** 0.5 * L : 0; this.puffs.set([a.x - s * 2.5, a.y + 0.56, a.z - q * 2.5, 0.18 + f * 1.3, 2.6 * bang, 0.85 * bang, 0.16 * bang, 5], 64); this.puffN = 9;
-    for (const c of this.clouds) { if (c.age >= c.life) continue; this.puffs.set([c.x, c.y + c.age * 0.12, c.z, c.size + c.grow * Math.sqrt(c.age), c.thick * smoothstep(0, 0.07, c.age) * (1 - c.age / c.life) ** 1.4, c.white, c.seed, 6], this.puffN++ * 8); }
+    for (const c of this.clouds) { if (c.age >= c.life) continue; this.puffs.set([c.x, c.y + c.age * 0.12, c.z, c.size + c.grow * Math.sqrt(c.age), c.thick * smoothstep(0, 0.07, c.age) * (1 - c.age / c.life) ** 1.4, c.white, c.seed, 6 + clamp(c.y + c.age * 0.12 - c.road, 0, 9)], this.puffN++ * 8); }
   }
 
   // ───────────────────────── cameras
