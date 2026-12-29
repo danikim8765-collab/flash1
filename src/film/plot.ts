@@ -101,7 +101,9 @@ export class Plot {
   view: View = 'launch'; seen = 0; /** counts up with every cut */ cuts = 0;
   private x = 0; private last = 0; private next = 0;
   /** `hint`: how long loading took here last time, seconds. `quick`: hardly anything is left to load. `lead`: seconds that had passed before the first picture. `out`: seconds the car needs from its place into the lane */
-  constructor(private o: { hint: number; quick: boolean; lead?: number; out: number }) { if (o.hint < 2.6) o.quick = true; if (o.quick) this.fire = 0.9; }
+  constructor(private o: { hint: number; quick: boolean; lead?: number; out: number }) { if (o.hint < 2.6) o.quick = true; if (o.quick) this.fire = 0.9; this.brisk = o.quick || o.hint < 9; }
+  /** little time: the starter is on at once and nobody waits for long, so that one still sees the car go out of the door */
+  private brisk: boolean;
   /** share of the loading time that is over, 0..1 */
   feed(x: number) { if (x > this.x) { this.x = x; this.last = this.t; } if (x >= 1 && this.over < 0) this.over = 0; }
   /** what this loading will have taken: at first what it took last time, more and more what it shows */
@@ -112,9 +114,9 @@ export class Plot {
   private most = 0;
   step(dt: number) {
     this.t += dt; this.seen += dt; if (this.over >= 0) this.over += dt; if (this.fire >= 0) this.fire += dt; if (this.go >= 0) this.go += dt;
-    if (this.fire < 0 && this.t > 0.55) this.fire = 0;
+    if (this.fire < 0 && this.t > (this.brisk ? 0.2 : 0.55)) this.fire = 0;
     // enough time for the way out, not much more: then the car is in the lane when the race is ready
-    const lead = this.o.out + 0.9; if (this.go < 0 && this.fire > (this.o.quick ? 1.1 : 1.5) && (this.o.quick || this.over >= 0 || this.left <= lead)) this.released();
+    const lead = this.o.out + 0.9; if (this.go < 0 && this.fire > (this.brisk ? 1.1 : 1.5) && (this.o.quick || this.over >= 0 || this.left <= lead)) this.released();
     if (this.go < 0) { const over = this.seen - HOLD[this.view]; if (over > 0 && (this.left - lead > 1.9 || over > 2)) this.cut(ROUND[this.next++ % ROUND.length]); return; }
     // no picture is shorter than one takes to look at it, whatever loading does
     if (this.view === 'launch' || this.view === 'trail' || this.seen < 1.1) return;

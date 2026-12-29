@@ -79,7 +79,7 @@ describe('the garage', () => {
 });
 
 describe('the people in the garage', () => {
-  it.each([1.6, 4, 9, 20])('let the car go after %s s', (wait) => {
+  it.each([1.1, 1.6, 4, 9, 20])('let the car go after %s s', (wait) => {
     for (const id of ['beodeul', 'hanbit', 'spa']) for (const duel of [false, true]) {
       const t = track(id), h = hallOf(t, 2), b = -h.side as 1 | -1, r = [new Route(t, h, 1), new Route(t, h, -1)], c = new Cast(b, false, duel), run = [{ m: 0, v: 0 }, { m: 0, v: 0 }], o = blankSpot(), near: string[] = [], dt = 1 / 30; let go2 = -99;
       expect(Math.sign(r[0].at(0, o).gx)).toBe(b);
@@ -109,6 +109,9 @@ describe('the plot', () => {
   });
   it('has the car in the lane when a loading of the usual length ends', () => {
     for (const load of [7, 9, 14, 25, 40]) { const q = play(load, load, false); expect(['launch', 'trail'], `load ${load}`).toContain(q.p.view); expect(q.r.m, `load ${load}`).toBeGreaterThan(R.bend); }
+  });
+  it('has the car out of the door before a short loading is over', () => {
+    for (const load of [4.8, 5.5, 6.5]) { const q = play(load, 7, false); expect(q.views, `load ${load}`).toEqual(['launch']); expect(q.r.m, `load ${load}`).toBeGreaterThan(R.door + CAR.back); }
   });
   it('stays with one camera when there is hardly anything to load', () => {
     for (const load of [0.3, 0.8, 1.6, 2.4]) { const q = play(load, 2, true); expect(q.views).toEqual(['launch']); }

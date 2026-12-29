@@ -332,8 +332,8 @@ export class Game implements UIHost {
       this.hold({ drift: 1.06, ms: 9000 }); this.endRace(); this.state = 'loading'; this.audio.music('none'); this.input.driving = false;
       this.ui.showLoading(req.circuitId, { mode: req.mode, laps: req.laps, weather: req.weather, lesson: lesson?.name, car: { team: req.players[0].teamId, seat: req.players[0].seat } }, film);
     }
-    // how long the last loading took on this machine tells the film when to let the car go
-    const t0 = performance.now(), quick = this.worldKey === worldKey(), took = load<{ s: number }>('loading')?.s ?? 14;
+    // how long the last loading took on this machine tells the film when to let the car go. Nobody knows yet: rather too early than still in the garage when the race is ready
+    const t0 = performance.now(), quick = this.worldKey === worldKey(), took = load<{ s: number }>('loading')?.s ?? 7;
     if (film) { film.onSound = (fire, go, kmh) => this.audio.garage(fire, go, kmh); film.onQuiet = () => this.audio.leaveGarage(); }
     film?.play(req.weather === 'rain' || req.weather === 'storm' ? 1 : 0, from, quick, quick ? 2 : took);
     await nextFrame(); await nextFrame();
