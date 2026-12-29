@@ -123,10 +123,10 @@ export function missionResult(c: Career, m: Mission, medal: MissionMedal, r: Pic
 export function train(c: Career, k: Skill) {
   const n = c.potential[k], price = cost(n);
   if (!price || c.credits < price) return false;
-  const next = { ...c, credits: c.credits - price, potential: { ...c.potential, [k]: n + 1 } };
-  if (!save('career', next)) return false;
-  Object.assign(c, next);
-  return true;
+  const was = { credits: c.credits, potential: c.potential };
+  c.credits -= price; c.potential = { ...c.potential, [k]: n + 1 };
+  if (save('career', c)) return true;
+  Object.assign(c, was); return false;
 }
 export const hasPart = (c: Career, id: string) => { const q = partById(id); return !!q && (!q.price || c.parts.includes(id)); };
 /** buys a part if need be and bolts it on */

@@ -133,6 +133,22 @@ describe('account', () => {
     expect((await (await admin('users')).json() as any).users[0]).toMatchObject({ credits: 1010, waiting: 0, year: null });
   });
 
+  it('saves the fourth consecutive potential upgrade with a full super account balance', async () => {
+    const { loadCareer, train } = await import('../src/game/career');
+    useShelf(memoryShelf());
+    const c = loadCareer(null);
+    const account = new Account({ idle: () => true, reload: () => {}, money: (_, full) => { setFull(c, full); } }, net);
+    await account.signup('훈련', PW);
+    await admin('act', { id: load<{ id: string }>('account')!.id, act: 'super' });
+    await account.sync();
+    const stop = account.watch();
+    try {
+      for (let i = 0; i < 4; i++) expect(train(c, 'start')).toBe(true);
+      expect(loadCareer(null)).toMatchObject({ potential: { start: 4 }, credits: 9_999_999 });
+      expect(c.credits).toBe(9_999_999);
+    } finally { stop(); }
+  });
+
   it('keeps a super account full, and gives its own money back afterwards', async () => {
     const { a, b } = await pair();
     const friend = device(); friend.on(); save('career', career(40)); await friend.on().signup('친구', PW);
