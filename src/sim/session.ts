@@ -637,7 +637,7 @@ export class RaceSession implements SessionLike {
       for (const o of this.cars) {
         if (o === c || o.retired || o.pit.phase === 'none' || o.pit.phase === 'requested') continue;
         let gap = loopDelta(o.s, c.s, L);
-        if (gap > 0 && t.cut) gap = Math.min(gap, Math.hypot(o.x - c.x, o.z - c.z)); // a way in of its own is shorter than the lap beside it
+        if (gap > 0 && (t.cut || t.exit)) gap = Math.min(gap, Math.hypot(o.x - c.x, o.z - c.z)); // a way in of its own is shorter than the lap beside it
         if (gap <= 0 || gap > 65) continue;
         const sameBox = boxing && o.team.id === c.team.id && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'release');
         if (!sameBox && o.pit.phase !== 'exit' && p.phase !== 'entry' && Math.abs(o.d - c.d) > 2.6) continue;
@@ -828,7 +828,7 @@ export class RaceSession implements SessionLike {
   private limits(i: number, dt: number) {
     const c = this.cars[i];
     if (c.player < 0 || c.finished || this.config.mode === 'school' || this.track.inner) return;
-    const off = (c.offTrack || (!!this.track.cut && Math.abs(c.d) > 48 && this.track.onCut(c.s, c.d))) && (c.pit.phase === 'none' || c.pit.phase === 'requested');
+    const off = (c.offTrack || (Math.abs(c.d) > 48 && (this.track.onCut(c.s, c.d) || this.track.onWay(c.s, c.d)))) && (c.pit.phase === 'none' || c.pit.phase === 'requested');
     // A short straight across a chicane can be over before the usual grace period.
     // Count it once per excursion. Riding the kerb is still legal.
     if (off && this.offT[i] < 0) return;

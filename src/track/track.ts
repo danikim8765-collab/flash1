@@ -75,8 +75,16 @@ export interface TrackSample {
 
 const DS = 2;
 /** a pit entry that leaves the lap altogether (Survey.entry): it gets the distances s0..s1 of the lap it cuts off, and |d| near FAR, where the lap itself has nothing. Its own geometry, x y z every `step` m */
-export interface Shortcut { s0: number; s1: number; d0: number; d1: number; n: number; step: number; x: Float32Array; y: Float32Array; z: Float32Array; tx: Float32Array; tz: Float32Array }
+export interface Shortcut { s0: number; s1: number; d0: number; d1: number; n: number; step: number; x: Float32Array; y: Float32Array; z: Float32Array; tx: Float32Array; tz: Float32Array; /** half its width; how much it leans, m per m to the left */ half: number; lean?: Float32Array }
 const FAR = 55, CUT_HALF = 7.5;
+/**
+ * The pit exit of Valfagne leaves the side of the road, turns inside the hairpin and comes back beyond it, so no distance along the lap says where on it a car is. All of it, where its rails stand and where they are open:
+ * `way` the part inside the hairpin, a road of its own like the pit entry above (`open`: from this node on it has no left rail any more, it has come out onto the run-off), `gate0`..`gate1` the mouth in the barrier of the road through which it comes out,
+ * `run0`..`run1` where its outer rail stands instead of that barrier, `wall0`..`wall1` where the barrier stands between road and lane.
+ */
+export interface PitExit { way: Shortcut; open: number; /** … and from this one its outer rail is the barrier of the road */ shut: number; /** from the middle of the way to the rail on its outer side, node by node */ rim: Float32Array; gate0: number; gate1: number; run0: number; run1: number; wall0: number; wall1: number }
+/** centre of the exit lane to its rails; how thick the rail is that has the road on its other side; over how many metres before its end a car is led past it, and how far */
+const RAIL = 4.7, THICK = 0.35, LEAD = 14, SIDE = 2.8;
 /** width of the slope from a hill in the practice ground down to the level yard, m */
 export const BERM = 62;
 
@@ -119,6 +127,7 @@ export class Track {
   readonly rideL: Float32Array; readonly rideR: Float32Array;
   readonly pitD: Float32Array; readonly pitW: Float32Array;
   readonly cut: Shortcut | null;
+  readonly exit: PitExit | null = null;
   /** … and height of the ground beside the road above the road's own plane, at survey.offs metres past the white line */
   private readonly sideL: Float32Array; private readonly sideR: Float32Array;
   /** distance (positive number) from centre line to the barrier face on each side. On the pit side this is the outer garage/fence line. */
@@ -311,6 +320,7 @@ export class Track {
     this.layoutDrs();
     this.terrain = this.buildTerrain();
     if (sv) this.buildPitRoad(sv);
+    if (sv?.exit.x.length) this.exit = this.buildExit(sv);
   }
 
   idx(s: number) { return Math.floor(mod(s, this.length) / this.ds) % this.n; }
@@ -376,28 +386,101 @@ export class Track {
     const all = len[m - 1], n = Math.round(all / DS) + 1, step = all / (n - 1), f = () => new Float32Array(n), x = f(), y = f(), z = f(), tx = f(), tz = f();
     for (let i = 0, k = 0; i < n; i++) { while (k < m - 2 && len[k + 1] < i * step) k++; const t = clamp((i * step - len[k]) / (len[k + 1] - len[k]), 0, 1); x[i] = lerp(e.x[k], e.x[k + 1], t); y[i] = lerp(e.y[k], e.y[k + 1], t); z[i] = lerp(e.z[k], e.z[k + 1], t); }
     for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = x[b] - x[a], dz = z[b] - z[a], l = Math.hypot(dx, dz) || 1; tx[i] = dx / l; tz[i] = dz / l; }
-    return { s0: (e.a / sv.n) * L, s1: (e.b / sv.n) * L, d0: sv.pitD[e.a], d1: sv.pitD[e.b], n, step, x, y, z, tx, tz };
+    return { s0: (e.a / sv.n) * L, s1: (e.b / sv.n) * L, d0: sv.pitD[e.a], d1: sv.pitD[e.b], n, step, x, y, z, tx, tz, half: CUT_HALF };
+  }
+  /** where the pit exit of Valfagne runs, worked out from its measured middle and the measured barrier of the road */
+  private buildExit(sv: Survey): PitExit {
+    const X = sv.exit.x, Z = sv.exit.z, m = X.length, side = this.pit.side, p = blankSample(), q = blankSample();
+    const out = (i: number) => { const a = Math.max(0, i - 1), b = Math.min(m - 1, i + 1), l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1; return [(Z[b] - Z[a]) / l, -(X[b] - X[a]) / l]; };
+    // the mouth: where its two rails meet the barrier of the road beyond the corner, in nodes of the lane and metres of the lap
+    const edge = (i: number) => { const w = side * this.wallAt(i, side); return [this.x[i] + this.lx[i] * w, this.z[i] + this.lz[i] * w]; };
+    const meet = (off: number) => {
+      for (let k = 45; k < 70; k++) for (let i = this.idx(250); i < this.idx(340); i++) {
+        const [ax, az] = out(k), [bx, bz] = out(k + 1), px = X[k] + ax * off, pz = Z[k] + az * off, rx = X[k + 1] + bx * off - px, rz = Z[k + 1] + bz * off - pz, [ex, ez] = edge(i), [fx, fz] = edge(i + 1), ux = fx - ex, uz = fz - ez, det = rx * uz - rz * ux;
+        const u = ((ex - px) * uz - (ez - pz) * ux) / det, v = ((ex - px) * rz - (ez - pz) * rx) / det; if (u >= 0 && u < 1 && v >= 0 && v < 1) return [k + u, (i + v) * this.ds];
+      }
+      return [52, 306];
+    };
+    const [open, gate0] = meet(-side * RAIL), [shut, gate1] = meet(side * RAIL), a = 33, b = Math.ceil(open) + 4, n = b - a + 1, f = () => new Float32Array(n);
+    // the lane as a road of its own from node a to b: heights and lean from the ground there, evened out in between, the same at both ends
+    const w: Shortcut = { s0: 0, s1: 0, d0: 0, d1: 0, n, step: 0, x: f(), y: f(), z: f(), tx: f(), tz: f(), half: RAIL - 0.4, lean: f() }; let last = -1, len = 0;
+    for (let i = 0; i < n; i++) {
+      const k = a + i, [lx, lz] = out(k); w.x[i] = X[k]; w.z[i] = Z[k]; w.tx[i] = -lz; w.tz[i] = lx; if (i) len += Math.hypot(X[k] - X[k - 1], Z[k] - Z[k - 1]);
+      this.project(X[k], Z[k], last, p); last = p.i; w.y[i] = p.y; if (i === 0) { w.s0 = p.s; w.d0 = p.d * side; } else if (i === n - 1) { w.s1 = p.s; w.d1 = p.d * side; }
+      const L = this.project(X[k] + lx * 1.5, Z[k] + lz * 1.5, last, q).y; w.lean![i] = (L - this.project(X[k] - lx * 1.5, Z[k] - lz * 1.5, last, q).y) / 3;
+    }
+    w.step = len / (n - 1);
+    // once the outer rail has met the barrier of the road, that is what lies beyond
+    const rim = f().fill(RAIL);
+    for (let i = Math.ceil(shut - a); i < n; i++) { const [lx, lz] = out(a + i); let best = 12; for (let k = this.idx(gate1); k < this.idx(gate1) + 12; k++) { const [ex, ez] = edge(k), [fx, fz] = edge(k + 1), ux = fx - ex, uz = fz - ez, det = side * (lx * uz - lz * ux), h = ((ex - w.x[i]) * uz - (ez - w.z[i]) * ux) / det, v = side * ((ex - w.x[i]) * lz - (ez - w.z[i]) * lx) / det; if (h > 2 && v >= 0 && v <= 1) best = Math.min(best, h); } rim[i] = best < 12 ? best : rim[i - 1]; }
+    for (const v of [w.y, w.lean!]) for (let pass = 0; pass < 4; pass++) for (let i = 1; i < n - 1; i++) v[i] = (v[i - 1] + v[i] * 2 + v[i + 1]) / 4;
+    // beyond the corner the barrier of the road swings across the lane, and back again where the lane has come to the road's side: between the two it is what divides them
+    const near = (s: number) => this.wallAt(this.idx(s), side) < this.pitD[this.idx(s)] - 2; let wall0 = gate1, wall1 = this.pit.s3; while (!near(wall0)) wall0 += this.ds; while (!near(wall1)) wall1 -= this.ds;
+    let run0 = wall0; while (this.wallAt(this.idx(run0), side) < this.pitD[this.idx(run0)] + RAIL - 0.5) run0 -= this.ds;
+    return { way: w, rim, open: open - a, shut: shut - a, gate0, gate1, run0, run1: wall1 + 24, wall0: wall0 + 2, wall1: wall1 - 2 };
+  }
+  private wallBy(s: number) { const f = mod(s, this.length) / this.ds, i = Math.floor(f) % this.n; return lerp(this.wallAt(i, this.pit.side), this.wallAt((i + 1) % this.n, this.pit.side), f - Math.floor(f)); }
+  private laneBy(s: number) { const f = mod(s, this.length) / this.ds, i = Math.floor(f) % this.n, a = this.pitD[i], b = this.pitD[(i + 1) % this.n]; return a && b ? lerp(a, b, f - Math.floor(f)) : a; }
+  /** |d| of the outer rail of the pit exit where it runs beside the lap. Between two rails a car that has spun needs room to turn round */
+  exitRail(s: number): number {
+    const w = this.wallBy(s), mid = this.laneBy(s), e = this.exit!; if (!mid) return w;
+    const lane = mid + RAIL - 0.5, room = this.wallBy(clamp(s, e.wall0, e.wall1)) + THICK + 6.7;
+    return Math.max(w, lerp(lerp(lane, Math.max(lane, room), smoothstep(e.run0, e.wall0, s)), w, smoothstep(e.run1 - 20, e.run1, s)));
+  }
+  /** the corridor beside and inside the pit exit of Valfagne: false where it has no say. Every limit in it moves gently, so that a wall never comes at a car from the side */
+  private exitCorridor(s: number, d: number, out: [number, number]): boolean {
+    const e = this.exit!, side = this.pit.side, a = d * side; s = mod(s, this.length); if (s < 120 || s > this.pit.s3 + 20) return false;
+    let lo = -1e9, hi: number;
+    if (this.onWay(s, d)) {
+      const c = e.way, m = this.cutD(s, c), k = ((s - c.s0) / (c.s1 - c.s0)) * (c.n - 1);
+      lo = m - RAIL - Math.max(0, k - e.open) * 2.5; hi = m + this.rimAt(s);
+    } else if (s < e.way.s0 + 12) {
+      // out of the pits, behind their wall and then behind the barrier of the road
+      const own = this.laneBy(s) - RAIL, w = this.pitWallAt(s) ? this.pitWallD(s) : Math.min(this.wallBy(s), own - 0.6); if (a <= w) return false;
+      lo = this.pitWallAt(s) ? Math.max(w + 0.3, Math.min(own, this.pit.wallD + 0.3)) : own; hi = Math.max(this.wallBy(s), own + 2 * RAIL);
+      if (s < this.pit.s2) return false;
+    } else if (s < e.gate0 - 12) return false;
+    else if (s < e.gate0) hi = this.wallBy(s);
+    else {
+      hi = s < e.gate1 ? this.wallBy(s) + 3 : this.exitRail(s); // (in the mouth nothing stands in the way of a car that comes from the road)
+      const at = clamp(s, e.wall0, e.wall1), off = Math.abs(s - at);
+      if (off < LEAD + 3) { const w = this.wallBy(at), g = SIDE * smoothstep(3, LEAD + 3, off); if (a > w) lo = w + THICK * (1 - g / SIDE) - g; else hi = w + g; }
+    }
+    if (side > 0) { out[1] = hi; if (lo > -1e8) out[0] = lo; } else { out[0] = -hi; if (lo > -1e8) out[1] = -lo; }
+    return true;
+  }
+  /** how fast the wall on this side (1 left) comes closer or falls back along the road there, m per m outward */
+  exitFlare(s: number, d: number, wall: number, tmp: [number, number]): number | null {
+    if (!this.exit || !this.exitCorridor(s, d, tmp)) return null; if (this.onWay(s, d)) return 0;
+    const q = wall > 0 ? 1 : 0, at = (x: number) => { tmp[0] = -this.wallR[this.idx(x)]; tmp[1] = this.wallL[this.idx(x)]; this.exitCorridor(x, d, tmp); return tmp[q]; };
+    return clamp(((at(s + 2) - at(s - 2)) * wall) / 4, -0.6, 0.6);
   }
   /** |d| of the middle of the entry that is a road of its own */
-  private cutD(s: number) { const c = this.cut!, u = (s - c.s0) / (c.s1 - c.s0), d = lerp(c.d0, c.d1, u); return d + (FAR - d) * Math.min(smoothstep(0, 0.12, u), 1 - smoothstep(0.88, 1, u)); }
+  private cutD(s: number, c = this.cut!) { const u = (s - c.s0) / (c.s1 - c.s0), d = lerp(c.d0, c.d1, u); return d + (FAR - d) * Math.min(smoothstep(0, 0.12, u), 1 - smoothstep(0.88, 1, u)); }
   /** does (s, d) lie on the pit entry that is a road of its own? */
-  onCut(s: number, d: number): boolean { const c = this.cut; if (!c) return false; s = mod(s, this.length); return s > c.s0 && s < c.s1 && Math.abs(d * this.def.pitSide - this.cutD(s)) < CUT_HALF; }
-  private cutAt(s: number, d: number, out: TrackSample): TrackSample {
-    const c = this.cut!; s = mod(s, this.length); const f = ((s - c.s0) / (c.s1 - c.s0)) * (c.n - 1), i = Math.min(c.n - 2, Math.floor(f)), t = f - i, lat = d - this.cutD(s) * this.def.pitSide;
+  onCut(s: number, d: number, c = this.cut): boolean { if (!c) return false; s = mod(s, this.length); return s > c.s0 && s < c.s1 && this.within(d * this.def.pitSide - this.cutD(s, c), s, c); }
+  /** … off = metres from its middle, away from the lap */
+  private within(off: number, s: number, c: Shortcut) { const e = this.exit; return Math.abs(off) < c.half || (!!e && c === e.way && off > 0 && off < this.rimAt(s) - 0.4); }
+  private rimAt(s: number) { const e = this.exit!, c = e.way, f = clamp(((s - c.s0) / (c.s1 - c.s0)) * (c.n - 1), 0, c.n - 1.001), i = Math.floor(f); return lerp(e.rim[i], e.rim[i + 1], f - i); }
+  /** … or on the part of the pit exit that is one? */
+  onWay(s: number, d: number): boolean { return !!this.exit && this.onCut(s, d, this.exit.way); }
+  private cutAt(s: number, d: number, out: TrackSample, c = this.cut!): TrackSample {
+    s = mod(s, this.length); const f = ((s - c.s0) / (c.s1 - c.s0)) * (c.n - 1), i = Math.min(c.n - 2, Math.floor(f)), t = f - i, lat = d - this.cutD(s, c) * this.def.pitSide;
     let tx = lerp(c.tx[i], c.tx[i + 1], t), tz = lerp(c.tz[i], c.tz[i + 1], t); const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
     out.i = this.idx(s); out.s = s; out.d = d; out.tx = tx; out.tz = tz; out.lx = tz; out.lz = -tx;
     out.x = lerp(c.x[i], c.x[i + 1], t) + out.lx * lat; out.z = lerp(c.z[i], c.z[i + 1], t) + out.lz * lat; out.y = lerp(c.y[i], c.y[i + 1], t);
-    out.slope = (c.y[i + 1] - c.y[i]) / c.step; out.bank = 0; out.kappa = Math.asin(clamp(c.tz[i] * c.tx[i + 1] - c.tx[i] * c.tz[i + 1], -1, 1)) / c.step;
+    out.slope = (c.y[i + 1] - c.y[i]) / c.step; out.bank = 0; if (c.lean) { const k = lerp(c.lean[i], c.lean[i + 1], t); out.y += k * lat; out.bank = -Math.atan(k); } out.kappa = Math.asin(clamp(c.tz[i] * c.tx[i + 1] - c.tx[i] * c.tz[i + 1], -1, 1)) / c.step;
     return out;
   }
   /** the way back: false when the point is not on it */
-  private cutProject(x: number, z: number, out: TrackSample): boolean {
-    const c = this.cut!; let k = 0, bd = 1e18; for (let i = 0; i < c.n; i++) { const e = sq(c.x[i] - x) + sq(c.z[i] - z); if (e < bd) { bd = e; k = i; } }
-    if (bd > sq(CUT_HALF + 1)) return false;
+  private cutProject(x: number, z: number, out: TrackSample, c = this.cut!): boolean {
+    let k = 0, bd = 1e18; for (let i = 0; i < c.n; i++) { const e = sq(c.x[i] - x) + sq(c.z[i] - z); if (e < bd) { bd = e; k = i; } }
+    if (bd > sq(c.half + (c.lean ? 5 : 1))) return false;
     const a = Math.max(0, k - 1), b = Math.min(c.n - 1, k + 1), dx = x - c.x[k], dz = z - c.z[k], lat = dx * c.tz[k] - dz * c.tx[k], bend = Math.asin(clamp(c.tz[a] * c.tx[b] - c.tx[a] * c.tz[b], -1, 1)) / ((b - a) * c.step);
     const f = k + clamp((dx * c.tx[k] + dz * c.tz[k]) / clamp(1 - bend * lat, 0.25, 4) / c.step, -1, 1); if (f <= 0 || f >= c.n - 1) return false;
-    const s = lerp(c.s0, c.s1, f / (c.n - 1)), mid = this.cutD(s) * this.def.pitSide; this.cutAt(s, mid, out);
-    const off = (x - out.x) * out.lx + (z - out.z) * out.lz; if (Math.abs(off) >= CUT_HALF) return false;
+    const s = lerp(c.s0, c.s1, f / (c.n - 1)), mid = this.cutD(s, c) * this.def.pitSide; this.cutAt(s, mid, out, c);
+    const off = (x - out.x) * out.lx + (z - out.z) * out.lz; if (!this.within(off * this.def.pitSide, s, c)) return false;
+    if (c.lean) this.cutAt(s, mid + off, out, c);
     out.d = mid + off; out.x = x; out.z = z; return true;
   }
   /** between the lap and the pit lane lies grass here, not the tarmac of the pits */
@@ -434,7 +517,7 @@ export class Track {
 
   /** how hard the road curves upward under a wheel at (s,d), 1/m */
   riseAt(s: number, d: number): number {
-    if (this.cut && this.onCut(s, d)) return 0;
+    if ((this.cut && this.onCut(s, d)) || this.onWay(s, d)) return 0;
     const f = mod(s, this.length) / this.ds, i = Math.floor(f) % this.n, j = (i + 1) % this.n;
     return lerp(this.rise[i], this.rise[j], f - Math.floor(f)) * (this.inner ? this.berm(d) : 1);
   }
@@ -477,6 +560,8 @@ export class Track {
         if (da < bd && da <= db) { i = a; bd = da; } else if (db < bd) { i = b; bd = db; } else break;
       }
     }
+    // the part of the pit exit that is a road of its own
+    const e = this.exit; if (e && hint >= 0 && ((home > e.way.s0 - 30 && home < e.way.s1 + 30) || (i * this.ds > e.way.s0 - 30 && i * this.ds < e.way.s1 + 30)) && this.cutProject(x, z, out, e.way)) return out;
     // the pit exit turns inside the hairpin: past its tip the road next to it is the one beyond the corner
     if (lp && hint >= 0) {
       const a = Math.round((lp[0] / this.survey!.n) * n), b = Math.round((lp[1] / this.survey!.n) * n), side = this.pit.side;
@@ -539,6 +624,7 @@ export class Track {
     if (!this.inPitRange(s)) return false;
     const a = d * this.pit.side;
     if (this.cut && this.onCut(s, d)) return Math.abs(a - this.cutD(mod(s, this.length))) < 5;
+    if (this.onWay(s, d)) return true;
     if (a <= this.hw[this.idx(s)]) return false;
     if (this.survey) { const i = this.idx(s), c = this.pitD[i], w = this.pitW[i]; return c > 0 && (Math.abs(a - c) < 3.4 || (w > 0 && a > w && a < this.wallAt(i, this.pit.side))); }
     if (this.inPitRange(s, this.pit.s1, this.pit.s2)) return a > this.pit.wallD && a < this.pit.garageD;
@@ -583,6 +669,7 @@ export class Track {
     out[0] = -this.wallR[i]; out[1] = this.wallL[i];
     if (this.inner) out[this.inner > 0 ? 1 : 0] = this.inner * 1e6;
     if (this.cut && this.onCut(s, d)) { const m = this.cutD(mod(s, this.length)) * this.pit.side; out[0] = m - 4.8; out[1] = m + 4.8; return out; }
+    if (this.exit && this.exitCorridor(s, d, out)) return out;
     if (this.pitWallAt(s)) {
       const p = this.pit, w = this.pitWallD(s), inPit = d * p.side > w;
       if (p.side > 0) { if (inPit) { out[0] = w + 0.3; } else out[1] = w - 0.3; }

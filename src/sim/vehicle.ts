@@ -526,15 +526,16 @@ export class Vehicle {
     const i = c.ti;
     // barrier normal pointing back to the road, corrected for barriers that run at an angle
     const arr = side > 0 ? t.wallL : t.wallR, j = (i + 2) % t.n, h = (i + t.n - 2) % t.n;
-    const flare = t.pitWallAt(c.s) ? 0 : clamp((arr[j] - arr[h]) / (4 * t.ds), -0.6, 0.6);
+    const beside = t.exit ? t.exitFlare(c.s, c.d, side, this.cor) : null, flare = beside ?? (t.pitWallAt(c.s) ? 0 : clamp((arr[j] - arr[h]) / (4 * t.ds), -0.6, 0.6));
     let nx = -t.lx[i] * side + t.tx[i] * flare, nz = -t.lz[i] * side + t.tz[i] * flare;
-    if (t.cut && t.onCut(c.s, c.d)) { nx = -this.smp.lx * side; nz = -this.smp.lz * side; }
+    if ((t.cut && t.onCut(c.s, c.d)) || t.onWay(c.s, c.d)) { nx = -this.smp.lx * side; nz = -this.smp.lz * side; }
     const nl = Math.hypot(nx, nz); nx /= nl; nz /= nl;
-    pen = Math.min(pen, 3);
-    c.x += nx * pen; c.z += nz * pen;
     const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
     let vx = c.u * sy + c.v * cy, vz = c.u * cy - c.v * sy;
     const vn = vx * nx + vz * nz;
+    // (where rails begin and end a car may find itself well inside one: it is eased out, never thrown)
+    pen = Math.min(pen, beside === null ? 3 : 0.12 + Math.max(0, -vn) / 100);
+    c.x += nx * pen; c.z += nz * pen;
     if (vn < 0) {
       const tx = -nz, tz = nx, vt = vx * tx + vz * tz;
       const imp = -vn;
