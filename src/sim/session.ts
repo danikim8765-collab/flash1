@@ -412,6 +412,7 @@ export class RaceSession implements SessionLike {
     if (this.racing) this.launchCar(i);
     if (v.parked > 0) v.parked = c.speed < RESCUE.rolling && v.ghost > 0 ? v.parked - dt : 0;
     if (v.ghost > 0 && v.parked <= 0) v.ghost -= dt;
+    v.pitHeading = null;
     this.pitLogic(v, dt);
     if (this.autopiloted(v)) this.autopilot(v, dt);
     else if (this.tutor?.drives(v)) this.tutor.drive(v, dt);
@@ -586,7 +587,17 @@ export class RaceSession implements SessionLike {
         if (o.speed < 1 && behind > CAR.noseX + CAR.tailX) return false;
         // Whoever stands behind a teammate that is caught behind us waits for us in the end.
         if (caught && o.speed < 1 && behind > 0) return false;
-        return behind > -8 && behind < Math.max(24, o.speed * 1.8);
+        // A car turning into an earlier stall will never reach our merge.
+        if (o.pit.phase === 'lane' && behind > 8) {
+          const target = pl.boxS[TEAMS.findIndex(team => team.id === o.team.id)];
+          if (loopDelta(c.s, target, L) > 8) return false;
+        }
+        // A fast car already beside the stall will have cleared the
+        // merge by the time we reach it. Its driver keeps right of way.
+        if (o.speed > 14 && behind + 18 < o.speed * 1.35) return false;
+        // Allow for the time to accelerate across the service lane. At
+        // walking pace reserve one car length instead of 24 m of empty road.
+        return behind > -8 && behind < Math.max(8, o.speed * 1.8);
       });
       if (!busy) { v.hold = false; p.phase = 'exit'; } else v.hold = true;
     } else if (p.phase === 'exit') {
@@ -598,6 +609,27 @@ export class RaceSession implements SessionLike {
   }
   posOf(id: number) { return this.standings.findIndex((q) => q.car === id) + 1; }
 
+  // Blend to a straight final run, leaving room for the rear jack.
+  private boxBlend(distance: number) { return 1 - smoothstep(4, 25, distance); }
+
+  private guidePit(v: Vehicle, remaining: number, entering: boolean, dt: number) {
+    const c = v.st, t = this.track, p = t.pit;
+    const dock = c.pit.phase === 'lane';
+    const ahead = Math.max(.03, c.u * dt);
+    const lateral = (step: number) => {
+      const s = c.s + step;
+      if (entering) {
+        // Keep the last bend inside the white lines before crossing to pit side.
+        const left = loopDelta(p.s0, s, t.length);
+        return p.side * lerp(t.pitPathD(s), 0, smoothstep(0, 130, left));
+      }
+      return p.side * lerp(t.pitPathD(s), p.boxD, this.boxBlend(dock ? remaining - step : step - remaining));
+    };
+    const here = lateral(0), slope = (lateral(ahead) - here) / ahead;
+    const correction = (here - c.d) / (entering ? 32 : 2);
+    v.pitHeading = c.yaw - c.relYaw + Math.atan(slope + clamp(correction, -.24, .24));
+  }
+
   /** steers along the pit road of a measured circuit; returns the speed it allows here */
   private roadAt = new Int16Array(32);
   private alongPitRoad(v: Vehicle, toBox: number, boxing: boolean): number {
@@ -606,7 +638,7 @@ export class RaceSession implements SessionLike {
     for (let q = from; q < to; q++) { const e = (R.x[q] - c.x) ** 2 + (R.z[q] - c.z) ** 2; if (e < bd) { bd = e; k = q; } } this.roadAt[c.id] = k;
     const La = (4.5 + 0.24 * u) * (u < 25 ? 0.62 : 0.85), q = Math.min(R.n - 2, k + Math.max(2, Math.round(La / 2))), tx = R.x[q + 1] - R.x[q - 1], tz = R.z[q + 1] - R.z[q - 1], l = Math.hypot(tx, tz) || 1;
     // out of the fast lane to the box and back
-    const rel = toBox - La, off = (pl.boxD - pl.laneD) * pl.side * (boxing ? 1 - smoothstep(4, 17, rel) : 1 - smoothstep(5, 20, -rel)) * (Math.abs(toBox) < 200 ? 1 : 0);
+    const rel = toBox - La, off = (pl.boxD - pl.laneD) * pl.side * (boxing ? this.boxBlend(rel) : this.boxBlend(-rel)) * (Math.abs(toBox) < 200 ? 1 : 0);
     v.ctl.steer = steerAt(v, R.x[q] + (tz / l) * off, R.z[q] - (tx / l) * off, this.weather.wet);
     const V = this.light ? R.light : R.v;
     if (t.cut) { // a long road of its own with tight bends between walls: in the wet the brakes need far more room, on slicks most of all
@@ -632,8 +664,8 @@ export class RaceSession implements SessionLike {
         const s = i * t.ds;
         let d = t.pitPathD(s);
         const rel = loopDelta(boxS, s, L);
-        if (boxing) d = lerp(d, pl.boxD, 1 - smoothstep(4, 17, rel));
-        else if (p.phase === 'exit' || p.phase === 'release') d = lerp(pl.boxD, d, smoothstep(5, 20, -rel));
+        if (boxing) d = lerp(d, pl.boxD, this.boxBlend(rel));
+        else if (p.phase === 'exit' || p.phase === 'release') d = lerp(pl.boxD, d, 1 - this.boxBlend(-rel));
         return d * side;
       };
       v.limiter = t.inPitRange(c.s, pl.s1, pl.s2) ? this.pitSpeed : Infinity;
@@ -644,6 +676,10 @@ export class RaceSession implements SessionLike {
       } else want = t.inPitRange(c.s, pl.s1, pl.s2) ? lim : 90;
       v.ctl.steer = steerToward(v, t, off, this.weather.wet, c.u < 25 ? 0.62 : 0.85);
       if (t.pitRoad) want = Math.min(want, this.alongPitRoad(v, boxing || p.phase === 'exit' || p.phase === 'release' ? toBox : 1e9, boxing));
+      if (p.phase === 'entry' && t.def.id === 'monza' && loopDelta(pl.s0, c.s, L) > 0)
+        this.guidePit(v, toBox, true, dt);
+      else if ((p.phase === 'lane' || p.phase === 'exit') && Math.abs(toBox) < 28)
+        this.guidePit(v, toBox, false, dt);
       // Follow a moving queue at its own speed, including the braking zone before
       // the limiter. Leave cars already parked off the fast lane room to be passed.
       for (const o of this.cars) {
@@ -652,8 +688,19 @@ export class RaceSession implements SessionLike {
         if (gap > 0 && (t.cut || t.exit)) gap = Math.min(gap, Math.hypot(o.x - c.x, o.z - c.z)); // a way in of its own is shorter than the lap beside it
         if (gap <= 0 || gap > 65) continue;
         const sameBox = boxing && o.team.id === c.team.id && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'release');
-        if (!sameBox && o.pit.phase !== 'exit' && p.phase !== 'entry' && Math.abs(o.d - c.d) > 2.6) continue;
-        const room = gap - (sameBox ? 12 : 9) - 0.16 * c.speed;
+        if (o.pit.phase === 'exit' && Math.abs(o.d - c.d) > 2.6 &&
+            c.speed > 14 && gap + 18 < c.speed * 1.35) continue;
+        // As we pull out, keep following a passing car even before the
+        // lateral gap closes. It can be braking for the very next box.
+        const merging = p.phase === 'exit' && toBox > -25 && o.pit.phase === 'lane';
+        if (!sameBox && !merging && o.pit.phase !== 'exit' && p.phase !== 'entry' && Math.abs(o.d - c.d) > 2.6) continue;
+        // Pace the approach to an occupied stall instead of braking to
+        // zero at the back of the queue and blocking the through lane.
+        const room = gap - (sameBox ? 9 : 8) - .18 * c.speed;
+        if (sameBox && o.pit.phase === 'box') {
+          want = Math.min(want, Math.max(0,room) / Math.max(.9, o.pit.total-o.pit.t+.8));
+          continue;
+        }
         want = Math.min(want, Math.max(0, o.u + room * 1.25));
       }
       const ped = pedalToward(v, want);
@@ -871,12 +918,15 @@ export class RaceSession implements SessionLike {
       const spun = Math.abs(c.relYaw) > 1.45 && c.speed > 4;
       if (spun && this.spinT[i] <= 0) { this.spinT[i] = 6; this.events.emit('spinout', { car: i }); }
       this.spinT[i] -= dt;
-      // on the way into the pits the car drives itself, so not even its driver can get it out of the gravel it was already in: onto the pit road with it
-      if (c.pit.phase === 'entry' && c.speed < 2 && c.throttle > 0.5 && this.isLoose(c)) { // (no throttle: it is only waiting in the queue)
-        if ((this.stuckT[i] += dt) > 4.5) {
-          this.stuckT[i] = 0; const t = this.track, R = t.pitRoad, k = this.roadAt[i], q = R ? { ...t.project(R.x[k], R.z[k], c.ti) } : null, dist = c.dist + (q ? loopDelta(q.s, c.s, t.length) : 0);
-          v.place(t, q ? q.s : c.s, q ? q.d : clamp(t.line[c.ti], -5, 5), 12); c.dist = dist; v.ghost = 2.5;
-        }
+      // A stranded car gets a progressive push on the way in. Keep
+      // integrating its position and lap distance, even on wet gravel.
+      // A car braking for the queue never receives this assistance.
+      if (c.pit.phase === 'entry') {
+        const pushing = this.stuckT[i] > 4.5;
+        if (this.isLoose(c) && c.throttle > .5 && (pushing || c.speed < 2)) {
+          this.stuckT[i] += dt;
+          if (pushing) c.u = Math.max(c.u, Math.min(6, (this.stuckT[i] - 4.5) * 3));
+        } else this.stuckT[i] = 0;
       } else if (c.player < 0 && this.time > 6) {
         // (who has asked for the pits may stand in the queue in front of them, but not in the gravel)
         const slow = c.speed < 5 && !v.hold && (c.pit.phase === 'none' || (c.pit.phase === 'requested' && c.offTrack));

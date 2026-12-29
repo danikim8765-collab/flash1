@@ -127,6 +127,7 @@ export class CarFleet {
     this.time += dt; this.u.uTime.value = this.time; this.night = night;
     this.drops = damp(this.drops, Math.min(1, weather.rain * 1.3), weather.rain > this.drops ? .5 : .12, dt); this.u.uDrops.value = this.drops;
     const wetTrack = Math.max(weather.wet * .8, weather.wetLine);
+    this.crew.update(dt, this.cars);
     this.pieces = damage?.pieces ?? []; this.wreck.update(dt, this.cars, this.pieces);
     for (let i = 0; i < this.n; i++) {
       const c = this.cars[i], o4 = i * 4, A = this.A, B = this.B, C = this.C;
@@ -156,7 +157,6 @@ export class CarFleet {
       }
     }
     this.layBits(damage?.now ?? 0, weather);
-    this.crew.update(dt, this.cars);
     this.ghost?.update(dt);
   }
 
