@@ -1,0 +1,154 @@
+import { DatabaseSync } from 'node:sqlite';
+import { beforeEach, describe, expect, it } from 'vitest';
+import worker, { TRIES, type D1, type Env, type Stmt } from '../server/worker';
+import { Account, bookGrants } from '../src/game/account';
+import { load, memoryShelf, save, useShelf, forget, type Shelf } from '../src/game/docs';
+
+/** D1 as far as the worker uses it, on a real SQLite */
+function d1(sql = new DatabaseSync(':memory:')) {
+  const prepare = (q: string, v: unknown[] = []): Stmt & { exec(): { results: any[]; meta: { changes: number } } } => {
+    const exec = () => {
+      const s = sql.prepare(q), a = v as any[];
+      // numbered parameters (?1) are bound by name in node:sqlite, plain ones by position
+      const args = /\?\d/.test(q) ? [Object.fromEntries(a.map((x, i) => ['?' + (i + 1), x]))] : a;
+      if (/^\s*SELECT|RETURNING/i.test(q)) return { results: s.all(...(args as any[])), meta: { changes: 0 } };
+      return { results: [], meta: { changes: Number(s.run(...(args as any[])).changes) } };
+    };
+    return { exec, bind: (...w) => prepare(q, w), first: async () => (exec().results[0] ?? null) as any, all: async () => exec() as any, run: async () => exec() };
+  };
+  const db: D1 = { prepare: (q) => prepare(q), batch: async (l) => { sql.exec('BEGIN'); try { const r = (l as ReturnType<typeof prepare>[]).map((s) => s.exec()); sql.exec('COMMIT'); return r; } catch (e) { sql.exec('ROLLBACK'); throw e; } } };
+  return { db, sql };
+}
+
+let env: Env, sql: DatabaseSync, online = true;
+const PASS = 'test-only-password';
+const call = async (path: string, o: RequestInit & { ip?: string } = {}) => {
+  const req = new Request('https://game.test' + path, o); if (o.ip) req.headers.set('cf-connecting-ip', o.ip);
+  return worker.fetch(req, env);
+};
+const net: typeof fetch = async (path, o) => { if (!online) throw new TypeError('offline'); return call(String(path), o); };
+const admin = async (path: string, body?: object, password = PASS, ip?: string) => call('/api/admin/' + path, { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + password }, body: body && JSON.stringify(body), ip });
+
+function device() {
+  const shelf: Shelf = memoryShelf(); let reloads = 0, idle = true;
+  const account = new Account({ idle: () => idle, reload: () => void reloads++, grants: (l) => void bookGrants(load<any>('career')!, l) }, net);
+  const on = () => { useShelf(shelf); return account; };
+  return { on, shelf, busy: (b: boolean) => (idle = !b), get reloads() { return reloads; } };
+}
+const career = (credits: number, extra: object = {}) => ({ credits, levels: { crew: 0, tyres: 0 }, parts: [] as string[], owned: [] as string[], licenses: {}, missions: {}, ...extra });
+const credits = () => load<any>('career').credits as number;
+const count = (q: string) => (sql.prepare(q).get() as { n: number }).n;
+
+/** device A with records and an account, device B still empty */
+async function pair() {
+  const a = device(), b = device();
+  a.on(); save('career', career(500, { parts: ['engine1'] })); save('story', { year: 2028, season: { round: 3 } }); save('tt/spa', { best: 100 });
+  expect(await a.on().signup('하나')).toBeNull();
+  return { a, b, code: a.on().user!.code };
+}
+
+beforeEach(() => { const made = d1(); sql = made.sql; env = { DB: made.db, ADMIN_PASSWORD: PASS, ASSETS: { fetch: async () => new Response('page') } }; online = true; });
+
+describe('account', () => {
+  it('a code brings everything to another device', async () => {
+    const { b, code } = await pair();
+    b.on(); save('career', career(0)); // what the game writes by itself at the first start
+    expect(await b.on().login(code.toLowerCase().replace(/-/g, ' '))).toBeNull();
+    expect(b.on().conflict).toBeNull();
+    expect(credits()).toBe(500); expect(load<any>('story').year).toBe(2028); expect(load<any>('tt/spa').best).toBe(100); expect(b.reloads).toBe(1);
+  });
+
+  it('asks when both have records, and keeps the side that was not chosen', async () => {
+    for (const side of ['device', 'server'] as const) {
+      const { a, b, code } = await pair();
+      b.on(); save('career', career(70)); save('tt/monza', { best: 80 });
+      await b.on().login(code);
+      expect(b.on().conflict).toMatchObject({ first: true, device: { credits: 70 }, server: { credits: 500 } });
+      expect(credits()).toBe(70); // nothing moves before the answer
+      a.on(); await a.on().sync(); expect(credits()).toBe(500);
+      await b.on().choose(side);
+      expect(b.on().conflict).toBeNull();
+      expect(credits()).toBe(side === 'device' ? 70 : 500);
+      await a.on().sync(); expect(credits()).toBe(side === 'device' ? 70 : 500);
+      const lost = side === 'device' ? '"credits":500' : '"credits":70';
+      expect(count(`SELECT COUNT(*) AS n FROM history WHERE kept = 1 AND key = 'career' AND data LIKE '%${lost}%'`)).toBeGreaterThan(0);
+    }
+  });
+
+  it('asks when two devices went their own ways, and takes the faster lap without asking', async () => {
+    const { a, b, code } = await pair();
+    b.on(); await b.on().login(code);
+    online = false;
+    b.on(); save('career', career(900)); save('tt/spa', { best: 90 }); await b.on().sync();
+    expect(b.on().status).toBe('offline'); expect(credits()).toBe(900);
+    a.on(); save('career', career(600)); save('tt/spa', { best: 95 });
+    online = true;
+    await a.on().sync(); await b.on().sync();
+    expect(b.on().conflict).toMatchObject({ first: false }); expect(credits()).toBe(900); expect(load<any>('tt/spa').best).toBe(90);
+    await b.on().choose('server'); expect(credits()).toBe(600); expect(load<any>('story').year).toBe(2028);
+    await a.on().sync(); expect(load<any>('tt/spa').best).toBe(90); expect(a.on().conflict).toBeNull();
+  });
+
+  it('does not exchange records in the middle of a race, and keeps what is written meanwhile', async () => {
+    const { a, b, code } = await pair();
+    b.on(); await b.on().login(code);
+    a.on(); save('career', career(800)); save('race/season', { lap: 4 }); await a.on().sync();
+    b.busy(true); await b.on().sync(); expect(credits()).toBe(500);
+    b.busy(false); await b.on().sync(); expect(credits()).toBe(800); expect(load<any>('race/season').lap).toBe(4);
+    a.on(); forget('race/season'); await a.on().sync(); await b.on().sync(); expect(load('race/season')).toBeNull();
+  });
+
+  it('pays money once, whatever happens to the records', async () => {
+    const { a, b, code } = await pair();
+    const id = (sql.prepare('SELECT id FROM accounts').get() as { id: string }).id;
+    const gift = { id, act: 'grant', amount: 1000, grant: 'gift-0001' };
+    await admin('act', gift); await admin('act', gift); // the same press twice
+    a.on(); save('career', career(520)); // earned while the gift was on its way
+    await a.on().sync(); await a.on().sync(); await a.on().sync();
+    expect(credits()).toBe(1520);
+    b.on(); await b.on().login(code); await b.on().sync(); expect(credits()).toBe(1520);
+    // a device with records of its own takes over the account: its career gets the gift, once
+    const c = device(); c.on(); save('career', career(10)); await c.on().login(code); await c.on().choose('device'); await c.on().sync();
+    expect(credits()).toBe(1010);
+    await a.on().sync(); expect(credits()).toBe(1010);
+    expect((await (await admin('users')).json() as any).users[0]).toMatchObject({ credits: 1010, waiting: 0, year: null });
+  });
+
+  it('keeps others out', async () => {
+    const { a, code } = await pair();
+    expect(code).toMatch(/^([0-9A-Z]{5}-){3}[0-9A-Z]{5}$/);
+    expect(JSON.stringify(sql.prepare('SELECT * FROM accounts').all())).not.toContain(code.replace(/-/g, ''));
+    const try_ = (c: string, ip: string) => call('/api/sync', { method: 'POST', headers: { authorization: 'Bearer ' + c }, body: '{}', ip });
+    for (let i = 0; i < TRIES; i++) expect((await try_('WRONG' + i, '9.9.9.9')).status).toBe(401);
+    expect((await try_(code, '9.9.9.9')).status).toBe(429);
+    expect((await try_(code, '1.1.1.1')).status).toBe(200);
+    // another account sees only its own
+    const other = await (await call('/api/signup', { method: 'POST', body: '{"name":"둘"}' })).json() as any;
+    expect((await (await try_(other.code, '2.2.2.2')).json() as any).docs).toEqual([]);
+
+    const id = (sql.prepare("SELECT id FROM accounts WHERE name = '하나'").get() as { id: string }).id;
+    await admin('act', { id, act: 'block' }); await a.on().sync(); expect(a.on().status).toBe('blocked');
+    await admin('act', { id, act: 'unblock' }); await admin('act', { id, act: 'rename', name: '새이름' });
+    await a.on().sync(); expect(a.on().user!.name).toBe('새이름');
+    const fresh = (await (await admin('act', { id, act: 'code' })).json() as any).code;
+    save('career', career(777)); await a.on().sync(); expect(a.on().status).toBe('code'); expect(credits()).toBe(777);
+    expect(await a.on().login(fresh)).toBeNull(); expect(a.on().conflict).toBeNull();
+    expect(count("SELECT COUNT(*) AS n FROM docs WHERE key = 'career' AND data LIKE '%777%'")).toBe(1);
+  });
+
+  it('opens no admin page without the secret, and slows down guessing', async () => {
+    env.ADMIN_PASSWORD = undefined;
+    for (const path of ['/admin', '/admin.html', '/api/admin/users']) expect((await call(path)).status).toBe(404);
+    env.ADMIN_PASSWORD = PASS;
+    expect(await (await call('/admin')).text()).toBe('page');
+    for (let i = 0; i < TRIES; i++) expect((await admin('users', undefined, 'no' + i, '3.3.3.3')).status).toBe(401);
+    expect((await admin('users', undefined, PASS, '3.3.3.3')).status).toBe(429);
+    expect((await admin('users', undefined, PASS, '4.4.4.4')).status).toBe(200);
+  });
+
+  it('leaves the game alone without an account or without a database', async () => {
+    const a = device(); a.on(); save('career', career(5)); await a.on().sync(); expect(a.on().status).toBe('off');
+    env.DB = undefined;
+    expect(await a.on().signup('셋')).toBe('error'); expect(a.on().user).toBeNull(); expect(credits()).toBe(5);
+  });
+});

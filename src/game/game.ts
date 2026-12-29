@@ -1,6 +1,7 @@
 import { dress, rim } from '../data/look';
 import { MissionRun, missionById } from '../sim/mission';
 import { loadCareer, licenseResult, missionResult } from './career';
+import { Account, bookGrants } from './account';
 import { DemoFilm } from './demo';
 import { Finale } from './finale';
 import { Trophy } from '../render/trophy/medal';
@@ -85,6 +86,14 @@ export class Game implements UIHost {
   private tale: saga.Story | null = saga.loadStory();
   readonly career = loadCareer(loadSeason());
   private inSeason = false;
+  readonly account = new Account({
+    idle: () => this.state === 'menu' && ['title', 'main', 'account'].includes(this.ui.page),
+    reload: () => location.reload(),
+    grants: (list) => {
+      const n = bookGrants(this.career, list); if (!n) return;
+      this.ui.toast(`+${n.toLocaleString('en-US')} 크레딧 받음`); if (this.state === 'menu' && this.ui.page === 'main') this.ui.showMenu('main');
+    },
+  });
   /** what happens after the line of a mission or a lesson */
   readonly finale = new Finale(new Trophy(), { beat: (b, quick) => { if (b === 'name') this.audio.music('results'); this.ui.finaleBeat(b, quick); }, sound: (k, rate) => this.audio.ui(k, rate), shot: (q, w) => this.orbits[0]?.to(q, w), jolt: (k) => { const o = this.orbits[0]; if (o) o.jolt = Math.max(o.jolt, k); } });
   private showroom: Showroom | null = null;
@@ -146,6 +155,8 @@ export class Game implements UIHost {
     this.showroom = new Showroom(this.engine); this.showroom.levels = () => ({ ...this.career.levels, stop: meanStop(this.career.levels.crew) }); this.showroom.kit = () => this.career.kit;
     this.engine.afterRestore.add(() => void this.rebuildCars());
     this.ui.showTitle();
+    this.account.onChange(() => { if (this.account.conflict && !this.account.putOff && this.state === 'menu' && this.ui.page === 'main') this.ui.showAccount(); });
+    this.account.start();
     const loop = (now: number) => { requestAnimationFrame(loop); this.frame(now); };
     requestAnimationFrame(loop);
   }

@@ -1,4 +1,5 @@
 /** The start screen: the car, and under it one tile per way to play. The season comes first and largest; everything about it is behind its tile. */
+import { accountPage } from './account';
 import { circuitById } from '../track/circuits';
 import { formatTime } from '../core/math';
 import { MISSIONS } from '../data/missions';
@@ -39,7 +40,10 @@ export function mainPage(c: Ctx): Page {
       teamVar(T('team', '팀', teamLogo(team), () => c.open(teamPage(c, 0, () => c.main())), 'tile--s tile--team'), team.id),
       T('settings', '설정', raw(PIC.sliders), () => c.settings(() => c.main()), 'tile--s'),
       T('controls', '조작', raw(PIC.pad), () => c.controls(() => c.main()), 'tile--s'),
-      T('controls', '도움말', raw(PIC.help), () => c.help(() => c.main()), 'tile--s')));
+      T('controls', '도움말', raw(PIC.help), () => c.help(() => c.main()), 'tile--s'),
+      host.account ? T('settings', '계정', raw(ICON.flag), () => c.open(accountPage(c)), 'tile--s') : null));
   host.showCar(me.teamId, me.seat);
+  // two records that need a word: ask when the start screen comes up
+  if (host.account?.conflict && !host.account.putOff) queueMicrotask(() => c.open(accountPage(c)));
   return { id: 'main', el: page('main', null, [H_OK], brand('main__brand'), tiles), first: () => first ?? season, depth: 1 };
 }

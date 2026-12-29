@@ -1,0 +1,15 @@
+.ui.adm { overflow: auto; pointer-events: auto; user-select: text; -webkit-user-select: text; padding: 2.4rem 3rem; font-size: max(14px, 1rem); }
+.adm__say { min-height: 1.4em; margin: .8rem 0; color: var(--yellow); font-weight: 700; word-break: break-all; }
+.adm__body { display: grid; gap: .5rem; justify-items: stretch; }
+.adm__body > .btn { justify-self: start; }
+.adm__login { display: grid; gap: .5rem; width: min(30rem, 100%); }
+.adm__user { display: grid; gap: .7rem; padding: 1rem 1.2rem; background: var(--ink2); }
+.adm__user--blocked { box-shadow: inset .3rem 0 0 var(--signal); }
+.adm__who, .adm__stat { display: flex; flex-wrap: wrap; gap: .3rem 1.4rem; align-items: baseline; color: var(--mute); }
+.adm__stat { color: var(--flash); font-weight: 700; }
+.adm__name { color: var(--flash); font-weight: 900; font-size: 1.4em; }
+.adm__acts { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.adm__in { width: 9rem; height: 2.4rem; padding: 0 .7rem; border: 0; background: var(--ink); color: var(--flash); font: 700 1em var(--kor); }
+.adm__in:focus { outline: 2px solid var(--flash); }
+.adm .btn--sub { background: var(--ink3); color: var(--flash); }
+.adm .btn--sub:focus { color: var(--ink); }
