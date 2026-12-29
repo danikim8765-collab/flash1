@@ -102,6 +102,7 @@ export class UI {
   get page() { return this.nav_.page?.id ?? ''; }
   /** a picture lies over everything, and it has finished moving in */
   get covered() { return !!this.nav_.page?.full && performance.now() - this.nav_.shownAt > 1200; }
+  filmSkip(show: boolean) { this.loading?.skip(show); }
   setLoading(p: number, label: string): void { this.loading?.set(p, label); }
   showIntro(session: SessionLike): void { this.dropHud(); this.dropReplay(); this.session = session; this.open(introPage(this.ctx, session)); }
 

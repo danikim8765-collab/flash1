@@ -61,6 +61,8 @@ export class FilmStage {
   private look: Look = cloneLook(LOOKS.river.clear); private sun = [0, 1, 0]; private rain = 0; private wet = 0.32; private float: boolean;
   /** without the mirror under the floor: for machines that cannot draw everything twice */
   lite = false;
+  /** Further cut overdraw and post-processing while the race is busy. */
+  economy = false;
   // the story
   plot: Plot | null = null; private routes: Route[] = []; private runs = [run(), run()]; private go2 = -99; private from: Shot | null = null; private t = 0; private x = 0; private shot: Shot | null = null;
   private vp = new Float32Array(16); private vm = new Float32Array(16); private pj = new Float32Array(16); private mv = new Float32Array(16); private cam: V = [0, 0, 0]; private right = [1, 0, 0]; private upv = [0, 1, 0]; private fwd = [0, 0, 1]; private lens = { fov: 40, x: 0, y: 0 }; private eye = blankSpot();
@@ -152,6 +154,8 @@ export class FilmStage {
   /** one picture with everything in it: whatever the driver wants to build on first use, it builds now */
   trial() { const o = this.tick(); this.start({ rain: 1, shot: null }); this.step(1 / 60, o); this.draw(); }
   tick(): FilmTick { return { kmh: 0, wet: 0, x: 0, shot: null, fire: -1, call: -1, door: -1, go: -1, view: 'launch' }; }
+  /** The rear has settled after both swings of Route.slip. */
+  get out() { return this.runs[0].m >= this.routes[0].lane + 15.5; }
   set progress(x: number) { this.plot?.feed(x); }
 
   /** `dt` moves the picture, `real` the clock: after a hiccup everybody goes on softly, but the plot knows how late it is */
@@ -166,8 +170,9 @@ export class FilmStage {
   private drive(r: Run, R: Route, go: number, dt: number, k = 1) {
     if (go < 0) return; const back = pushes(go) && drive(r, R, dt, k); r.slip = spinning(R, r.m, go); r.spin = (r.spin + (r.v / 0.36) * dt) % TAU; r.rear = (r.rear + ((r.v + r.slip) / 0.36) * dt) % TAU; if (back && r === this.runs[0]) this.plot!.again(); R.car(r.m, r.at);
     // what the rear tyres throw up: smoke where it is dry, spray on a wet lane
-    const a = r.at, low = this.tier === 'low', wet = this.rain > 0.3 && a.gz > 0.5, max = low ? 24 : 40, s = Math.sin(a.yaw), c = Math.cos(a.yaw), h = (n: number) => { const q = Math.sin(this.born * 127.1 + n * 311.7) * 43758.5453; return q - Math.floor(q); };
-    r.owe = Math.min(4, r.owe + r.slip * (low ? 1.4 : 2.3) * dt); while (r.owe >= 1) {
+    const a = r.at, low = this.tier === 'low', wet = this.rain > 0.3 && a.gz > 0.5, max = this.economy ? 14 : low ? 24 : 40, s = Math.sin(a.yaw), c = Math.cos(a.yaw), h = (n: number) => { const q = Math.sin(this.born * 127.1 + n * 311.7) * 43758.5453; return q - Math.floor(q); };
+    if (this.clouds.length > max) this.clouds.length = max;
+    r.owe = Math.min(4, r.owe + r.slip * (this.economy ? 0.9 : low ? 1.4 : 2.3) * dt); while (r.owe >= 1) {
       r.owe--; const side = this.born % 2 ? 1 : -1, x = side * (0.72 + 0.2 * h(1)), z = -1.72 - 0.25 * h(2), jet = -r.slip * (0.05 + 0.13 * h(3)) + r.v * (a.gz < 0 ? 0.35 : 0.12), off = (h(4) - 0.5) * 1.5 + side * 0.3; const q: Cloud = { x: a.x + c * x + s * z, y: a.y + 0.16 + 0.1 * h(5), z: a.z - s * x + c * z, vx: s * jet + c * off, vy: (wet ? 0.9 : 0.45) + 0.6 * h(6), vz: c * jet - s * off, age: 0, life: (wet ? 0.7 : 1.0) + 0.9 * h(7), size: 0.22 + 0.10 * h(8), grow: (wet ? 0.8 : 1.0) + 0.5 * h(9), thick: (wet ? 0.30 : a.gz < 0 ? 0.32 : 0.36) * Math.min(1, 0.4 + r.slip / 12), white: wet ? 0.8 : 0.62, seed: h(10), road: a.y };
       if (this.clouds.length < max) this.clouds.push(q); else this.clouds[this.born % max] = q; this.born++;
     }
@@ -228,7 +233,8 @@ export class FilmStage {
   size(w: number, h: number, anew = false) {
     w = Math.max(2, w | 0); h = Math.max(2, h | 0); if (!anew && w === this.w && h === this.h) return; this.w = w; this.h = h; this.drop(this.main); this.drop(this.refl); this.bl.forEach((t) => this.drop(t));
     const gl = this.gl, ms = this.tier === 'low' || this.lite ? 0 : Math.min(4, this.float ? (gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array)[0] ?? 0 : 4);
-    this.main = this.target(w, h, true, ms); this.refl = this.lite ? null : this.target(Math.round(w * 0.42), Math.round(h * 0.42), true, 0); this.bl = [this.target(w >> 2, h >> 2, false, 0), this.target(w >> 2, h >> 2, false, 0), this.target(w >> 4, h >> 4, false, 0), this.target(w >> 4, h >> 4, false, 0)];
+    this.main = this.target(w, h, true, ms); this.refl = this.lite ? null : this.target(Math.round(w * 0.42), Math.round(h * 0.42), true, 0); this.bl = [this.target(w >> 2, h >> 2, false, 0), this.target(w >> 2, h >> 2, false, 0)];
+    if (!this.economy) this.bl.push(this.target(w >> 4, h >> 4, false, 0), this.target(w >> 4, h >> 4, false, 0));
   }
 
   // ───────────────────────── the picture
@@ -279,7 +285,7 @@ export class FilmStage {
     // light in the air, the breath of the engine, rain
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); u = this.use(this.glow, w, h); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform3fv(u.uRight, r); gl.uniform3f(u.uUp, y[0], y[1], y[2]); gl.uniform1f(u.uMist, Math.min(1, this.look.mist)); if (this.glowN) { gl.bindVertexArray(this.glowVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.glowN * 2); }
     if (!mirror && p.fire > CATCH) { gl.bindBuffer(gl.ARRAY_BUFFER, this.puffBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.puffs, 0, this.puffN * 8); gl.bindVertexArray(this.puffVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.puffN); }
-    if (!mirror && this.rain > 0.05) { u = this.use(this.rainP, w, h); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform3fv(u.uRight, r); gl.bindVertexArray(this.drops); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.round({ low: 500, medium: 1100, high: 1700 }[this.tier] * this.rain)); }
+    if (!mirror && this.rain > 0.05) { u = this.use(this.rainP, w, h); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform3fv(u.uRight, r); gl.bindVertexArray(this.drops); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.round((this.economy ? 300 : { low: 500, medium: 1100, high: 1700 }[this.tier]) * this.rain)); }
     gl.disable(gl.BLEND); gl.depthMask(true);
   }
   /** shadows are laid down once per pixel, however many faces throw them */
@@ -304,9 +310,9 @@ export class FilmStage {
     gl.bindFramebuffer(gl.FRAMEBUFFER, M.ms ? M.ms.fb : M.fb); this.scene(w, h, this.vp, false, [0, 0, 0, 1]);
     if (M.ms) { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, M.ms.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, M.fb); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); }
     gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.tri);
-    { const u = this.blur.u; gl.useProgram(this.blur.p); const pass = (src: Target, dst: Target, dx: number, dy: number, cut: number) => { gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, dst.w, dst.h); gl.uniform2f(u.uDir, dx, dy); gl.uniform1f(u.uCut, cut); this.tex(0, src.tex, u.uSrc); gl.drawArrays(gl.TRIANGLES, 0, 3); }; const [a, b, c, d] = this.bl, cut = 1.1 / this.look.exposure; pass(M, a, 1.1 / a.w, 0, cut); pass(a, b, 0, 1.1 / a.h, 0); pass(b, c, 1.2 / c.w, 0, 0); pass(c, d, 0, 1.2 / c.h, 0); }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); const u = this.use(this.comp, w, h), l = this.look; this.tex(0, M.tex, u.uSrc); this.tex(1, this.bl[1].tex, u.uBloomA); this.tex(2, this.bl[3].tex, u.uBloomB);
-    gl.uniform1f(u.uBloom, l.bloom * 3.4); gl.uniform1f(u.uSat, l.saturation); gl.uniform1f(u.uContrast, l.contrast); gl.uniform1f(u.uVig, l.vignette); gl.uniform1f(u.uGrain, l.grain); gl.uniform1f(u.uSpeed, this.shot ? clamp01((this.runs[0].v - 8) / 60) : 0); gl.uniform3fv(u.uShadowTint, l.shadowTint); gl.uniform3fv(u.uLightTint, l.lightTint); gl.uniform3fv(u.uBloomTint, l.bloomTint); gl.uniform2f(u.uFocus, 0.5 + this.lens.x * 0.5, 0.44 + this.lens.y * 0.5);
+    { const u = this.blur.u; gl.useProgram(this.blur.p); const pass = (src: Target, dst: Target, dx: number, dy: number, cut: number) => { gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, dst.w, dst.h); gl.uniform2f(u.uDir, dx, dy); gl.uniform1f(u.uCut, cut); this.tex(0, src.tex, u.uSrc); gl.drawArrays(gl.TRIANGLES, 0, 3); }; const [a, b, c, d] = this.bl, cut = 1.1 / this.look.exposure; pass(M, a, 1.1 / a.w, 0, cut); pass(a, b, 0, 1.1 / a.h, 0); if (c && d) { pass(b, c, 1.2 / c.w, 0, 0); pass(c, d, 0, 1.2 / c.h, 0); } }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); const u = this.use(this.comp, w, h), l = this.look; this.tex(0, M.tex, u.uSrc); this.tex(1, this.bl[1].tex, u.uBloomA); this.tex(2, (this.bl[3] ?? this.bl[1]).tex, u.uBloomB);
+    gl.uniform1f(u.uBloom, l.bloom * 3.4); gl.uniform1f(u.uSat, l.saturation); gl.uniform1f(u.uContrast, l.contrast); gl.uniform1f(u.uVig, l.vignette); gl.uniform1f(u.uGrain, l.grain); gl.uniform1f(u.uSpeed, !this.economy && this.shot ? clamp01((this.runs[0].v - 8) / 60) : 0); gl.uniform3fv(u.uShadowTint, l.shadowTint); gl.uniform3fv(u.uLightTint, l.lightTint); gl.uniform3fv(u.uBloomTint, l.bloomTint); gl.uniform2f(u.uFocus, 0.5 + this.lens.x * 0.5, 0.44 + this.lens.y * 0.5);
     const c = this.vp, sx = this.sun, W = c[3] * sx[0] + c[7] * sx[1] + c[11] * sx[2], X = (c[0] * sx[0] + c[4] * sx[1] + c[8] * sx[2]) / W, Y = (c[1] * sx[0] + c[5] * sx[1] + c[9] * sx[2]) / W, out = smoothstep(-2, 3, this.w2g[2] * this.cam[0] + this.w2g[6] * this.cam[1] + this.w2g[10] * this.cam[2] + this.w2g[14]), vis = W > 0 && LOOKS[this.track!.def.theme].night < 0.9 ? clamp01(1.6 - Math.max(Math.abs(X), Math.abs(Y))) * (1 - this.rain) * out : 0; gl.uniform4f(u.uSunAt, X * 0.5 + 0.5, Y * 0.5 + 0.5, 0, vis);
     gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindVertexArray(null);
   }

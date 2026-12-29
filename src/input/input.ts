@@ -91,7 +91,8 @@ export class Input {
       if (code !== 'Escape') this.seize();
       if (this.driving && GAME_KEYS.has(code)) e.preventDefault();
       // held keys are always known, so a throttle held through the fly-by or a menu still counts afterwards
-      if (!e.metaKey) this.down.add(code);
+      // Repeats of a key consumed by the loading film must not start driving.
+      if (!e.metaKey && !e.repeat) this.down.add(code);
       if (!this.driving || e.repeat) return;
       if (code === 'Escape') { this.onAction({ slot: 0, action: 'pause' }); return; }
       for (let slot=0; slot<(this.duel ? 2 : 1); slot++) {

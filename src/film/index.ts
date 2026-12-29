@@ -20,7 +20,7 @@ export type FilmCall =
   | { t: 'want'; circuit: string; cars: FilmCar[] }
   | { t: 'play'; rain: number; shot: Shot | null; quick: boolean; hint: number }
   | { t: 'x'; x: number } | { t: 'size'; w: number; h: number } | { t: 'stop' };
-export type FilmNews = { t: 'ready' } | { t: 'first' } | { t: 'no'; why: string } | ({ t: 'tick'; x: number; shot: Shot | null } & Cues);
+export type FilmNews = { t: 'ready' } | { t: 'first' } | { t: 'out'; shot: Shot } | { t: 'no'; why: string } | ({ t: 'tick'; x: number; shot: Shot | null } & Cues);
 
 /** loading progress → share of the time it takes: the steps of the loading are not equally long, the long wait for the graphics driver comes last */
 const PACE = [[0, 0], [0.069, 0.16], [0.465, 0.25], [0.5, 0.46], [0.65, 0.56], [0.8, 0.64], [0.82, 0.66], [0.88, 0.84], [0.94, 0.87], [0.999, 0.93], [1, 1]];
@@ -64,13 +64,43 @@ export class Film {
     if (m.t === 'no') { console.info('loading film:', m.why); broken = true; this.lost(); return; }
     if (m.t === 'ready') this.ready = true;
     if (!this.playing) return;
+    if (m.t === 'out') { this.shot = m.shot; this.exited = true; this.release?.(); }
     if (m.t === 'first') { this.el.hidden = false; this.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }); this.onFirst?.(); }
-    else if (m.t === 'tick') { this.shot = m.shot; this.onTick?.(m.kmh, m.x); this.onSound?.(m); }
+    else if (m.t === 'tick') { this.lastTick = performance.now(); this.shot = m.shot; this.onTick?.(m.kmh, m.x); this.onSound?.(m); }
   }
   /** `from`: the picture that is on the screen now, as seen from the car; the film's camera starts there. `quick`: the circuit is still standing, so there is little to load; `hint`: seconds it took the last time */
-  play(rain: number, from: Shot | null, quick: boolean, hint: number): boolean { if (!this.worker) { this.lost(); return false; } this.shot = null; this.playing = true; this.el.getAnimations().forEach((a) => a.cancel()); this.send({ t: 'play', rain, shot: from, quick, hint }); return true; }
+  play(rain: number, from: Shot | null, quick: boolean, hint: number): boolean { if (!this.worker) { this.lost(); return false; } this.release?.(); this.exited = false; this.shot = null; this.playing = true; this.el.getAnimations().forEach((a) => a.cancel()); this.send({ t: 'play', rain, shot: from, quick, hint }); return true; }
   /** how far the loading is, 0..1 */
   set(p: number) { if (!this.playing) return; let i = 1; while (i < PACE.length - 1 && p > PACE[i][0]) i++; const [a, x] = PACE[i - 1], [b, y] = PACE[i]; this.send({ t: 'x', x: x + (y - x) * Math.min(1, Math.max(0, (p - a) / (b - a))) }); }
+  private exited = false;
+  private lastTick = 0;
+  private release: (() => void) | null = null;
+  /** Only the ready race can wait here. A lost worker must never strand it. */
+  finish(hint: (show: boolean) => void): Promise<void> {
+    if (!this.playing || this.exited) return Promise.resolve();
+    return new Promise(resolve => {
+      const ready = performance.now(), controls = new AbortController();
+      const skip = (e: KeyboardEvent | PointerEvent) => {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.timeStamp >= ready && !('repeat' in e && e.repeat)) this.release?.();
+      };
+      const done = () => {
+        clearTimeout(timeout); controls.abort();
+        this.release = null; hint(false); resolve();
+      };
+      // Guard a silent worker, without cutting off a film still moving.
+      this.lastTick = ready;
+      const check = () => {
+        const left = 4000 - (performance.now() - this.lastTick);
+        if (left <= 0) done(); else timeout = setTimeout(check, left);
+      };
+      let timeout = setTimeout(check, 4000);
+      this.release = done;
+      window.addEventListener('keydown', skip, { capture: true, signal: controls.signal });
+      window.addEventListener('pointerdown', skip, { capture: true, signal: controls.signal });
+      hint(true);
+    });
+  }
   /** is there a picture to dissolve from? */
   get visible() { return this.playing && !this.el.hidden; }
   /** into the race; the film runs on until it can no longer be seen, then everything it needed is given back */
@@ -78,5 +108,5 @@ export class Film {
     if (!this.visible) { this.drop(); return; } this.playing = false; this.onTick = this.onFirst = this.onLost = null; this.onQuiet?.();
     const a = this.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'cubic-bezier(.35, 0, .3, 1)', fill: 'forwards' }); a.onfinish = () => this.drop();
   }
-  drop() { this.el.getAnimations().forEach((a) => { a.onfinish = null; a.cancel(); }); this.el.hidden = true; if (this.playing) this.onQuiet?.(); this.playing = this.ready = false; this.shot = null; this.onTick = this.onFirst = this.onLost = null; this.worker?.terminate(); this.worker = null; this.key = ''; this.canvas?.remove(); this.canvas = null; }
+  drop() { this.release?.(); this.el.getAnimations().forEach((a) => { a.onfinish = null; a.cancel(); }); this.el.hidden = true; if (this.playing) this.onQuiet?.(); this.playing = this.ready = false; this.shot = null; this.onTick = this.onFirst = this.onLost = null; this.worker?.terminate(); this.worker = null; this.key = ''; this.canvas?.remove(); this.canvas = null; }
 }
