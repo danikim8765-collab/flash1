@@ -66,6 +66,7 @@ export class Input {
   quick = 1;
   onAction: (e: ActionEvent) => void = () => {};
   /** gamepad menu navigation */
+  onMenuButton = () => {};
   onNav: (dir: 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'start') => void = () => {};
   readonly look = [false, false];
   /** battery key or button down, whether or not the car can use it right now */
@@ -170,6 +171,7 @@ export class Input {
       const ps = this.pads[g.index % 4], btn = (i: number) => !!g.buttons[i]?.pressed, hit = (i: number) => btn(i) && !ps.prev[i];
       const ax = g.axes[0] ?? 0, ay = g.axes[1] ?? 0;
       if (!this.driving) {
+        if (g.buttons.some((_, i) => hit(i))) this.onMenuButton();
         if (hit(12)) this.onNav('up'); if (hit(13)) this.onNav('down'); if (hit(14)) this.onNav('left'); if (hit(15)) this.onNav('right');
         if (hit(0)) this.onNav('ok'); if (hit(1)) this.onNav('back'); if (hit(9)) this.onNav('start');
         if (this.navT <= 0 && Math.max(Math.abs(ax), Math.abs(ay)) > 0.6) {

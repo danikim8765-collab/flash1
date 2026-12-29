@@ -341,7 +341,7 @@
 /* the season's calendar, one poster per round */
 .tour { position: absolute; left: 36.5rem; right: 4rem; bottom: 5.1rem; height: 11.6rem; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .35rem; } .tour__c { position: relative; background: var(--field); } .tour__m { position: absolute; inset: .8rem .6rem 2.8rem; }
 .tour__n { position: absolute; left: .7rem; bottom: 1rem; font-weight: 900; font-size: 1.05rem; line-height: 1; letter-spacing: -.06em; white-space: nowrap; } .tour .map__dir, .tour .map__bed { display: none; } .tour .map__road { stroke-width: 26; }
-.main .tiles {grid-template-columns:2.15fr repeat(6,1fr) 1.1fr}
+.main .tiles {grid-template-columns:1.85fr repeat(7,minmax(0,1fr)) 1.1fr}
 .main .tile:not(.tile--s) {padding-inline:.82rem}
 .main .tile .tile__k {font-size:1.37rem}
 .main .tile__pic :is(.ico,.pic) {width:4.2rem;height:4.2rem}

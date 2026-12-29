@@ -199,6 +199,7 @@ export class UI {
   hideAll(): void { this.dropHud(); this.dropReplay(); this.open(null); }
 
   /** gamepad buttons, forwarded by the host */
+  padInput(): void { this.nav_.page?.padInput?.(); }
   nav(dir: NavDir): void {
     const id = this.nav_.page?.id;
     if (dir === 'ok' && (id === 'title' || id === 'intro' || id === 'replay')) { this.nav_.pad('start'); return; }

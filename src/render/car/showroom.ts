@@ -17,6 +17,7 @@ import { WHEEL_HW } from './wheel';
 import { CircuitLight, type CircuitShape } from './circuit3d';
 import { ShotRig, blankShot, placeShot, type Shot } from '../shot';
 import { FOOT, LAMPS, ROOM } from '../workshop/set';
+import { Training, type Visit } from '../workshop/training';
 import { Workshop, type ShopLevels, type ShopPart } from '../workshop/workshop';
 
 const one = (v: number[]) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(v), 4); a.setUsage(THREE.DynamicDrawUsage); return a; };
@@ -174,6 +175,7 @@ export interface ShowroomScene {
   /** `brush`: painted on while you watch */
   setTeam(teamId: string, seat: 0 | 1, look?: Look, brush?: boolean): void;
   /** into the workshop and out again: the tubes go off, the ceiling lamps come on. `part` is what we came to see */
+  setTraining(visit: Visit | null): void;
   setShop(on: boolean, part?: ShopPart | null, lv?: ShopLevels, kit?: Kit): void;
   /** parts on the car, `live`: while one looks at them */
   setKit(code: number, live: boolean): void;
@@ -250,7 +252,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
       if (uShop < 0.5) c += mix(vec3(1.0), uCol, 0.92) * uOn * (ring(r, 3.36, 0.006) * 1.3 + ring(r, 3.52, 0.035) * seg * 0.10);
       c = mix(c, vec3(0.0045, 0.0052, 0.0065), smoothstep(7.5, 16.0, r) * (1.0 - uShop)); gl_FragColor = vec4(c, 1.0); ${outChunk} }` });
   const floorG = new THREE.CircleGeometry(30, 64); floorG.rotateX(-Math.PI / 2); const floor = new THREE.Mesh(floorG, floorM); scene.add(floor);
-  let shop: Workshop | null = null;
+  let shop: Workshop | null = null, training: Training | null = null, active = false;
   const clip = new THREE.Vector4(), plane = new THREE.Plane(), qv = new THREE.Vector4(), flipY = new THREE.Matrix4().makeScale(1, -1, 1);
   if (refl) floor.onBeforeRender = (r, _s, cam) => {
     const pc = cam as THREE.PerspectiveCamera; floorU.uCam.value.setFromMatrixPosition(pc.matrixWorld);
@@ -278,16 +280,23 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
   const update = (dt: number) => {
     t += dt; since += dt; surge = damp(surge, 0, 3.2, dt);
     // never quite still: a slow walk round the subject, less when standing close
-    rig.step(dt, Math.sin(t * .16) * .16 * clamp01((rig.goal.r - 2) / 9));
-    if (pend) { dim = Math.max(0, dim - dt * 6.5); if (dim <= 0) { car.setTeam(...pend); cur = pend[0]; shop?.setTeam(dress(teamById(cur), pend[2])); pend = null; since = 0; } }
+    const power = active ? training!.update(dt,rig) : 1;
+    rig.step(dt, active ? 0 : Math.sin(t * .16) * .16 * clamp01((rig.goal.r - 2) / 9));
+    if (pend) { dim = Math.max(0, dim - dt * 6.5); if (dim <= 0) { car.setTeam(...pend); cur = pend[0]; shop?.setTeam(dress(teamById(cur), pend[2])); training?.setTeam(dress(teamById(cur),pend[2])); pend = null; since = 0; } }
     else if (cur) dim = damp(dim, since > .16 ? 1 : 0, 6.5, dt);
     for (let i = 0; i < 5; i++) { const v = pend ? wallU.uLit.value[i] * Math.exp(-dt * 14) : cur ? clamp01((since - i * .055) * 16) : 0; wallU.uLit.value[i] = v; }
     // from one place to the other through the dark: everything goes out, and what comes on is somewhere else
     if (want !== inside) { turn = Math.max(0, turn - dt * 6.5); if (turn <= 0) { inside = want; since = 0; const s = inside ? build() : null; wall.visible = light.group.visible = !inside; floorU.uShop.value = inside ? 1 : 0; scene.environment = s ? s.env.texture : env.texture; if (!inside) { scene.environmentRotation.set(0, 0, 0); shop?.update(0, 0, 0); car.cover = 0; car.heat(0, 0, 0); car.pose(0, null); } } }
     else turn = Math.min(1, turn + dt * 5);
     if (inside && shop) { shop.update(dt, 1, since); floorU.uLit.value.set(shop.lit); for (let i = 0; i < 5; i++) floorU.uLit.value[i] *= turn; }
+    if (active) {
+      wall.visible = light.group.visible = false;
+      if (shop) shop.group.visible = false;
+      floorU.uShop.value = 1; floorU.uLit.value.fill(power);
+      scene.environmentRotation.set(0,-rig.now.az,0);
+    }
     light.update(dt); const k = light.level; wallU.uTube.value = 1 - .88 * k; wallU.uGlow.value = .75 * k + .5 * surge; wallU.uCol.value.copy(car.color).lerp(light.color, k);
-    let on = dim * turn; if (inside && shop) { let l = 0; for (const v of shop.lit) l += v / 5; on *= l; }
+    let on = dim * turn * power; if (inside && shop) { let l = 0; for (const v of shop.lit) l += v / 5; on *= l; }
     const flick = on * (since < .45 ? .55 + .45 * Math.sin(since * 90) ** 2 : 1); for (let i = 0; i < 5; i++) wallU.uLit.value[i] *= turn; scene.environmentIntensity = 0.02 + ((inside ? 1.5 : 1.18) + .5 * surge) * on; key.intensity = 2.0 * flick; rimL.intensity = (.3 + 1.9 * dim) * (inside ? .5 * on : 1); rimR.intensity = (.2 + 1.3 * dim) * (inside ? .5 * on : 1); floorU.uOn.value = on;
     car.update(dt); pose();
   };
@@ -306,9 +315,24 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
   };
   return {
     scene, camera, car, setTeam, update, setKit: (code, live) => car.setKit(code, live),
+    setTraining(visit) {
+      if (visit) {
+        if (!training) {
+          training = new Training(car,tier,dress(teamById(pend?.[0] ?? (cur || 'mirae')),look));
+          pivot.add(training.group);
+        }
+        active = training.group.visible = true;
+        training.look(visit,rig);
+      } else if (active) {
+        active = training!.group.visible = false;
+        floorU.uShop.value = inside ? 1 : 0;
+        wall.visible = light.group.visible = !inside;
+        scene.environmentRotation.set(0,0,0);
+      }
+    },
     setShop(on, p = null, l, k) { want = on; part = p; if (l) lv = l; if (k) kit = k; if (shop) shop.show(part, lv, kit); else if (on && inside) build(); }, prepareShop() { build(); }, get shop() { return shop; }, setShot: (s, cut, w) => { if (cut) rig.cut(s); else rig.to(s, w ?? 6.4); }, shot: rig.now,
     get sweep() { return rig.spin / (2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)); },
     portrait, setCircuit: (c) => light.show(c), surge: (k) => { surge = Math.max(surge, k); },
-    dispose() { studio?.wall.dispose(); shop?.dispose(); car.dispose(); env.dispose(); rt.dispose(); wallG.dispose(); wallM.dispose(); floorG.dispose(); floorM.dispose(); light.dispose(); key.shadow.map?.dispose(); },
+    dispose() { studio?.wall.dispose(); training?.dispose(); shop?.dispose(); car.dispose(); env.dispose(); rt.dispose(); wallG.dispose(); wallM.dispose(); floorG.dispose(); floorM.dispose(); light.dispose(); key.shadow.map?.dispose(); },
   };
 }

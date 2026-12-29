@@ -1,3 +1,4 @@
+import { cost, levelsOf, prize, type Potential, type Skill } from '../data/potential';
 import { CREW, crewLevel, toolsOf } from '../data/crew';
 import { coatOf } from '../data/look';
 import { partById, stockKit, type Kit } from '../data/parts';
@@ -8,14 +9,17 @@ import type { SchoolRecords, SeasonState } from '../ui/contract';
 import { load, save, type Medal } from './store';
 
 export const licensePay = 60;
-export const prices = { crew: [140, 220, 320, 440], tyres: [160, 280, 400] };
-export type Upgrade = keyof typeof prices;
+const prices = { crew: [140, 220, 320, 440], tyres: [160, 280, 400] };
+
 export type Trim = 'paint' | 'wheel' | 'helmet';
 export type Look = Record<Trim, string>;
 export const stock = (): Look => ({ paint: '', wheel: '', helmet: '' });
 export interface Career {
   credits: number;
-  levels: Record<Upgrade, number>;
+  /** Kept at zero for saves opened by pre-potential clients. */
+  levels: { crew: number; tyres: number };
+  potential: Potential;
+  refund: { amount: number; seen: boolean; source?: string };
   look: Look;
   second: Look;
   owned: string[];
@@ -32,13 +36,13 @@ export interface Career {
 export function newCareer(season: SeasonState | null, licenses: SchoolRecords): Career {
   const tools = toolsOf(season?.results ?? []),
     crew = crewLevel(tools);
-  // Retain completed levels. Convert progress towards the next level once.
+  // Price completed levels and the partial progress left towards the next one.
   const thresholds = [0, ...CREW.steps];
   const credits =
     crew === CREW.steps.length
       ? 0
       : Math.floor((prices.crew[crew] * (tools - thresholds[crew])) / (thresholds[crew + 1] - thresholds[crew]));
-  return { credits, levels: { crew, tyres: 0 }, look: stock(), second: stock(), owned: [], parts: [], kit: stockKit(), licenses, missions: {}, times: {} };
+  return migrateCareer({ credits, levels: { crew, tyres: 0 }, look: stock(), second: stock(), owned: [], parts: [], kit: stockKit(), licenses, missions: {}, times: {} });
 }
 /**
  * Before there were parts the engine had three levels. What was paid for comes back as engines that do at least as much:
@@ -53,13 +57,36 @@ function partsFrom(saved: Partial<Career>): Pick<Career, 'parts' | 'kit'> {
   for (const [slot, id] of Object.entries(kit)) { const q = partById(id); if (!q || q.slot !== slot || (q.price && !parts.includes(id))) kit[slot as keyof Kit] = `${slot}0`; }
   return { parts, kit };
 }
-export function loadCareer(season: SeasonState | null) {
-  const saved = load<Career>('career');
-  if (saved?.levels && saved.look && saved.licenses && saved.missions && Array.isArray(saved.owned))
-    return { ...saved, ...partsFrom(saved), second: saved.second ?? stock(), times: saved.times ?? {}, issued: saved.issued ?? (passed(saved.licenses) ? today() : undefined) };
+type OldCareer = Omit<Career, 'potential' | 'refund'> & Partial<Pick<Career, 'potential' | 'refund'>>;
+export function migrateCareer(saved: OldCareer): Career {
+  const paid = (k: keyof typeof prices) => prices[k].slice(0, Math.max(0, saved.levels[k])).reduce((a, b) => a + b, 0);
+  const amount = saved.refund || saved.potential ? 0 : paid('crew') + paid('tyres');
+  return {
+    ...saved, ...partsFrom(saved), second: saved.second ?? stock(), times: saved.times ?? {},
+    issued: saved.issued ?? (passed(saved.licenses) ? today() : undefined),
+    credits: saved.credits + amount, levels: { crew: 0, tyres: 0 }, potential: levelsOf(saved.potential),
+    refund: saved.refund ?? { amount, seen: !amount,
+      source: amount ? [saved.levels.crew, saved.levels.tyres, saved.credits].join('/') : undefined },
+  };
+}
+export function loadCareer(season: SeasonState | null): Career {
+  const saved = load<OldCareer>('career');
+  if (saved?.levels && saved.look && saved.licenses && saved.missions && Array.isArray(saved.owned)) {
+    const c = migrateCareer(saved);
+    // One document write includes the receipt, retired levels, parts conversion and money.
+    if (!saved.refund || !saved.potential || saved.levels.crew || saved.levels.tyres) save('career', c);
+    return c;
+  }
   const initial = newCareer(season, load<SchoolRecords>('school') ?? {});
   save('career', initial);
   return initial;
+}
+export function takeRefundNotice(c: Career) {
+  if (c.refund.seen || !c.refund.amount) return 0;
+  const refund = { ...c.refund, seen: true };
+  if (!save('career', { ...c, refund })) return 0;
+  c.refund = refund;
+  return refund.amount;
 }
 /** the classes of the racing licence, by how many of the seven lessons are passed */
 export const GRADES = [
@@ -86,19 +113,19 @@ export function licenseResult(c: Career, l: Lesson, r: LessonResult) {
   return { before, best, earned, card };
 }
 /** books a mission that was won. A better medal pays in full, one that is there already only a part */
-export function missionResult(c: Career, m: Mission, medal: MissionMedal, r: Pick<MissionResult, 'time' | 'score'>) {
-  const old = c.missions[m.id], was = c.times[m.id], now = scoreOf(m, r), best = !(was <= now), earned = payout(m, medal, old);
+export function missionResult(c: Career, m: Mission, medal: MissionMedal, r: Pick<MissionResult, 'time' | 'score'>, sponsor = c.potential.sponsor) {
+  const old = c.missions[m.id], was = c.times[m.id], now = scoreOf(m, r), best = !(was <= now), earned = prize(payout(m, medal, old), sponsor);
   if (!old || ranks.indexOf(medal) < ranks.indexOf(old)) c.missions[m.id] = medal;
   if (best) c.times[m.id] = now;
   c.credits += earned; save('career', c);
   return { earned, best: best && was !== undefined, before: was ?? 0 };
 }
-export function upgrade(c: Career, k: Upgrade) {
-  const price = prices[k][c.levels[k]];
-  if (price === undefined || c.credits < price) return false;
-  c.credits -= price;
-  c.levels[k]++;
-  save('career', c);
+export function train(c: Career, k: Skill) {
+  const n = c.potential[k], price = cost(n);
+  if (!price || c.credits < price) return false;
+  const next = { ...c, credits: c.credits - price, potential: { ...c.potential, [k]: n + 1 } };
+  if (!save('career', next)) return false;
+  Object.assign(c, next);
   return true;
 }
 export const hasPart = (c: Career, id: string) => { const q = partById(id); return !!q && (!q.price || c.parts.includes(id)); };

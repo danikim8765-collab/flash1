@@ -44,7 +44,7 @@ import * as saga from './saga';
 import { assistsFor } from './assists';
 import { pointsFor, raceCredits, resultOf } from './season';
 import { Showroom } from './showroom';
-import { meanStop } from '../data/crew';
+import { eligible } from '../data/potential';
 import { kitCode, type Kit } from '../data/parts';
 import { COMPOUNDS, teamById } from '../data/teams';
 import { load, loadSeason, loadSettings, medalFor, medalTimes, save, ttKey, type Medal, type TimeRecord } from './store';
@@ -132,6 +132,7 @@ export class Game implements UIHost {
     });
     this.engine.overlay = (f) => { if (this.finale.trophy.on) this.finale.trophy.render(f); };
     this.input.onAction = (e) => this.action(e);
+    this.input.onMenuButton = () => this.ui.padInput();
     this.input.onNav = (d) => this.ui.nav(d);
     window.addEventListener('resize', () => this.engine.resize());
     const unlock = () => { void this.audio.unlock().then(() => { if (this.state === 'menu') this.audio.music('menu'); }); };
@@ -152,7 +153,7 @@ export class Game implements UIHost {
   }
 
   async start() {
-    this.showroom = new Showroom(this.engine); this.showroom.levels = () => ({ ...this.career.levels, stop: meanStop(this.career.levels.crew) }); this.showroom.kit = () => this.career.kit;
+    this.showroom = new Showroom(this.engine); this.showroom.kit = () => this.career.kit; this.showroom.potential = () => this.career.potential;
     this.engine.afterRestore.add(() => void this.rebuildCars());
     this.ui.showTitle();
     this.account.onChange(() => { if (this.account.conflict && !this.account.putOff && this.state === 'menu' && this.ui.page === 'main') this.ui.showAccount(); });
@@ -318,7 +319,9 @@ export class Game implements UIHost {
     const lesson = req.mode === 'school' ? lessonById(req.lesson) : null, tt = req.mode === 'timetrial', solo = !isRace(req.mode);
     if (lesson) { req.circuitId = SCHOOL; req.weather = lesson.weather; req.cars = lesson.kind === 'pass' ? 2 : 1; req.players = [{ ...req.players[0], compound: lesson.compound }]; }
     // whoever races alone brings along what they have bought
-    if ((req.mode === 'mission' || req.mode === 'season' || req.mode === 'gp') && req.players.length === 1 && !back) { const p = req.players[0]; p.crew = this.career.levels.crew; p.tyres = this.career.levels.tyres; p.kit = { ...this.career.kit }; }
+    if (!back && eligible(req.mode, req.players.length)) {
+      req.players = [{ ...req.players[0], potential: { ...this.career.potential }, kit: { ...this.career.kit } }];
+    }
     for (const p of req.players) p.assists = assistsFor(req.mode, req.circuitId, p.assists, req.lesson);
     const stale = () => token !== this.token, garage = this.state === 'menu' && !!this.showroom?.shot, again = !garage && !!this.session && req.circuitId === this.session.config.circuitId && req.mode === this.session.config.mode && req.mode !== 'school';
     // Both the road paint and the signs are baked into the cached world.
@@ -731,7 +734,7 @@ export class Game implements UIHost {
   private flow(dt: number) {
     const s = this.session; if (!s) return;
     if (this.state === 'race' && s.tutor instanceof MissionRun && s.tutor.result) {
-      const run = s.tutor, r = run.result!, won = r.medal ? missionResult(this.career, run.mission, r.medal, r) : null;
+      const run = s.tutor, r = run.result!, won = r.medal ? missionResult(this.career, run.mission, r.medal, r, s.playerCar(0)!.potential.sponsor) : null;
       this.finish(r.medal, !!won?.best); this.ui.showMission(run, won);
     } else if (this.state === 'race' && this.run?.phase === 'done') {
       const x = this.report!; this.fleet!.setGhost(null); this.finish(x.run.result!.medal, x.best, x.card); this.ui.showLesson(s, x);

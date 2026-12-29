@@ -6,13 +6,15 @@
  * (lap times). Nothing is thrown away before the server has it, and nothing here ever makes the game wait.
  */
 import { forget, load, onWrite, pack, save, unpack, type Doc } from './docs';
+import { cost, keys, levelsOf, total } from '../data/potential';
+import { migrateCareer, type Career } from './career';
 import { newSalt, stretch } from './secret';
 
 interface Seen { /** the server's version */ ver: number; rev: number; at: number }
 interface State { /** tells the server which writes were this device's own */ dev: string; id: string; token: string; name: string; /** the first meeting of the two records is over */ ready: boolean; seen: Record<string, Seen> }
 export interface Grant { id: string; amount: number }
 export type Side = 'device' | 'server';
-export interface Summary { credits: number; year: number | null; round: number | null; licenses: number; records: number }
+export interface Summary { potential: number; credits: number; year: number | null; round: number | null; licenses: number; records: number }
 export interface Conflict { first: boolean; device: Summary; server: Summary }
 export type Status = 'off' | 'syncing' | 'ok' | 'offline' | 'login' | 'wrong' | 'taken' | 'blocked' | 'slow' | 'error';
 export interface AccountHost {
@@ -32,11 +34,34 @@ const isRecord = (key: string) => key === 'career' || key === 'story' || key.sta
 function worth(key: string, data: any): boolean {
   if (data === null || data === undefined || !isRecord(key)) return false;
   if (key !== 'career') return true;
-  return !!(data.credits || data.parts?.length || data.owned?.length || Object.values(data.levels ?? {}).some(Boolean) || Object.keys(data.licenses ?? {}).length || Object.keys(data.missions ?? {}).length);
+  return !!(data.credits || total(levelsOf(data.potential)) || data.refund?.amount || data.parts?.length || data.owned?.length || Object.values(data.levels ?? {}).some(Boolean) || Object.keys(data.licenses ?? {}).length || Object.keys(data.missions ?? {}).length);
 }
 function summary(docs: Map<string, unknown>): Summary {
   const c = docs.get('career') as any, s = docs.get('story') as any;
-  return { credits: c?.credits ?? 0, year: s?.year ?? null, round: s?.season?.round ?? null, licenses: Object.keys(c?.licenses ?? {}).length, records: [...docs].filter(([k, d]) => d && k.startsWith('tt/')).length };
+  return { potential: total(levelsOf(c?.potential)), credits: c?.credits ?? 0, year: s?.year ?? null, round: s?.season?.round ?? null, licenses: Object.keys(c?.licenses ?? {}).length, records: [...docs].filter(([k, d]) => d && k.startsWith('tt/')).length };
+}
+
+/** A second device may independently convert the very same pre-upgrade balance.
+ * In that case keep the purchases and receipt even if the driver selects its other
+ * records. Never add two balances or apply a refund to an already converted copy. */
+function sameRefundCopy(chosen: unknown, previous: unknown) {
+  const raw = chosen as Career | null, old = previous as Career | null;
+  // The account itself may still be on the previous release when an already
+  // converted offline device signs in and chooses the account's other records.
+  const c = old?.refund?.amount && raw?.levels && !raw.refund && raw.look && raw.licenses
+    ? migrateCareer(raw) : raw;
+  if (!c?.refund?.amount || c.refund.amount !== old?.refund?.amount || !old.potential || !c.potential) return chosen;
+  // Only carry training to a matching conversion, not to an unrelated balance.
+  const sameSource = !!c.refund.source && c.refund.source === old.refund.source;
+  const trained = levelsOf(old.potential);
+  const spent = keys.reduce((sum, k) => {
+    for (let i = 0; i < trained[k]; i++) sum += cost(i);
+    return sum;
+  }, 0);
+  const stale = sameSource && !total(c.potential) && spent > 0 && c.credits >= spent;
+  if (!stale && (c.refund.seen || !old.refund.seen)) return chosen;
+  return { ...c, refund: { ...c.refund, seen: c.refund.seen || old.refund.seen },
+    ...(stale ? { credits: c.credits - spent, potential: trained } : {}) };
 }
 
 export class Account {
@@ -169,28 +194,50 @@ export class Account {
       // the server's side only comes in while nobody is in the middle of something
       const bring = pull.length > 0 && this.host.idle();
       for (const k of same) note(k, server.get(k)!.ver);
-      const put = push.filter((k) => server.has(k) || mine(k) !== null).map((k) => ({ key: k, base: server.get(k)?.ver ?? 0, data: mine(k), lost: lost.has(k) }));
+      const reconciled = push.includes('career') ? sameRefundCopy(mine('career'), theirs('career')) : mine('career');
+      // Reconciliation changes the career on this device too. Defer it until the menu.
+      if (reconciled !== mine('career') && !this.host.idle()) { this.tell('ok'); return; }
+      const put = push.filter((k) => server.has(k) || mine(k) !== null).map((k) => ({ key: k, base: server.get(k)?.ver ?? 0, data: k === 'career' ? reconciled : mine(k), lost: lost.has(k) }));
       // what is about to be replaced here is put away there first
       const keep = bring ? pull.filter((k) => (first || changedHere(k)) && mine(k) !== null).map((k) => ({ key: k, data: mine(k) })) : [];
-      let complete = true;
+      let complete = true, committedCareer = 0;
       // a few at a time, what is kept first
       const send = [...keep.map((d) => ({ keep: d })), ...put.map((d) => ({ put: d }))];
       for (let i = 0; i < send.length; i += 8) {
         const part = send.slice(i, i + 8), puts = part.flatMap((q) => ('put' in q ? [q.put] : []));
         const r = await this.call('/api/sync', st.token, { known, dev: st.dev, put: puts, keep: part.flatMap((q) => ('keep' in q ? [q.keep] : [])) }); if (gone()) return;
-        for (const p of puts) if (r.done[p.key]) note(p.key, r.done[p.key]); else complete = false;
+        for (const p of puts) {
+          if (!r.done[p.key]) { complete = false; continue; }
+          if (p.key === 'career' && reconciled !== mine('career')) committedCareer = r.done[p.key];
+          else note(p.key, r.done[p.key]);
+        }
         // a long upload that is cut off goes on where it was
         if (st.ready) save(KEY, st);
       }
       let brought = 0;
+      if (committedCareer && this.host.idle()) {
+        const fresh = pack().find(d => d.key === 'career');
+        if (fresh?.rev === local.get('career')?.rev && fresh?.at === local.get('career')?.at && save('career', reconciled)) {
+          local.set('career', pack().find(d => d.key === 'career')!);
+          note('career', committedCareer);
+          brought++;
+        }
+      }
       if (bring) {
         const now = Date.now(), fresh = new Map(pack().map((d) => [d.key, d]));
         // whatever was written while the server was answering stays, and is looked at again next time
         const take = pull.filter((k) => fresh.get(k)?.rev === local.get(k)?.rev && fresh.get(k)?.at === local.get(k)?.at);
-        const got = unpack(take.map((k) => ({ key: k, data: theirs(k), rev: (local.get(k)?.rev ?? 0) + 1, at: Math.max(now, (local.get(k)?.at ?? 0) + 1) })));
+        const incoming = take.includes('career') ? sameRefundCopy(theirs('career'), mine('career')) : theirs('career');
+        const got = unpack(take.map((k) => ({ key: k, data: k === 'career' ? incoming : theirs(k), rev: (local.get(k)?.rev ?? 0) + 1, at: Math.max(now, (local.get(k)?.at ?? 0) + 1) })));
         const after = new Map(pack().map((d) => [d.key, d]));
-        for (const k of got) { const d = after.get(k); st.seen[k] = { ver: server.get(k)?.ver ?? 0, rev: d?.rev ?? 0, at: d?.at ?? 0 }; }
-        brought = got.length;
+        for (const k of got) {
+          // A combined career is one atomic write. Only the server version is
+          // acknowledged so the next sync uploads the combined local revision.
+          const combined = k === 'career' && incoming !== theirs(k);
+          const d = combined ? local.get(k) : after.get(k);
+          st.seen[k] = { ver: server.get(k)?.ver ?? 0, rev: d?.rev ?? 0, at: d?.at ?? 0 };
+        }
+        brought += got.length;
         if (got.length < pull.length) complete = false;
       } else if (pull.length) complete = false;
 
