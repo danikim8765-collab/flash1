@@ -8,6 +8,8 @@ import { H_BACK, H_OK, button, field, page } from './parts';
 
 const SAYS: Record<Status, string> = {
   off: '', syncing: '맞추는 중', ok: '서버와 맞춤', offline: '연결 안 됨. 기록은 이 기기에 저장되고, 연결되면 보냅니다', login: '다시 로그인해 주세요', wrong: '닉네임이나 비밀번호가 맞지 않습니다', taken: '이미 있는 닉네임입니다',
+  owner: '이 기기의 기록은 원래 계정에만 저장할 수 있습니다. 그 계정으로 다시 로그인해 주세요.',
+  saveFailed: '기록 저장을 확인하지 못했습니다. 기록은 그대로 두었습니다. 다시 시도해 주세요.',
   blocked: '막힌 계정입니다', slow: '여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요', error: '서버를 쓸 수 없습니다. 게임은 그대로 할 수 있습니다',
 };
 const about = (s: Summary) => `${s.credits.toLocaleString('en-US')} 골드 · ${s.points.toLocaleString('en-US')} 포인트 · 잠재력 ${s.potential}/117 · ${s.year === null ? '시즌 없음' : `${s.year} 시즌 ${(s.round ?? 0) + 1}라운드`} · 라이센스 ${s.licenses} · 랩 기록 ${s.records}`;
@@ -17,9 +19,9 @@ export function accountPage(c: Ctx): Page {
   say.setAttribute('role', 'status');
   let shown = '', name = '', password = '', busy = false;
   const note = (t: string) => { say.textContent = t; };
-  const run = async (f: () => Promise<Status | null>) => {
-    if (busy) return; busy = true; note(SAYS.syncing);
-    const bad = await f(); busy = false; if (!bad) password = ''; render(); if (bad) note(SAYS[bad]);
+  const run = async (f: () => Promise<Status | null>, logout = false) => {
+    if (busy) return; busy = true; note(logout ? '마지막 기록을 서버에 저장하고 있습니다…' : SAYS.syncing);
+    const bad = await f(); busy = false; if (!bad) password = ''; render(); if (bad) note(logout ? '로그아웃하지 못했습니다. ' + SAYS[bad] : SAYS[bad]);
   };
   const enter = (i: HTMLInputElement, f: () => void) => i.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); f(); } });
   const login = () => { if (name && password) void run(() => account.login(name, password)); };
@@ -33,8 +35,12 @@ export function accountPage(c: Ctx): Page {
     for (const f of [n, p]) { f.el.classList.add('acc__fld'); enter(f.input, login); }
     return [n.el, p.el];
   };
-  const out = () => button('로그아웃', () => { account.logout(); render(); }, 'btn--sub');
+  const out = () => button('로그아웃', () => void run(() => account.logout(), true), 'btn--sub');
 
+  const choose = (side: 'device' | 'server') => void run(async () => {
+    await account.choose(side);
+    return account.status === 'ok' ? null : account.status;
+  });
   const render = () => {
     const user = account.user, q = account.conflict;
     const mode = q ? 'ask' + JSON.stringify(q) : user ? (account.status === 'login' ? 'again' : 'in' + user.name) : 'new';
@@ -42,8 +48,8 @@ export function accountPage(c: Ctx): Page {
       shown = mode;
       if (q) body.replaceChildren(
         el('p', 'acc__h', q.first ? '기록이 두 곳에 있습니다. 어느 쪽을 쓸까요?' : '다른 기기의 기록과 갈라졌습니다. 어느 쪽을 쓸까요?'),
-        button('이 기기 기록', () => void account.choose('device'), 'acc__pick', span('acc__sum', about(q.device))),
-        button('서버 기록', () => void account.choose('server'), 'acc__pick', span('acc__sum', about(q.server))),
+        button('이 기기 기록', () => choose('device'), 'acc__pick', span('acc__sum', about(q.device))),
+        button('서버 기록', () => choose('server'), 'acc__pick', span('acc__sum', about(q.server))),
         el('p', 'acc__sub', '고르지 않은 쪽도 서버에 보관됩니다.'));
       else if (!user) body.replaceChildren(...rows(), button('로그인', login, 'btn--main'), button('새 계정 만들기', make),
         el('p', 'acc__sub', '다른 곳에서 쓰는 비밀번호는 넣지 마세요.'));
@@ -57,7 +63,7 @@ export function accountPage(c: Ctx): Page {
     if (!busy) note(account.user ? SAYS[account.status] : '');
   };
 
-  const back = () => { stop(); if (account.conflict) account.later(); c.main(); };
+  const back = () => { if (busy) return; stop(); if (account.conflict) account.later(); c.main(); };
   const e = page('account', '계정', [H_OK, H_BACK], body, say);
   const stop = account.onChange(render);
   queueMicrotask(render);

@@ -264,7 +264,12 @@ const sound = (s: Story | null): s is Story => !!s && s.v === 1 && !!s.season &&
 /** the story as it was left. A season from before there were years goes on as 2027 with every point it had; one that was over becomes the first page of the book */
 export function loadStory(): Story | null {
   const st = load<Story>('story'); if (sound(st)) { for (const t of TEAMS) st.field[t.id] ??= develop(null, st)[t.id]; return st; }
-  const old = loadSeason(); return old ? fromSeason(old) : null;
+  const old = loadSeason(); if (!old) return null;
+  // A driver may sign up and log out before racing another round. The legacy
+  // season must already have a travelling copy by then.
+  const converted = fromSeason(old);
+  keepStory(converted);
+  return converted;
 }
 export const keepStory = (st: Story) => save('story', st);
 export function fromSeason(old: SeasonState, seed = 20270): Story {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { forget, load, memoryShelf, onWrite, pack, recover, save, saveOften, unpack, useShelf } from '../src/game/docs';
+import { retire, forget, load, memoryShelf, onWrite, pack, recover, save, saveOften, unpack, useShelf } from '../src/game/docs';
 import { memoryVault } from '../src/game/vault';
 
 beforeEach(() => useShelf(memoryShelf()));
@@ -23,6 +23,7 @@ describe('documents', () => {
     expect(unpack([{ key: 'career', rev: 2, at, data: { credits: 50 } }, { key: 'race/gp', rev: 2, at, data: null }])).toEqual(['career', 'race/gp']);
     const second = pack(at - 1); expect(second.find((d) => d.key === 'race/gp')?.data).toBeNull();
     useShelf(a); unpack(second); expect(load('career')).toEqual({ credits: 50 }); expect(load('race/gp')).toBeNull();
+    expect(load<any>('index').career).toEqual({ rev: 2, at });
     // an old copy changes nothing, and nobody can push settings onto another machine
     expect(unpack(first)).toEqual([]); expect(unpack([{ key: 'settings', rev: 9, at: at * 2, data: {} }])).toEqual([]);
   });
@@ -41,6 +42,34 @@ describe('documents', () => {
     expect(pack().map((d) => d.key).sort()).toEqual(['career', 'race/gp']);
     // a finished race stays finished
     forget('race/gp'); useShelf(memoryShelf(older)); await recover(safe); expect(load('race/gp')).toBeNull();
+  });
+  it('does not mark an older race current when saving another document, or allow a retired tab to overwrite it', async () => {
+    const shelf = memoryShelf(), vault = memoryVault();
+    useShelf(shelf); await recover(vault);
+    save('race/gp', { lap: 1 }); saveOften('race/gp', { lap: 9 }); save('career', { credits: 17 });
+    retire();
+    expect(save('career', { credits: 0 })).toBe(false);
+    expect(saveOften('race/gp', { lap: 2 })).toBe(false);
+    expect(forget('race/gp')).toBe(false);
+    useShelf(shelf); await recover(vault);
+    expect(load('race/gp')).toEqual({ lap: 9 });
+    expect(load('career')).toEqual({ credits: 17 });
+  });
+  it('recovers a vault-only race whose stamp an older client already copied into the index', async () => {
+    const shelf = memoryShelf();
+    shelf.set('race/gp', '{"lap":1}');
+    shelf.set('index', '{"race/gp":{"rev":2,"at":10}}');
+    useShelf(shelf);
+    await recover(memoryVault(new Map([['race/gp', { text: '{"lap":2}', rev: 2, at: 10 }]])));
+    expect(load('race/gp')).toEqual({ lap: 2 });
+  });
+  it('offers the latest vault checkpoint for upload when localStorage is full', async () => {
+    const shelf = memoryShelf(), vault = memoryVault();
+    shelf.set('race/gp', '{"lap":1}');
+    useShelf({ ...shelf, set() { throw Error('full'); } });
+    await recover(vault);
+    save('race/gp', { lap: 4 });
+    expect(pack()).toMatchObject([{ key: 'race/gp', data: { lap: 4 } }]);
   });
   it('takes the saves from the time before the vault along, and lives without one', async () => {
     const safe = memoryVault(); useShelf(memoryShelf(new Map([['career', '{"credits":7}'], ['season', '{"round":2}']]))); expect(await recover(safe)).toEqual([]); expect((await safe.all()).map(([k, c]) => [k, c.text])).toEqual([['career', '{"credits":7}']]);
