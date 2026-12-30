@@ -17,6 +17,10 @@ const extra = (x: number, z: number, x1: number, z1: number, v: number) => Math.
 describe('the pit exit of Valfagne', () => {
   for (const weather of ['dry', 'rain'] as const) it(`takes all 20 cars back to the track without a jump (${weather})`, () => {
     const s = race(20, weather), last = s.cars.map((c) => [c.x, c.z, c.speed, c.s]), out = new Set<number>(), asked = new Set<number>(); let worst = 0, back = 0, where = 0;
+    const contacts = new Set<number>();
+    s.events.on('wall', ({ car }) => {
+      if (s.cars[car].pit.phase === 'exit') contacts.add(car);
+    });
     s.events.on('pitExit', ({ car }) => out.add(car));
     for (let k = 0; k < 330 * 120 && out.size < 20; k++) {
       for (const c of s.cars) if (c.lap === 0 && c.s > 3000 && !asked.has(c.id)) { asked.add(c.id); s.requestPit(c.id, true, weather === 'dry' ? 'M' : 'I'); }
@@ -26,6 +30,7 @@ describe('the pit exit of Valfagne', () => {
         last[i] = [c.x, c.z, c.speed, c.s];
       });
     }
+    expect(contacts.size).toBe(0);
     expect(out.size).toBe(20); expect(worst, `sideways at ${Math.round(where)} m`).toBeLessThan(0.1);
     // its place along the lap runs on evenly as well
     expect(back).toBeLessThan(0.5);

@@ -3,6 +3,9 @@ import { Color, Frustum, Group, Vector3 } from 'three';
 import { TEAMS } from '../src/data/teams';
 import { PitCrew } from '../src/render/car/crew';
 import { B, TW } from '../src/render/car/person';
+import { CAR } from '../src/sim/spec';
+import { circuitById } from '../src/track/circuits';
+import { Track } from '../src/track/track';
 import { makeCarState } from '../src/sim/vehicle';
 
 const colours: Parameters<PitCrew['prepare']>[3] = { S: [1,0,0], M: [1,1,0], H: [1,1,1], I: [0,1,0], W: [0,0,1] };
@@ -94,4 +97,40 @@ it('surrounds the car from the first visit and expands at each crew milestone in
     expect(new Set(feet.filter(([x]) => x !== 0).map(([x,z]) => Math.sign(x) + '/' + Math.sign(z))).size).toBe(4);
   }
   crew.dispose();
+});
+
+it('keeps through traffic clear of the posed crew at every Lagos Altos box', () => {
+  const t = new Track(circuitById('interlagos'), true), road = t.pitRoad!;
+  const team = TEAMS[0], car = makeCarState(0, team.drivers[0], team, -1, 'S');
+  const crew = new PitCrew(new Group(), 'low');
+  crew.attachTrack(t);
+  Object.assign(car.pit, { phase: 'box', total: 2.3, next: 'M' });
+  const geo = crew.mesh.geometry, pos = geo.getAttribute('position'), part = geo.getAttribute('aPart');
+  const bones = crew['data'];
+  let reach = 0;
+  for (let step = 0; step <= 20; step++) {
+    car.pit.t = step * car.pit.total / 20;
+    crew.update(1/60, [car]);
+    crew.prepare(camera, frustum, { push() {} }, colours);
+    expect(crew.mesh.count).toBe(14);
+    for (let row = 0; row < crew.mesh.count; row++) {
+      for (let i = 0; i < pos.count; i++) {
+        const j = 4 * (row * TW + 3 * Math.round(part.getX(i)*255));
+        const x = bones[j]*pos.getX(i) + bones[j+1]*pos.getY(i) + bones[j+2]*pos.getZ(i) + bones[j+3];
+        reach = Math.max(reach, -t.pit.side * x);
+      }
+    }
+  }
+  crew.dispose();
+  for (const s of t.pit.boxS) {
+    const box = t.at(s, t.pit.side * t.pit.boxD);
+    let gap = Infinity;
+    for (let i = road.s1; i <= road.s2; i++) {
+      const dx = road.x[i]-box.x, dz = road.z[i]-box.z;
+      if (Math.abs(dx*box.tx + dz*box.tz) < 7)
+        gap = Math.min(gap, Math.abs(dx*box.tz - dz*box.tx) - CAR.halfWidth - reach);
+    }
+    expect(gap, 'clearance at ' + s).toBeGreaterThan(.25);
+    expect(Number.isFinite(gap)).toBe(true);
+  }
 });

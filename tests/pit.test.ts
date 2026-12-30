@@ -74,11 +74,12 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
 // Keep the mixed player/AI checks above. A full AI grid has a different box
 // order, including a stopped queue behind the first Valfagne box (seed 1).
 for (const def of CIRCUITS) for (const limit of [130, 80]) {
-  it(`${def.id} services all 20 AI cars on one pit call at ${limit} km/h`, () => {
+  const conditions = def.id === 'spa' || def.id === 'interlagos' ? ['dry', 'rain'] as const : ['dry'] as const;
+  for (const weather of conditions) it(`${def.id} services all 20 AI cars on one pit call at ${limit} km/h in ${weather}`, () => {
     const t = new Track(def, limit === 130);
     const race = new RaceSession(t, makeRaceConfig({
       circuitId: def.id, laps: limit === 130 ? 3 : fullLaps(t.length),
-      players: [], cars: 20, weather: 'dry', seed: 1, grid: 1,
+      players: [], cars: 20, weather, seed: 1, grid: 1,
     }));
     expect(race.cars).toHaveLength(20);
     race.roll(race.cars.map(({ id }) => {
@@ -88,6 +89,7 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
     const events = race.cars.map(() => [] as string[]);
     race.events.on('wall', ({ car }) => {
       const c = race.cars[car], u = t.rel(c.s);
+      if (weather === 'rain' && c.pit.phase === 'exit') events[car].push('wall at exit');
       if (c.pit.phase === 'lane' && u >= t.garageOpening.from && u <= t.garageOpening.to) {
         events[car].push('wall at garage');
       }

@@ -623,7 +623,7 @@ export class RaceSession implements SessionLike {
         const left = loopDelta(p.s0, s, t.length);
         return p.side * lerp(t.pitPathD(s), 0, smoothstep(0, 130, left));
       }
-      return p.side * lerp(t.pitPathD(s), p.boxD, this.boxBlend(dock ? remaining - step : step - remaining));
+      return p.side * lerp(t.pitDriveD(s), p.boxD, this.boxBlend(dock ? remaining - step : step - remaining));
     };
     const here = lateral(0), slope = (lateral(ahead) - here) / ahead;
     const correction = (here - c.d) / (entering ? 32 : 2);
@@ -645,6 +645,16 @@ export class RaceSession implements SessionLike {
       const wet = Math.min(1, this.weather.wet * 1.7), slick = c.compound !== 'I' && c.compound !== 'W', hold = lerp(1, slick ? 0.4 : 0.6, wet), stop = 22 * lerp(1, slick ? 0.28 : 0.5, wet); let want = 1e9;
       for (let j = k + 2; j < Math.min(R.n, k + 140); j++) want = Math.min(want, V[j] ** 2 * hold + 2 * stop * 2 * (j - k - 2)); want = Math.sqrt(want);
       return !boxing && toBox < 0 && toBox > -60 ? Math.min(want, lerp(40, 8.5 + Math.max(0, -toBox - 14) * 0.3, wet)) : want; // … and cold rain tyres swing wide out of the box
+    }
+    // Both exits have a tight bend just beyond the limiter. On cold
+    // tyres in rain, brake for the bend before leaving the straight.
+    if ((t.exit || t.def.id === 'interlagos') && this.weather.wet > 0 && k >= R.s2 - 40 && k < R.s2 + 100) {
+      const wet = Math.min(1, this.weather.wet * 1.7);
+      const grip = lerp(1, .45, wet), brake = lerp(22, 8, wet);
+      let speed2 = Infinity;
+      for (let j = k + 2; j < Math.min(R.n, k + 48); j++)
+        speed2 = Math.min(speed2, V[j] ** 2 * grip + 4 * brake * (j - k - 2));
+      return Math.sqrt(speed2);
     }
     const grip = lerp(1, 0.72, this.weather.wet); return V[Math.min(R.n - 1, k + 2)] * Math.sqrt(grip);
   }
