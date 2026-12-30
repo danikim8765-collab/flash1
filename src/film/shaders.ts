@@ -337,7 +337,9 @@ uniform mat4 uVP, uG2W; uniform highp sampler2D uBones; uniform float uShadow; u
 void main(){
   int b = int(part.x * 255.0 + 0.5) * 3, r = int(iA.w + 0.5); vec4 x = texelFetch(uBones, ivec2(b, r), 0), y = texelFetch(uBones, ivec2(b + 1, r), 0), z = texelFetch(uBones, ivec2(b + 2, r), 0), q = vec4(b == 0 ? jacketFold(p, part.y, y.y) : p, 1.0); vG = vec3(dot(x, q), dot(y, q), dot(z, q)); vec3 m = vec3(dot(x.xyz, n.xyz), dot(y.xyz, n.xyz), dot(z.xyz, n.xyz));
   if (uShadow > 0.5) vG = vec3(vG.x - uSunG.x / uSunG.y * vG.y, 0.03, vG.z - uSunG.z / uSunG.y * vG.y);
-  float k = floor(mat.z * 255.0 + 0.5); vC = k == 10.0 ? mix(vec3(0.95), iB, 0.12) : k == 0.0 ? iA.rgb : k == 1.0 ? iB : k == 2.0 || k == 9.0 ? iC : k == 8.0 ? iD : k == 3.0 ? vec3(0.018) : k == 4.0 ? vec3(0.010, 0.011, 0.014) : vec3(0.42, 0.43, 0.45); vM = mat; vec4 w = uG2W * vec4(vG, 1.0); vP = w.xyz; vN = mat3(uG2W) * m; gl_Position = uVP * w;
+  float k = floor(mat.z * 255.0 + 0.5); vC = k == 10.0 ? mix(vec3(0.95), iB, 0.12) : k == 0.0 ? iA.rgb : k == 1.0 ? iB : k == 2.0 || k == 9.0 ? iC : k == 8.0 ? iD : k == 3.0 ? vec3(0.018) : k == 4.0 ? vec3(0.010, 0.011, 0.014) : vec3(0.42, 0.43, 0.45);
+  if (b == 0) vC *= jacketShade(part.y, y.y);
+  vM = mat; vec4 w = uG2W * vec4(vG, 1.0); vP = w.xyz; vN = mat3(uG2W) * m; gl_Position = uVP * w;
 }`;
 export const MAN_F = HEAD + LIT + /* glsl */ `
 in vec3 vP, vG, vN, vC; in vec4 vM; out vec4 o; uniform vec4 uPlane; uniform float uShadow;

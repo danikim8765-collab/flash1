@@ -25,6 +25,9 @@ const jacket = [
 // The torso bone's up vector gives us the amount of forward lean. Gather
 // cloth across the stomach and stretch it across the back, including shadows.
 export const JACKET_GLSL = /* glsl */ `
+float jacketShade(float weight, float upright) {
+  return 1.0 - max(0.0, 1.0 - weight*2.0) * (0.12 + 0.32*smoothstep(0.02, 0.34, 1.0-upright));
+}
 vec3 jacketFold(vec3 p, float weight, float upright) {
   float fold = weight * 2.0 - 1.0;
   float bend = smoothstep(0.02, 0.34, 1.0 - upright);

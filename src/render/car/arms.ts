@@ -9,7 +9,7 @@ export const wheelPoint = (x: number, y: number, d: number): V3 =>
 
 const shoulder: V3 = [.124, .525, .235];
 const wrist = wheelPoint(.123, -.010, .064);
-const elbow: V3 = [.133, .441, .432];
+const elbow: V3 = [.130, .454, .432];
 const vector = (p: V3) => 'vec3(' + p.map(x => x.toFixed(7)).join(',') + ')';
 
 // Both renderers use the same packed byte. 255 locks the glove to the rim.
@@ -41,6 +41,7 @@ void steerDriver(inout vec3 p, inout vec3 n, float turn, float weight) {
   vec3 pose = mix(a, e, min(t,1.0)) + (w-e)*max(t-1.0,0.0);
   float joint = smoothstep(0.78, 1.22, t);
   vec3 u = normalize(mix(b-a, c-b, joint)), v = normalize(mix(e-a, w-e, joint));
+  v = normalize(mix(u, v, smoothstep(0.0, 0.65, t)));
   vec3 k = cross(u,v);
   float inv = 1.0/(1.0+dot(u,v));
   float twist = -turn * 0.54 * smoothstep(1.0, 2.0, t);
@@ -83,11 +84,8 @@ export function sleeve(b: MeshBuilder, paint: Paint, hi: boolean) {
         weight: q => rings[i+q][0]/255,
       });
     };
-    if (stripe) {
-      panel(0,1,'secondary');
-      panel(1,2,'primary');
-    }
-    panel(stripe ? 2 : 0,n,rings[i][3]);
+    if (stripe) panel(0,1,'secondary');
+    panel(stripe ? 1 : 0,n,rings[i][3]);
   }
 }
 
@@ -118,6 +116,5 @@ export function glove(b: MeshBuilder, paint: Paint, hi: boolean) {
   paint(cloth,'glove',Part.Steer);
   b.tube([S(.118,.002,.047),S(.107,.020,.043),S(.099,.029,.037),S(.088,.032,.031),S(.082,.031,.029),S(.08,.031,.028)],
     9, t => .017-.014*t*t, t => .014-.011*t*t,[0,1,0],{cap:true});
-  paint(cloth,'black',Part.Steer);
-  b.tube([S(.11,.021,.055),S(.1,.031,.05),S(.09,.034,.041)],6,.002,.002,[0,1,0]);
+
 }
