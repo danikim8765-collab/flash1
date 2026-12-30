@@ -4,6 +4,8 @@ import { reducedMotion } from './dom';
 import { SNAP } from './motion';
 export type NavDir = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'start';
 export interface Focusable extends HTMLElement {
+  /** Focus itself plays a preview in place of the usual move sound. */
+  ownFocusSound?: boolean;
   /** handles left/right itself (steppers, sliders); return false to let the cursor move on */
   adjust?: (dir: -1 | 1) => boolean;
   /** explicit neighbours, for places where geometry is ambiguous */
@@ -59,7 +61,7 @@ export class Nav {
   private hover(e: PointerEvent) {
     if (!this.page || !this.moved || document.activeElement instanceof HTMLInputElement) return;
     const f = (e.target as Element).closest?.<HTMLElement>('.f');
-    if (f && f !== document.activeElement && this.page.el.contains(f) && !f.hasAttribute('aria-disabled')) { f.focus({ preventScroll: true }); this.sound('move'); }
+    if (f && f !== document.activeElement && this.page.el.contains(f) && !f.hasAttribute('aria-disabled')) { f.focus({ preventScroll: true }); this.moveSound(f); }
   }
   open(p: Page | null) {
     if (this.page && this.page !== p) this.page.leave?.();
@@ -103,7 +105,7 @@ export class Nav {
   private trapTab(e: KeyboardEvent) {
     const it = this.items(); if (!it.length) return;
     const i = it.indexOf(document.activeElement as HTMLElement), n = (i + (e.shiftKey ? -1 : 1) + it.length) % it.length;
-    e.preventDefault(); it[n].focus(); this.reveal(it[n]); this.sound('move');
+    e.preventDefault(); it[n].focus(); this.reveal(it[n]); this.moveSound(it[n]);
   }
 
   private act(dir: NavDir) {
@@ -121,7 +123,10 @@ export class Nav {
   }
   private step(cur: Focusable, dir: 'up' | 'down' | 'left' | 'right') {
     const t = cur.go?.[dir]?.() ?? this.find(cur, dir);
-    if (t && t !== cur) { t.focus({ preventScroll: true }); this.reveal(t); this.sound('move'); }
+    if (t && t !== cur) { t.focus({ preventScroll: true }); this.reveal(t); this.moveSound(t); }
+  }
+  private moveSound(t: Focusable) {
+    if (!t.ownFocusSound) this.sound('move');
   }
   private reveal(t: HTMLElement) { t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   /** nearest neighbour in a direction; wraps inside a column */

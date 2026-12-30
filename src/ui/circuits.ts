@@ -56,7 +56,9 @@ export function circuitsPage(c: Ctx, o: PickOptions): Page {
     const img = el('img', 'card__i') as HTMLImageElement; img.alt = ''; img.decoding = 'async'; img.src = still(photoOf(d.id), true); img.onerror = () => { img.remove(); bare.add(i); stand(i); };
     const won = d.open ? null : host.records(d.id, o.wet ? 'rain' : 'dry')?.medal;
     const e: Focusable = div('card card--at f poster--' + d.theme, img, span('card__n', d.nameKo), won ? disc(won) : null); e.dataset.in = 'u'; e.dataset.id = d.id; e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', d.nameKo);
-    e.addEventListener('click', () => { host.uiSound('select'); o.pick(d.id); });
+    e.ownFocusSound = !d.open;
+    // A touch release can follow the preview immediately. Leave confirmation to the page transition.
+    e.addEventListener('click', () => { if (d.open) host.uiSound('select'); o.pick(d.id); });
     // Safari may dispatch a tap without focusing a div. Holding a card previews it.
     e.addEventListener('pointerdown', ev => { if (ev.pointerType === 'touch') e.focus({ preventScroll: true }); });
     e.addEventListener('focus', () => {

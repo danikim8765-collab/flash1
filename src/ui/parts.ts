@@ -59,7 +59,7 @@ function rowShell(host: UIHost, o: RowBase, cls: string, role: string): { el: Fo
   return { el: e, v };
 }
 /** ◀ value ▶ with one lamp per value */
-export function choice<T>(host: UIHost, o: RowBase & { values: readonly T[]; get: () => T; /** way: -1 turned left, 1 turned right */ set: (v: T, way: -1 | 1) => void; show: (v: T) => Kid; aria?: (v: T) => string; marks?: boolean; wrap?: boolean; open?: () => void }): Row {
+export function choice<T>(host: UIHost, o: RowBase & { values: readonly T[]; get: () => T; /** way: -1 turned left, 1 turned right */ set: (v: T, way: -1 | 1) => void; show: (v: T) => Kid; aria?: (v: T) => string; marks?: boolean; wrap?: boolean; open?: () => void; sound?: (v: T) => void }): Row {
   const { el: e, v } = rowShell(host, o, 'opt--choice', 'spinbutton');
   const L = raw(ICON.left, 'opt__a opt__a--l'), R = raw(ICON.right, 'opt__a opt__a--r'), t = span('opt__t');
   const marks = o.marks !== false && o.values.length <= 6 ? lamps(o.values.length, 'opt__m') : null;
@@ -71,18 +71,23 @@ export function choice<T>(host: UIHost, o: RowBase & { values: readonly T[]; get
     if (marks) for (let q = 0; q < marks.children.length; q++) marks.children[q].classList.toggle('on', q === i);
     L.classList.toggle('off', !o.wrap && i === 0); R.classList.toggle('off', !o.wrap && i === o.values.length - 1);
   };
+  const change = (value: T, way: -1 | 1) => {
+    o.set(value, way);
+    if (o.sound) o.sound(value); else host.uiSound('toggle');
+    sync();
+  };
   const go = (d: number) => {
     const i = idx(), n = o.values.length; let j = i + d;
     if (o.wrap) j = (j + n) % n; else if (j < 0 || j >= n) return;
-    o.set(o.values[j], d < 0 ? -1 : 1); host.uiSound('toggle'); sync();
+    change(o.values[j], d < 0 ? -1 : 1);
     nudge(t, d * 1.5); const a = d < 0 ? L : R; pop(a, 1.7, 260);
   };
   e.adjust = (d) => { go(d); return true; };
   e.addEventListener('click', (ev) => {
     const tgt = (ev.target as Element).closest?.('.opt__a');
     if (tgt === L) go(-1); else if (tgt === R) go(1);
-    else if (o.open) { host.uiSound('select'); o.open(); }
-    else { const i = idx(); if (i === o.values.length - 1 && !o.wrap) { o.set(o.values[0], 1); host.uiSound('toggle'); sync(); } else go(1); }
+    else if (o.open) { if (!o.sound) host.uiSound('select'); o.open(); }
+    else { const i = idx(); if (i === o.values.length - 1 && !o.wrap) change(o.values[0], 1); else go(1); }
   });
   sync();
   return { el: e, sync };
