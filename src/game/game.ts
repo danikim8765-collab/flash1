@@ -47,6 +47,7 @@ import { Showroom } from './showroom';
 import { eligible } from '../data/potential';
 import { kitCode, type Kit } from '../data/parts';
 import { COMPOUNDS, teamById } from '../data/teams';
+import { retire } from './docs';
 import { load, loadSeason, loadSettings, medalFor, medalTimes, save, ttKey, type Medal, type TimeRecord } from './store';
 
 type State = 'menu' | 'loading' | 'intro' | 'demo' | 'race' | 'after' | 'results' | 'replay';
@@ -88,7 +89,7 @@ export class Game implements UIHost {
   private inSeason = false;
   readonly account = new Account({
     idle: () => this.state === 'menu' && ['title', 'main', 'account'].includes(this.ui.page),
-    reload: () => location.reload(),
+    reload: () => { retire(); location.reload(); },
     money: (list, full) => {
       const n = bookGrants(this.career, list), turned = setFull(this.career, full);
       if (n) this.ui.toast(`+${n.toLocaleString('en-US')} 골드 받음`); if ((n || turned) && this.state === 'menu' && this.ui.page === 'main') this.ui.showMenu('main');

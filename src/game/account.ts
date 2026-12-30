@@ -5,7 +5,7 @@
  * knows who has changed what since: only one side = that side wins; both = the driver is asked (records) or the better one stays
  * (lap times). Nothing is thrown away before the server has it, and nothing here ever makes the game wait.
  */
-import { forget, load, onWrite, pack, save, unpack, type Doc } from './docs';
+import { canExchange, clearDriver, forget, load, onWrite, pack, save, unpack, type Doc } from './docs';
 import { levelsOf, total } from '../data/potential';
 import { legacyTraining, migrateCareer, type Career } from './career';
 import { newSalt, stretch } from './secret';
@@ -16,7 +16,7 @@ export interface Grant { id: string; amount: number }
 export type Side = 'device' | 'server';
 export interface Summary { potential: number; points: number; credits: number; year: number | null; round: number | null; licenses: number; records: number }
 export interface Conflict { first: boolean; device: Summary; server: Summary }
-export type Status = 'off' | 'syncing' | 'ok' | 'offline' | 'login' | 'wrong' | 'taken' | 'blocked' | 'slow' | 'error';
+export type Status = 'off' | 'syncing' | 'ok' | 'offline' | 'login' | 'wrong' | 'taken' | 'blocked' | 'slow' | 'error' | 'owner' | 'saveFailed';
 export interface AccountHost {
   /** in a menu where the records may be exchanged and the page loaded again */
   idle(): boolean;
@@ -27,6 +27,12 @@ export interface AccountHost {
 interface Reply { id: string; token: string; salt: string; name: string; docs: { key: string; ver: number; mine: boolean; data?: unknown }[]; done: Record<string, number>; grants: Grant[]; super: boolean }
 
 const KEY = 'account';
+function acknowledged(st: State, docs: Doc[]) {
+  return docs.every(d => {
+    const seen = st.seen[d.key];
+    return seen ? seen.rev === d.rev && seen.at === d.at : d.data === null;
+  });
+}
 /** two careers that differ only in whether the purse of a super account has been filled are the same record: no question about that */
 function text(d: any) {
   if (d?.credits === undefined) return JSON.stringify(d ?? null);
@@ -39,7 +45,7 @@ const isRecord = (key: string) => key === 'career' || key === 'story' || key.sta
 function worth(key: string, data: any): boolean {
   if (data === null || data === undefined || !isRecord(key)) return false;
   if (key !== 'career') return true;
-  return !!(data.credits || data.points || total(levelsOf(data.potential)) || data.refund?.amount || data.parts?.length || data.owned?.length || Object.values(data.levels ?? {}).some(Boolean) || Object.keys(data.licenses ?? {}).length || Object.keys(data.missions ?? {}).length);
+  return !!(data.credits || data.points || total(levelsOf(data.potential)) || data.refund?.amount || data.grants?.length || Object.keys(data.times ?? {}).length || data.parts?.length || data.owned?.length || Object.values(data.levels ?? {}).some(Boolean) || Object.keys(data.licenses ?? {}).length || Object.keys(data.missions ?? {}).length);
 }
 function summary(docs: Map<string, unknown>): Summary {
   const c = docs.get('career') as any, s = docs.get('story') as any;
@@ -81,6 +87,8 @@ export class Account {
   putOff = false;
   /** a super account. Only the server's answer sets it, and it is never written down here */
   private full = false;
+  private pending: State | null = null;
+  private changing = false;
   private choice: Side | null = null;
   private running: Promise<void> | null = null; private again = false; private timer = 0; private due = Infinity;
   private listeners = new Set<() => void>();
@@ -115,46 +123,114 @@ export class Account {
     throw ({ 409: 'taken', 403: 'blocked', 429: 'slow' } as Record<number, Status>)[res.status] ?? ('error' satisfies Status);
   }
 
-  /** a new account for the records on this device; null = done, otherwise what went wrong */
-  async signup(name: string, password: string): Promise<Status | null> {
+  signup(name: string, password: string) { return this.connect(name, password, true); }
+  login(name: string, password: string) { return this.connect(name, password, false); }
+
+  private async connect(name: string, password: string, signup: boolean): Promise<Status | null> {
+    if (this.changing || this.pending || !canExchange()) return 'saveFailed';
+    const was = load<State>(KEY);
+    if (signup && was) return 'owner';
+    this.changing = true;
     try {
-      const salt = newSalt(), r = await this.call('/api/signup', '', { name, salt, key: await stretch(password, salt) });
-      if (!save(KEY, { dev: crypto.randomUUID(), id: r.id, token: r.token, name: r.name, ready: false, seen: {} } satisfies State)) return 'error';
-      this.full = false; await this.sync(); return null;
-    } catch (e) { return e as Status; }
+      await this.running;
+      const salt = signup ? newSalt() : (await this.call('/api/login', '', { name })).salt;
+      const key = await stretch(password, salt);
+      const r = signup ? await this.call('/api/signup', '', { name, salt, key }) : await this.call('/api/login', '', { name, key });
+      const current = load<State>(KEY);
+      if (!r.token || !r.id || current?.token !== was?.token || !canExchange()) return 'saveFailed';
+      // A revoked token is still an ownership claim. A rename is fine, a different id is not.
+      if (current && current.id !== r.id) return 'owner';
+      const st: State = current ? { ...current, token: r.token, name: r.name }
+        : { dev: crypto.randomUUID(), id: r.id, token: r.token, name: r.name, ready: signup, seen: {} };
+      // Bind before the first upload (including partial uploads and lost replies).
+      // For an existing account, only compare until the driver accepts a side.
+      if (!signup && !current) this.pending = st;
+      else if (!save(KEY, st)) return 'saveFailed';
+      this.conflict = null; this.choice = null; this.putOff = this.full = false;
+      await this.once();
+      if (this.pending && !this.conflict) this.pending = null;
+      return this.status === 'ok' ? null : this.status;
+    } catch (e) { return typeof e === 'string' ? e as Status : 'error'; }
+    finally { this.changing = false; }
   }
-  async login(name: string, password: string): Promise<Status | null> {
+
+  /** Background sync, sign-in and sign-out share one writer. Only an explicit
+   * logout may retire a driver, and only at a stable, acknowledged revision. */
+  async logout(): Promise<Status | null> {
+    const owner = load<State>(KEY);
+    if (this.changing || !owner || !canExchange() || !this.host.idle()) return 'saveFailed';
+    this.changing = true;
+    let reload = false;
+    const current = () => canExchange() && this.host.idle() && load<State>(KEY)?.token === owner.token;
     try {
-      const { salt } = await this.call('/api/login', '', { name });
-      const r = await this.call('/api/login', '', { name, key: await stretch(password, salt) }), was = load<State>(KEY);
-      // logging in again to the same account: what has been seen still holds
-      if (!save(KEY, was?.id === r.id ? { ...was, token: r.token, name: r.name } : ({ dev: crypto.randomUUID(), id: r.id, token: r.token, name: r.name, ready: false, seen: {} } satisfies State))) return 'error';
-      this.conflict = null; this.choice = null; this.full = false;
-      await this.sync(); return null;
-    } catch (e) { return e as Status; }
+      await this.running;
+      // A grant, change of super status, or a save during the upload can require another pass.
+      for (let attempt = 0; attempt < 3 && current(); attempt++) {
+        await this.once(() => { reload = true; });
+        if (!current()) break;
+        if (this.status !== 'ok') return this.status;
+        const st = load<State>(KEY);
+        if (!st?.ready || this.conflict) break;
+        const docs = pack();
+        if (!acknowledged(st, docs)) continue;
+
+        // Read back the actual documents, including vault-only races. A 200
+        // response by itself doesn't mean a conditional write succeeded.
+        this.tell('syncing');
+        const check = await this.call('/api/sync', st.token, { known: {}, dev: st.dev });
+        if (check.id !== st.id || !current()) break;
+        const server = new Map(check.docs.map(d => [d.key, d]));
+        const confirmed = () => {
+          if (!current()) return false;
+          const latest = pack();
+          return latest.length === docs.length && acknowledged(st, latest) && latest.every(d => {
+            const r = server.get(d.key);
+            return r ? 'data' in r && r.ver === st.seen[d.key]?.ver && text(d.data) === text(r.data) : d.data === null;
+          });
+        };
+        if (!confirmed()) continue;
+        if (!await clearDriver(confirmed)) break;
+        this.full = this.putOff = false; this.choice = this.conflict = null;
+        this.tell('off'); reload = true;
+        return null;
+      }
+      this.tell('saveFailed'); return 'saveFailed';
+    } catch (e) {
+      const status = typeof e === 'string' ? e as Status : 'saveFailed';
+      this.tell(status); return status;
+    } finally {
+      this.changing = false;
+      if (reload) this.host.reload();
+    }
   }
-  /** the records stay on this device */
-  logout() { this.full = false; this.host.money([], false); forget(KEY); this.conflict = null; this.choice = null; this.tell('off'); }
-  /** a first meeting that is put off is called off: the account is left, the records stay as they are */
-  later() { if (this.conflict?.first) this.logout(); else { this.putOff = true; this.conflict = null; this.tell(); } }
+
+  later() {
+    if (this.pending) {
+      this.pending = null; this.choice = this.conflict = null; this.tell('off');
+    } else { this.putOff = true; this.conflict = null; this.tell(); }
+  }
   choose(side: Side) { this.choice = side; return this.sync(); }
 
   sync(): Promise<void> {
+    // Background events must not answer an outstanding first-login question.
+    if (this.changing || (this.pending && !this.choice)) return Promise.resolve();
     if (this.running) { this.again = true; return this.running; }
     return (this.running = (async () => {
       do { this.again = false; await this.once(); } while (this.again);
     })().finally(() => { this.running = null; }));
   }
 
-  private async once() {
-    const st = load<State>(KEY); if (!st) return;
+  private async once(reload = () => this.host.reload()) {
+    const st = this.pending ?? load<State>(KEY); if (!st) return;
+    if (!canExchange()) { this.tell('saveFailed'); return; }
     /** signed out or in as somebody else while waiting for the server */
-    const gone = () => load<State>(KEY)?.token !== st.token;
+    const gone = () => !canExchange() || (st === this.pending ? !!load(KEY) : load<State>(KEY)?.token !== st.token);
     this.tell('syncing');
     try {
       // money and season are always sent in full: a choice may have to go back to them although only this side has changed
-      const known = Object.fromEntries(Object.entries(st.seen).filter(([k]) => k !== 'career' && k !== 'story').map(([k, s]) => [k, s.ver]));
+      const known = Object.fromEntries(Object.entries(st.ready ? st.seen : {}).filter(([k]) => k !== 'career' && k !== 'story').map(([k, s]) => [k, s.ver]));
       const look = await this.call('/api/sync', st.token, { known, dev: st.dev }); if (gone()) return;
+      if (look.id !== st.id) throw 'owner';
       st.name = look.name;
       const local = new Map<string, Doc>(pack().map((d) => [d.key, d])), server = new Map(look.docs.map((d) => [d.key, d]));
       const keys = [...new Set([...local.keys(), ...server.keys()])];
@@ -166,7 +242,7 @@ export class Account {
       const note = (k: string, ver: number) => { const l = local.get(k); st.seen[k] = { ver, rev: l?.rev ?? 0, at: l?.at ?? 0 }; };
 
       // a first meeting needs every document of the other side, also those already seen before an interrupted try
-      if (!st.ready && look.docs.some((d) => !('data' in d))) { st.seen = {}; save(KEY, st); this.again = true; return; }
+      if (!st.ready && look.docs.some((d) => !('data' in d))) throw 'saveFailed';
 
       const push: string[] = [], pull: string[] = [], lost = new Set<string>(), same: string[] = [];
       let asked: string[] = [], first = !st.ready;
@@ -174,7 +250,8 @@ export class Account {
         const differ = keys.filter((k) => text(mine(k)) !== text(theirs(k)));
         same.push(...keys.filter((k) => server.has(k) && !differ.includes(k)));
         const there = keys.some((k) => worth(k, theirs(k))), here = keys.some((k) => worth(k, mine(k)));
-        const side: Side | null = !there ? 'device' : !here ? 'server' : differ.some((k) => isRecord(k)) ? this.choice : 'server';
+        const ask = here && (there || !!this.pending) && differ.some(isRecord);
+        const side: Side | null = ask ? this.choice : there || (!here && server.size) ? 'server' : 'device';
         if (side === 'device') for (const k of differ) { push.push(k); lost.add(k); }
         else if (side === 'server') pull.push(...differ);
         else asked = differ;
@@ -201,6 +278,16 @@ export class Account {
         }
       }
 
+      const describe = (read: (k: string) => unknown) => summary(new Map(keys.map(k => [k, read(k)])));
+      if (asked.length && first) {
+        this.conflict = { first, device: describe(mine), server: describe(theirs) };
+        this.tell('ok'); return;
+      }
+      if (this.pending) {
+        if (!this.host.idle() || !save(KEY, st)) throw 'saveFailed';
+        this.pending = null;
+      }
+
       // the server's side only comes in while nobody is in the middle of something
       const bring = pull.length > 0 && this.host.idle();
       for (const k of same) note(k, server.get(k)!.ver);
@@ -211,7 +298,7 @@ export class Account {
         ? migrateCareer(career) : career;
       const reconciled = push.includes('career') ? sameRefundCopy(outgoing, theirs('career')) : career;
       // Reconciliation changes the career on this device too. Defer it until the menu.
-      if (reconciled !== mine('career') && !this.host.idle()) { this.tell('ok'); return; }
+      if (reconciled !== mine('career') && !this.host.idle()) { this.tell('saveFailed'); return; }
       const put = push.filter((k) => server.has(k) || mine(k) !== null).map((k) => ({ key: k, base: server.get(k)?.ver ?? 0, data: k === 'career' ? reconciled : mine(k), lost: lost.has(k) }));
       // what is about to be replaced here is put away there first
       const keep = bring ? pull.filter((k) => (first || changedHere(k)) && mine(k) !== null).map((k) => ({ key: k, data: mine(k) })) : [];
@@ -221,13 +308,14 @@ export class Account {
       for (let i = 0; i < send.length; i += 8) {
         const part = send.slice(i, i + 8), puts = part.flatMap((q) => ('put' in q ? [q.put] : []));
         const r = await this.call('/api/sync', st.token, { known, dev: st.dev, put: puts, keep: part.flatMap((q) => ('keep' in q ? [q.keep] : [])) }); if (gone()) return;
+        if (r.id !== st.id) throw 'owner';
         for (const p of puts) {
-          if (!r.done[p.key]) { complete = false; continue; }
+          if (r.done[p.key] !== p.base + 1) { complete = false; continue; }
           if (p.key === 'career' && reconciled !== mine('career')) committedCareer = r.done[p.key];
           else note(p.key, r.done[p.key]);
         }
         // a long upload that is cut off goes on where it was
-        if (st.ready) save(KEY, st);
+        if (st.ready && !save(KEY, st)) throw 'saveFailed';
       }
       let brought = 0;
       if (committedCareer && this.host.idle()) {
@@ -238,7 +326,7 @@ export class Account {
           brought++;
         }
       }
-      if (bring) {
+      if (bring && this.host.idle()) {
         const now = Date.now(), fresh = new Map(pack().map((d) => [d.key, d]));
         // whatever was written while the server was answering stays, and is looked at again next time
         const take = pull.filter((k) => fresh.get(k)?.rev === local.get(k)?.rev && fresh.get(k)?.at === local.get(k)?.at);
@@ -253,23 +341,25 @@ export class Account {
           st.seen[k] = { ver: server.get(k)?.ver ?? 0, rev: d?.rev ?? 0, at: d?.at ?? 0 };
         }
         brought += got.length;
+        if (got.includes('story')) forget('season');
+        if (got.includes('career')) forget('school');
         if (got.length < pull.length) complete = false;
       } else if (pull.length) complete = false;
 
       if (asked.length) {
         complete = false;
-        const theirDocs = new Map(keys.map((k) => [k, theirs(k)])), myDocs = new Map(keys.map((k) => [k, mine(k)]));
-        this.conflict = { first, device: summary(myDocs), server: summary(theirDocs) };
+        this.conflict = { first, device: describe(mine), server: describe(theirs) };
       } else { this.conflict = null; if (complete) this.choice = null; }
       if (first && complete) st.ready = true;
       // without this note the next look would do it all over again, so no reload without it
-      const noted = save(KEY, st);
-      this.tell('ok');
-      if (brought) { if (noted) this.host.reload(); return; }
+      if (!save(KEY, st)) throw 'saveFailed';
+      this.tell(complete || asked.length ? 'ok' : 'saveFailed');
+      if (brought) { reload(); return; }
       if (!st.ready) return;
       // money goes into the career only when that is not about to be exchanged
       if (!pull.includes('career') && !asked.includes('career')) { this.full = !!look.super; this.host.money(look.grants, this.full); }
     } catch (e) {
+      if (gone()) return;
       if (typeof e !== 'string') console.warn(e);
       this.tell(typeof e === 'string' ? (e as Status) : 'error');
     }

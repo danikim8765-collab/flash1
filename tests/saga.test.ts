@@ -151,6 +151,7 @@ describe('what was there before', () => {
   it('a season that was under way goes on as 2027 with all its points', () => {
     const s = old(2); save('season', s); const st = S.loadStory()!; expect(st).toMatchObject({ year: 2027, phase: 'race', light: 3 }); expect(st.season.round).toBe(2); expect(st.season.drivers).toEqual(s.drivers); expect(st.season.player.teamId).toBe('mirae'); expect(st.log.map((q) => q.p)).toEqual([3, 4]);
     expect(load('season')).toEqual(s); // the old paper stays where it is
+    expect(load('story')).toEqual(JSON.parse(JSON.stringify(st))); // available for sync before the next round
     S.raceDone(st, race(st, 2), stockKit()); S.keepStory(st); expect(S.loadStory()).toEqual(st);
   });
   it('a season that was over is the first page of the book, and 2027 follows', () => {

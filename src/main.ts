@@ -1,4 +1,4 @@
-import { recover } from './game/docs';
+import { recover, retire, watchDriver } from './game/docs';
 import { Game } from './game/game';
 import { openVault } from './game/vault';
 import { defaultPlayer } from './sim/setup';
@@ -13,9 +13,26 @@ function fail(msg: string) {
   document.body.insertAdjacentHTML('beforeend', `<div class="boot-fail"><h1>FLASH ONE</h1><p>${msg}</p></div>`);
 }
 
+// The live Game owns mutable career, profile and race objects. Acquire the
+// exclusive writer before recovery, even for a guest. A stale tab cannot save
+// on pagehide or race another tab to claim the same guest.
+async function acquireGame(): Promise<boolean> {
+  if (!navigator.locks) return true;
+  return new Promise((resolve, reject) => {
+    navigator.locks.request('flash-one/game', { ifAvailable: true }, lock => {
+      resolve(!!lock);
+      if (lock) return new Promise<void>(() => {}); // released when this document closes
+    }).catch(reject);
+  });
+}
+
 const probe = document.createElement('canvas').getContext('webgl2');
 if (!probe) fail('이 브라우저에서는 WebGL2를 쓸 수 없어요. 크롬이나 엣지 최신 버전에서, 하드웨어 가속을 켜고 다시 열어 주세요.');
-else {
+else if (!await acquireGame()) {
+  fail('다른 탭에서 게임이 열려 있습니다. 기록을 보호하려면 그 탭을 닫은 뒤 이 화면을 새로고침해 주세요.');
+} else {
+  watchDriver(() => location.reload());
+  window.addEventListener('pageshow', e => { if (e.persisted) { retire(); location.reload(); } });
   probe.getExtension('WEBGL_lose_context')?.loseContext();
   // what a crash has kept from reaching the browser's own store comes back first
   await openVault().then(recover);
