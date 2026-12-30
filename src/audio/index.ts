@@ -1,3 +1,4 @@
+import { VenueSounds } from './venues';
 import type { Settings } from '../core/types';
 import { SampleBank } from './bank';
 import type { Cues } from '../film/plot';
@@ -26,6 +27,7 @@ export class AudioEngine {
   private shots: Shots | null = null;
   private score: Music | null = null;
   private race: RaceAudio | null = null;
+  private venues?: VenueSounds;
   private hall: GarageSound | null = null;
   private settings: Settings;
   private wanted: 'none' | 'menu' | 'results' = 'none';
@@ -57,6 +59,7 @@ export class AudioEngine {
       if (this.ctx) return;
       const ctx = new AudioContext({ latencyHint: this.weak ? 'balanced' : 'interactive' });
       this.mix = new Mixer(ctx, this.bank, ctx.destination, !this.weak);
+      this.venues = new VenueSounds(ctx, this.mix.ui);
       this.shots = new Shots(ctx, this.bank, this.weak ? 12 : 20);
       this.score = new Music(ctx, this.bank, this.mix.music);
       this.ctx = ctx;
@@ -76,6 +79,7 @@ export class AudioEngine {
 
   /** builds the race graph; resolves when every sample is ready (normally at once) */
   async startRace(session: RaceSessionLike): Promise<void> {
+    this.venue(null);
     this.stopRace();
     if (!this.supported) return;
     const token = (this.raceToken = {});
@@ -126,10 +130,12 @@ export class AudioEngine {
     this.guard(() => { if (p) { this.mix?.silenceRace(0.06); this.aliveT = -1; this.race?.silence(); } else this.aliveT = 0; });
   }
   applySettings(s: Settings): void { this.settings = s; this.guard(() => { this.mix?.apply(s); this.race?.applySettings(s); }); }
+  venue(id: string | null) { this.guard(() => this.venues?.play(id)); }
   ui(kind: UiSound, rate = 1): void { this.guard(() => { if (this.mix) this.shots?.play(SHARED[kind] ?? `ui:${kind}`, this.mix.ui, { gain: 1, rate: rate * (kind === 'move' || kind === 'count' || kind === 'coin' ? 0.97 + Math.random() * 0.06 : 1), keep: true }); }); }
   music(which: 'none' | 'menu' | 'results'): void { this.wanted = which; if (this.score) this.playWanted(); if (this.aliveT > 0) this.aliveT = 0; }
 
   private visibility(hidden: boolean) {
+    if (hidden) this.venue(null);
     this.hidden = hidden;
     if (!this.ctx) return;
     if (hidden) {

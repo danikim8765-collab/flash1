@@ -176,6 +176,7 @@ export class Game implements UIHost {
     if (this.session) for (const v of this.session.vehicles) if (v.st.player >= 0) Object.assign(v.assists, assistsFor(this.session.config.mode, this.session.config.circuitId, this.settings.assists, this.request?.lesson));
   }
   perf() { return { fps: this.engine.stats.fps, tier: this.engine.tier, scale: this.engine.stats.scale }; }
+  venueSound(id: string | null) { this.audio.venue(id); }
   uiSound(kind: Parameters<AudioEngine['ui']>[0], rate = 1) { this.audio.ui(kind, rate); }
   /** lens and sound of a burst, in step with its graphics */
   punch(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost') { this.rigs[slot]?.punch({ gain: 78, loss: -46, record: 92, boost: 62 }[kind]); if (kind === 'gain' || kind === 'loss') this.audio.ui(kind); }

@@ -72,6 +72,7 @@ export class UI {
 
   // ───────────────────────── screens
   private open(p: Page | null) {
+    this.host.venueSound(null);
     const old = this.nav_.page, way: Way = old && p && (p.depth ?? 9) < (old.depth ?? 9) ? -1 : 1;
     if (old && old.el !== p?.el) leave(old.el,way);
     if (old && p && old !== p && old.id !== 'replay' && p.depth !== undefined && p.depth !== old.depth) this.host.uiSound('sweep');

@@ -63,6 +63,7 @@ export interface UIHost {
   stopWatch(): { t: number; run: boolean; done: boolean } | null;
   /** something the player should feel: a camera punch in time with the graphics */
   punch?(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost'): void;
+  venueSound(id: string | null): void;
   uiSound(kind: UiSound, rate?: number): void;
   /** the finale is running and a key was pressed: show everything at once */
   skipFinale(): void;

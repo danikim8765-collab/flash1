@@ -108,7 +108,7 @@ export const pic = (i: string, ...t: Kid[]) => span('picv', raw(i), ...t);
 const SKY: Record<WeatherMode, IconName> = { dry: 'sun', dynamic: 'drizzle', rain: 'rain', storm: 'storm' };
 export const skyValue = (v: WeatherMode) => pic(ICON[SKY[v]], WEATHER[v]);
 /** `open` leads to the page with the pictures; the arrows still turn to the next one on the spot */
-export const circuitRow = (c: Ctx, get: () => string, set: (v: string, way: -1 | 1) => void, open: () => void, yard = false): Row => choice(c.host, { label: yard ? '장소' : '서킷', values: (yard ? [YARD, ...CIRCUITS] : CIRCUITS).map((q) => q.id), wrap: true, get, set, open, show: (v) => circuitById(v).nameKo });
+export const circuitRow = (c: Ctx, get: () => string, set: (v: string, way: -1 | 1) => void, open: () => void, yard = false): Row => choice(c.host, { label: yard ? '장소' : '서킷', values: (yard ? [YARD, ...CIRCUITS] : CIRCUITS).map((q) => q.id), wrap: true, get, set: (v, way) => { set(v, way); c.host.venueSound(v); }, open, show: (v) => circuitById(v).nameKo });
 const lapRow = (c: Ctx, get: () => number, set: (v: number) => void): Row => choice(c.host, { label: '랩', values: LAPS, get, set, show: String });
 const skyRow = (c: Ctx, get: () => WeatherMode, set: (v: WeatherMode) => void): Row => choice(c.host, { label: '날씨', values: WEATHER_MODES, get, set, show: skyValue, aria: (v) => WEATHER[v] });
 /** alone on the road there are two kinds of day */

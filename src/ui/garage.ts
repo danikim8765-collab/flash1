@@ -40,7 +40,7 @@ export function garagePage(c: Ctx, back: () => void = c.main): Page {
   const rest = div('tiles tiles--slim',
     ...(Object.keys(TRIM) as Trim[]).map((k) => T(k, k, TRIM[k].name, k === 'helmet' ? raw(helmet(career.look.helmet || own.helmet, '#f7f6f2')) : raw(TRIM[k].pic), chip(coatOf(k, career.look[k]) ?? COATS[k][0], own[k]), () => trimPage(c, k, back), 'tile--slim')));
   // the circuit, and what this set of parts is worth there
-  const now = span('fitb__v'), bar = choice(host, { label: '서킷', values: CIRCUITS.map((q) => q.id), get: () => where, set: (v) => { where = v; sync(); }, show: (v) => circuitById(v).nameKo, wrap: true, marks: false });
+  const now = span('fitb__v'), bar = choice(host, { label: '서킷', values: CIRCUITS.map((q) => q.id), get: () => where, set: (v) => { where = v; host.venueSound(v); sync(); }, show: (v) => circuitById(v).nameKo, wrap: true, marks: false });
   const fitText = span('fitb__v'), auto = button('추천 세팅', () => { const kit = bestKit(where, career.parts); if (same(kit, career.kit)) { nudge(auto, 0, -.4); return; } if (!fitKit(career, kit)) return; host.uiSound('slam'); host.tryKit(null); host.fitPart('garage'); sync(true); }, 'fitb__go', fitText);
   bar.el.addEventListener('focus', () => host.stage('garage')); auto.addEventListener('focus', () => host.stage('garage'));
   const sync = (pops = false) => {
