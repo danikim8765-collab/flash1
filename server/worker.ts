@@ -145,6 +145,11 @@ async function sync(req: Request, db: D1) {
       const paid = await db.prepare("SELECT 1 FROM docs WHERE account = ? AND key = 'career' AND ver = ? AND json_extract(data, '$.refund') IS NOT NULL").bind(a.id, base).first();
       if (paid) continue;
     }
+    // A cached pre-split build must not erase earned points, including a spent-to-zero balance.
+    if (p.key === 'career' && (p.data as { points?: number } | null)?.points == null) {
+      const split = await db.prepare("SELECT 1 FROM docs WHERE account = ? AND key = 'career' AND ver = ? AND json_extract(data, '$.points') IS NOT NULL").bind(a.id, base).first();
+      if (split) continue;
+    }
     // both or neither: a batch is one transaction
     const list = [db.prepare('UPDATE docs SET ver = ver + 1, data = ?, at = ?, dev = ? WHERE account = ? AND key = ? AND ver = ?').bind(data, now, dev, a.id, p.key, base)];
     if (archived(p.key, !!p.lost)) list.unshift(db.prepare('INSERT INTO history (account, key, data, at, kept) SELECT account, key, data, ?, ? FROM docs WHERE account = ? AND key = ? AND ver = ?').bind(now, p.lost ? 1 : 0, a.id, p.key, base));
@@ -185,7 +190,7 @@ async function users(db: D1) {
       const c = read('career'), s = read('story'), got: unknown[] = Array.isArray(c?.grants) ? c.grants : [];
       return {
         ...a, blocked: !!a.blocked, super: supers.includes(a.id),
-        credits: c?.credits ?? null, parts: c?.parts?.length ?? 0, licenses: Object.keys(c?.licenses ?? {}).length, missions: Object.keys(c?.missions ?? {}).length,
+        credits: c?.credits ?? null, points: c?.points ?? 0, parts: c?.parts?.length ?? 0, licenses: Object.keys(c?.licenses ?? {}).length, missions: Object.keys(c?.missions ?? {}).length,
         year: s?.year ?? null, round: s?.season?.round ?? null, rounds: s?.season?.rounds?.length ?? null, records: mine.filter((r) => r.key.startsWith('tt/')).length,
         /** given and not in the driver's account yet */
         waiting: grants.filter((g) => g.account === a.id && !got.includes(g.id)).reduce((t, g) => t + g.amount, 0),

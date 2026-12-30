@@ -20,8 +20,8 @@ function cabinet(k: Kit, w = 2, depth = .72) {
   team(k).box(0,.49,0,w,.76,depth,.026);
   for (const s of sides) for (let j = 0; j < 4; j++) {
     const x = s*w*.248, y = .215 + j*.18;
-    k.use(dark,.36,.38).box(x,y,depth/2,w*.48,.168,.035,.008);
-    metal(k).box(x,y+.055,depth/2+.02,w*.44,.019,.032,.004);
+    team(k).box(x,y,depth/2,w*.48,.16,.035,0);
+    metal(k).box(x,y+.055,depth/2+.02,w*.44,.019,.032,0);
   }
   metal(k).box(0,.9,0,w+.045,.06,depth+.06,.013);
 }
@@ -88,11 +88,10 @@ function miniature(k: Kit) {
   }
   rubber(k).pipe([[-.02,1.18,.01],[.041,1.18,.01]],.057);
 }
-function tools(k: Kit, sorted: boolean, color: string) {
+function tools(k: Kit, color: string) {
   for (let i = 0; i < 12; i++) {
     const x = (i%6-2.5)*.28, h = .28+.023*(i%6);
-    if (sorted) k.at(x, i<6 ? 1.96 : 1.35, -.18);
-    else k.at(x+.034*Math.sin(i),.065, i<6 ? -.12 : .43, -half, .6*Math.sin(i*21));
+    k.at(x, i<6 ? 1.96 : 1.35, -.18);
     metal(k).box(0,0,0,.042,h,.03,.008);
     if (i<6) {
       ring(k,0,h/2,0,.055,.014);
@@ -101,13 +100,13 @@ function tools(k: Kit, sorted: boolean, color: string) {
       k.use(i%2 ? '#d74123' : dark,.6).pipe([[0,-h/2,0],[0,.027,0]],.049,10);
       if (i>9) rubber(k).box(0,h/2,0,.185,.08,.082,.016);
     }
-    if (sorted) light(k,color).box(0,-.29,-.06,.085,.014,.02,0);
+    light(k,color).box(0,-.29,-.06,.085,.014,.02,0);
   }
   k.at();
 }
 
 export function station(key: Skill, n: number) {
-  const k = new Kit().shade(0,.55,.48), color = tierColor(n), stage = Math.floor(n/3);
+  const k = new Kit(2048).shade(0,.55,.48), color = tierColor(n), stage = Math.floor(n/3);
   const led = () => light(k,color);
   if (key === 'crew') {
     for (const s of sides) {
@@ -116,22 +115,68 @@ export function station(key: Skill, n: number) {
     }
     return k.build();
   }
-  // Low commissioning plinth before the first delivery. Each new circuit has its own LED.
+  // Each bay starts as a working pit bench. Deliver specialised rigs in its place.
   const z = key === 'rescue' || key === 'start' || key === 'rain' ? 1.21 : .76;
-  if (!stage) {
-    k.use('#303641',.35,.76).box(0,.041,-.49,1.96,.082,.19);
-    for (const s of sides) metal(k).box(s*.918,.022,.04,.042,.044,1.08);
-    if (n >= 2) for (const s of sides) {
-      metal(k).box(s*.91,.47,-.5,.063,.94,.066);
-      led().box(s*.91,.67,-.46,.022,.48,.014);
+  if (n % 3) {
+    for (const side of sides) {
+      const x = side * 1.04;
+      metal(k).box(x,1.54,-.52,.052,1.96,.06,0);
+      led().box(x,1.54,-.48,.033,.92*(n%3),.02,0);
     }
+    if (n % 3 === 2) led().box(0,2.48,-.49,2.08,.03,.03,0);
   }
   k.use('#171a20',.4,.48).box(0,.023,z,1.22,.044,.151,.012);
   for (let j = 0; j < 9; j++) {
     if (j < n) light(k,tierColor(j+1)); else k.use('#3e4650');
     k.box((j-4)*.129,.048,z,.1,.009,.08,0);
   }
-  if (!stage) return k.build();
+  if (!stage && key !== 'wear' && key !== 'rescue') {
+    cabinet(k, key === 'warm' ? 1.6 : 2.18);
+    switch (key) {
+      case 'mistake':
+        k.use(dark).box(0,1.65,-.32,2.16,1.38,.08);
+        tools(k,'#74838a');
+        break;
+      case 'sponsor':
+        screen(k,3,0,1.73,-.37,2.2,1.16);
+        break;
+      case 'chase':
+        screen(k,7,0,1.65,-.35,1.62);
+        break;
+      case 'wake':
+        screen(k,1,0,1.78,-.37,1.7,.65);
+        helmet(k,-.58,.93,.06);
+        break;
+      case 'wing':
+        // Chargers and sockets for the quick-release nose.
+        for (let i = 0; i < 4; i++) {
+          const x = i*.43-.645;
+          rubber(k).box(x,1.01,0,.32,.16,.33);
+          metal(k).pipe([[x,1.14,-.18],[x,1.14,.09]],.072);
+          team(k).pipe([[x,1.14,.09],[x,1.14,.18]],.055);
+        }
+        screen(k,0,0,1.82,-.36,1.48,.66);
+        break;
+      case 'start':
+        // Test lamps above the reaction timer.
+        screen(k,0,0,1.43,-.3,1.27);
+        for (let j = -2; j <= 2; j++) {
+          rubber(k).box(j*.28,2,-.35,.265,.265,.08);
+          light(k,'#f84024').pipe([[j*.28,2,-.31],[j*.28,2,-.27]],.09,12);
+        }
+        break;
+      case 'strength':
+        k.use(white,.28,.46,S.print).box(0,1.31,-.12,1.32,.76,.04,.012,panel(13));
+        break;
+      case 'warm':
+      case 'rain':
+      case 'defence':
+        helmet(k,-.42,.93,.05);
+        screen(k,key === 'warm' ? 5 : key === 'rain' ? 4 : 8,.38,1.42,-.28,.78);
+        metal(k).box(.38,1.08,-.3,.056,.31,.06);
+    }
+    return k.build();
+  }
   switch (key) {
     case 'start':
       if (stage < 3) cabinet(k,1.74);
@@ -160,12 +205,13 @@ export function station(key: Skill, n: number) {
     case 'chase':
       cabinet(k);
       if (stage === 2) for (const s of sides) screen(k,s<0?0:7,s*.525,1.64,-.31,.964);
-      else screen(k,0,0,1.68,-.38,stage===3?2.07:1.26);
+      else screen(k,0,0,1.68,-.38,stage===3?2.07:1.88);
       if (stage === 3) screen(k,7,.46,1.075,.126,.5,.234);
       break;
     case 'wake':
       cabinet(k); miniature(k);
-      if (stage >= 2) screen(k,1,0,1.989,-.469,1.68,.622);
+      screen(k,1,0,1.989,-.469,stage === 1 ? 1.22 : 1.9,.622);
+      if (stage >= 2) for (const s of sides) led().box(s*.91,1.31,.02,.04,.74,.04);
       if (stage === 3) {
         for (const s of sides) {
           k.at(s*.78,1.274,0,0,0,-s*half);
@@ -211,7 +257,7 @@ export function station(key: Skill, n: number) {
     case 'warm':
     case 'wear': {
       const warm = key === 'warm', cols = warm ? 2 : 4, width = warm ? 1.57 : 2.944;
-      const rows = stage === 1 ? 1 : 2;
+      const rows = warm && stage === 1 ? 1 : 2;
       for (const s of sides) for (const d of sides) metal(k).box(s*width*.5,rows*.426,d*.255,.048,rows*.852,.05);
       for (let j = 0; j < rows; j++) {
         for (const s of sides) metal(k).pipe([[-width/2,.144+j*.814,s*.18],[width/2,.144+j*.814,s*.18]],.026);
@@ -226,8 +272,13 @@ export function station(key: Skill, n: number) {
         }
       }
       team(k).box(0,rows*.863,0,width+.065,.087,.595);
+      if (!warm) {
+        for (const i of [-1,0,1]) screen(k,stage >= 2 ? [5,6,5][i+1] : [0,7,1][i+1],i*.94,2.13,-.2,.88,.53);
+        if (stage >= 1) for (const y of [.91,1.73]) led().box(0,y,.305,width,.033,.028,0);
+        if (stage >= 2) for (let j=0;j<4;j++) screen(k,6,(j-1.5)*.72,.916,.33,.38,.16);
+      }
       if (stage === 3) {
-        screen(k,warm?5:6,0,2.123,-.208,1.32,.59);
+        if (warm) screen(k,5,0,2.123,-.208,1.32,.59);
         if (!warm) {
           metal(k).pipe([[-1.32,.05,.51],[-1.32,1.803,.51],[1.32,1.803,.51],[1.32,.05,.51]],.035);
           led().box(0,1.745,.52,2.57,.028,.052);
@@ -238,17 +289,35 @@ export function station(key: Skill, n: number) {
       break;
     }
     case 'rescue':
-      if (stage === 1) {
-        rubber(k).box(0,.076,.1,1.43,.146,1.05);
+      if (!stage) {
+        // Fixed practice seat, then resistance trainer, direct drive and motion platform.
+        k.use(dark).box(0,.12,.18,1.34,.24,1.48,.06);
+        for (const s of sides) {
+          metal(k).pipe([[s*.54,.24,-.38],[s*.54,1.16,-.38]],.028);
+          team(k).pipe([[s*.37,.45,.04],[s*.37,.45,.66]],.126,12);
+        }
+        screen(k,10,0,1.19,-.35,1.6,.64);
+        rubber(k).box(0,.35,.34,.56,.22,.73,.09);
+        k.at(0,.7,.72,.28);
+        rubber(k).box(0,0,0,.57,.87,.25,.115); k.at();
+        metal(k).pipe([[0,.24,-.08],[0,.76,-.08]],.042);
+        rubber(k); ring(k,0,.78,.02,.158,.025,.8);
+      } else if (stage === 1) {
+        rubber(k).box(0,.076,.1,1.43,.146,1.55);
+        screen(k,10,0,1.42,-.49,1.74,.76);
+        led().box(0,1.89,.037,1.12,.024,.02,0);
         for (const s of sides) {
           metal(k).pipe([[s*.584,.15,0],[s*.584,1.889,0],[0,1.889,0]],.034);
+          metal(k).pipe([[s*.54,.15,-.53],[s*.54,1.4,-.53]],.032);
+          team(k).box(s*.31,.61,.49,.12,.18,.64,.047);
           for (let r=0;r<7;r++) k.use(dark).box(s*.57,.212+r*.056,0,.226,.049,.274);
           rubber(k).pipe([[s*.57,.54,.085],[s*.57,1.687,.085],[s*.179,1.438,.085]],.011);
         }
         ring(k,0,1.408,.086,.152,.034);
-        metal(k).pipe([[0,.14,.145],[0,.57,.145]],.052);
-        rubber(k).box(0,.612,.145,.45,.106,.397,.05);
-        helmet(k,0,.662,.145);
+        metal(k).pipe([[0,.14,.47],[0,.51,.47]],.075);
+        rubber(k).box(0,.524,.47,.56,.136,.68,.05);
+        k.at(0,.88,.77,.22);
+        rubber(k).box(0,0,0,.54,.86,.19,.08); k.at();
       } else {
         if (stage === 2) cockpit(k,color,false);
         else {
@@ -271,16 +340,21 @@ export function station(key: Skill, n: number) {
       }
       break;
     case 'mistake':
+      cabinet(k);
       if (stage >= 2) {
-        cabinet(k); k.use(dark,.32,.35).box(0,1.658,-.397,2.04,1.39,.156);
+        k.use(dark,.32,.35).box(0,1.658,-.397,2.04,1.39,.156);
         for (let i = 0; i < 17; i++) metal(k).box((i-8)*.115,1.652,-.312,.009,1.296,.009,0);
         if (stage===3) for(const s of sides) {
           led().box(s*1.012,1.652,-.303,.028,1.395,.04);
           led().box(0,1.652+s*.69,-.303,2.024,.03,.04);
         }
       }
-      tools(k,stage>=2,color); break;
+      else k.use(dark).box(0,1.65,-.32,2.16,1.38,.08);
+      tools(k,color);
+      for (const side of sides) screen(k,side < 0 ? 0 : 7,side*.5,1.19,.16,.79,.39);
+      break;
     case 'wing':
+      if (stage === 1) screen(k,0,0,1.82,-.36,1.88,.85);
       for (const s of sides) {
         metal(k).box(s*.856,.095,0,.081,.09,1.093);
         metal(k).box(s*.856,stage===1?.34:1.04,-.475,.061,stage===1?.63:2.055,.061);
@@ -298,6 +372,7 @@ export function station(key: Skill, n: number) {
     case 'strength':
       if (stage<3) {
         cabinet(k);
+        if (stage===1) screen(k,14,0,1.62,-.38,1.55,.83);
         if (stage===2) for (let i = 0; i < 3; i++) {
           k.at((i-1)*.573,1.35,-.168,-.27);
           k.use(white,.26,.44,S.print).box(0,0,0,.526,.826,.03,.006,panel(13)); k.at();
@@ -316,9 +391,11 @@ export function station(key: Skill, n: number) {
       }
       break;
     case 'sponsor':
-      screen(k,stage===1?2:3,0,1.752,-.467,stage===1?1.21:2.396,stage===1?.58:1.366);
+      cabinet(k,2.32);
+      screen(k,3,0,1.752,-.467,2.396,1.366);
+      if (stage===1) screen(k,2,0,1.22,.12,.89,.42);
+      if (stage>=2) for (const s of sides) screen(k,s<0?2:7,s*.54,1.22,.12,.95,.42);
       if (stage===3) {
-        cabinet(k,2.32);
         for (const s of sides) {
           led().box(0,1.752+s*.727,-.445,2.48,.024,.023);
           led().box(s*1.23,1.752,-.445,.024,1.444,.023);
@@ -327,6 +404,7 @@ export function station(key: Skill, n: number) {
       break;
   }
   // A matching status strip, easy to see from across the bay.
+  if (!n) return k.build();
   k.use(dark,.32,.74).box(0,2.564,-.568,1.86,.084,.053);
   for (let j = 0; j < 9; j++) {
     if (j < n) light(k,tierColor(j+1)); else rubber(k);

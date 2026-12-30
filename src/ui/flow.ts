@@ -11,7 +11,7 @@ import { GLIDE, SNAP, pop, roll } from './motion';
 import { mapSvg } from './maps';
 import type { Page } from './nav';
 import { H_OK, bigMedal, button, emblem, fit, goButton, hints, page, purse, teamLogo, teamVar, tyreDot, type Hint } from './parts';
-import { slab } from './finale';
+import { rewards } from './finale';
 import { standingsTable } from './season';
 import { newsLine } from './story';
 import { crewRow } from './crew';
@@ -194,12 +194,13 @@ function soloHead(host: Ctx['host'], s: SessionLike, me: Standing, x: ResultsExt
   const car = s.cars[me.car], g = x.gained.find((q) => q.slot === car.player), diff = g ? g.from - g.to : me.startPos - me.pos;
   const h = el('h1', 'res__h' + (me.pos === 1 ? ' win' : '')), end = car.retired ? '리타이어' : me.pos === 1 ? '우승' : `${me.pos}위`; h.dataset.in = 'l';
   if (car.retired) h.textContent = end; else climb(host, h, me.startPos, me.pos, end);
-  return div('res__hd', h, car.retired || !diff ? null : div('res__line ' + (diff > 0 ? 'up' : 'dn'), diff > 0 ? '▲' : '▼', String(Math.abs(diff))), x.earned ? prizeMoney(host, x.earned, x.bonus) : null);
+  return div('res__hd', h, car.retired || !diff ? null : div('res__line ' + (diff > 0 ? 'up' : 'dn'), diff > 0 ? '▲' : '▼', String(Math.abs(diff))), x.earned ? prizeMoney(host, x.earned, x.training, x.bonus) : null);
 }
 /** what the race paid, counted up into the purse */
-function prizeMoney(host: Ctx['host'], n: number, later = 0): HTMLElement {
-  const won = span('', '+0'), sum = span('trp__sum', ''), all = host.career.credits - later; roll(won, n, (v) => '+' + Math.round(v), { ms: 420, delay: 900 }); roll(sum, all, (v) => Math.round(v).toLocaleString('en-US'), { from: all - n, ms: 620, delay: 980 });
-  const e = slab(span('trp__pay', raw(ICON.coin), won), sum, 'slab--pay'); if (!reducedMotion()) e.animate([{ translate: '-9rem 0', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 420, delay: 820, easing: SNAP, fill: 'backwards' }); return e;
+function prizeMoney(host: Ctx['host'], n: number, training = 0, later = 0): HTMLElement {
+  const { el: e, show } = rewards(host.career, n, training, later);
+  show(reducedMotion(), 900);
+  if (!reducedMotion()) e.animate([{ translate: '-9rem 0', opacity: 0 }, { translate: '0 0', opacity: 1 }], { duration: 420, delay: 820, easing: SNAP, fill: 'backwards' }); return e;
 }
 function duelHead(s: SessionLike, m: Standing[]): HTMLElement {
   const [a, b] = m[0].pos < m[1].pos ? m : [m[1], m[0]], ca = s.cars[a.car], margin = b.finishTime && a.finishTime ? b.finishTime + b.penalty - a.finishTime - a.penalty : 0;

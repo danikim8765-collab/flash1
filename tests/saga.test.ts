@@ -43,13 +43,13 @@ describe('the calendar', () => {
 describe('the story', () => {
   it('keeps purchased potential and balance over a new season with another team', () => {
     const st = start(), c = loadCareer(st.season);
-    c.credits = 50;
+    c.points = 50;
     expect(train(c, 'crew')).toBe(true);
     expect(train(c, 'chase')).toBe(true);
     play(st, () => 3);
     S.sign(st, st.offers.find(o => o.team !== st.season.player.teamId)!);
     expect(st.year).toBe(2028);
-    expect(loadCareer(st.season)).toMatchObject({credits:0, potential:{crew:1, chase:1}});
+    expect(loadCareer(st.season)).toMatchObject({points:0, potential:{crew:1, chase:1}});
   });
   it('begins in 2027 with a small team and goes on year after year, without an end', () => {
     const st = start(); expect(st.season.rounds).toEqual(S.nextTour(null, st.seed)); expect(st.year).toBe(2027); expect(S.ranking(st.field).indexOf(st.season.player.teamId)).toBeGreaterThanOrEqual(6);

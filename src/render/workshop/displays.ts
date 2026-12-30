@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { drawLogo } from '../../data/logos';
+import type { TeamDef } from '../../data/teams';
 import type { Rect } from './kit';
 
 export const panel = (i: number): Rect => [(i % 4 + .004) / 4, (Math.floor(i / 4) + .008) / 4, (i % 4 + .996) / 4, (Math.floor(i / 4) + .992) / 4];
 
 /** One mipmapped atlas for the glass, instruments and signwriting in the training room. */
-export function displays(team: string, paint: string) {
+export function displays(t: TeamDef) {
+  const { name: team, primary: paint } = t;
   const canvas = document.createElement('canvas');
   canvas.width = 2048; canvas.height = 1024;
   const g = canvas.getContext('2d')!;
@@ -105,8 +108,10 @@ export function displays(team: string, paint: string) {
     } else if (i === 14) {
       text('CURE   /   6.2 BAR', 20, 53, 32); text('180°C', 20, 171, 100, '#ff8031'); line(red, 5, x => 235 - 34 * Math.min(1, x / 290));
     } else {
-      g.textAlign = 'center'; g.fillStyle = white; g.font = 'italic 900 108px Arial'; g.fillText(team, 256, 153, 462);
-      g.fillStyle = paint; g.fillRect(60, 178, 392, 9);
+      g.fillStyle = '#080c10'; g.fillRect(0,0,512,256);
+      g.scale(1,2.25);
+      drawLogo(g,t.id,24,14,86,{primary:t.ui, secondary:t.secondary, accent:t.accent});
+      g.fillStyle = white; g.font = '900 78px Arial'; g.fillText(team,132,86,354);
     }
     g.restore();
   }

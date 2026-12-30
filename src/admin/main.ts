@@ -8,7 +8,7 @@ import { button, field } from '../ui/parts';
 import { MIN_PASSWORD, newSalt, stretch } from '../game/secret';
 import type { UIHost } from '../ui/contract';
 
-interface User { id: string; name: string; created: number; seen: number; blocked: boolean; super: boolean; credits: number | null; parts: number; licenses: number; missions: number; year: number | null; round: number | null; rounds: number | null; records: number; waiting: number }
+interface User { id: string; name: string; created: number; seen: number; blocked: boolean; super: boolean; credits: number | null; points: number; parts: number; licenses: number; missions: number; year: number | null; round: number | null; rounds: number | null; records: number; waiting: number }
 
 const root = document.getElementById('adm')!; root.className = 'ui adm';
 const host = {} as UIHost, KEY = 'flash-one-admin';
@@ -47,9 +47,9 @@ function row(u: User): HTMLElement {
   money.addEventListener('input', () => (gift = ''));
   return div('adm__user' + (u.blocked ? ' adm__user--blocked' : ''),
     div('adm__who', span('adm__name', u.name), span('', `마지막 접속 ${when(u.seen)} · 가입 ${when(u.created)}${u.super ? ' · 슈퍼 계정' : ''}${u.blocked ? ' · 막힘' : ''}`)),
-    div('adm__stat', span('', `${(u.credits ?? 0).toLocaleString('en-US')} 크레딧${u.waiting ? ` (+${u.waiting.toLocaleString('en-US')} 대기)` : ''}`), span('', `부품 ${u.parts} · 라이센스 ${u.licenses} · 미션 ${u.missions} · 랩 기록 ${u.records}`), span('', u.year === null ? '시즌 없음' : `${u.year} 시즌 ${(u.round ?? 0) + 1}/${u.rounds} 라운드`)),
+    div('adm__stat', span('', `${(u.credits ?? 0).toLocaleString('en-US')} 골드${u.waiting ? ` (+${u.waiting.toLocaleString('en-US')} 대기)` : ''} · ${(u.points ?? 0).toLocaleString('en-US')} 포인트`), span('', `부품 ${u.parts} · 라이센스 ${u.licenses} · 미션 ${u.missions} · 랩 기록 ${u.records}`), span('', u.year === null ? '시즌 없음' : `${u.year} 시즌 ${(u.round ?? 0) + 1}/${u.rounds} 라운드`)),
     div('adm__acts',
-      money, button('돈 주기', () => { const amount = +money.value; if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000) { say.textContent = '1에서 1,000,000 사이의 정수'; return; } gift ||= crypto.randomUUID(); void act({ act: 'grant', amount, grant: gift }, `${u.name}에게 ${amount.toLocaleString('en-US')} 크레딧`); }, 'btn--sub'),
+      money, button('골드 지급', () => { const amount = +money.value; if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000) { say.textContent = '1에서 1,000,000 사이의 정수'; return; } gift ||= crypto.randomUUID(); void act({ act: 'grant', amount, grant: gift }, `${u.name}에게 ${amount.toLocaleString('en-US')} 골드`); }, 'btn--sub'),
       name, button('이름 바꾸기', () => void act({ act: 'rename', name: name.value }, '바꿨습니다'), 'btn--sub'),
       pass, button('비밀번호 바꾸기', () => void setPassword(), 'btn--sub'),
       button(u.super ? '슈퍼 끄기' : '슈퍼 켜기', () => void act({ act: u.super ? 'unsuper' : 'super' }, u.super ? '껐습니다. 게임이 연결되면 전의 돈으로 돌아갑니다' : '켰습니다. 게임이 연결되면 돈이 채워집니다'), 'btn--sub'),

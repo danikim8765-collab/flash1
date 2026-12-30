@@ -36,10 +36,14 @@ export function tile(name: string, pic: Kid, onClick: () => void, cls = '', live
   e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', name); e.addEventListener('click', onClick);
   return e;
 }
-/** money: the coin and how much, the same everywhere */
-export function purse(n: number, cls = ''): HTMLElement & { set(n: number, roll?: boolean): void } {
-  const t = document.createTextNode(n.toLocaleString('en-US')), e = span('purse ' + cls, raw(ICON.coin), span('purse__n', t)); let now = n;
-  return Object.assign(e, { set(v: number, rolling = false) { if (rolling && v !== now) { roll(t, v, (q) => Math.round(q).toLocaleString('en-US'), { from: now, ms: 520 }); pop(e, 1.16, 300); } else t.data = v.toLocaleString('en-US'); now = v; } });
+/** The shape and accessible name travel with the amount, even in compact price tags. */
+export function purse(n: number, cls = '', kind: 'gold' | 'points' = 'gold'): HTMLElement & { set(n: number, roll?: boolean): void } {
+  const t = document.createTextNode(n.toLocaleString('en-US')), e = span('purse ' + cls, raw(kind === 'points' ? ICON.point : ICON.coin), span('purse__n', t)); let now = n;
+  const label = kind === 'points' ? '포인트' : '골드';
+  e.title = label;
+  e.setAttribute('aria-label', n + ' ' + label);
+  if (e.classList.contains('purse--top') || e.classList.contains('pot-balance')) e.append(span('purse__unit', label));
+  return Object.assign(e, { set(v: number, rolling = false) { e.setAttribute('aria-label', v + ' ' + label); if (rolling && v !== now) { roll(t, v, (q) => Math.round(q).toLocaleString('en-US'), { from: now, ms: 520 }); pop(e, 1.16, 300); } else t.data = v.toLocaleString('en-US'); now = v; } });
 }
 /** a medal the size of a coin; null = the place where one could be */
 export const disc = (k: 'gold' | 'silver' | 'bronze' | null, cls = '') => { const e = span('disc disc--' + (k ?? 'none') + ' ' + cls); if (k) e.setAttribute('aria-label', MEDAL_NAME[k]); return e; };

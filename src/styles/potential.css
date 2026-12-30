@@ -7,7 +7,7 @@
 }
 .potential button { color: inherit; font: inherit; border: 0; padding: 0; cursor: pointer; appearance: none; touch-action: manipulation; }
 .pot-head { display: flex; align-items: center; position: absolute; top: 3.3%; left: 3.25%; right: 3.25%; gap: 1rem; }
-.pot-head .purse { text-shadow: 0 2px 8px #000; margin-left: auto; font-size: 1.75rem; }
+.pot-head .purse { text-shadow: 0 2px 8px #000; font-size: 1.75rem; }
 .potential .pot-back, .potential .pot-overview { height: max(2.7rem,44px); background: #0b0e14ba; padding: 0 .95rem; font-weight: 750; }
 .potential .pot-back { width: max(2.7rem,44px); display:grid; place-content:center; font-size: 1.5rem; }
 .pot-overview.on { box-shadow: inset 0 -3px var(--signal); }
@@ -36,3 +36,8 @@
   .potential .pot-cell,.pot-info,.potential .pot-buy { height:6.4vh; padding:0 1rem; font-size:1.6rem; }
   .pot-info > span,.pot-value { font-size:1.15rem; }
 }
+.pot-progress { margin-left: auto; font: 800 1rem var(--lat); text-shadow: 0 1px 6px black; }
+.pot-balance { background: #080e17c9; padding: .42rem .75rem; }
+.potential .pot-buy:not(.is-full) { background: #53e8ff; }
+.pot-buy .currency-point path:first-child { stroke: #082338; stroke-width: 2; }
+.pot-notice.points { border-color: #53e8ff; }

@@ -144,8 +144,8 @@ describe('account', () => {
     const stop = account.watch();
     try {
       for (let i = 0; i < 4; i++) expect(train(c, 'start')).toBe(true);
-      expect(loadCareer(null)).toMatchObject({ potential: { start: 4 }, credits: 9_999_999 });
-      expect(c.credits).toBe(9_999_999);
+      expect(loadCareer(null)).toMatchObject({ potential: { start: 4 }, credits: FULL, points: FULL });
+      expect(c.points).toBe(FULL);
     } finally { stop(); }
   });
 
@@ -240,7 +240,7 @@ describe('nickname account and potential', () => {
   it('transfers the retired levels, money, notice and purchases as one document', async () => {
     const { loadCareer, newCareer, train, takeRefundNotice } = await import('../src/game/career');
     const a = device(), b = device(), stale = device();
-    const { refund, potential, ...before } = newCareer(null, {});
+    const { refund, potential, points, ...before } = newCareer(null, {});
     const old = { ...before, credits:10, levels:{crew:4,tyres:3}, grants:['gift'], missions:{clean:'gold'} };
     a.on(); save('career',old); save('race/gp',{lap:4}); save('story',{year:2029});
     await a.on().signup('레이스', PW);
@@ -248,12 +248,13 @@ describe('nickname account and potential', () => {
     a.on();
     const c = loadCareer(null);
     expect(takeRefundNotice(c)).toBe(1960);
+    c.points = 44;
     expect(train(c,'rescue')).toBe(true);
     await a.on().sync();
     await b.on().login('레이스',PW);
     const check = () => {
       const copy = loadCareer(null);
-      expect(copy).toMatchObject({ credits:1945, potential:{rescue:1}, grants:['gift'], missions:{clean:'gold'} });
+      expect(copy).toMatchObject({ credits:1970, points:19, potential:{rescue:1}, grants:['gift'], missions:{clean:'gold'} });
       expect(takeRefundNotice(copy)).toBe(0);
       expect(load('race/gp')).toEqual({lap:4}); expect(load('story')).toEqual({year:2029});
     };
@@ -271,28 +272,87 @@ describe('nickname account and potential', () => {
   it('keeps an offline purchase and its receipt when the selected account is still on the old build', async () => {
     const { loadCareer, newCareer, train, takeRefundNotice } = await import('../src/game/career');
     const a = device(), b = device();
-    const { refund, potential, ...before } = newCareer(null, {});
+    const { refund, potential, points, ...before } = newCareer(null, {});
     const old = { ...before, credits:10, levels:{crew:1,tyres:0} };
     a.on(); save('career', { ...old, missions:{ clean:'silver' } });
     await a.on().signup('구버전',PW);
     b.on(); save('career',old);
     const c = loadCareer(null);
     expect(takeRefundNotice(c)).toBe(140);
+    c.points = 25;
     expect(train(c,'start')).toBe(true);
     await b.on().login('구버전',PW); await b.on().choose('server');
-    expect(loadCareer(null)).toMatchObject({ credits:125, potential:{start:1}, missions:{clean:'silver'} });
+    expect(loadCareer(null)).toMatchObject({ credits:150, points:0, potential:{start:1}, missions:{clean:'silver'} });
     expect(takeRefundNotice(loadCareer(null))).toBe(0);
     await b.on().sync(); await a.on().sync();
-    expect(loadCareer(null)).toMatchObject({ credits:125, potential:{start:1}, refund:{seen:true} });
+    expect(loadCareer(null)).toMatchObject({ credits:150, points:0, potential:{start:1}, refund:{seen:true} });
   },30000);
   it('recognises potential alone at zero balance as worth keeping on first login',async()=>{
     const { newCareer,train,loadCareer } = await import('../src/game/career');
     const a = device(), b = device(); a.on();
-    const c = newCareer(null,{}); c.credits = 25; train(c,'wing');
+    const c = newCareer(null,{}); c.points = 25; train(c,'wing');
     await a.on().signup('날개',PW);
     b.on(); loadCareer(null);
     await b.on().login('날개', PW);
     expect(loadCareer(null).potential.wing).toBe(1);
     expect(credits()).toBe(0);
   },30000);
+});
+
+it('syncs points-only careers, protects them from old writes and restores both balances after super', async () => {
+  const { newCareer } = await import('../src/game/career');
+  const a = device(), b = device();
+  a.on(); save('career', { ...newCareer(null, {}), points: 61 });
+  await a.on().signup('연습', PW);
+  const { token, seen, id } = load<any>('account');
+  const { points, ...old } = load<any>('career');
+  const r = await post('/api/sync', { known:{}, put:[{ key:'career', data:old, base:seen.career.ver }] }, undefined, token);
+  expect((await r.json() as any).done.career).toBeUndefined();
+  b.on(); save('career', { ...newCareer(null, {}), points: 5 });
+  await b.on().login('연습',PW);
+  expect(b.on().conflict).toMatchObject({ device:{ points:5 }, server:{ points:61 } });
+  await b.on().choose('server');
+  expect(load('career')).toMatchObject({ points:61, credits:0 });
+  await admin('act', { id, act:'super' });
+  await b.on().sync();
+  expect(load('career')).toMatchObject({ points:FULL, credits:FULL });
+  await admin('act', { id, act:'grant', grant:'gift-0091', amount:300 });
+  await b.on().sync(); await b.on().sync();
+  b.on().logout();
+  expect(load('career')).toMatchObject({ points:61, credits:300 });
+});
+
+it('reconciles a shared refund without charging gold for later point purchases', async () => {
+  const { newCareer, loadCareer, train } = await import('../src/game/career');
+  const { refund, potential, points, ...base } = newCareer(null, {});
+  const old = { ...base, levels: { crew: 1, tyres: 0 }, credits: 10 };
+  const a = device(), b = device();
+  a.on(); save('career', { ...old, missions: { clean: 'silver' } });
+  await a.on().signup('이전', PW);
+  b.on(); save('career', old);
+  const migrated = loadCareer(null);
+  // A previous release spent 25 of 150 before points existed.
+  save('career', { ...migrated, credits: 125, points: undefined, potential: { ...migrated.potential, wing: 1 } });
+  const c = loadCareer(null);
+  c.points = 37;
+  expect(train(c, 'chase')).toBe(true);
+  expect(setFull(c, true)).toBe(true);
+  await b.on().login('이전', PW);
+  await b.on().choose('server');
+  expect(loadCareer(null)).toMatchObject({ credits: 125, points: 12, potential: { wing: 1, chase: 1 }, missions: { clean: 'silver' } });
+});
+
+it('can explicitly choose an older device career over an account with points', async () => {
+  const { newCareer, loadCareer } = await import('../src/game/career');
+  const a = device(), b = device();
+  a.on(); save('career', { ...newCareer(null, {}), points: 42 });
+  await a.on().signup('기기', PW);
+  const { points, ...legacy } = newCareer(null, {});
+  b.on(); save('career', { ...legacy, credits: 910, parts: ['engine1'] });
+  loadCareer(null);
+  await b.on().login('기기', PW);
+  expect(b.on().conflict).toBeTruthy();
+  await b.on().choose('device');
+  await a.on().sync();
+  expect(load('career')).toMatchObject({ credits: 910, points: 0, parts: ['engine1'] });
 });

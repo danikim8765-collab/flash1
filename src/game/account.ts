@@ -6,15 +6,15 @@
  * (lap times). Nothing is thrown away before the server has it, and nothing here ever makes the game wait.
  */
 import { forget, load, onWrite, pack, save, unpack, type Doc } from './docs';
-import { cost, keys, levelsOf, total } from '../data/potential';
-import { migrateCareer, type Career } from './career';
+import { levelsOf, total } from '../data/potential';
+import { legacyTraining, migrateCareer, type Career } from './career';
 import { newSalt, stretch } from './secret';
 
 interface Seen { /** the server's version */ ver: number; rev: number; at: number }
 interface State { /** tells the server which writes were this device's own */ dev: string; id: string; token: string; name: string; /** the first meeting of the two records is over */ ready: boolean; seen: Record<string, Seen> }
 export interface Grant { id: string; amount: number }
 export type Side = 'device' | 'server';
-export interface Summary { potential: number; credits: number; year: number | null; round: number | null; licenses: number; records: number }
+export interface Summary { potential: number; points: number; credits: number; year: number | null; round: number | null; licenses: number; records: number }
 export interface Conflict { first: boolean; device: Summary; server: Summary }
 export type Status = 'off' | 'syncing' | 'ok' | 'offline' | 'login' | 'wrong' | 'taken' | 'blocked' | 'slow' | 'error';
 export interface AccountHost {
@@ -28,40 +28,50 @@ interface Reply { id: string; token: string; salt: string; name: string; docs: {
 
 const KEY = 'account';
 /** two careers that differ only in whether the purse of a super account has been filled are the same record: no question about that */
-const text = (d: any) => JSON.stringify(d?.superFrom === undefined ? d ?? null : { ...d, credits: d.superFrom, superFrom: undefined });
+function text(d: any) {
+  if (d?.credits === undefined) return JSON.stringify(d ?? null);
+  // Omitted zero points on older devices and temporary super balances compare equal.
+  const { superFrom, superPointsFrom, points = 0, ...rest } = d;
+  return JSON.stringify({ ...rest, credits: superFrom ?? d.credits, points: superPointsFrom ?? points });
+}
 /** documents a driver would be sorry to lose; only these are worth a question */
 const isRecord = (key: string) => key === 'career' || key === 'story' || key.startsWith('race/') || key.startsWith('tt/');
 function worth(key: string, data: any): boolean {
   if (data === null || data === undefined || !isRecord(key)) return false;
   if (key !== 'career') return true;
-  return !!(data.credits || total(levelsOf(data.potential)) || data.refund?.amount || data.parts?.length || data.owned?.length || Object.values(data.levels ?? {}).some(Boolean) || Object.keys(data.licenses ?? {}).length || Object.keys(data.missions ?? {}).length);
+  return !!(data.credits || data.points || total(levelsOf(data.potential)) || data.refund?.amount || data.parts?.length || data.owned?.length || Object.values(data.levels ?? {}).some(Boolean) || Object.keys(data.licenses ?? {}).length || Object.keys(data.missions ?? {}).length);
 }
 function summary(docs: Map<string, unknown>): Summary {
   const c = docs.get('career') as any, s = docs.get('story') as any;
-  return { potential: total(levelsOf(c?.potential)), credits: c?.credits ?? 0, year: s?.year ?? null, round: s?.season?.round ?? null, licenses: Object.keys(c?.licenses ?? {}).length, records: [...docs].filter(([k, d]) => d && k.startsWith('tt/')).length };
+  return { potential: total(levelsOf(c?.potential)), credits: c?.credits ?? 0, points: c?.points ?? 0, year: s?.year ?? null, round: s?.season?.round ?? null, licenses: Object.keys(c?.licenses ?? {}).length, records: [...docs].filter(([k, d]) => d && k.startsWith('tt/')).length };
 }
 
 /** A second device may independently convert the very same pre-upgrade balance.
  * In that case keep the purchases and receipt even if the driver selects its other
  * records. Never add two balances or apply a refund to an already converted copy. */
 function sameRefundCopy(chosen: unknown, previous: unknown) {
-  const raw = chosen as Career | null, old = previous as Career | null;
+  const raw = chosen as (Career & Purse) | null, old = previous as (Career & Purse) | null;
   // The account itself may still be on the previous release when an already
   // converted offline device signs in and chooses the account's other records.
-  const c = old?.refund?.amount && raw?.levels && !raw.refund && raw.look && raw.licenses
+  const c: (Career & Purse) | null = old?.refund?.amount && raw?.levels && !raw.refund && raw.look && raw.licenses
     ? migrateCareer(raw) : raw;
   if (!c?.refund?.amount || c.refund.amount !== old?.refund?.amount || !old.potential || !c.potential) return chosen;
   // Only carry training to a matching conversion, not to an unrelated balance.
   const sameSource = !!c.refund.source && c.refund.source === old.refund.source;
   const trained = levelsOf(old.potential);
-  const spent = keys.reduce((sum, k) => {
-    for (let i = 0; i < trained[k]; i++) sum += cost(i);
-    return sum;
-  }, 0);
-  const stale = sameSource && !total(c.potential) && spent > 0 && c.credits >= spent;
+  const goldSpent = legacyTraining(old);
+  const gold = c.superFrom ?? c.credits;
+  const stale = sameSource && !total(c.potential) && total(trained) > 0 && gold >= goldSpent;
   if (!stale && (c.refund.seen || !old.refund.seen)) return chosen;
-  return { ...c, refund: { ...c.refund, seen: c.refund.seen || old.refund.seen },
-    ...(stale ? { credits: c.credits - spent, potential: trained } : {}) };
+  const refund = { ...c.refund, seen: c.refund.seen || old.refund.seen };
+  if (!stale) return { ...c, refund };
+  if (goldSpent) refund.legacyTraining = goldSpent;
+  // Carry the training and its unspent points together, never the temporary super balance.
+  const points = old.superPointsFrom ?? old.points ?? 0;
+  const balance = c.superFrom === undefined
+    ? { credits: gold - goldSpent, points }
+    : { superFrom: gold - goldSpent, superPointsFrom: points };
+  return { ...c, ...balance, potential: trained, refund };
 }
 
 export class Account {
@@ -194,7 +204,12 @@ export class Account {
       // the server's side only comes in while nobody is in the middle of something
       const bring = pull.length > 0 && this.host.idle();
       for (const k of same) note(k, server.get(k)!.ver);
-      const reconciled = push.includes('career') ? sameRefundCopy(mine('career'), theirs('career')) : mine('career');
+      // loadCareer migrates old balances in memory. Upgrade the selected document on upload
+      // too, without marking a read-only visit as a conflicting edit on this device.
+      const career = mine('career') as Career | null;
+      const outgoing = push.includes('career') && career?.points === undefined && career?.refund && career.levels
+        ? migrateCareer(career) : career;
+      const reconciled = push.includes('career') ? sameRefundCopy(outgoing, theirs('career')) : career;
       // Reconciliation changes the career on this device too. Defer it until the menu.
       if (reconciled !== mine('career') && !this.host.idle()) { this.tell('ok'); return; }
       const put = push.filter((k) => server.has(k) || mine(k) !== null).map((k) => ({ key: k, base: server.get(k)?.ver ?? 0, data: k === 'career' ? reconciled : mine(k), lost: lost.has(k) }));
@@ -275,12 +290,22 @@ export function bookGrants(career: { credits: number }, list: Grant[]): number {
 }
 
 export const FULL = 9_999_999;
-interface Purse { credits: number; grants?: string[]; /** super account: the money from before, waiting */ superFrom?: number }
+interface Purse { credits: number; points?: number; superPointsFrom?: number; grants?: string[]; /** super account: the money from before, waiting */ superFrom?: number }
 /** fills the purse, or puts back what was in it before; true when something changed */
 export function setFull(career: { credits: number }, full: boolean): boolean {
-  const c = career as Purse, was = { credits: c.credits, superFrom: c.superFrom };
-  if (full ? c.superFrom !== undefined && c.credits === FULL : c.superFrom === undefined) return false;
-  if (full) { c.superFrom ??= c.credits; c.credits = FULL; } else { c.credits = c.superFrom!; c.superFrom = undefined; }
+  const c = career as Purse;
+  const was = { credits: c.credits, points: c.points, superFrom: c.superFrom, superPointsFrom: c.superPointsFrom };
+  if (full) {
+    if (c.superFrom !== undefined && c.superPointsFrom !== undefined && c.credits === FULL && c.points === FULL) return false;
+    c.superFrom ??= c.credits;
+    c.superPointsFrom ??= c.points ?? 0;
+    c.credits = c.points = FULL;
+  } else {
+    if (c.superFrom === undefined && c.superPointsFrom === undefined) return false;
+    c.credits = c.superFrom ?? c.credits;
+    c.points = c.superPointsFrom ?? c.points ?? 0;
+    c.superFrom = c.superPointsFrom = undefined;
+  }
   if (save('career', c)) return true;
   Object.assign(c, was); return false;
 }

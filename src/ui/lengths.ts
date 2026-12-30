@@ -26,7 +26,7 @@ export function lengthsPage(c: Ctx): Page {
   const { host, profile: p } = c, scene = new Scene(), text = div('brf'), w = host.waiting('gp'); let now = -1; mem = p.length;
   const point = (i: number) => {
     if (i === now) return; const l = LENGTHS[i], q = TEXT[l], way = i >= now ? 1 : -1, first = now < 0; now = i; mem = l; scene.show(still(q.pic), way);
-    const b = brief([l === 'light' ? '3랩 · 5랩' : range((id) => lapsFor(l, mapOf(id).length)) + '랩', q.time + '쯤'], LENGTH_NAME[l], q.goal, [...q.boxes.map(([a, k]) => box(a, k)), box(purse(about(l), 'prz__c'), '재화')]); text.replaceChildren(b.facts, b.name, b.goal, b.prize);
+    const b = brief([l === 'light' ? '3랩 · 5랩' : range((id) => lapsFor(l, mapOf(id).length)) + '랩', q.time + '쯤'], LENGTH_NAME[l], q.goal, [...q.boxes.map(([a, k]) => box(a, k)), box(purse(about(l), 'prz__c'), '예상 상금'), box(purse(about(l), 'prz__c', 'points'), '예상 포인트')]); text.replaceChildren(b.facts, b.name, b.goal, b.prize);
     if (!first) { nudge(b.name, way * 2.4); nudge(b.goal, way * 1.6); [...b.prize.children].forEach((e, k) => pop(e, 1.12, 260 + k * 60)); }
   };
   const cards = LENGTHS.map((l, i) => {

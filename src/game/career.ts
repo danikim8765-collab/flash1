@@ -1,4 +1,4 @@
-import { cost, levelsOf, prize, type Potential, type Skill } from '../data/potential';
+import { cost, keys, levelsOf, prize, type Potential, type Skill } from '../data/potential';
 import { CREW, crewLevel, toolsOf } from '../data/crew';
 import { coatOf } from '../data/look';
 import { partById, stockKit, type Kit } from '../data/parts';
@@ -15,11 +15,13 @@ export type Trim = 'paint' | 'wheel' | 'helmet';
 export type Look = Record<Trim, string>;
 export const stock = (): Look => ({ paint: '', wheel: '', helmet: '' });
 export interface Career {
+  /** Gold keeps the original storage key. Points buy training only. */
   credits: number;
+  points: number;
   /** Kept at zero for saves opened by pre-potential clients. */
   levels: { crew: number; tyres: number };
   potential: Potential;
-  refund: { amount: number; seen: boolean; source?: string };
+  refund: { amount: number; seen: boolean; source?: string; legacyTraining?: number };
   look: Look;
   second: Look;
   owned: string[];
@@ -57,16 +59,28 @@ function partsFrom(saved: Partial<Career>): Pick<Career, 'parts' | 'kit'> {
   for (const [slot, id] of Object.entries(kit)) { const q = partById(id); if (!q || q.slot !== slot || (q.price && !parts.includes(id))) kit[slot as keyof Kit] = `${slot}0`; }
   return { parts, kit };
 }
-type OldCareer = Omit<Career, 'potential' | 'refund'> & Partial<Pick<Career, 'potential' | 'refund'>>;
+type OldCareer = Omit<Career, 'potential' | 'refund' | 'points'> & Partial<Pick<Career, 'potential' | 'refund' | 'points'>>;
+/** Only relevant when two devices independently retired the same crew/tyre levels.
+ * Remember the old training cost before any point purchases can be mixed in. */
+export function legacyTraining(c: OldCareer) {
+  if (c.points !== undefined) return c.refund?.legacyTraining ?? 0;
+  const trained = levelsOf(c.potential);
+  return keys.reduce((sum, k) => {
+    for (let i = 0; i < trained[k]; i++) sum += cost(i);
+    return sum;
+  }, 0);
+}
 export function migrateCareer(saved: OldCareer): Career {
   const paid = (k: keyof typeof prices) => prices[k].slice(0, Math.max(0, saved.levels[k])).reduce((a, b) => a + b, 0);
   const amount = saved.refund || saved.potential ? 0 : paid('crew') + paid('tyres');
+  const refund = saved.refund ?? { amount, seen: !amount,
+    source: amount ? [saved.levels.crew, saved.levels.tyres, saved.credits].join('/') : undefined };
+  const spent = refund.source ? legacyTraining(saved) : 0;
   return {
     ...saved, ...partsFrom(saved), second: saved.second ?? stock(), times: saved.times ?? {},
     issued: saved.issued ?? (passed(saved.licenses) ? today() : undefined),
-    credits: saved.credits + amount, levels: { crew: 0, tyres: 0 }, potential: levelsOf(saved.potential),
-    refund: saved.refund ?? { amount, seen: !amount,
-      source: amount ? [saved.levels.crew, saved.levels.tyres, saved.credits].join('/') : undefined },
+    credits: saved.credits + amount, points: saved.points ?? 0, levels: { crew: 0, tyres: 0 }, potential: levelsOf(saved.potential),
+    refund: spent ? { ...refund, legacyTraining: spent } : refund,
   };
 }
 export function loadCareer(season: SeasonState | null): Career {
@@ -114,17 +128,17 @@ export function licenseResult(c: Career, l: Lesson, r: LessonResult) {
 }
 /** books a mission that was won. A better medal pays in full, one that is there already only a part */
 export function missionResult(c: Career, m: Mission, medal: MissionMedal, r: Pick<MissionResult, 'time' | 'score'>, sponsor = c.potential.sponsor) {
-  const old = c.missions[m.id], was = c.times[m.id], now = scoreOf(m, r), best = !(was <= now), earned = prize(payout(m, medal, old), sponsor);
+  const old = c.missions[m.id], was = c.times[m.id], now = scoreOf(m, r), best = !(was <= now), training = payout(m, medal, old), earned = prize(training, sponsor);
   if (!old || ranks.indexOf(medal) < ranks.indexOf(old)) c.missions[m.id] = medal;
   if (best) c.times[m.id] = now;
-  c.credits += earned; save('career', c);
-  return { earned, best: best && was !== undefined, before: was ?? 0 };
+  c.points += training; c.credits += earned; save('career', c);
+  return { earned, training, best: best && was !== undefined, before: was ?? 0 };
 }
 export function train(c: Career, k: Skill) {
   const n = c.potential[k], price = cost(n);
-  if (!price || c.credits < price) return false;
-  const was = { credits: c.credits, potential: c.potential };
-  c.credits -= price; c.potential = { ...c.potential, [k]: n + 1 };
+  if (!price || c.points < price) return false;
+  const was = { points: c.points, potential: c.potential };
+  c.points -= price; c.potential = { ...c.potential, [k]: n + 1 };
   if (save('career', c)) return true;
   Object.assign(c, was); return false;
 }

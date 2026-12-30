@@ -25,11 +25,14 @@ export function pointsFor(session: RaceSession): number[] {
 }
 
 /** What the race pays the player: a season race or a Grand Prix driven alone, by its length and the result. Points include the fastest lap. */
-export function raceCredits(session: RaceSession, points: number[]): number {
+export function raceRewards(session: RaceSession, points: number[]) {
   const car = session.playerCar(0)?.st, cfg = session.config;
-  if ((cfg.mode !== 'season' && cfg.mode !== 'gp') || cfg.players.length !== 1 || !car) return 0;
+  if ((cfg.mode !== 'season' && cfg.mode !== 'gp') || cfg.players.length !== 1 || !car) return { earned: 0, training: 0 };
   const index = session.standings.findIndex(s => s.car === car.id), laps = Math.min(cfg.laps, Math.max(0, car.lap));
-  return prize(payFor(cfg.laps, session.track.refLap, car.finished && !car.retired ? points[index] ?? 0 : 0, laps), session.playerCar(0)!.potential.sponsor);
+  const finished = car.finished && !car.retired;
+  // Match the pre-split pace for full races. Distance still pays gold on retirement.
+  const base = payFor(cfg.laps, session.track.refLap, finished ? points[index] ?? 0 : 0, laps);
+  return { earned: prize(base, session.playerCar(0)!.potential.sponsor), training: finished ? base : 0 };
 }
 
 /** a race as the books see it, first to last */

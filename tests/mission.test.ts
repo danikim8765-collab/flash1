@@ -7,7 +7,7 @@ import { Track } from '../src/track/track';
 import { memoryShelf, useShelf } from '../src/game/docs';
 import { missionResult, newCareer, train } from '../src/game/career';
 import { payFor } from '../src/data/lengths';
-import { createSeason, raceCredits } from '../src/game/season';
+import { createSeason, raceRewards } from '../src/game/season';
 import { dress } from '../src/data/look';
 import { TEAMS } from '../src/data/teams';
 
@@ -97,11 +97,11 @@ describe('garage', () => {
     useShelf(memoryShelf());
     expect(c.potential.crew).toBe(0);
     expect(c.credits).toBe(146 + 140);
-    c.credits = 5000;
+    c.points = 5000;
     for (let i = 0; i < 9; i++) expect(train(c, 'crew')).toBe(true);
-    const before = c.credits;
+    const before = c.points;
     expect(train(c, 'crew')).toBe(false);
-    expect(c.credits).toBe(before);
+    expect(c.points).toBe(before);
     expect(s.results).toHaveLength(1);
   });
   it.each(['gp', 'timetrial', 'duel', 'school', 'practice', 'mission', 'season'] as const)(
@@ -158,15 +158,15 @@ it('pays for the distance driven and the classified points, in a season race and
   const race = new RaceSession(track, makeRaceConfig({ mode: 'season', circuitId: 'beodeul', laps: 5, grid: 2, cars: 2 }));
   const car = race.playerCar(0)!.st, points = [25, 18], ref = track.refLap;
   car.lap = 5;
-  expect(raceCredits(race, points)).toBe(payFor(5, ref, 0));
+  expect(raceRewards(race, points)).toEqual({ earned: payFor(5, ref, 0), training: 0 });
   car.finished = true;
-  expect(raceCredits(race, points)).toBe(payFor(5, ref, 18));
+  expect(raceRewards(race, points)).toEqual({ earned: payFor(5, ref, 18), training: payFor(5, ref, 18) });
   race.standings.reverse();
-  expect(raceCredits(race, points)).toBe(payFor(5, ref, 25));
+  expect(raceRewards(race, points)).toEqual({ earned: payFor(5, ref, 25), training: payFor(5, ref, 25) });
   // out on lap three: the two laps are paid, the result is not
   car.retired = true; car.lap = 2;
-  expect(raceCredits(race, points)).toBe(payFor(5, ref, 0, 2));
-  race.config.mode = 'duel'; expect(raceCredits(race, points)).toBe(0);
+  expect(raceRewards(race, points)).toEqual({ earned: payFor(5, ref, 0, 2), training: 0 });
+  race.config.mode = 'duel'; expect(raceRewards(race, points)).toEqual({ earned: 0, training: 0 });
   // an hour pays like an hour: ten times six minutes
   expect(payFor(50, 80, 10) / payFor(5, 80, 10)).toBeGreaterThan(9); expect(payFor(50, 80, 10) / payFor(5, 80, 10)).toBeLessThan(11);
 });
@@ -206,4 +206,27 @@ describe('races with a twist', () => {
   it('the dash ends at the first corner, not at the flag', () => {
     const r = job('launch'); r.car.lap = 0; r.car.dist = r.mission.to! + 1; r.session.time = 12; r.standing.pos = 2; r.after(1 / 120); expect(r.result?.medal).toBe('gold');
   });
+});
+
+it('pays training only for driving, with sponsorship affecting gold alone', () => {
+  const c = newCareer(null, {}), m = missionById('podium');
+  c.potential.sponsor = 9;
+  const first = payout(m, 'gold'), again = payout(m, 'gold', 'gold');
+  for (const training of [first, again]) {
+    expect(missionResult(c,m,'gold',{ time: 180, score: 1 })).toMatchObject({ training, earned: Math.round(training * 1.18) });
+  }
+  expect(c.points).toBe(first + again);
+  expect(c.credits).toBeGreaterThan(c.points);
+  const race = new RaceSession(track, makeRaceConfig({ mode: 'gp', circuitId: 'beodeul', laps: 3, cars: 1,
+    players: [{ ...defaultPlayer(), potential: c.potential }] }));
+  const car = race.playerCar(0)!.st;
+  car.lap = 3; car.finished = true;
+  const finish = raceRewards(race, [0]), win = raceRewards(race, [25]);
+  expect(finish.training).toBeGreaterThanOrEqual(25);
+  expect(win.training).toBeGreaterThan(finish.training);
+  expect(win.earned).toBe(Math.round(win.training * 1.18));
+  for (const mode of ['duel','timetrial','school','mission','practice'] as const) {
+    race.config.mode = mode;
+    expect(raceRewards(race,[25])).toEqual({ earned: 0, training: 0 });
+  }
 });

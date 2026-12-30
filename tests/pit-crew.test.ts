@@ -84,3 +84,14 @@ it('clears the car on arrival and release and puts the jacks under both ends dur
   }
   crew.dispose();
 });
+
+it('surrounds the car from the first visit and expands at each crew milestone in one draw', () => {
+  const crew = new PitCrew(new Group(), 'low'), t = TEAMS[0];
+  for (const [level, count] of [[0,8],[2,8],[3,10],[6,12],[9,14]]) {
+    const feet = crew.lineup(level, t.primary, t.accent, t.secondary);
+    expect(feet).toHaveLength(count);
+    expect(crew.stats.calls).toBe(1);
+    expect(new Set(feet.filter(([x]) => x !== 0).map(([x,z]) => Math.sign(x) + '/' + Math.sign(z))).size).toBe(4);
+  }
+  crew.dispose();
+});
