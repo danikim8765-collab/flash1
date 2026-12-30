@@ -122,6 +122,8 @@ it('keeps through traffic clear of the posed crew at every Lagos Altos box', () 
     }
   }
   crew.dispose();
+  // The moving-car check in pit.test.ts reserves another 20 cm beyond this.
+  expect(reach).toBeLessThan(2.75);
   for (const s of t.pit.boxS) {
     const box = t.at(s, t.pit.side * t.pit.boxD);
     let gap = Infinity;

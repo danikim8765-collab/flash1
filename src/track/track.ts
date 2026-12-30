@@ -643,7 +643,7 @@ export class Track {
     // Centre-to-centre: 2.74 m for the crew at full reach, 1 m for the
     // passing car and room for steering error. Blend outside the end bays.
     const u = this.rel(s), { from, to } = this.garageOpening;
-    return d - .85 * smoothstep(-50, 0, Math.min(u - from, to - u));
+    return d - .95 * smoothstep(-50, 0, Math.min(u - from, to - u));
   }
 
   /** the way through the pits of a measured circuit as points in the world, 2 m apart, with the speed each can be driven at: its exit leaves the road's side for a while, so a distance along the road does not say where on it a car is */

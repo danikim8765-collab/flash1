@@ -15,6 +15,30 @@ const race = (cars: number, weather: WeatherMode) => {
 const extra = (x: number, z: number, x1: number, z1: number, v: number) => Math.hypot(x1 - x, z1 - z) - v / 120;
 
 describe('the pit exit of Valfagne', () => {
+  it('clears the wet pit road when all 20 cars switch to mediums on lap two of five', () => {
+    const s = new RaceSession(track, makeRaceConfig({
+      circuitId: 'spa', laps: 5, weather: 'rain', difficulty: 1, seed: 1, cars: 20, players: [], ...tyresFor(5, track),
+    }));
+    const asked = new Set<number>(), out = new Set<number>(), contacts = new Set<number>();
+    s.events.on('wall', ({ car }) => {
+      const p = s.cars[car].pit.phase;
+      if (p !== 'none' && p !== 'requested' && !out.has(car)) contacts.add(car);
+    });
+    s.events.on('pitExit', ({ car }) => out.add(car));
+    s.beginStart();
+    for (let k = 0; k < 420 * 120 && out.size < 20; k++) {
+      for (const c of s.cars) {
+        if (asked.has(c.id) || c.lap !== 1 || c.s <= track.length * .5 || c.pit.phase !== 'none') continue;
+        asked.add(c.id);
+        s.requestPit(c.id, true, 'M');
+      }
+      s.step(1 / 120);
+    }
+    expect(asked.size).toBe(20);
+    expect(out.size).toBe(20);
+    expect(contacts.size).toBe(0);
+  }, 180000);
+
   for (const weather of ['dry', 'rain'] as const) it(`takes all 20 cars back to the track without a jump (${weather})`, () => {
     const s = race(20, weather), last = s.cars.map((c) => [c.x, c.z, c.speed, c.s]), out = new Set<number>(), asked = new Set<number>(); let worst = 0, back = 0, where = 0;
     const contacts = new Set<number>();
