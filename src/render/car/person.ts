@@ -9,36 +9,79 @@ export const B = { torso: 0, head: 1, uaL: 2, faL: 3, uaR: 4, faR: 5, thL: 6, sh
 const UA = .29, FA = .27, TH = .43, SH = .42;
 export const BONES = 15, TW = BONES * 3;
 
+/** Height, half breadth, depth, forward offset, seam angle and fold relief.
+ * The same edge belongs to both panels, including across the belt and yoke. */
+const jacket = [
+  [-.15,.045,.045,0,.45], [-.13,.126,.095,0,.45], [-.07,.164,.119,-.004,.45],
+  [.02,.148,.113,0,.48], [.024,.154,.118,0,.48], [.056,.154,.118,0,.48],
+  [.06,.144,.107,0,.48], [.084,.152,.116,.003,.50,1], [.104,.145,.106,.005,.48,-1],
+  [.133,.151,.116,.005,.45,.8], [.158,.149,.112,.007,.42,-.6], [.21,.163,.118,.009,.32],
+  [.293,.184,.131,.012,.19], [.345,.197,.132,.010,.10],
+  [.378,.206,.123,.005,.78], [.43,.213,.108,0,1.02], [.466,.182,.093,-.004,1.19],
+  [.49,.107,.081,-.003,1.38], [.502,.079,.075,0,1.38], [.545,.064,.064,.010,1.38],
+  [.56,.05,.05,.012,1.38],
+];
+
+// The torso bone's up vector gives us the amount of forward lean. Gather
+// cloth across the stomach and stretch it across the back, including shadows.
+export const JACKET_GLSL = /* glsl */ `
+float jacketShade(float weight, float upright) {
+  return 1.0 - max(0.0, 1.0 - weight*2.0) * (0.12 + 0.32*smoothstep(0.02, 0.34, 1.0-upright));
+}
+vec3 jacketFold(vec3 p, float weight, float upright) {
+  float fold = weight * 2.0 - 1.0;
+  float bend = smoothstep(0.02, 0.34, 1.0 - upright);
+  if (p.y > 0.06 && p.y < 0.21) p.z += bend * fold * 0.007;
+  p.y -= bend * p.z * 0.13 * max(0.0, 1.0 - abs(p.y - 0.13) * 10.0);
+  return p;
+}`;
+
+function suit(b: MeshBuilder, fine: boolean, compact: boolean, bare: boolean) {
+  b.part = B.torso;
+  const across = fine ? 8 : compact ? 4 : 6;
+  const shape = (v: number) => Math.sign(v) * Math.abs(v) ** .78;
+  for (let i = 0; i + 1 < jacket.length; i++) {
+    const belt = i >= 3 && i < 6, yoke = i >= 14 && i < 18;
+    for (let panel = 0; panel < 4; panel++) {
+      const side = panel % 2 === 0, n = side ? 2 : across;
+      const contrast = !bare && side && i >= 6 && i < 18;
+      b.surf = { kind: belt || i >= 18 ? 3 : contrast ? (yoke ? 10 : 1) : 0, rough: .88, metal: 0 };
+      b.grid(2, n+1, (row, j) => {
+        const [h,w,d,z,seam,fold = 0] = jacket[i+row];
+        const angle = Math.floor(panel/2)*Math.PI + (side ? -seam + 2*seam*j/n : seam + (Math.PI-2*seam)*j/n);
+        const x = shape(Math.cos(angle)), f = shape(Math.sin(angle));
+        const bias = fold ? .011*x + .006*f*x : 0;
+        // Drop the outside of the shoulder and bring the white panel
+        // to a point where the sleeve meets the chest.
+        const drop = h >= .378 && h <= .49 ? .022*x*x : 0;
+        return [w*x, h + bias - drop, z + d*f + fold*.003*x];
+      }, {
+        group: 'jacket', crease: 52, from: [0,(jacket[i][0]+jacket[i+1][0])/2,0],
+        weight: row => .5 + .5*(jacket[i+row][5] ?? 0),
+      });
+    }
+  }
+}
+
 /** `bare`: no helmet, but a face, a cap and a headset: the people who do not work at the car. `fine`: for a camera that stands among them, round shoulders, elbows and knees and a collar */
 export function personMesh(bare = false, fine = false, compact = false): MeshData {
   const b = new MeshBuilder(), k = (kind: number, rough = .8, metal = 0) => { b.surf = { rough, metal, kind }; };
-  // Cut the contrasting panels into the same surface as the cloth. The
-  // narrowing side seams turn outwards over the shoulder.
-  const seam = [0,0,0,0,0,0,.50,.45,.19,.10,.37,.73,1.12,1.48];
+  suit(b, fine, compact, bare);
   const rings = (bone: number, r: [number, number, number, number, number][], n: number, kind: (i: number) => number, rough = .8) => {
     b.part = bone;
-    const body = bone === B.torso, leg = bone === B.thL || bone === B.thR;
+    const leg = bone === B.thL || bone === B.thR;
     n = fine ? n : Math.round(n * (compact ? .54 : .72));
     for (let i = 0; i < r.length - 1; i++) {
-      const colour = kind(i);
-      const panel = !bare && body && i >= 6 && i < 13;
-      const arc = (a: number, z: number, count: number) => b.grid(2, count + 1, (q, j) => {
-        const s = r[i + q], w = panel ? seam[i + q] : 0;
-        const start = a * Math.PI, end = z * Math.PI;
-        const angle = a === z ? start - w + 2*w*j/count : start + w + (end-start-2*w)*j/count;
-        const bulk = body ? 1.09 : leg ? 1.18 : 1.15;
-        return [s[4] + Math.cos(angle) * s[1]*bulk, s[0], s[3] + Math.sin(angle) * s[2]*bulk];
+      k(kind(i), rough);
+      b.grid(2, n+1, (q, j) => {
+        const s = r[i+q], angle = 2*Math.PI*j/n, bulk = leg ? 1.18 : 1.15;
+        return [s[4] + Math.cos(angle)*s[1]*bulk, s[0], s[3] + Math.sin(angle)*s[2]*bulk];
       }, { group: 'b' + bone, crease: 75, from: [0, (r[i][0]+r[i+1][0])/2, 0] });
-      if (!panel) { k(colour, rough); arc(0,2,n); continue; }
-      for (let side = 0; side < 2; side++) {
-        k(1); arc(side,side,2);
-        k(0); arc(side,side+1, fine ? 6 : 4);
-      }
     }
   };
   limbs(rings);
   b.part = B.torso; k(3);
-  if (!compact) b.tube([[0,.055,.127],[0,.27,.148],[0,.36,.139],[0,.45,.108]],5,.003,.003,[1,0,0]);
+  if (!compact) b.tube([[0,.06,.108],[0,.21,.128],[0,.293,.144],[0,.345,.143],[0,.43,.109],[0,.49,.079]],5,.003,.003,[1,0,0]);
   b.tube([[0,.485,0],[0,.53,0]],12,.085,.086,[1,0,0]);
   b.box([0,.04,.123],[.035,0,0],[0,.022,0],[0,0,.008]);
   for (const ft of [B.ftL, B.ftR]) {
@@ -93,7 +136,6 @@ export function personMesh(bare = false, fine = false, compact = false): MeshDat
 }
 /** the body for close views: the same measures, but joints that stay round however far they bend, a collar and cuffs */
 function limbs(rings: (bone: number, r: [number, number, number, number, number][], n: number, kind: (i: number) => number, rough?: number) => void) {
-  rings(B.torso, [[-.15, .04, .04, 0, 0], [-.13, .118, .092, 0, 0], [-.07, .152, .112, -.004, 0], [.02, .150, .110, 0, 0], [.024, .154, .114, 0, 0], [.056, .154, .114, 0, 0], [.06, .148, .108, 0, 0], [.16, .160, .114, .008, 0], [.27, .176, .121, .012, 0], [.36, .188, .118, .006, 0], [.41, .184, .108, 0, 0], [.45, .160, .094, -.005, 0], [.48, .118, .082, -.004, 0], [.50, .076, .074, 0, 0], [.505, .068, .068, .004, 0], [.545, .064, .064, .010, 0], [.56, .05, .05, .012, 0]], 12, (i) => (i >= 3 && i <= 5 ? 3 : i >= 14 ? 3 : 0));
   for (const [u, f] of [[B.uaL, B.faL], [B.uaR, B.faR]]) {
     rings(u, [[-.066, .006, .006, 0, 0], [-.058, .034, .034, 0, 0], [-.038, .054, .054, 0, 0], [-.008, .065, .065, 0, 0], [.03, .066, .065, 0, 0], [.09, .060, .059, 0, 0], [.12, .058, .057, 0, 0], [.22, .050, .051, -.002, 0], [UA, .046, .047, 0, 0], [UA + .025, .036, .037, 0, 0], [UA + .04, .012, .012, 0, 0]], 9, (i) => (0));
     rings(f, [[-.040, .012, .012, 0, 0], [-.025, .036, .037, 0, 0], [0, .046, .047, 0, 0], [.07, .047, .048, 0, 0], [.17, .037, .038, 0, 0], [.185, .036, .036, 0, 0], [.214, .042, .042, 0, 0], [.225, .043, .038, 0, 0], [.26, .046, .032, 0, 0], [.31, .042, .028, .004, 0], [.345, .026, .020, .010, 0], [.355, .006, .006, .012, 0]], 9, (i) => (i === 5 ? 2 : i > 5 ? 3 : 0));

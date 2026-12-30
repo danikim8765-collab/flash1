@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import type { QualityTier } from '../../core/types';
 import type { MeshData } from './mesh';
 import { SHAPE_W, shapeTexture } from './assets';
-import { CHARGE, CHARGE_Z, FLAP_TURN, HEAD, STEER_AXIS, STEER_PIVOT } from './body';
+import { CHARGE, CHARGE_Z, FLAP_TURN, HEAD, STEER_PIVOT } from './body';
+import { STEERING_GLSL } from './arms';
 import { SW } from './layout';
 import { WRECK_FRAG_HEAD, WRECK_MAP, WRECK_NORMAL, WRECK_VERT } from './wreck';
 
@@ -63,6 +64,7 @@ varying vec4 vD; varying float vH;
 uniform vec4 uFinish[12];
 varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON; varying vec3 vWing;
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.0-c); }
+${STEERING_GLSL}
 /** hinge of the flap (y, z) and how far it opens */
 const vec3 HINGE[5] = vec3[5](${FLAP_TURN.map(v3).join(', ')});
 `;
@@ -71,17 +73,15 @@ const PART_FN = /* glsl */ `
 {
   float part = floor(aPart.x * 255.0 + 0.5);
   if (part == 1.0) { vec3 hg = HINGE[fitted(3)]; float a = iA.z * hg.z; vec2 q = PV.yz - hg.xy; float c = cos(a), s = sin(a); PT(c, s) }
-  else if (part == 2.0) { STEER }
   GONE
 }`;
 const bodyPos = PART_FN.replace('PV', 'transformed').replace('PT(c, s)', `transformed.yz = hg.xy + vec2(c*q.x + s*q.y, -s*q.x + c*q.y);`)
-  .replace('STEER', `transformed = ${v3(STEER_PIVOT)} + rotAx(transformed - ${v3(STEER_PIVOT)}, ${v3(STEER_AXIS)}, iA.w * aPart.y);`)
   .replace('GONE', `if (part == 3.0 && mod(iB.y, 2.0) > 0.5) transformed = ${v3(HEAD)};`);
 const bodyNor = /* glsl */ `
 {
   float part = floor(aPart.x * 255.0 + 0.5);
   if (part == 1.0) { float a = iA.z * HINGE[fitted(3)].z, c = cos(a), s = sin(a); objectNormal.yz = vec2(c*objectNormal.y + s*objectNormal.z, -s*objectNormal.y + c*objectNormal.z); }
-  else if (part == 2.0) objectNormal = rotAx(objectNormal, ${v3(STEER_AXIS)}, iA.w * aPart.y);
+  else if (part == 2.0) steerDriver(kP, objectNormal, iA.w, aPart.y);
 }`;
 
 const BODY_FRAG_HEAD = /* glsl */ `
@@ -164,6 +164,20 @@ if (kind == 5.0) { // steering wheel display: iC.z packs gear + 16 * km/h + 8192
   else if (kind == 7.0) { diffuseColor.rgb = vec3(0.004); cAO *= 0.25; }
   // the tub is dark, not a hole: light bounces down the opening
   if (kind == 2.0 && abs(vO.x) < 0.24 && vO.y > 0.28 && vO.y < 0.74 && vO.z > -0.14 && vO.z < 1.02) cAO = max(cAO, 0.42);
+  // Rest-space weave stays attached to the moving fabric. Fade thread detail
+  // before the spacing falls below a pixel, leaving only the gathered folds.
+  if (vWing.z < -0.5) {
+    vec2 q = vWing.xy;
+    float seam = abs(q.x - 0.006);
+    float width = max(fwidth(q.x), fwidth(q.y));
+    float gather = 1.0 - smoothstep(0.0, 0.006, abs(q.y - 0.396));
+    gather += 0.85 * (1.0 - smoothstep(0.0, 0.005, abs(q.y - 0.420)));
+    vec2 thread = fract(vec2(q.x + q.y, q.x - q.y) * 345.0) - 0.5;
+    float weave = 0.09 - 0.54 * dot(thread, thread);
+    float stitch = smoothstep(0.0006,0.0012,seam) - smoothstep(0.0012,0.002,seam);
+    float detail = (1.0 - smoothstep(0.00055,0.0016,width)) * (1.0 - smoothstep(0.42,0.438,q.y));
+    diffuseColor.rgb *= 1.0 - gather*0.24 + detail * (weave + stitch*0.19);
+  }
   // steering wheel and gloves: a little bounce light in the tub, and the display lights them at night
   if (vS.z > 0.5) { cAO = max(cAO, 0.6); vec3 dv = vO - STEERP; cGlow += (diffuseColor.rgb + 0.012) * vec3(0.55, 0.8, 1.0) * 0.5 * exp(-dot(dv, dv) * 55.0); }
   WRECK
@@ -195,7 +209,9 @@ export function bodyMaterial(tier: QualityTier, u: CarUniforms, opts: { coat?: b
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + BODY_VERT_HEAD + SHAPE_VERT + WRECK_VERT)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal, kP = position; float kShade = 1.0, kSurf = 0.0; bool kOn = shape(kP, objectNormal, kShade, kSurf);' + bodyNor + '\nvON = objectNormal; vec3 transformed = kP;' + bodyPos + '\nvO = transformed; float dentK = 0.0; if (iB.x > 0.5) crash(transformed, objectNormal, dentK);')
-      .replace('#include <begin_vertex>', `vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; if (kOn) { vM.w = kShade; if (kSurf > 0.5) { int q = int(kSurf + 0.5) - 1; vM = vec4(float((q >> 5) & 31) / 31.0, float((q >> 10) & 31) / 31.0, float(q >> 15) / 255.0, kShade); q &= 31; vL.xy = (vec2(${f(SW.x)}, ${f(SW.y)}) + (vec2(float(q % ${SW.cols}), float(q / ${SW.cols})) + 0.5) * ${f(SW.size)}) / 1024.0; } } vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : -dentK, iB.x); vC = iC; vWing = vec3(kP.yz - HINGE[fitted(3)].xy, floor(aPart.x * 255.0 + 0.5) == 1.0 ? iA.z : 0.0); vD = iD; vH = transformed.y; { vec2 fw = normalize(vec2(instanceMatrix[2].x, instanceMatrix[2].z + 1e-4)); vec2 o = fw * transformed.z + vec2(fw.y, -fw.x) * transformed.x; vD.x += dot(o, iD.zw); vD.y += dot(o, vec2(iD.w, -iD.z)); }`);
+      .replace('#include <begin_vertex>', `vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; if (kOn) { vM.w = kShade; if (kSurf > 0.5) { int q = int(kSurf + 0.5) - 1; vM = vec4(float((q >> 5) & 31) / 31.0, float((q >> 10) & 31) / 31.0, float(q >> 15) / 255.0, kShade); q &= 31; vL.xy = (vec2(${f(SW.x)}, ${f(SW.y)}) + (vec2(float(q % ${SW.cols}), float(q / ${SW.cols})) + 0.5) * ${f(SW.size)}) / 1024.0; } } vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : -dentK, iB.x); vC = iC; vWing = vec3(kP.yz - HINGE[fitted(3)].xy, floor(aPart.x * 255.0 + 0.5) == 1.0 ? iA.z : 0.0); // Sleeves need no flap coordinates, reuse the varying for cloth.
+        if (vS.z > 0.5 && aPart.y < 0.99) vWing = vec3(abs(position.x) - 0.126, aPart.y * 0.51, -1.0);
+        vD = iD; vH = transformed.y; { vec2 fw = normalize(vec2(instanceMatrix[2].x, instanceMatrix[2].z + 1e-4)); vec2 o = fw * transformed.z + vec2(fw.y, -fw.x) * transformed.x; vD.x += dot(o, iD.zw); vD.y += dot(o, vec2(iD.w, -iD.z)); }`);
     s.fragmentShader = patchFrag(s.fragmentShader, BODY_FRAG_HEAD + WRECK_FRAG_HEAD, BODY_MAP, WRECK_NORMAL + DROPS)
       .replace('totalEmissiveRadiance = cGlow;', 'totalEmissiveRadiance = cGlow;\nif (uStreet.z + uStreet.w > 0.01) totalEmissiveRadiance += street(inverseTransformDirection(normal, viewMatrix), inverseTransformDirection(normalize(vViewPosition), viewMatrix), clamp(cRough, 0.05, 1.0), cMetal, cCoat, diffuseColor.rgb) * mix(0.25, 1.0, cAO);')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = cCoat;\n#endif');

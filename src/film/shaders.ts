@@ -4,7 +4,8 @@
  * that rolls out of it leaves the lamps behind on its lacquer and gets the sky, without a single map of shadows or reflections being drawn.
  */
 import { FILMIC_GLSL } from '../render/engine/filmic';
-import { STEER_AXIS, STEER_PIVOT } from '../render/car/body';
+import { STEERING_GLSL } from '../render/car/arms';
+import { JACKET_GLSL } from '../render/car/person';
 import { SW } from '../render/car/layout';
 import { PRINT } from './garage';
 import { HALL } from './plot';
@@ -272,6 +273,7 @@ layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) i
 uniform mat4 uVP, uM, uW2G; uniform vec4 uSpin; uniform float uSeat, uShadow, uWheel, uTurn, uBrake; uniform vec3 uSunDir; uniform vec4 uGroundP; uniform highp sampler2D uShape; uniform int uKit;
 out vec3 vP; out vec3 vG; out vec3 vN; out vec3 vL; out vec4 vM; out vec3 vO;
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
+${STEERING_GLSL}
 void main(){
   vec3 q = p, m = n.xyz; float pt = floor(part.x * 255.0 + 0.5); vM = mat; vL = vec3(mix(uv.xy, uv.zw, uSeat), 0.0);
   if (uWheel > 0.5) {
@@ -282,7 +284,7 @@ void main(){
     int k = int(part.z * 255.0 + 0.5) + 256 * int(part.w * 255.0 + 0.5), slot = int(part.y * 255.0 + 0.5), v = k == 0 ? 0 : (uKit >> (3 * slot - 3)) & 7;
     if (v > 0) { int i = (k - 1) * 8 + (v - 1) * 2; ivec2 at = ivec2(i % ${SHAPE_W}, i / ${SHAPE_W}); vec4 a = texelFetch(uShape, at, 0), b = texelFetch(uShape, at + ivec2(1, 0), 0); q = a.xyz; m = b.xyz; vM.w = a.w;
       if (b.w > 0.5) { int t = int(b.w + 0.5) - 1; vM = vec4(float((t >> 5) & 31) / 31.0, float((t >> 10) & 31) / 31.0, float(t >> 15) / 255.0, a.w); t &= 31; vL.xy = (vec2(${f(SW.x)}, ${f(SW.y)}) + (vec2(float(t % ${SW.cols}), float(t / ${SW.cols})) + 0.5) * ${f(SW.size)}) / 1024.0; } }
-    if (pt == 2.0) { q = ${v3(STEER_PIVOT)} + rotAx(q - ${v3(STEER_PIVOT)}, ${v3(STEER_AXIS)}, uTurn * part.y); m = rotAx(m, ${v3(STEER_AXIS)}, uTurn * part.y); } vO = q;
+    if (pt == 2.0) steerDriver(q, m, uTurn, part.y); vO = q;
   }
   vec4 w = uM * vec4(q, 1.0); if (uShadow > 0.5) { float h = dot(uGroundP.xyz, w.xyz) + uGroundP.w; w.xyz -= uSunDir * h / max(dot(uSunDir, uGroundP.xyz), 0.12); w.y += 0.03; }
   vP = w.xyz; vG = (uW2G * w).xyz; vN = mat3(uM) * m; gl_Position = uVP * w;
@@ -330,11 +332,14 @@ export const MAN_V = /* glsl */ `#version 300 es
 precision highp float; precision highp int;
 layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=3) in vec4 mat; layout(location=4) in vec4 part;
 layout(location=5) in vec4 iA; layout(location=6) in vec3 iB; layout(location=7) in vec3 iC; layout(location=8) in vec3 iD;
+${JACKET_GLSL}
 uniform mat4 uVP, uG2W; uniform highp sampler2D uBones; uniform float uShadow; uniform vec3 uSunG; out vec3 vP, vG, vN, vC; out vec4 vM;
 void main(){
-  int b = int(part.x * 255.0 + 0.5) * 3, r = int(iA.w + 0.5); vec4 x = texelFetch(uBones, ivec2(b, r), 0), y = texelFetch(uBones, ivec2(b + 1, r), 0), z = texelFetch(uBones, ivec2(b + 2, r), 0), q = vec4(p, 1.0); vG = vec3(dot(x, q), dot(y, q), dot(z, q)); vec3 m = vec3(dot(x.xyz, n.xyz), dot(y.xyz, n.xyz), dot(z.xyz, n.xyz));
+  int b = int(part.x * 255.0 + 0.5) * 3, r = int(iA.w + 0.5); vec4 x = texelFetch(uBones, ivec2(b, r), 0), y = texelFetch(uBones, ivec2(b + 1, r), 0), z = texelFetch(uBones, ivec2(b + 2, r), 0), q = vec4(b == 0 ? jacketFold(p, part.y, y.y) : p, 1.0); vG = vec3(dot(x, q), dot(y, q), dot(z, q)); vec3 m = vec3(dot(x.xyz, n.xyz), dot(y.xyz, n.xyz), dot(z.xyz, n.xyz));
   if (uShadow > 0.5) vG = vec3(vG.x - uSunG.x / uSunG.y * vG.y, 0.03, vG.z - uSunG.z / uSunG.y * vG.y);
-  float k = floor(mat.z * 255.0 + 0.5); vC = k == 0.0 ? iA.rgb : k == 1.0 ? iB : k == 2.0 || k == 9.0 ? iC : k == 8.0 ? iD : k == 3.0 ? vec3(0.018) : k == 4.0 ? vec3(0.010, 0.011, 0.014) : vec3(0.42, 0.43, 0.45); vM = mat; vec4 w = uG2W * vec4(vG, 1.0); vP = w.xyz; vN = mat3(uG2W) * m; gl_Position = uVP * w;
+  float k = floor(mat.z * 255.0 + 0.5); vC = k == 10.0 ? mix(vec3(0.95), iB, 0.12) : k == 0.0 ? iA.rgb : k == 1.0 ? iB : k == 2.0 || k == 9.0 ? iC : k == 8.0 ? iD : k == 3.0 ? vec3(0.018) : k == 4.0 ? vec3(0.010, 0.011, 0.014) : vec3(0.42, 0.43, 0.45);
+  if (b == 0) vC *= jacketShade(part.y, y.y);
+  vM = mat; vec4 w = uG2W * vec4(vG, 1.0); vP = w.xyz; vN = mat3(uG2W) * m; gl_Position = uVP * w;
 }`;
 export const MAN_F = HEAD + LIT + /* glsl */ `
 in vec3 vP, vG, vN, vC; in vec4 vM; out vec4 o; uniform vec4 uPlane; uniform float uShadow;

@@ -636,12 +636,22 @@ export class Track {
   pitWallD(s: number): number { return (this.survey && this.pitW[this.idx(s)]) || this.pit.wallD; }
   pitWallAt(s: number) { return this.inPitRange(s, this.pit.wall0, this.pit.wall1); }
 
+  /** Driving line only. Keep the surveyed pavement, markings and walls in place. */
+  pitDriveD(s: number) {
+    const d = this.pitPathD(s);
+    if (this.def.id !== 'interlagos') return d;
+    // Centre-to-centre: 2.74 m for the crew at full reach, 1 m for the
+    // passing car and room for steering error. Blend outside the end bays.
+    const u = this.rel(s), { from, to } = this.garageOpening;
+    return d - .95 * smoothstep(-50, 0, Math.min(u - from, to - u));
+  }
+
   /** the way through the pits of a measured circuit as points in the world, 2 m apart, with the speed each can be driven at: its exit leaves the road's side for a while, so a distance along the road does not say where on it a car is */
   pitRoad: { x: Float32Array; z: Float32Array; v: Float32Array; light: Float32Array; s1: number; s2: number; n: number } | null = null;
   private buildPitRoad(sv: Survey) {
     const X: number[] = [], Z: number[] = [], P = this.pit, L = this.length, p = blankSample(), a = P.s0 - P.approach - 20, end = L + (sv.entry || !sv.exit.x.length ? P.s3 : 100);
     const put = (x: number, z: number) => { const n = X.length; if (n && Math.hypot(x - X[n - 1], z - Z[n - 1]) < 1.2) return; X.push(x); Z.push(z); };
-    for (let s = a; s < end; s += this.ds) { const i = this.idx(s), to = P.side * this.pitPathD(s); this.at(s, lerp(this.line[i], to, smoothstep(P.s0 - Math.min(P.approach, 110) - 5, P.s0, s)), p); put(p.x, p.z); }
+    for (let s = a; s < end; s += this.ds) { const i = this.idx(s), to = P.side * this.pitDriveD(s); this.at(s, lerp(this.line[i], to, smoothstep(P.s0 - Math.min(P.approach, 110) - 5, P.s0, s)), p); put(p.x, p.z); }
     for (let q = 0; q < sv.exit.x.length; q++) if (q > 4 || Math.hypot(sv.exit.x[q] - X[X.length - 1], sv.exit.z[q] - Z[Z.length - 1]) < 2) put(sv.exit.x[q], sv.exit.z[q]);
     for (let s = P.s3; s < P.s3 + 160; s += this.ds) { this.at(s, lerp(P.side * this.pitPathD(s), this.line[this.idx(s)], smoothstep(P.s3, P.s3 + 140, s)), p); put(p.x, p.z); }
     // even steps, then how fast: 0.7 g round its bends, brakes used gently, the limit between the lines

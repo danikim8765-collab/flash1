@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { loopDelta } from '../src/core/math';
 import { fullLaps } from '../src/data/lengths';
 import { TEAMS } from '../src/data/teams';
+import { CAR } from '../src/sim/spec';
 import { RaceSession } from '../src/sim/session';
 import { makeRaceConfig, tyresFor } from '../src/sim/setup';
 import { CIRCUITS } from '../src/track/circuits';
@@ -74,11 +75,12 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
 // Keep the mixed player/AI checks above. A full AI grid has a different box
 // order, including a stopped queue behind the first Valfagne box (seed 1).
 for (const def of CIRCUITS) for (const limit of [130, 80]) {
-  it(`${def.id} services all 20 AI cars on one pit call at ${limit} km/h`, () => {
+  const conditions = def.id === 'spa' || def.id === 'interlagos' ? ['dry', 'rain'] as const : ['dry'] as const;
+  for (const weather of conditions) it(`${def.id} services all 20 AI cars on one pit call at ${limit} km/h in ${weather}`, () => {
     const t = new Track(def, limit === 130);
     const race = new RaceSession(t, makeRaceConfig({
       circuitId: def.id, laps: limit === 130 ? 3 : fullLaps(t.length),
-      players: [], cars: 20, weather: 'dry', seed: 1, grid: 1,
+      players: [], cars: 20, weather, seed: 1, grid: 1,
     }));
     expect(race.cars).toHaveLength(20);
     race.roll(race.cars.map(({ id }) => {
@@ -88,6 +90,7 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
     const events = race.cars.map(() => [] as string[]);
     race.events.on('wall', ({ car }) => {
       const c = race.cars[car], u = t.rel(c.s);
+      if (weather === 'rain' && c.pit.phase === 'exit') events[car].push('wall at exit');
       if (c.pit.phase === 'lane' && u >= t.garageOpening.from && u <= t.garageOpening.to) {
         events[car].push('wall at garage');
       }
@@ -97,7 +100,29 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
     race.events.on('pitExit', ({ car }) => events[car].push('exit'));
     for (const c of race.cars) race.requestPit(c.id, true, 'H');
     race.beginStart();
-    for (let k = 0; k < 150 * 120 && events.some(e => !e.includes('exit')); k++) race.step(1 / 120);
+    let closest = Infinity;
+    for (let k = 0; k < 150 * 120 && events.some(e => !e.includes('exit')); k++) {
+      race.step(1 / 120);
+      if (def.id !== 'interlagos') continue;
+      // Check real passing cars, including their yaw when merging from
+      // neighbouring stalls. pit-crew.test.ts measures the posed envelope.
+      for (const box of race.cars) {
+        if (box.pit.phase !== 'box' && box.pit.phase !== 'release') continue;
+        const sin = Math.sin(box.yaw), cos = Math.cos(box.yaw);
+        for (const other of race.cars) {
+          if (box === other) continue;
+          const x = other.x - box.x, z = other.z - box.z;
+          if (Math.abs(x*sin + z*cos) > 6) continue;
+          const side = Math.abs(x*cos - z*sin);
+          const yaw = Math.abs(Math.sin(other.yaw - box.yaw));
+          closest = Math.min(closest, side - CAR.halfWidth - yaw * CAR.noseX);
+        }
+      }
+    }
+    if (def.id === 'interlagos') {
+      expect(closest).toBeLessThan(Infinity);
+      expect(closest).toBeGreaterThan(2.95);
+    }
     for (const c of race.cars) {
       expect(events[c.id], `car ${c.id} in ${c.pit.phase} at ${Math.round(c.s)} m`).toEqual(['entry-0', 'H', 'exit']);
       expect(c.pit.stops).toBe(1);
