@@ -60,6 +60,7 @@ export class AudioEngine {
       const ctx = new AudioContext({ latencyHint: this.weak ? 'balanced' : 'interactive' });
       this.mix = new Mixer(ctx, this.bank, ctx.destination, !this.weak);
       this.venues = new VenueSounds(ctx, this.mix.ui);
+      void this.venues.preload();
       this.shots = new Shots(ctx, this.bank, this.weak ? 12 : 20);
       this.score = new Music(ctx, this.bank, this.mix.music);
       this.ctx = ctx;
