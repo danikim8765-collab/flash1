@@ -8,7 +8,7 @@ import type { CarState, Compound, QualityTier } from '../../core/types';
 import { TEAMS } from '../../data/teams';
 import type { Track } from '../../track/track';
 import { toGeometry } from './material';
-import { B, Poser, TW, personMesh } from './person';
+import { B, JACKET_GLSL, Poser, TW, personMesh } from './person';
 
 const PEOPLE = 14, STOPS = 3, NOMINAL = 2.3;
 const WX = [.81, -.81, .78, -.78], WZ = [1.95, 1.95, -1.55, -1.55], HUB = .356;
@@ -34,17 +34,17 @@ export class PitCrew {
     this.tex = new THREE.DataTexture(this.data, TW, PEOPLE * STOPS, THREE.RGBAFormat, THREE.FloatType); this.tex.needsUpdate = true;
     const at = (n: string) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * STOPS * 4), 4); a.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute(n, a); return a; };
     this.c1 = at('iA'); this.c2 = at('iB'); this.c3 = at('iC');
-    const uB = { value: this.tex }, head = 'attribute vec4 aMat; attribute vec4 aPart; attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; uniform highp sampler2D uBones;\nvarying vec4 vC;\nmat4 crewBone(){ int b = int(aPart.x * 255.0 + 0.5) * 3, r = int(iA.w + 0.5); vec4 x = texelFetch(uBones, ivec2(b, r), 0), y = texelFetch(uBones, ivec2(b + 1, r), 0), z = texelFetch(uBones, ivec2(b + 2, r), 0); return transpose(mat4(x, y, z, vec4(0.0, 0.0, 0.0, 1.0))); }';
+    const uB = { value: this.tex }, head = JACKET_GLSL + 'attribute vec4 aMat; attribute vec4 aPart; attribute vec4 iA; attribute vec4 iB; attribute vec4 iC; uniform highp sampler2D uBones;\nvarying vec4 vC;\nmat4 crewBone(){ int b = int(aPart.x * 255.0 + 0.5) * 3, r = int(iA.w + 0.5); vec4 x = texelFetch(uBones, ivec2(b, r), 0), y = texelFetch(uBones, ivec2(b + 1, r), 0), z = texelFetch(uBones, ivec2(b + 2, r), 0); return transpose(mat4(x, y, z, vec4(0.0, 0.0, 0.0, 1.0))); }';
     this.mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, emissive: 0xffffff });
     this.mat.onBeforeCompile = (s) => {
       s.uniforms.uBones = uB;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + head + '\nvarying vec2 vRM;').replace('#include <beginnormal_vertex>', 'mat4 cb = crewBone(); vec3 objectNormal = mat3(cb) * normal;')
-        .replace('#include <begin_vertex>', `vec3 transformed = (cb * vec4(position, 1.0)).xyz; float kd = floor(aMat.z * 255.0 + 0.5); vRM = aMat.xy; vC = vec4(0.0);
-if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd == 2.0) vC.rgb = iC.rgb; else if (kd == 3.0) vC.rgb = vec3(0.016); else if (kd == 4.0) vC.rgb = vec3(0.01, 0.011, 0.014); else if (kd == 5.0) vC = vec4(0.5, 0.01, 0.01, iB.w < 0.5 ? 6.0 : 0.05); else if (kd == 6.0) vC = vec4(0.01, 0.45, 0.08, iB.w > 0.5 ? 6.0 : 0.05); else vC.rgb = vec3(0.42, 0.43, 0.45);`);
+        .replace('#include <begin_vertex>', `vec3 transformed = (cb * vec4(aPart.x == 0.0 ? jacketFold(position, aPart.y, cb[1].y) : position, 1.0)).xyz; float kd = floor(aMat.z * 255.0 + 0.5); vRM = aMat.xy; vC = vec4(0.0);
+if (kd == 10.0) vC.rgb = mix(vec3(0.95), iB.rgb, 0.12); else if (kd == 0.0) vC.rgb = iA.rgb; else if (kd == 1.0) vC.rgb = iB.rgb; else if (kd == 2.0) vC.rgb = iC.rgb; else if (kd == 3.0) vC.rgb = vec3(0.016); else if (kd == 4.0) vC.rgb = vec3(0.01, 0.011, 0.014); else if (kd == 5.0) vC = vec4(0.5, 0.01, 0.01, iB.w < 0.5 ? 6.0 : 0.05); else if (kd == 6.0) vC = vec4(0.01, 0.45, 0.08, iB.w > 0.5 ? 6.0 : 0.05); else vC.rgb = vec3(0.42, 0.43, 0.45);`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vC; varying vec2 vRM;').replace('#include <map_fragment>', 'diffuseColor.rgb = vC.rgb;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max(vRM.x, 0.05);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vC.rgb * vC.a;');
     };
     this.mat.customProgramCacheKey = () => 'flash-crew';
-    this.depth = new THREE.MeshDepthMaterial(); this.depth.onBeforeCompile = (s) => { s.uniforms.uBones = uB; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + head).replace('#include <begin_vertex>', 'vec3 transformed = (crewBone() * vec4(position, 1.0)).xyz;'); }; this.depth.customProgramCacheKey = () => 'flash-crew-d';
+    this.depth = new THREE.MeshDepthMaterial(); this.depth.onBeforeCompile = (s) => { s.uniforms.uBones = uB; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + head).replace('#include <begin_vertex>', 'mat4 cb = crewBone(); vec3 transformed = (cb * vec4(aPart.x == 0.0 ? jacketFold(position, aPart.y, cb[1].y) : position, 1.0)).xyz;'); }; this.depth.customProgramCacheKey = () => 'flash-crew-d';
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, PEOPLE * STOPS); this.mesh.name = 'pit-crew'; this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.customDepthMaterial = this.depth; this.mesh.castShadow = tier !== 'low'; this.mesh.receiveShadow = tier !== 'low'; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.visible = false; parent.add(this.mesh);
     for (let i = 0; i < STOPS; i++) this.stops.push({ dirty: true, old: 'M', car: -1, on: false, lit: 0, gone: -1, m: new THREE.Matrix4(), yaw: 0, x: 0, z: 0, p: 0, k: 0, rgb: new Float32Array(9) });
   }

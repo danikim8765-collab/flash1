@@ -1,4 +1,6 @@
 /** The FLASH ONE single-seater, modelled in code. Car space: +Z nose, +X left, Y up, origin = CG projected on the road. */
+import { glove, sleeve, STEER_AXIS, wheelPoint } from './arms';
+export { STEER_AXIS, STEER_PIVOT } from './arms';
 import { ISL, SWATCHES, sw, uvIn, type Island, type Swatch } from './layout';
 import { Kind, Loft, MeshBuilder, Part, add, curve, mix3, mul, norm, range, sub, type CP, type GridOpt, type MeshData, type Surf, type UV, type V3 } from './mesh';
 
@@ -26,7 +28,7 @@ const MONO = new Loft([
 /** its skin at z, q = 0 (top) … 1 (bottom) */
 export const MONO_AT = (z: number, q: number): V3 => MONO.at(z, q * MONO.segs);
 /** half width of the cockpit opening */
-const RIM = curve([[-.2, .15], [0.02, .185], [.2, .208], [.42, .216], [.62, .204], [.8, .17], [.92, .118], [.985, .06], [1.01, 0]]);
+export const RIM = curve([[-.2, .15], [0.02, .185], [.2, .208], [.42, .216], [.62, .204], [.8, .17], [.92, .118], [.985, .06], [1.01, 0]]);
 
 /** airbox + engine cover, down to where it dives into the sidepods */
 const COVER = new Loft([
@@ -69,9 +71,6 @@ const M = {
 
 /** corners of the rear wing flap hinge, used by the DRS animation */
 export const FLAP_PIVOT: [number, number] = [.946, -2.302]; // y, z
-export const STEER_PIVOT: V3 = [0, .600, .735];
-/** steering column axis (points at the driver) */
-export const STEER_AXIS: V3 = norm([0, .36, -1]);
 export const HEAD: V3 = [0, .716, .30];
 
 export function buildBody(lod: Lod): MeshData {
@@ -584,18 +583,12 @@ function driver(b: MeshBuilder, set: (s: Surf, c: Swatch, part?: number) => void
     // cockpit surround / headrest
     set(M.soft, 'headrest'); b.tube(hi ? smooth([[.200, .672, .66], [.199, .700, .48], [.190, .742, .28], [.168, .765, .13], [.11, .775, .055], [0, .777, .04]], 2) : [[.196, .68, .6], [.19, .742, .28], [.12, .775, .06], [0, .777, .04]], hi ? 7 : 5, (t) => .006 + .017 * Math.min(1, t * 2.4), (t) => .006 + .036 * Math.min(1, t * 1.7), [1, 0, -.4]);
 
-    // arms
-    set(M.soft, 'suit', Part.Steer);
-    const grip = GRIP, el: V3 = [.205, .49, .40];
-    b.tube(hi ? [[.185, .51, .24], el, mix3(el, grip, .5), add(grip, [.012, -.018, -.045])] : [[.185, .51, .24], el, add(grip, [.012, -.018, -.045])], hi ? 9 : 5, (t) => .056 - .024 * t, (t) => .054 - .022 * t, [1, 0, 0], { weight: (i) => (hi ? [0, 0, .5, 1][i] : [0, 0, 1][i]) });
+    sleeve(b, set, hi);
   }
   b.side = 1;
 
   // steering wheel, built in wheel space then tilted onto the column
-  const N = STEER_AXIS, up = norm([0, 1, N[1] / -N[2]]) , U: V3 = norm([0, -N[2], N[1]]);
-  void up;
-  const S = (x: number, y: number, d: number): V3 => [STEER_PIVOT[0] + x, STEER_PIVOT[1] + U[1] * y + N[1] * d, STEER_PIVOT[2] + U[2] * y + N[2] * d];
-  const ax = (x: number, y: number, d: number): V3 => [x, U[1] * y + N[1] * d, U[2] * y + N[2] * d];
+  const N = STEER_AXIS, S = wheelPoint;
   set(M.carbon, 'carbon', Part.Steer);
   const outline: [number, number][] = [[-.075, .062], [.075, .062], [.092, .040], [.092, -.030], [.070, -.062], [-.070, -.062], [-.092, -.030], [-.092, .040]];
   b.fan(outline.map(([x, y]) => S(x, y, .012)), { dir: N });
@@ -615,14 +608,7 @@ function driver(b: MeshBuilder, set: (s: Surf, c: Swatch, part?: number) => void
     // grip + gloved hand
     set(M.soft, 'black', Part.Steer);
     b.tube(hi ? smooth([S(.094, .050, 0), S(.115, .030, 0), S(.118, -.018, 0), S(.100, -.052, 0)], 2) : [S(.1, .05, 0), S(.118, .0, 0), S(.1, -.05, 0)], hi ? 7 : 4, .017, .014, [1, 0, 0]);
-    set(M.soft, 'glove', Part.Steer);
-    if (hi) {
-      b.ellipsoid(S(.128, .000, .012), [.024, .044, .034], 6, 9, { e: .8 });
-      for (let k = 0; k < 4; k++) { const y = .030 - k * .0175; b.tube([S(.142, y, -.008), S(.128, y, -.026), S(.106, y - .001, -.022)], 5, .0088, .0085, [0, 1, 0], { cap: true }); }
-      b.tube([S(.132, .020, .030), S(.112, .036, .028), S(.094, .040, .021)], 6, .0105, .010, [0, 1, 0], { cap: true });
-      set(M.soft, 'accent', Part.Steer); b.tube([add(GRIP, [.010, -.016, -.028]), add(GRIP, [.026, -.040, -.110])], 8, .045, .043, [1, 0, 0]);
-    } else b.ellipsoid(S(.125, 0, .008), [.03, .045, .036], 4, 6);
+    glove(b, set, hi);
   }
-  b.side = 1; b.part = Part.Body; void ax;
+  b.side = 1; b.part = Part.Body;
 }
-const GRIP: V3 = [.128, .600, .735];

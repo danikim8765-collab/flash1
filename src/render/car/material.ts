@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import type { QualityTier } from '../../core/types';
 import type { MeshData } from './mesh';
 import { SHAPE_W, shapeTexture } from './assets';
-import { CHARGE, CHARGE_Z, FLAP_TURN, HEAD, STEER_AXIS, STEER_PIVOT } from './body';
+import { CHARGE, CHARGE_Z, FLAP_TURN, HEAD, STEER_PIVOT } from './body';
+import { STEERING_GLSL } from './arms';
 import { SW } from './layout';
 import { WRECK_FRAG_HEAD, WRECK_MAP, WRECK_NORMAL, WRECK_VERT } from './wreck';
 
@@ -63,6 +64,7 @@ varying vec4 vD; varying float vH;
 uniform vec4 uFinish[12];
 varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4 vS; varying vec4 vC; varying vec3 vON; varying vec3 vWing;
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.0-c); }
+${STEERING_GLSL}
 /** hinge of the flap (y, z) and how far it opens */
 const vec3 HINGE[5] = vec3[5](${FLAP_TURN.map(v3).join(', ')});
 `;
@@ -71,17 +73,15 @@ const PART_FN = /* glsl */ `
 {
   float part = floor(aPart.x * 255.0 + 0.5);
   if (part == 1.0) { vec3 hg = HINGE[fitted(3)]; float a = iA.z * hg.z; vec2 q = PV.yz - hg.xy; float c = cos(a), s = sin(a); PT(c, s) }
-  else if (part == 2.0) { STEER }
   GONE
 }`;
 const bodyPos = PART_FN.replace('PV', 'transformed').replace('PT(c, s)', `transformed.yz = hg.xy + vec2(c*q.x + s*q.y, -s*q.x + c*q.y);`)
-  .replace('STEER', `transformed = ${v3(STEER_PIVOT)} + rotAx(transformed - ${v3(STEER_PIVOT)}, ${v3(STEER_AXIS)}, iA.w * aPart.y);`)
   .replace('GONE', `if (part == 3.0 && mod(iB.y, 2.0) > 0.5) transformed = ${v3(HEAD)};`);
 const bodyNor = /* glsl */ `
 {
   float part = floor(aPart.x * 255.0 + 0.5);
   if (part == 1.0) { float a = iA.z * HINGE[fitted(3)].z, c = cos(a), s = sin(a); objectNormal.yz = vec2(c*objectNormal.y + s*objectNormal.z, -s*objectNormal.y + c*objectNormal.z); }
-  else if (part == 2.0) objectNormal = rotAx(objectNormal, ${v3(STEER_AXIS)}, iA.w * aPart.y);
+  else if (part == 2.0) steerDriver(kP, objectNormal, iA.w, aPart.y);
 }`;
 
 const BODY_FRAG_HEAD = /* glsl */ `
