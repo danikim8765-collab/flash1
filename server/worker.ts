@@ -4,6 +4,7 @@
  * A password arrives already stretched (src/game/secret.ts) and only a hash of that is stored; a device then holds a random token. A document is only replaced by somebody who has seen the version that is
  * there (`base`), and what gets replaced goes to `history`.
  */
+import { Fail, epochSQL, inspect, manage, schema } from './admin';
 import { travels } from '../src/game/docs';
 import { SIGNUPS, TRIES, WINDOW } from './limits';
 
@@ -22,12 +23,12 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS supers (account TEXT PRIMARY KEY)',
   'CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, account TEXT NOT NULL, amount INTEGER NOT NULL, at INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, n INTEGER NOT NULL, since INTEGER NOT NULL)',
+  ...schema,
 ];
 const MAX_BODY = 4_000_000, MAX_DOC = 1_500_000, MAX_DOCS = 200, HISTORY = 20;
 /** D1's free plan allows 50 queries per request, so the game sends a few documents at a time */
 const AT_ONCE = 8;
 
-class Fail extends Error { constructor(readonly status: number, message: string) { super(message); } }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 const sha = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -58,7 +59,7 @@ async function count(db: D1, who: string, now: number) {
 }
 const blocked = async (db: D1, who: string, max: number, now: number) => !!(await db.prepare('SELECT 1 FROM tries WHERE who = ? AND n >= ? AND since >= ?').bind(who, max, now - WINDOW).first());
 const address = (req: Request) => req.headers.get('cf-connecting-ip') ?? 'local';
-const bearer = (req: Request) => req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+const bearer = (req: Request) => req.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1] ?? '';
 
 async function body(req: Request): Promise<any> {
   if (+(req.headers.get('content-length') ?? 0) > MAX_BODY) throw new Fail(413, 'too-big');
@@ -68,21 +69,22 @@ async function body(req: Request): Promise<any> {
 }
 
 // ───────────────────────── the game
-async function session(db: D1, id: string, name: string) {
+async function session(db: D1, id: string, name: string, pass: string) {
   const token = random();
-  await db.prepare('INSERT INTO sessions (token, account, created) VALUES (?, ?, ?)').bind(await sha(token), id, Date.now()).run();
+  const r = await db.prepare('INSERT INTO sessions SELECT ?,id,? FROM accounts WHERE id=? AND pass=? AND blocked=0 AND id NOT IN (SELECT account FROM trash)').bind(await sha(token), Date.now(), id, pass).run();
+  if (!r.meta.changes) throw new Fail(401,'wrong');
   return json({ id, token, name });
 }
-const byName = (db: D1, name: string) => db.prepare('SELECT id, name, salt, pass, blocked FROM accounts WHERE login = ?').bind(loginOf(name)).first<{ id: string; name: string; salt: string; pass: string; blocked: number }>();
+const byName = (db: D1, name: string) => db.prepare('SELECT id, name, salt, pass, (blocked OR id IN (SELECT account FROM trash)) AS blocked FROM accounts WHERE login = ?').bind(loginOf(name)).first<{ id: string; name: string; salt: string; pass: string; blocked: number }>();
 
 async function signup(req: Request, db: D1) {
   const b = await body(req), name = cleanName(b.name), s = secret(b); if (!name) throw new Fail(400, 'no-name');
   if (await byName(db, name)) throw new Fail(409, 'name-taken');
   const now = Date.now(); if (await count(db, 'new:' + address(req), now) > SIGNUPS) throw new Fail(429, 'slow-down');
-  const id = crypto.randomUUID();
-  const r = await db.prepare('INSERT INTO accounts (id, login, name, salt, pass, created, seen) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(id, loginOf(name), name, s.salt, await sha(s.key), now, now).run();
+  const id = crypto.randomUUID(), pass = await sha(s.key);
+  const r = await db.prepare('INSERT INTO accounts (id, login, name, salt, pass, created, seen) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(id, loginOf(name), name, s.salt, pass, now, now).run();
   if (!r.meta.changes) throw new Fail(409, 'name-taken');
-  return session(db, id, name);
+  return session(db, id, name, pass);
 }
 
 /** the salt of a name, so that the browser can stretch the password; then, with `key`, the login itself */
@@ -99,11 +101,11 @@ async function login(req: Request, db: D1) {
   if (n > TRIES || !a || (await sha(String(b.key))) !== a.pass) throw new Fail(401, 'wrong');
   await db.batch([db.prepare('DELETE FROM tries WHERE who = ?').bind(by), db.prepare('UPDATE tries SET n = n - 1 WHERE who = ?').bind(ip)]);
   if (a.blocked) throw new Fail(403, 'blocked');
-  return session(db, a.id, a.name);
+  return session(db, a.id, a.name, a.pass);
 }
 
 async function who(req: Request, db: D1) {
-  const a = await db.prepare('SELECT a.id, a.name, a.blocked FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ?').bind(await sha(bearer(req))).first<{ id: string; name: string; blocked: number }>();
+  const a = await db.prepare('SELECT a.id, a.name, (a.blocked OR a.id IN (SELECT account FROM trash)) AS blocked FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ?').bind(await sha(bearer(req))).first<{ id: string; name: string; blocked: number }>();
   if (!a) throw new Fail(401, 'logged-out');
   if (a.blocked) throw new Fail(403, 'blocked');
   await db.prepare('UPDATE accounts SET seen = ? WHERE id = ?').bind(Date.now(), a.id).run();
@@ -125,7 +127,13 @@ async function sync(req: Request, db: D1) {
   const puts: Put[] = Array.isArray(b.put) ? b.put : [], keeps: { key: string; data: unknown }[] = Array.isArray(b.keep) ? b.keep : [];
   if (puts.length + keeps.length > AT_ONCE || puts.some((p) => !goodKey(p?.key)) || keeps.some((p) => !goodKey(p?.key))) throw new Fail(400, 'bad-request');
 
-  for (const k of keeps) await db.prepare('INSERT INTO history (account, key, data, at, kept) VALUES (?, ?, ?, ?, 1)').bind(a.id, k.key, text(k.data), now).run();
+  // Epoch is read before the documents and checked again after. The SQL guard
+  // also covers a reset or revocation between authentication and a write.
+  const epoch = async () => (await db.prepare(epochSQL).bind(a.id).first<{epoch:number}>())!.epoch;
+  const start = await epoch(), seen = Number.isSafeInteger(b.epoch) ? b.epoch : 0;
+  const guard = `(${epochSQL})=? AND EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.account=? AND s.token=? AND a.blocked=0)`;
+  const args = [a.id, seen, a.id, await sha(bearer(req))];
+  for (const k of keeps) await db.prepare(`INSERT INTO history (account,key,data,at,kept) SELECT ?,?,?,?,1 WHERE ${guard}`).bind(a.id,k.key,text(k.data),now,...args).run();
 
   const dev = String(b.dev ?? '').slice(0, 64);
   const done: Record<string, number> = {};
@@ -135,7 +143,7 @@ async function sync(req: Request, db: D1) {
     const data = text(p.data), base = Number(p.base) || 0;
     if (base === 0) {
       if (added >= room) continue;
-      const r = await db.prepare('INSERT INTO docs (account, key, ver, data, at, dev) VALUES (?, ?, 1, ?, ?, ?) ON CONFLICT DO NOTHING').bind(a.id, p.key, data, now, dev).run();
+      const r = await db.prepare(`INSERT INTO docs SELECT ?,?,1,?,?,? WHERE ${guard} ON CONFLICT DO NOTHING`).bind(a.id, p.key, data, now, dev,...args).run();
       if (r.meta.changes) { done[p.key] = 1; added++; }
       continue;
     }
@@ -151,8 +159,8 @@ async function sync(req: Request, db: D1) {
       if (split) continue;
     }
     // both or neither: a batch is one transaction
-    const list = [db.prepare('UPDATE docs SET ver = ver + 1, data = ?, at = ?, dev = ? WHERE account = ? AND key = ? AND ver = ?').bind(data, now, dev, a.id, p.key, base)];
-    if (archived(p.key, !!p.lost)) list.unshift(db.prepare('INSERT INTO history (account, key, data, at, kept) SELECT account, key, data, ?, ? FROM docs WHERE account = ? AND key = ? AND ver = ?').bind(now, p.lost ? 1 : 0, a.id, p.key, base));
+    const list = [db.prepare(`UPDATE docs SET ver=ver+1,data=?,at=?,dev=? WHERE account=? AND key=? AND ver=? AND ${guard}`).bind(data,now,dev,a.id,p.key,base,...args)];
+    if (archived(p.key, !!p.lost)) list.unshift(db.prepare(`INSERT INTO history (account,key,data,at,kept) SELECT account,key,data,?,? FROM docs WHERE account=? AND key=? AND ver=? AND ${guard}`).bind(now,p.lost ? 1 : 0,a.id,p.key,base,...args));
     const r = await db.batch(list);
     if (r[r.length - 1].meta.changes) {
       done[p.key] = base + 1;
@@ -163,10 +171,12 @@ async function sync(req: Request, db: D1) {
   const known: Record<string, number> = b.known && typeof b.known === 'object' ? b.known : {};
   // one query for all of them. `mine`: this device wrote what is there, even if the answer to that never arrived
   const rows = (await db.prepare('SELECT key, ver, data, dev FROM docs WHERE account = ?').bind(a.id).all<{ key: string; ver: number; data: string | null; dev: string }>()).results;
-  const docs = rows.map((r) => ({ key: r.key, ver: r.ver, mine: !!dev && r.dev === dev, ...(done[r.key] === r.ver || known[r.key] === r.ver ? {} : { data: r.data === null ? null : JSON.parse(r.data) }) }));
-  const grants = (await db.prepare('SELECT id, amount FROM grants WHERE account = ? ORDER BY at').bind(a.id).all<{ id: string; amount: number }>()).results;
+  const docs = rows.map((r) => ({ key: r.key, ver: r.ver, mine: !!dev && r.dev === dev, ...(start === seen && (done[r.key] === r.ver || known[r.key] === r.ver) ? {} : { data: r.data === null ? null : JSON.parse(r.data) }) }));
+  const grants = (await db.prepare('SELECT id, amount, points, part FROM payouts WHERE account = ? AND (? OR (part IS NULL AND points=0 AND amount>0)) ORDER BY at,id').bind(a.id,Number(b.epoch !== undefined)).all<{ id: string; amount: number }>()).results;
   const full = !!(await db.prepare('SELECT 1 FROM supers WHERE account = ?').bind(a.id).first());
-  return json({ id: a.id, name: a.name, docs, done, grants, super: full });
+  const scopes = start === seen ? [] : (await db.prepare('SELECT DISTINCT scope FROM audit WHERE account=? AND n>? AND scope IS NOT NULL').bind(a.id,seen).all<{scope:string}>()).results.map(r => r.scope);
+  if (await epoch() !== start) throw new Fail(409,'retry');
+  return json({ id: a.id, name: a.name, docs, done, grants, super: full, epoch: start, scopes });
 }
 
 // ───────────────────────── the owner's page
@@ -180,53 +190,27 @@ async function owner(req: Request, env: Env, db: D1) {
 }
 
 async function users(db: D1) {
-  const accounts = (await db.prepare('SELECT id, name, created, seen, blocked FROM accounts ORDER BY seen DESC').all<{ id: string; name: string; created: number; seen: number; blocked: number }>()).results;
+  const accounts = (await db.prepare('SELECT id, name, created, seen, blocked, (SELECT at FROM trash WHERE account=id) AS deleted FROM accounts ORDER BY seen DESC').all<{ id: string; name: string; created: number; seen: number; blocked: number }>()).results;
   const rows = (await db.prepare("SELECT account, key, CASE WHEN key IN ('career', 'story') THEN data END AS data FROM docs WHERE data IS NOT NULL").all<{ account: string; key: string; data: string | null }>()).results;
   const supers = (await db.prepare('SELECT account FROM supers').all<{ account: string }>()).results.map((r) => r.account);
-  const grants = (await db.prepare('SELECT account, id, amount FROM grants').all<{ account: string; id: string; amount: number }>()).results;
+  const grants = (await db.prepare('SELECT account, id, amount, points, part FROM payouts ORDER BY at,id').all<{ account: string; id: string; amount: number; points:number; part:string|null }>()).results;
   return json({
     users: accounts.map((a) => {
       const mine = rows.filter((r) => r.account === a.id), read = (key: string) => { try { return JSON.parse(mine.find((r) => r.key === key)?.data ?? 'null'); } catch { return null; } };
       const c = read('career'), s = read('story'), got: unknown[] = Array.isArray(c?.grants) ? c.grants : [];
+      const pending = grants.filter(g => g.account === a.id && !got.includes(g.id));
+      const delta = (key: 'points' | 'amount', balance: number) =>
+        pending.reduce((v,g) => Math.max(0,v+g[key]), balance) - balance;
       return {
         ...a, blocked: !!a.blocked, super: supers.includes(a.id),
-        credits: c?.credits ?? null, points: c?.points ?? 0, parts: c?.parts?.length ?? 0, licenses: Object.keys(c?.licenses ?? {}).length, missions: Object.keys(c?.missions ?? {}).length,
+        credits: c?.superFrom ?? c?.credits ?? null, points: c?.superPointsFrom ?? c?.points ?? 0, parts: c?.parts?.length ?? 0, licenses: Object.keys(c?.licenses ?? {}).length, missions: Object.keys(c?.missions ?? {}).length,
         year: s?.year ?? null, round: s?.season?.round ?? null, rounds: s?.season?.rounds?.length ?? null, records: mine.filter((r) => r.key.startsWith('tt/')).length,
         /** given and not in the driver's account yet */
-        waiting: grants.filter((g) => g.account === a.id && !got.includes(g.id)).reduce((t, g) => t + g.amount, 0),
+        pendingPoints: delta('points', c?.superPointsFrom ?? c?.points ?? 0),
+        waiting: delta('amount', c?.superFrom ?? c?.credits ?? 0),
       };
     }),
   });
-}
-
-async function act(req: Request, db: D1) {
-  const b = await body(req), id = String(b.id ?? '');
-  if (!(await db.prepare('SELECT 1 FROM accounts WHERE id = ?').bind(id).first())) throw new Fail(404, 'no-account');
-  if (b.act === 'grant') {
-    const amount = Number(b.amount), grant = String(b.grant ?? '');
-    if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000 || grant.length < 8 || grant.length > 64) throw new Fail(400, 'bad-request');
-    // the page makes up the number, so the same press sent twice pays once
-    await db.prepare('INSERT OR IGNORE INTO grants (id, account, amount, at) VALUES (?, ?, ?, ?)').bind(grant, id, amount, Date.now()).run();
-  } else if (b.act === 'rename') {
-    const name = cleanName(b.name); if (!name) throw new Fail(400, 'no-name');
-    const other = await byName(db, name); if (other && other.id !== id) throw new Fail(409, 'name-taken');
-    await db.prepare('UPDATE accounts SET name = ?, login = ? WHERE id = ?').bind(name, loginOf(name), id).run();
-  } else if (b.act === 'password') {
-    // every device has to log in again with the new one
-    const s = secret(b);
-    await db.batch([
-      db.prepare("DELETE FROM tries WHERE who = (SELECT 'name:' || login FROM accounts WHERE id = ?)").bind(id),
-      db.prepare('UPDATE accounts SET salt = ?, pass = ? WHERE id = ?').bind(s.salt, await sha(s.key), id),
-      db.prepare('DELETE FROM sessions WHERE account = ?').bind(id),
-    ]);
-  } else if (b.act === 'super') {
-    await db.prepare('INSERT OR IGNORE INTO supers (account) VALUES (?)').bind(id).run();
-  } else if (b.act === 'unsuper') {
-    await db.prepare('DELETE FROM supers WHERE account = ?').bind(id).run();
-  } else if (b.act === 'block' || b.act === 'unblock') {
-    await db.prepare('UPDATE accounts SET blocked = ? WHERE id = ?').bind(b.act === 'block' ? 1 : 0, id).run();
-  } else throw new Fail(400, 'bad-request');
-  return json({});
 }
 
 export default {
@@ -239,11 +223,34 @@ export default {
         if (!path.startsWith('/api/')) return env.ASSETS.fetch(req);
         const db = await open(env); await owner(req, env, db);
         if (path === '/api/admin/users') return await users(db);
-        if (path === '/api/admin/act' && post) return await act(req, db);
+        if (path === '/api/admin/act' && post) return json(await manage(db,await body(req),{ cleanName, secret, sha }));
+        if (post && (path === '/api/admin/detail' || path === '/api/admin/audit')) {
+          const b = await body(req), before = Number.isSafeInteger(b.before) ? b.before : Number.MAX_SAFE_INTEGER;
+          if (path.endsWith('/detail')) return json(await inspect(db,String(b.id),before));
+          return json(await db.prepare('SELECT n,account,name,act,detail,at FROM audit WHERE n<? ORDER BY n DESC LIMIT 50').bind(before).all());
+        }
         throw new Fail(404, 'not-found');
       }
       if (path === '/api/signup' && post) return await signup(req, await open(env));
       if (path === '/api/login' && post) return await login(req, await open(env));
+      if (path === '/api/logout' && post) {
+        await (await open(env)).prepare('DELETE FROM sessions WHERE token=?').bind(await sha(bearer(req))).run();
+        return json({});
+      }
+      if (path === '/api/password' && post) {
+        const db = await open(env), a = await who(req,db), b = await body(req);
+        const name = 'change:' + a.id;
+        if (await count(db,name,Date.now()) > TRIES) throw new Fail(429,'slow-down');
+        const s = secret(b), token = await sha(bearer(req));
+        const result = await db.batch([
+          db.prepare('UPDATE accounts SET salt=?,pass=? WHERE id=? AND pass=? AND EXISTS(SELECT 1 FROM sessions WHERE token=?)')
+            .bind(s.salt,await sha(s.key),a.id,await sha(String(b.current)),token),
+          db.prepare('DELETE FROM sessions WHERE account=? AND token<>? AND changes()=1').bind(a.id,token)
+        ]);
+        if (!result[0].meta.changes) throw new Fail(400,'wrong');
+        await db.prepare('DELETE FROM tries WHERE who=?').bind(name).run();
+        return json({});
+      }
       if (path === '/api/sync' && post) return await sync(req, await open(env));
       if (path.startsWith('/api/')) throw new Fail(404, 'not-found');
       return env.ASSETS.fetch(req);

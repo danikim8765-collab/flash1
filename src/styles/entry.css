@@ -1,0 +1,49 @@
+.ui.entry {
+  inset: 0; z-index: 10; pointer-events: auto; overflow: auto;
+  display: flex; align-items: stretch; font-size: 16px;
+  background: #0b0d11 url('/stills/gp.webp') center / cover;
+}
+.entry__panel {
+  position: relative; isolation: isolate; width: min(46vw,680px); min-width: 490px;
+  display: flex; flex-direction: column; justify-content: center;
+  min-height: min-content; padding: 44px clamp(44px,6vw,106px);
+}
+.entry__panel::before {
+  content:''; position:absolute; inset:0 0 0 -150px; z-index:-1; transform: skew(-6deg);
+  background:linear-gradient(110deg,#0b0d11 50%,#10141bee); border-right:5px solid var(--signal);
+  box-shadow: 10px 0 #0b0d1166, 13px 0 #ffffff75;
+}
+.entry__brand { display:grid; gap:9px; margin-bottom:clamp(26px,6vh,70px); }
+.entry__brand .lamps { font-size:13px; gap:6px }
+.entry__brand i { background:var(--signal) }
+.entry__brand strong { font:900 32px/.94 var(--lat); font-stretch:125%; letter-spacing:-.04em }
+.entry__body,.entry form,.entry label,.entry__guest {display:grid;gap:12px}
+.entry h1 {font-weight:850; font-size:clamp(27px,2.5vw,40px);letter-spacing:-.045em}
+.entry p,.entry small,.entry__note {color:#c4cad3;font-size:15px;line-height:1.5}
+.entry form {margin-top:10px;gap:16px}
+.entry label {gap:7px;font-size:14px;font-weight:700}
+.entry button,.entry input {
+  width:100%; padding:14px 16px; background:#1e242f; color:inherit;
+  font:650 16px var(--kor); border:1px solid #39414e; border-radius:4px;
+}
+.entry input {background:#0c1017;font-weight:500;user-select:text}
+.entry input::placeholder {color:#919ba9}
+.entry button {cursor:pointer}
+.entry .primary {background:var(--signal);color:#100c0a;font-weight:850;border-color:transparent;margin-top:4px}
+.entry button:hover {color:var(--ink);background:var(--flash)}
+.entry :focus-visible {outline:2px solid var(--flash);outline-offset:2px}
+.entry__guest {margin-top:10px;border-top:1px solid #39414e;padding-top:18px;gap:5px}
+.entry__guest p {color:#ffce83;font-size:14px}
+.entry__guest button {background:transparent;border:0;text-decoration:underline;text-underline-offset:4px}
+.entry__note:not(:empty) {margin-top:10px;color:#ff987f}
+.entry__pick {text-align:left}
+.entry__pick small {display:block;margin-top:6px;color:inherit;font-weight:500}
+@media(max-width:760px){
+  .ui.entry {background-size:100% auto;background-position:top center;background-repeat:no-repeat;align-items:flex-start}
+  .entry__panel {width:100%;min-width:0;margin-top:min(24vh,42vw);padding:24px max(22px,7vw) 30px;background:var(--ink);border-top:4px solid var(--signal)}
+  .entry__panel::before {display:none}
+  .entry__brand {margin-bottom:20px;gap:7px}
+  .entry__brand strong {font-size:23px}
+  .entry__brand .lamps {font-size:10px}
+}
+@media(max-height:550px){.entry__panel{margin-top:0;background:#0b0d11ed;padding-block:24px}}

@@ -32,13 +32,74 @@ export function watchDriver(onChange: () => void) {
   });
 }
 export function canExchange() { return !retired && !unavailable; }
-export function useShelf(s: Shelf) { shelf = s; retired = unavailable = false; vault = null; held.clear(); }
+export function useShelf(s: Shelf) { guest = null; shelf = s; retired = unavailable = false; vault = null; held.clear(); }
 /** the drawer that survives a crash (vault.ts), and documents that are only in there so far */
 let vault: Vault | null = null; const held = new Map<string, Copy>();
 
 /** what belongs to the driver and may follow them to another device. The rest (picture quality, camera, keys) belongs to the machine */
 export const TRAVELS = ['career', 'story', 'player', 'ui'];
 export const travels = (key: string) => TRAVELS.includes(key) || key.startsWith('tt/') || key.startsWith('race/');
+
+// A guest has no crash drawer. Even deleted documents and their stamps stay
+// in memory. Keep any pre-account save untouched until an owner is chosen.
+let guest: { disk: Shelf; vault: Vault | null; old: Doc[] } | null = null;
+const deviceKey = (k: string) => ['settings','keys','camera','loading'].includes(k);
+export function beginGuest() {
+  if (guest || load('account')) return;
+  const disk = shelf, ram = memoryShelf();
+  guest = { disk, vault, old: canExchange() ? pack() : [] };
+  const store = (k: string) => deviceKey(k) ? disk : ram;
+  shelf = {
+    get: k => store(k).get(k), set: (k,v) => store(k).set(k,v),
+    remove: k => store(k).remove(k), keys: () => ram.keys(),
+  };
+  held.clear(); vault = null;
+}
+
+export function bindDriver(owner: object, signup = false): boolean {
+  if (!guest) return save('account', owner);
+  if (!canExchange()) return false;
+  const { disk, old } = guest;
+  const backup = signup ? 'archive' : 'unclaimed';
+  const docs = pack(), keys = new Set([...old,...docs].map(d => d.key));
+  // A new guest can have started beside an unclaimed legacy career. Its
+  // original documents become kept history, never part of the new balance.
+  const copies = [...keys].map(key => {
+    const previous = old.find(d => d.key === key);
+    const next = docs.find(d => d.key === key);
+    return { key, data: next?.data ?? null, rev: (previous?.rev ?? 0)+1, at: Math.max(Date.now(), (previous?.at ?? 0)+1) };
+  });
+  try {
+    if (disk.get('account')) return false;
+    const before = [...keys, INDEX, 'season','school',backup,'account'].map(k => [k,disk.get(k)] as const);
+    try {
+      if (old.length) disk.set(backup, JSON.stringify(old.filter(d => d.data !== null)));
+      for (const d of copies) {
+        if (d.data === null) disk.remove(d.key); else disk.set(d.key,JSON.stringify(d.data));
+      }
+      disk.remove('season'); disk.remove('school');
+      disk.set(INDEX,JSON.stringify(Object.fromEntries(copies.map(d => [d.key,{rev:d.rev,at:d.at}]))));
+      disk.set('account',JSON.stringify(owner));
+    } catch {
+      for (const [k,v] of before) if (v === null) disk.remove(k);
+      for (const [k,v] of before) if (v !== null) disk.set(k,v);
+      return false;
+    }
+    shelf = disk; vault = guest.vault; guest = null;
+    for (const d of copies) vault?.put(d.key,{text:disk.get(d.key),rev:d.rev,at:d.at});
+    return true;
+  } catch { return false; }
+}
+
+// A guest login must not silently upload a pre-existing, hidden legacy
+// career into someone else's account. Offer it again after that login ends.
+export function offerLegacy() {
+  if (load('account') || !canExchange()) return;
+  const docs = load<Doc[]>('unclaimed');
+  if (!docs) return;
+  for (const d of docs) if (!save(d.key,d.data)) return;
+  forget('unclaimed');
+}
 
 export function load<T>(key: string): T | null { try { const h = held.get(key), v = h ? h.text : shelf.get(key); return v ? (JSON.parse(v) as T) : null; } catch { return null; } }
 const storedStamps = () => load<Record<string, Stamp>>(INDEX) ?? {};
@@ -123,7 +184,7 @@ export async function clearDriver(confirmed: () => boolean): Promise<boolean> {
   try {
     if (!confirmed()) return false;
     // A queued vault write may have fallen back to the shelf while draining.
-    const keys = [...shelf.keys().filter(travels), 'season', 'school', INDEX, 'account'];
+    const keys = [...shelf.keys().filter(travels), 'season', 'school', 'archive', INDEX, 'account'];
     const before = keys.map(key => [key, shelf.get(key)] as const);
     try {
       for (const key of keys) shelf.remove(key);

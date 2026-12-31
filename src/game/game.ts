@@ -91,8 +91,12 @@ export class Game implements UIHost {
     idle: () => this.state === 'menu' && ['title', 'main', 'account'].includes(this.ui.page),
     reload: () => { retire(); location.reload(); },
     money: (list, full) => {
+      const before = this.career.points, parts = this.career.parts.length;
       const n = bookGrants(this.career, list), turned = setFull(this.career, full);
-      if (n) this.ui.toast(`+${n.toLocaleString('en-US')} 골드 받음`); if ((n || turned) && this.state === 'menu' && this.ui.page === 'main') this.ui.showMenu('main');
+      if (n) this.ui.toast(`${n>0?'+':''}${n.toLocaleString('en-US')} 골드`);
+      else if (before !== this.career.points) this.ui.toast('포인트가 변경되었습니다.');
+      else if (parts !== this.career.parts.length) this.ui.toast('부품을 받았습니다.');
+      if ((n || before !== this.career.points || turned) && this.state === 'menu' && this.ui.page === 'main') this.ui.showMenu('main');
     },
   });
   /** what happens after the line of a mission or a lesson */
@@ -144,7 +148,7 @@ export class Game implements UIHost {
     // the game lost the keyboard (alt-tab, another window): nobody is driving any more
     window.addEventListener('blur', () => { if (this.state === 'race' && !this.paused && !this.bot) this.pause(); });
     // Ctrl sits next to Shift: Ctrl+W must not throw a race away without asking
-    window.addEventListener('beforeunload', (e) => { if (!this.bot && !this.keeper?.now() && ['intro', 'race', 'after'].includes(this.state)) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', (e) => { if (!load<{locked?:boolean}>('account')?.locked && !this.bot && !this.keeper?.now() && ['intro', 'race', 'after'].includes(this.state)) { e.preventDefault(); e.returnValue = ''; } });
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       if (this.state === 'intro' && !this.paused && ['Enter', 'Space'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); this.skip(); }
@@ -156,8 +160,13 @@ export class Game implements UIHost {
   async start() {
     this.showroom = new Showroom(this.engine); this.showroom.kit = () => this.career.kit; this.showroom.potential = () => this.career.potential;
     this.engine.afterRestore.add(() => void this.rebuildCars());
-    this.ui.showTitle();
-    this.account.onChange(() => { if (this.account.conflict && !this.account.putOff && this.state === 'menu' && this.ui.page === 'main') this.ui.showAccount(); });
+    if (this.account.user && this.ui.profile.way) this.ui.showMenu();
+    else this.ui.showTitle();
+    this.account.onChange(() => {
+      if (this.account.status === 'login' || this.account.status === 'blocked') {
+        this.keeper?.now(); retire(); location.reload(); return;
+      }
+      if (this.account.conflict && !this.account.putOff && this.state === 'menu' && this.ui.page === 'main') this.ui.showAccount(); });
     this.account.start();
     const loop = (now: number) => { requestAnimationFrame(loop); this.frame(now); };
     requestAnimationFrame(loop);

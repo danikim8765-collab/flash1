@@ -109,13 +109,13 @@ export function slider(host: UIHost, o: RowBase & { min: number; max: number; st
   sync(); return { el: e, sync };
 }
 /** free text; Enter moves on */
-export function field(host: UIHost, o: { label: string; max: number; get: () => string; set: (v: string) => void; code?: boolean; placeholder: string }): { el: HTMLElement; input: HTMLInputElement; sync(): void } {
+export function field(host: UIHost, o: { label: string; max: number; get: () => string; set: (v: string) => void; code?: boolean; literal?: boolean; placeholder: string }): { el: HTMLElement; input: HTMLInputElement; sync(): void } {
   const i = el('input', 'fld__i f'); i.maxLength = o.max; i.spellcheck = false; i.autocomplete = 'off'; i.placeholder = o.placeholder; i.setAttribute('aria-label', o.label);
   if (o.code) i.classList.add('fld__i--code');
   const e = el('label', 'fld', span('fld__k', o.label), i);
   i.addEventListener('input', () => {
     if (o.code) { const v = i.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3); if (v !== i.value) i.value = v; }
-    o.set(i.value.trim());
+    o.set(o.literal ? i.value : i.value.trim());
   });
   i.addEventListener('blur', () => { i.value = o.get(); });
   void host; i.value = o.get();
