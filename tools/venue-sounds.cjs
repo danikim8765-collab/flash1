@@ -15,8 +15,13 @@ async function check(browser) {
       const response = await fetch('/venues/' + id + '.mp3');
       const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
       const x = buffer.getChannelData(0);
-      if (Math.abs(buffer.duration - 1) > 0.05 || rms(x.slice(-1600)) > 0.002) errors.push(id + ' must fade out at 1 s');
-      if (rms(x.slice(0, 3200)) < 0.03) errors.push(id + ' starts too late');
+      const first = rms(x.subarray(0, rate * 0.18));
+      if (Math.abs(buffer.duration - 0.5) > 0.03) errors.push(id + ' must last about half a second');
+      if (rms(x.subarray(0, rate * 0.04)) < 0.02 || first < 0.04) errors.push(id + ' starts too late');
+      // Only a faint tail should remain after 400 ms, even when a cue rings.
+      if (rms(x.subarray(rate * 0.4)) > first * 0.1 || rms(x.subarray(-rate * 0.05)) > 0.002) {
+        errors.push(id + ' must decay before the end');
+      }
       // A shared drum under different field recordings survived the distinct-file test.
       // Average 4 ms blocks to isolate the low end and compare the first 140 ms across maps.
       const low = Array.from({ length: 35 }, (_, i) => x.slice(128 * i, 128 * (i + 1)).reduce((s, v) => s + v, 0) / 128);

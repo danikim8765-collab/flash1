@@ -3,10 +3,10 @@ import { VenueSounds } from '../src/audio/venues';
 import { CIRCUITS } from '../src/track/circuits';
 import { readFileSync } from 'node:fs';
 
-it('ships a distinct small sample per circuit', () => {
+it('ships a distinct compact selection cue per circuit', () => {
   const files = CIRCUITS.map(c => readFileSync('public/venues/' + c.id + '.mp3'));
   expect(new Set(files.map(f => f.toString('base64'))).size).toBe(10);
-  expect(files.every(f => f.length < 13000)).toBe(true);
+  expect(files.every(f => f.length < 8000)).toBe(true);
 });
 
 it('ignores stale loads, reuses decoded clips, fades on yard and cancels on exit', async () => {
