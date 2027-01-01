@@ -10,6 +10,7 @@ export interface Vault {
   all(): Promise<[key: string, copy: Copy][]>;
   /** `failed` is told when there was no room after all */
   put(key: string, copy: Copy, failed?: () => void): void;
+  putMany(entries: [string, Copy][]): void;
   clear(keys: string[]): Promise<void>;
 }
 
@@ -42,6 +43,18 @@ export function openVault(): Promise<Vault | null> {
             vals.onsuccess = () => ok((keys.result as string[]).map((k, i) => [k, vals.result[i] as Copy])); vals.onerror = () => no(vals.error);
           }),
           put,
+          putMany(entries) {
+            // Pending transactions finish first. Supersede any queued
+            // checkpoint that has not yet been handed to IndexedDB.
+            const t = db.transaction(STORE, 'readwrite');
+            try {
+              const store = t.objectStore(STORE);
+              for (const [key, copy] of entries) {
+                if (busy.has(key)) busy.set(key, null);
+                store.put(copy, key);
+              }
+            } catch { t.abort(); }
+          },
           async clear(keys) {
             // A coalesced job has no transaction yet. It must not run after clear.
             while (busy.size) await new Promise<void>(resolve => waiting.add(resolve));
@@ -57,4 +70,4 @@ export function openVault(): Promise<Vault | null> {
     } catch { end(null); }
   });
 }
-export const memoryVault = (m = new Map<string, Copy>()): Vault => ({ all: async () => [...m], clear: async keys => { for (const key of keys) m.delete(key); }, put: (k, c) => void m.set(k, c) });
+export const memoryVault = (m = new Map<string, Copy>()): Vault => ({ all: async () => [...m], clear: async keys => { for (const key of keys) m.delete(key); }, put: (k, c) => void m.set(k, c), putMany(entries) { for (const [k,c] of entries) m.set(k,c); } });

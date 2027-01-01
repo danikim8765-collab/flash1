@@ -123,3 +123,29 @@ it('leaves a legacy save intact when the generation cannot be committed', async 
   expect(load('account')).toEqual({ id: 'one', token: 'old' });
   expect((await import('../src/game/docs')).canExchange()).toBe(false);
 });
+
+it('keeps a complete race result or none of it if a local document write fails', async () => {
+  const disk = memoryShelf(), vault = memoryVault();
+  useShelf(disk); await recover(vault);
+  save('career', {credits:10}); save('story',{round:1}); saveOften('race/season',{lap:7});
+  const before = pack();
+  useShelf({ ...disk, set(k,v) { if(k==='story') throw Error('quota'); disk.set(k,v); } });
+  await recover(vault);
+  const at = Date.now()+500;
+  expect(unpack([{key:'career',data:{credits:810},rev:2,at},{key:'story',data:{round:2},rev:2,at},
+    {key:'race/season',data:null,rev:2,at}])).toEqual([]);
+  expect(pack()).toEqual(before);
+  useShelf(disk); await recover(vault);
+  expect(pack()).toEqual(before);
+});
+
+it('rolls back a browser shutdown during publication before recovery or sync', async () => {
+  const disk = memoryShelf();
+  useShelf(disk); save('career',{credits:10}); save('story',{round:1}); save('race/season',{lap:7});
+  const before = pack();
+  disk.set('result-rollback', JSON.stringify(['career','story','race/season','index'].map(key => [key, disk.get(key)])));
+  disk.set('career','{"credits":810}'); disk.remove('race/season');
+  useShelf(disk); await recover(memoryVault());
+  expect(pack()).toEqual(before);
+  expect(disk.get('result-rollback')).toBeNull();
+});

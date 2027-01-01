@@ -111,6 +111,7 @@ export function recoveredDriver(id: string): Doc[] {
   const disk = guest?.disk ?? shelf, gen = latestGeneration(disk, id);
   if (!gen) return [];
   const base = prefix(id, gen);
+  rollback(disk, base);
   const index: Record<string, Stamp> = JSON.parse(disk.get(base + INDEX) ?? '{}');
   const docs = new Map<string, Doc>();
   for (const [key, s] of Object.entries(index)) {
@@ -212,7 +213,7 @@ function stamps(index = storedStamps()) {
 }
 const watchers = new Set<(key: string, stamp: Stamp) => void>();
 function put(key: string, data: unknown, stamp?: Stamp, light = false): boolean {
-  if (retired) return false;
+  if (retired || (unavailable && travels(key))) return false;
   try {
     if (travels(key)) {
       if (!sameDriver()) return false;
@@ -260,6 +261,55 @@ function put(key: string, data: unknown, stamp?: Stamp, light = false): boolean 
     return true;
   } catch { return false; /* storage full or blocked: play on without saving */ }
 }
+// Only the result ledger and its checkpoint share a commit. Keep the old
+// shelf values until publication, including across a reload during a write.
+const JOURNAL = 'result-rollback';
+const resultKey = (key: string) => ['career', 'story', 'race/gp', 'race/season'].includes(key);
+function rollback(disk: Shelf, base: string) {
+  const journal = disk.get(base + JOURNAL);
+  if (!journal) return;
+  const before: [string, string | null][] = JSON.parse(journal);
+  for (const [key, text] of before.reverse()) {
+    if (key !== INDEX && !resultKey(key)) throw Error('Invalid result journal');
+    if (disk.get(base + key) === text) continue;
+    if (text === null) disk.remove(base + key); else disk.set(base + key, text);
+  }
+  disk.remove(base + JOURNAL);
+}
+
+export function saveResult(values: Record<string, unknown>, incoming?: Doc[]): boolean {
+  if (!canExchange()) return false;
+  const tx = load<{ transfer?: { side: string; complete: boolean } }>('account')?.transfer;
+  if (!incoming && tx?.side === 'server' && !tx.complete) return false;
+  const keys = Object.keys(values);
+  if (!keys.every(resultKey)) return false;
+  const index = storedStamps(), copies: [string, Copy][] = [];
+  if (!generation) generation = Date.now();
+  try {
+    for (const key of keys) {
+      const prev = held.get(key) ?? index[key], doc = incoming?.find(d => d.key === key);
+      const rev = doc?.rev ?? (prev?.rev ?? 0) + 1;
+      const at = doc?.at ?? Math.max(Date.now(), (prev?.at ?? 0) + 1);
+      index[key] = { rev, at, ownerId, generation };
+      copies.push([path(key), { ...index[key], text: documentText(key, values[key], ownerId) }]);
+    }
+    const before = [...keys, INDEX].map(key => [key, shelf.get(path(key))]);
+    shelf.set(area + JOURNAL, JSON.stringify(before));
+    for (const [name, { text }] of copies) {
+      if (text === null) shelf.remove(name); else shelf.set(name, text);
+    }
+    shelf.set(path(INDEX), JSON.stringify(index));
+    shelf.remove(area + JOURNAL);
+  } catch {
+    try { rollback(shelf, area); } catch { unavailable = true; }
+    return false;
+  }
+  for (const key of keys) held.delete(key);
+  try { vault?.putMany(copies); } catch { /* the shelf is authoritative */ }
+  if (!incoming) for (const key of keys) for (const f of watchers) f(key, index[key]);
+  return true;
+}
+
 /** false when there was no room or no permission */
 export const save = (key: string, data: unknown) => put(key, data);
 export const forget = (key: string) => put(key, null);
@@ -274,6 +324,7 @@ export async function recover(v: Vault | null): Promise<string[]> {
     const st = JSON.parse(shelf.get('account') ?? 'null') as Driver | null;
     if (st && !st.id) return [];
     activate(st);
+    rollback(shelf, area);
     if (!v && shelf === browserShelf && typeof indexedDB !== 'undefined') return [];
     recovered = new Map(await v?.all() ?? []); vault = v;
     const index = storedStamps();
@@ -341,7 +392,18 @@ export function pack(since = -1): Doc[] {
 }
 /** takes over every document that is newer than the one here; returns their names. The caller reloads what it has in memory */
 export function unpack(docs: Doc[]): string[] {
-  const out: string[] = [];
-  for (const d of docs) { const mine = stamps()[d.key]; if ((d.ownerId && d.ownerId !== ownerId) || !travels(d.key) || (mine && (mine.at > d.at || (mine.at === d.at && mine.rev >= d.rev)))) continue; if (put(d.key, d.data, d)) out.push(d.key); }
+  const out: string[] = [], current = stamps();
+  const newer = (d: Doc) => {
+    const m = current[d.key];
+    return (!d.ownerId || d.ownerId === ownerId) && travels(d.key) &&
+      (!m || d.at > m.at || (d.at === m.at && d.rev > m.rev));
+  };
+  const result = docs.filter(d => resultKey(d.key));
+  if (result.length > 1 && result.every(newer) &&
+      saveResult(Object.fromEntries(result.map(d => [d.key, d.data])), result)) out.push(...result.map(d => d.key));
+  for (const d of docs) {
+    if (result.length > 1 && result.includes(d)) continue;
+    if (newer(d) && put(d.key, d.data, d)) out.push(d.key);
+  }
   return out;
 }

@@ -162,3 +162,52 @@ describe('what was there before', () => {
     const st = start(); for (let i = 0; i < 4; i++) { S.keepStory(st); expect(S.loadStory()).toEqual(JSON.parse(JSON.stringify(st))); if (st.phase === 'race') S.raceDone(st, race(st, 4), stockKit()); }
   });
 });
+
+it('keeps the previous checkpoint, wallet and season round if booking a finish fails', async () => {
+  const { vi } = await import('vitest');
+  vi.doMock('../src/ui/index', () => ({ UI: class {} }));
+  vi.doMock('../src/film/index', () => ({ Film: class {} }));
+  const { Game } = await import('../src/game/game');
+  const { Keeper } = await import('../src/game/keep');
+  const disk = memoryShelf(); useShelf(disk);
+  const st = start(), career = loadCareer(null);
+  const result = race(st, 1), tag = S.tagOf(st);
+  S.keepStory(st); save('race/season', { lap: 4 });
+  const cars = result.order.map((q,i) => ({id:i, team:{id:q.teamId},driver:{id:q.id}, finished:true, lap:5}));
+  const session = { cars, track:{ refLap:80 }, fastest:{car:0}, classify(){},
+    standings: cars.map(c => ({car:c.id,startPos:c.id+1,pos:c.id+1})),
+    playerCar:()=>({st:cars[0],potential:career.potential}),
+    config: {mode:'season',players:[{}],laps:5,circuitId:result.circuitId} };
+  const g = Object.assign(Object.create(Game.prototype), { career, tale:st, session, inSeason:true, request:{tag},
+    orbits:[{to(){}}], ui:{showResults(){},toast(){}}, keeper:new Keeper('season',session as never,[],{tag} as never) });
+  useShelf({ ...disk, set(k,v) { if(k==='career') throw Error('quota'); disk.set(k,v); } });
+  g.showResults();
+  expect(load('race/season')).toEqual({lap:4});
+  expect(g.tale.season.round).toBe(0); expect(load<any>('story').season.round).toBe(0);
+  expect(career.credits).toBe(0); expect(career.points).toBe(0);
+  useShelf(disk);
+  g.showResults();
+  expect(load('race/season')).toBeNull(); expect(load<any>('story').season.round).toBe(1);
+  expect(career.credits).toBeGreaterThan(0);
+  const paid = load<any>('career');
+  expect(paid.resultId).toBeTruthy(); expect(paid.resultId).toBe(load<any>('story').resultId);
+  g.showResults();
+  expect(load('career')).toEqual(paid);
+  // A replay from the same saved race cannot pay again.
+  g.resultsShown = false; g.showResults();
+  expect(load('career')).toEqual(paid); expect(g.lastExtra.earned).toBe(0);
+
+  while (g.tale.phase === 'race') S.raceDone(g.tale, race(g.tale, 2), career.kit);
+  S.keepStory(g.tale);
+  const blocked = { ...disk, set(k: string,v: string) { if (k === 'story') throw Error('quota'); disk.set(k,v); } };
+  useShelf(blocked);
+  expect(g.closeYear()).toBe(0); expect(g.tale.phase).toBe('gala');
+  expect(load('career')).toEqual(paid);
+  useShelf(disk);
+  const award = g.closeYear(), offer = g.tale.offers[0];
+  expect(award).toBeGreaterThan(0); expect(career.credits).toBe(paid.credits + award);
+  useShelf(blocked); g.sign(offer);
+  expect(g.tale.phase).toBe('sign'); expect(career.credits).toBe(paid.credits + award);
+  useShelf(disk); g.sign(offer);
+  expect(g.tale.phase).toBe('race'); expect(career.credits).toBe(paid.credits + award + offer.fee);
+}, 30000);

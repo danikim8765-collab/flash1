@@ -39,7 +39,7 @@ import type { FilmCar } from '../film/film';
 import { easeOut } from '../core/spring';
 import { GhostRecorder } from './ghost';
 import { Replay, type Highlight } from './replay';
-import { Keeper, drop, fits, kept, revive, slotOf, waiting, type KeptRace, type Slot } from './keep';
+import { Keeper, newResultId, lookAgain, drop, fits, kept, revive, slotOf, waiting, type KeptRace, type Slot } from './keep';
 import * as saga from './saga';
 import { assistsFor } from './assists';
 import { pointsFor, raceRewards, resultOf } from './season';
@@ -47,7 +47,7 @@ import { Showroom } from './showroom';
 import { eligible } from '../data/potential';
 import { kitCode, type Kit } from '../data/parts';
 import { COMPOUNDS, teamById } from '../data/teams';
-import { retire } from './docs';
+import { retire, saveResult } from './docs';
 import { load, loadSeason, loadSettings, medalFor, medalTimes, save, ttKey, type Medal, type TimeRecord } from './store';
 
 type State = 'menu' | 'loading' | 'intro' | 'demo' | 'race' | 'after' | 'results' | 'replay';
@@ -208,12 +208,34 @@ export class Game implements UIHost {
   season(): SeasonState | null { return this.tale?.season ?? null; }
   story() { return this.tale; }
   private keepTale() { if (this.tale) saga.keepStory(this.tale); }
-  private earn(n: number, training = 0) { if (n || training) { this.career.credits += n; this.career.points += training; save('career', this.career); } return n; }
+  private settle(story: saga.Story | null, gold: number, points: number, race?: Keeper | null) {
+    const c = this.career, id = race?.resultId ?? newResultId();
+    const before = { credits: c.credits, points: c.points, resultId: c.resultId };
+    // Account.watch reads the live purse synchronously on commit.
+    c.credits += gold; c.points += points; c.resultId = id;
+    if (story) story.resultId = id;
+    if (!saveResult({ career: c, ...(story && { story }), ...(race && { ['race/' + race.slot]: null }) })) {
+      Object.assign(c, before);
+      this.ui.toast('결과 저장 실패');
+      return false;
+    }
+    if (story) this.tale = story;
+    if (race) { race.detach(); lookAgain(); }
+    return true;
+  }
   newStory(p: StartRequest['players'][0], difficulty: Settings['difficulty'], seed: number) { drop('season'); this.tale = saga.newStory(p, difficulty, seed); this.keepTale(); }
   seasonRace(o: Parameters<UIHost['seasonRace']>[0]) { const st = this.tale; if (!st) return; if (o.length) st.length = o.length; if (o.light) st.light = o.light; if (o.difficulty !== undefined) st.season.difficulty = o.difficulty; this.keepTale(); }
   outlook() { const st = this.tale; if (!st || st.phase !== 'race') return null; const c = st.season.rounds[st.season.round], kit = this.career.kit; return { aim: saga.aimOf(st, kit).pos, pay: saga.aimPay(saga.seasonLaps(st), mapOf(c).ref), grid: saga.gridOf(st, kit), last: saga.lastPlace(st) }; }
-  closeYear() { const st = this.tale; if (!st || st.phase !== 'gala') return 0; const n = saga.closeYear(st); this.keepTale(); return this.earn(n); }
-  sign(o: saga.Offer) { const st = this.tale; if (!st) return; const fee = saga.sign(st, o); this.keepTale(); this.earn(fee); }
+  closeYear() {
+    if (this.tale?.phase !== 'gala') return 0;
+    const st = structuredClone(this.tale), n = saga.closeYear(st);
+    return this.settle(st, n, 0) ? n : 0;
+  }
+  sign(o: saga.Offer) {
+    if (this.tale?.phase !== 'sign') return;
+    const st = structuredClone(this.tale);
+    this.settle(st, saga.sign(st, o), 0);
+  }
   nextSeasonRace(compound?: Compound) {
     const st = this.tale; if (!st || st.phase !== 'race') return; const s = st.season; drop('season');
     this.startRace({ mode: 'season', tag: saga.tagOf(st), circuitId: s.rounds[s.round], laps: saga.seasonLaps(st), difficulty: s.difficulty, weather: 'dynamic', grid: saga.gridOf(st, this.career.kit), field: saga.rivalsOnGrid(st), cars: 20, players: [{ ...s.player, compound: compound ?? s.player.compound, assists: { ...this.settings.assists } }] });
@@ -402,7 +424,7 @@ export class Game implements UIHost {
       this.engineers = solo ? [] : req.players.map((_, i) => new RaceEngineer(session, i));
       if (back) { await revive(back, session, this.engineers); Object.assign(session.playerCar(0)!.assists, assistsFor(req.mode, req.circuitId, this.settings.assists)); }
       this.tv = new TvDirector(track); this.replay = solo || req.mode==='mission' ? null : new Replay(session, track);
-      const slot = slotOf(req.mode, req.players.length); this.keeper = slot ? new Keeper(slot, session, this.engineers, req, back?.ground) : null;
+      const slot = slotOf(req.mode, req.players.length); this.keeper = slot ? new Keeper(slot, session, this.engineers, req, back?.ground, back?.info.resultId) : null;
       this.orbits = []; this.shown = [null, null]; this.blends.forEach((b) => b.stop());
       if (flying) session.beginStart();
       this.run = lesson ? new LessonRun(session, lesson) : null; this.marks = this.run ? new LessonMarks(track, this.engine.scene, this.run) : null;
@@ -530,7 +552,9 @@ export class Game implements UIHost {
   }
   private lessonDone() {
     const run = this.run!;
-    this.report = { run, ...licenseResult(this.career,run.lesson,run.result!) };
+    const won = licenseResult(this.career, run.lesson, run.result!);
+    if (won.failed) this.ui.toast('결과 저장 실패');
+    this.report = { run, ...won };
   }
   /** the instructor's run as a glass car, unless it would sit inside our own */
   private updateCoach() {
@@ -745,6 +769,7 @@ export class Game implements UIHost {
     const s = this.session; if (!s) return;
     if (this.state === 'race' && s.tutor instanceof MissionRun && s.tutor.result) {
       const run = s.tutor, r = run.result!, won = r.medal ? missionResult(this.career, run.mission, r.medal, r, s.playerCar(0)!.potential.sponsor) : null;
+      if (won?.failed) this.ui.toast('결과 저장 실패');
       this.finish(r.medal, !!won?.best); this.ui.showMission(run, won);
     } else if (this.state === 'race' && this.run?.phase === 'done') {
       const x = this.report!; this.fleet!.setGhost(null); this.finish(x.run.result!.medal, x.best, x.card); this.ui.showLesson(s, x);
@@ -769,11 +794,18 @@ export class Game implements UIHost {
     // the tables come in over one side: the car moves over to the other
     this.tvCar = 0; this.orbits[0].to(isRace(s.config.mode) ? { az: 0.82, el: 0.09, r: 11.8, fov: 40, ty: 0.6, x: -0.57, y: 0.23 } : { az: 0.7, el: 0.12, r: 8.2, fov: 38, ty: 0.55, x: 0.52 }, 3.6);
     if (!this.resultsShown) {
-      this.resultsShown = true; s.classify(); this.keeper?.done();
+      s.classify();
       const points = pointsFor(s);
-      const { earned, training } = raceRewards(s, points); let bonus = 0;
-      if (this.inSeason && this.tale?.phase === 'race' && this.request?.tag === saga.tagOf(this.tale)) { bonus = saga.raceDone(this.tale, resultOf(s, points), this.career.kit); this.keepTale(); }
-      this.earn(earned + bonus, training);
+      let { earned, training } = raceRewards(s, points);
+      const draft = this.inSeason && this.tale?.phase === 'race' && this.request?.tag === saga.tagOf(this.tale)
+        ? structuredClone(this.tale) : null;
+      let bonus = draft ? saga.raceDone(draft, resultOf(s, points), this.career.kit) : 0;
+      const paid = this.keeper && this.career.resultId === this.keeper.resultId;
+      if (paid) this.keeper?.done();
+      const payable = this.keeper || draft || earned || training;
+      this.resultsShown = !!paid || !payable || ((!this.inSeason || !!draft) &&
+        this.settle(draft, earned + bonus, training, this.keeper));
+      if (paid || !this.resultsShown) earned = training = bonus = 0;
       this.lastExtra = {
         earned, training, bonus, points, season: this.inSeason ? this.season() : null, newRecord: this.ttRecord, medal: s.config.mode === 'timetrial' && s.laps[0].best > 0 ? medalFor(s.laps[0].best, this.medalTimes(s.track.def.id)) : null, canReplay: !!this.replay && this.replay.highlights.length > 0,
         gained: s.config.players.map((_, slot) => { const v = s.playerCar(slot)!, st = s.standings.find((q) => q.car === v.st.id)!; return { slot, from: st.startPos, to: st.pos }; }),

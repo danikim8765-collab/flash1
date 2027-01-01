@@ -8,7 +8,7 @@
 import { bindDriver, canExchange, needsConfirmation, recoveredDriver, clearDriver, forget, load, onWrite, pack, save, unpack, type Doc } from './docs';
 import { careerScope, replaceFields } from './careerScope';
 import { levelsOf, total } from '../data/potential';
-import { migrateCareer, type Career } from './career';
+import { newCareer, migrateCareer, type Career } from './career';
 import { MIN_PASSWORD, newSalt, stretch } from './secret';
 
 interface Seen { /** the server's version */ ver: number; rev: number; at: number }
@@ -102,6 +102,15 @@ export class Account {
     throw ({ 409: 'taken', 403: 'blocked', 429: 'slow' } as Record<number, Status>)[res.status] ?? ('error' satisfies Status);
   }
 
+  private async revoke(token: string) {
+    // DELETE by token is idempotent, including after a lost success response.
+    try { await this.call('/api/logout', token, {}); }
+    catch (e) {
+      if (e !== 'offline') throw e;
+      await this.call('/api/logout', token, {});
+    }
+  }
+
   signup(name: string, password: string) { return this.connect(name, password, true); }
   login(name: string, password: string) { return this.connect(name, password, false); }
 
@@ -141,23 +150,21 @@ export class Account {
     if (signup && was) return 'owner';
     if (signup && password.length < MIN_PASSWORD) return 'wrong';
     this.changing = true;
+    let issued = '';
     try {
       await this.running;
       const salt = signup ? newSalt() : (await this.call('/api/login', '', { name })).salt;
       const key = await stretch(password, salt);
       const r = signup ? await this.call('/api/signup', '', { name, salt, key }) : await this.call('/api/login', '', { name, key });
+      issued = r.token;
       const current = load<State>(KEY);
       if (!r.token || !r.id || current?.token !== was?.token || !canExchange()) return 'saveFailed';
       // A revoked token is still an ownership claim. A rename is fine, a different id is not.
-      if (current && current.id !== r.id) {
-        void this.call('/api/logout',r.token,{}).catch(()=>{});
-        return 'owner';
-      }
+      if (current && current.id !== r.id) return 'owner';
       const parkedKey = 'parked/' + r.id;
       const parked = load<{ state: State; docs: Doc[] }>(parkedKey);
       if (parked) {
         if (parked.state.id !== r.id || (!current && pack().some(d => d.data !== null))) {
-          void this.call('/api/logout', r.token, {}).catch(() => {});
           return 'owner';
         }
         const state = { ...parked.state, token:r.token, name:r.name, locked:false };
@@ -179,13 +186,16 @@ export class Account {
       } else if (!bindDriver(st)) return 'saveFailed';
       this.conflict = null; this.choice = null; this.putOff = this.full = false;
       await this.once();
-      if (this.pending && !this.conflict) {
-        void this.call('/api/logout',this.pending.token,{}).catch(()=>{});
-        this.pending = null;
-      }
+      if (this.pending && !this.conflict) this.pending = null;
       return this.status === 'ok' ? null : this.status;
     } catch (e) { return typeof e === 'string' ? e as Status : 'error'; }
-    finally { this.changing = false; }
+    finally {
+      // A saved login or a pending choice owns the session. Every other
+      // return path (including quota failures) must surrender it.
+      if (issued && load<State>(KEY)?.token !== issued && this.pending?.token !== issued)
+        await this.revoke(issued).catch(() => {});
+      this.changing = false;
+    }
   }
 
   /** Background sync, sign-in and sign-out share one writer. Only an explicit
@@ -229,9 +239,9 @@ export class Account {
           });
         };
         if (!confirmed()) continue;
-        if (!await clearDriver(confirmed)) break;
-        // No local credentials remain. Invalidate the server session too.
-        void this.call('/api/logout',st.token,{}).catch(() => {});
+        // Keep the local owner and the ability to retry until revocation is confirmed.
+        await this.revoke(st.token);
+        if (!confirmed() || !await clearDriver(confirmed)) break;
         this.full = this.putOff = false; this.choice = this.conflict = null;
         this.tell('off'); reload = true;
         return null;
@@ -248,7 +258,7 @@ export class Account {
 
   later() {
     if (this.pending) {
-      void this.call('/api/logout',this.pending.token,{}).catch(()=>{});
+      void this.revoke(this.pending.token).catch(() => {});
       this.pending = this.recovered = null; this.choice = this.conflict = null; this.tell('off');
     } else { this.putOff = true; this.conflict = null; this.tell(); }
   }
@@ -314,7 +324,7 @@ export class Account {
     this.tell('syncing');
     try {
       // money and season are always sent in full: a choice may have to go back to them although only this side has changed
-      const known = Object.fromEntries(Object.entries(st.ready ? st.seen : {}).filter(([k]) => k !== 'career' && k !== 'story').map(([k, s]) => [k, s.ver]));
+      const known = Object.fromEntries(Object.entries(st.ready ? st.seen : {}).filter(([k]) => k !== 'career' && k !== 'story' && !(this.choice && k.startsWith('race/'))).map(([k, s]) => [k, s.ver]));
       const look = await this.call('/api/sync', st.token, { known, dev: st.dev, epoch: st.epoch ?? 0 }); if (gone()) return;
       if (look.id !== st.id) throw 'owner';
       st.name = look.name;
@@ -420,10 +430,16 @@ export class Account {
           else if (t) pull.push(k);
           else if (h) push.push(k);
         }
-        // money and season belong together
-        if (both.includes('career') || both.includes('story')) for (const k of ['career', 'story']) {
-          if (both.includes(k) || text(mine(k)) === text(theirs(k))) continue;
-          for (const list of [push, pull]) { const i = list.indexOf(k); if (i >= 0) { list.splice(i, 1); both.push(k); } }
+        // A checkpoint deletion is part of the finish. Don't publish it
+        // while the corresponding career or season is still disputed.
+        const linked = ['career', 'story', ...['race/season', 'race/gp'].filter(k =>
+          (changedHere(k) && mine(k) === null) || (changedThere(k) && theirs(k) === null))];
+        if (linked.some(k => both.includes(k))) for (const k of linked) {
+          if (both.includes(k)) continue;
+          for (const list of [push, pull]) {
+            const i = list.indexOf(k);
+            if (i >= 0) { list.splice(i, 1); both.push(k); }
+          }
         }
         for (const k of both) {
           // the faster lap, and for menu choices whatever was picked here: no question for those
@@ -438,8 +454,11 @@ export class Account {
       // loadCareer migrates old balances in memory. Upgrade the selected document on upload
       // too, without marking a read-only visit as a conflicting edit on this device.
       const career = mine('career') as Career | null;
-      const outgoing = push.includes('career') && career?.points === undefined && career?.refund && career.levels
-        ? migrateCareer(career) : career;
+      const remote = theirs('career') as Career | null;
+      const upgrade = career?.levels && ((career.points === undefined && (career.refund || remote?.points != null)) ||
+        (!career.refund && remote?.refund));
+      const outgoing = push.includes('career') && career && upgrade
+        ? migrateCareer({ ...newCareer(null, {}), ...career, points: career.points, parts: career.parts, refund: career.refund, potential: career.potential }) : career;
       // Migration changes the career on this device too. Defer it until the menu.
       if (outgoing !== mine('career') && !this.host.idle()) { this.tell('saveFailed'); return; }
       const put = push.filter((k) => server.has(k) || mine(k) !== null).map((k) => ({ key: k, base: server.get(k)?.ver ?? 0, data: k === 'career' ? outgoing : mine(k), lost: lost.has(k) }));
@@ -447,19 +466,25 @@ export class Account {
       // unverified legacy archives must never appear even in server history.
       const keep: { key: string; data: unknown }[] = bring && !first ? pull.filter((k) => changedHere(k) && mine(k) !== null).map((k) => ({ key: k, data: mine(k) })) : [];
       let complete = true, committedCareer = 0;
-      // a few at a time, what is kept first
-      const send = [...keep.map((d) => ({ keep: d })), ...put.map((d) => ({ put: d }))];
+      // Start the result in a fresh batch. Reject an oversized result before
+      // sending any of it rather than splitting it at the request limit.
+      const isResult = (p: typeof put[number]) => p.key === 'career' || p.key === 'story' ||
+        (p.data === null && (p.key === 'race/gp' || p.key === 'race/season'));
+      const result = put.filter(isResult);
+      const send = [...keep.map(d => ({ keep: d })), ...result.map(d => ({ put: d })),
+        ...put.filter(d => !isResult(d)).map(d => ({ put: d }))];
       for (let i = 0; i < send.length;) {
         // Two large race checkpoints can fit individually but exceed the body limit together.
         let end = i + 1;
-        while (end < Math.min(i+8,send.length) && JSON.stringify(send.slice(i,end+1)).length < 3_800_000) end++;
+        while (end < Math.min(i+8, i < keep.length ? keep.length : send.length) && JSON.stringify(send.slice(i,end+1)).length < 3_800_000) end++;
+        if (i === keep.length && end - i < result.length) throw 'saveFailed';
         const part = send.slice(i, end), puts = part.flatMap((q) => ('put' in q ? [q.put] : []));
         i = end;
         const r = await this.call('/api/sync', st.token, { known, dev: st.dev, epoch: st.epoch ?? 0, put: puts, keep: part.flatMap((q) => ('keep' in q ? [q.keep] : [])) }); if (gone()) return;
         if (r.id !== st.id) throw 'owner';
         if (r.epoch !== (st.epoch ?? 0)) throw 'saveFailed';
         for (const p of puts) {
-          if (r.done[p.key] !== p.base + 1) { complete = false; continue; }
+          if (r.done[p.key] !== p.base + 1) throw 'saveFailed';
           if (p.key === 'career' && outgoing !== mine('career')) committedCareer = r.done[p.key];
           else note(p.key, r.done[p.key]);
         }
@@ -479,6 +504,7 @@ export class Account {
         const now = Date.now(), fresh = new Map(pack().map((d) => [d.key, d]));
         // whatever was written while the server was answering stays, and is looked at again next time
         const take = pull.filter((k) => fresh.get(k)?.rev === local.get(k)?.rev && fresh.get(k)?.at === local.get(k)?.at);
+        if (take.length !== pull.length) throw 'saveFailed';
         const got = unpack(take.map((k) => ({ key: k, data: theirs(k), rev: (local.get(k)?.rev ?? 0) + 1, at: Math.max(now, (local.get(k)?.at ?? 0) + 1) })));
         const after = new Map(pack().map((d) => [d.key, d]));
         for (const k of got) {

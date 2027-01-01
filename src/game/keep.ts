@@ -10,9 +10,11 @@ import { forget, load, save, saveOften } from './docs';
 export type Slot = 'gp' | 'season';
 export const slotOf = (mode: string, players: number): Slot | null => (players === 1 && (mode === 'gp' || mode === 'season') ? mode : null);
 /** what a menu says about a race that is waiting */
-export interface Waiting { circuitId: string; lap: number; laps: number; pos: number; cars: number; /** seconds driven so far */ time: number; /** ms since 1970 */ at: number; /** the round of the story it belongs to */ tag?: string }
+export interface Waiting { resultId?: string; circuitId: string; lap: number; laps: number; pos: number; cars: number; /** seconds driven so far */ time: number; /** ms since 1970 */ at: number; /** the round of the story it belongs to */ tag?: string }
 export interface KeptRace { v: number; info: Waiting; req: StartRequest; cfg: RaceConfig; track: [n: number, length: number]; state: Snapshot; ground: string | null }
 
+// Guest races can run over local HTTP where randomUUID is unavailable.
+export const newResultId = () => crypto.getRandomValues(new Uint32Array(4)).join('-');
 const key = (s: Slot) => 'race/' + s;
 /** the menus ask often, and the document is long */
 const seen = new Map<Slot, Waiting | null>();
@@ -31,7 +33,7 @@ export class Keeper {
   private t = 0; private groundT = 8; private ground: string | null; private busy = false; private over = false;
   /** false once a save has failed: there is no room, and the player ought to know */
   ok = true;
-  constructor(readonly slot: Slot, private readonly s: RaceSession, private readonly eng: RaceEngineer[], private readonly req: StartRequest, ground: string | null = null) { this.ground = ground; }
+  constructor(readonly slot: Slot, private readonly s: RaceSession, private readonly eng: RaceEngineer[], private readonly req: StartRequest, ground: string | null = null, readonly resultId = newResultId()) { this.ground = ground; }
 
   tick(dt: number) {
     if (this.over || this.s.phase !== 'race') return;
@@ -48,7 +50,7 @@ export class Keeper {
   now(often = false): boolean {
     const s = this.s, c = s.playerCar(0)?.st; if (this.over || !c || s.phase !== 'race' || c.finished || c.retired) return false;
     this.t = 0;
-    const info: Waiting = { circuitId: s.config.circuitId, lap: Math.max(1, Math.min(s.config.laps, c.lap + 1)), laps: s.config.laps, pos: s.posOf(c.id), cars: s.cars.length, time: s.time, at: Date.now(), ...(this.req.tag ? { tag: this.req.tag } : {}) };
+    const info: Waiting = { resultId: this.resultId, circuitId: s.config.circuitId, lap: Math.max(1, Math.min(s.config.laps, c.lap + 1)), laps: s.config.laps, pos: s.posOf(c.id), cars: s.cars.length, time: s.time, at: Date.now(), ...(this.req.tag ? { tag: this.req.tag } : {}) };
     const doc: KeptRace = { v: SNAP, info, req: this.req, cfg: s.config, track: [s.track.n, s.track.length], state: capture(s, this.eng), ground: this.ground };
     this.ok = (often && saveOften(key(this.slot), doc)) || save(key(this.slot), doc) || save(key(this.slot), { ...doc, ground: null }); if (this.ok) seen.set(this.slot, info);
     return this.ok;

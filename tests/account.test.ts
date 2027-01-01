@@ -188,7 +188,7 @@ describe('account', () => {
     const acc = new Account(host, async (path, opts) => {
       const result = await net(path, opts);
       const body = JSON.parse(String(opts?.body));
-      if (body.put || body.known['tt/spa']) return result;
+      if (path !== '/api/sync' || body.put || body.known['tt/spa']) return result;
       if (mismatch) {
         const snapshot = await result.json() as any;
         snapshot.docs.find((d: Doc) => d.key === 'race/gp').data = { lap: 1 };
@@ -934,4 +934,143 @@ it('quarantines pre-upgrade parked guest archives instead of sending or deleting
   expect(load('quarantine/' + state.id + '/' + gen)).toEqual(archive);
   expect(credits()).toBe(500);
   expect(count("SELECT COUNT(*) n FROM history WHERE data LIKE '%812%'")).toBe(0);
+});
+
+describe('durable account changes', () => {
+  const host = { idle: () => true, reload() {}, money() {} };
+  it('rejects the whole result if only the season base is stale and retries once', async () => {
+    const { a } = await pair();
+    a.on(); save('race/season', { lap: 5 }); await a.on().sync();
+    const before = sql.prepare('SELECT * FROM docs ORDER BY key').all();
+    const history = count('SELECT COUNT(*) n FROM history');
+    save('career', career(800)); save('story', { year: 2028, season: { round: 4 } }); forget('race/season');
+    const stale = new Account(host, (path, opts) => {
+      const body = JSON.parse(String(opts?.body));
+      for (const p of body.put ?? []) if (p.key === 'story') p.base++;
+      return net(path, { ...opts, body: JSON.stringify(body) });
+    });
+    await stale.sync();
+    expect(stale.status).toBe('saveFailed');
+    expect(sql.prepare('SELECT * FROM docs ORDER BY key').all()).toEqual(before);
+    expect(count('SELECT COUNT(*) n FROM history')).toBe(history);
+    await a.on().sync(); await a.on().sync();
+    expect(count("SELECT COUNT(*) n FROM docs WHERE key IN ('career','story','race/season') AND ver=2")).toBe(3);
+    expect(count("SELECT COUNT(*) n FROM docs WHERE key='race/season' AND data IS NULL")).toBe(1);
+  });
+
+  it('keeps career, season and checkpoint together across a batch boundary', async () => {
+    const a = device().on();
+    for (let i=0;i<7;i++) save('tt/'+i,{best:100});
+    save('career',career(10)); save('story',{year:2027}); save('race/season',{lap:2});
+    await a.signup('묶음', PW);
+    for (let i=0;i<7;i++) save('tt/'+i,{best:90});
+    save('career',career(50)); save('story',{year:2028}); forget('race/season');
+    const batches: string[][] = [];
+    const acc = new Account(host, (path, opts) => {
+      const { put } = JSON.parse(String(opts?.body));
+      if (put) batches.push(put.map((p:Doc) => p.key));
+      return net(path, opts);
+    });
+    await acc.sync();
+    expect(batches).toContainEqual(expect.arrayContaining(['career','story','race/season']));
+  });
+
+  it('does not report logout until revocation is confirmed', async () => {
+    await pair();
+    const acc = new Account(host, async (path, opts) => {
+      if (path === '/api/logout') throw Error('lost request');
+      return net(path, opts);
+    });
+    expect(await acc.logout()).toBe('offline');
+    expect(acc.user?.name).toBe('하나');
+    expect(credits()).toBe(500);
+    expect(await new Account(host, net).logout()).toBeNull();
+    expect(count('SELECT COUNT(*) n FROM sessions')).toBe(0);
+  });
+
+  it('expires abandoned sessions even if the logout request never reaches the server', async () => {
+    const { a } = await pair();
+    sql.exec('UPDATE sessions SET created=1');
+    await a.on().sync();
+    expect(a.on().status).toBe('login');
+    expect(credits()).toBe(500);
+  });
+
+  it('revokes the new session when its local account pointer cannot be saved', async () => {
+    const disk = memoryShelf();
+    useShelf({ ...disk, set(k,v) { if(k==='account') throw Error('full'); disk.set(k,v); } });
+    const acc = new Account(host, net);
+    expect(await acc.signup('저장실패', PW)).toBe('saveFailed');
+    expect(count('SELECT COUNT(*) n FROM sessions')).toBe(0);
+  });
+
+  it('honours a confirmed 300 gold device choice after a past reset', async () => {
+    const { b } = await pair();
+    const { id } = load<any>('account');
+    await admin('act', { act:'reset', id, scope:'money', confirm:'하나' });
+    const acc = b.on(); save('career', career(300, {points:0}));
+    await acc.login('하나',PW);
+    expect(acc.conflict?.device.credits).toBe(300);
+    await acc.choose('device'); await acc.sync();
+    expect(acc.status).toBe('ok');
+    expect(credits()).toBe(300);
+    expect(count("SELECT COUNT(*) n FROM docs WHERE key='career' AND json_extract(data,'$.credits')=300")).toBe(1);
+  });
+});
+
+it('keeps a checkpoint until a disputed result is resolved, and restores it with the server choice', async () => {
+  const { a, b } = await pair();
+  save('race/season', {lap:5}); await a.on().sync();
+  await b.on().login('하나', PW);
+  save('career', career(700)); await b.on().sync();
+  a.on(); save('career', career(900,{resultId:'race1'}));
+  save('story',{year:2028,season:{round:4},resultId:'race1'}); forget('race/season');
+  await a.on().sync();
+  expect(a.on().conflict).toBeTruthy();
+  expect(count("SELECT COUNT(*) n FROM docs WHERE key='race/season' AND data IS NOT NULL")).toBe(1);
+  await a.on().choose('server');
+  expect(load('race/season')).toEqual({lap:5});
+  expect(credits()).toBe(700); expect(load<any>('story').season.round).toBe(3);
+});
+
+it('surrenders a parked login token when another career is already present', async () => {
+  const {a} = await pair();
+  await admin('act',{act:'revoke',id:load<any>('account').id});
+  await a.on().sync(); expect(await a.on().park()).toBe(true);
+  save('career',career(812));
+  expect(await a.on().login('하나',PW)).toBe('owner');
+  expect(count('SELECT COUNT(*) n FROM sessions')).toBe(0);
+  expect(credits()).toBe(812);
+});
+
+it('requires a fresh decision if the reset happens after the initial comparison', async () => {
+  const {b} = await pair(), id = load<any>('account').id;
+  const acc = b.on(); save('career',career(300));
+  await acc.login('하나',PW);
+  await admin('act',{act:'reset',id,scope:'money',confirm:'하나'});
+  await acc.choose('device');
+  expect(acc.conflict?.server.credits).toBe(0);
+  expect(count("SELECT COUNT(*) n FROM docs WHERE key='career' AND json_extract(data,'$.credits')=300")).toBe(0);
+});
+
+it('retries revocation with the same token if only the logout reply is lost', async () => {
+  await pair();
+  let replies = 0;
+  const acc = new Account({ idle: () => true, reload() {}, money() {} }, async (path, opts) => {
+    const response = await net(path, opts);
+    if (path === '/api/logout' && !replies++) throw Error('lost reply');
+    return response;
+  });
+  expect(await acc.logout()).toBeNull();
+  expect(replies).toBe(2);
+  expect(acc.user).toBeNull();
+  expect(count('SELECT COUNT(*) n FROM sessions')).toBe(0);
+});
+
+it('rejects an oversized season without publishing its reward in an earlier request', async () => {
+  const {a} = await pair();
+  save('career',career(800)); save('story',{log:'x'.repeat(3_800_000)});
+  await a.on().sync();
+  expect(a.on().status).not.toBe('ok');
+  expect(count("SELECT COUNT(*) n FROM docs WHERE key='career' AND ver=1")).toBe(1);
 });

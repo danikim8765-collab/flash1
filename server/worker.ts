@@ -28,6 +28,7 @@ const SCHEMA = [
 const MAX_BODY = 4_000_000, MAX_DOC = 1_500_000, MAX_DOCS = 200, HISTORY = 20;
 /** D1's free plan allows 50 queries per request, so the game sends a few documents at a time */
 const AT_ONCE = 8;
+const SESSION_LIFE = 30 * 24 * 60 * 60_000;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
@@ -71,6 +72,7 @@ async function body(req: Request): Promise<any> {
 // ───────────────────────── the game
 async function session(db: D1, id: string, name: string, pass: string) {
   const token = random();
+  await db.prepare('DELETE FROM sessions WHERE account=? AND created<=?').bind(id, Date.now() - SESSION_LIFE).run();
   const r = await db.prepare('INSERT INTO sessions SELECT ?,id,? FROM accounts WHERE id=? AND pass=? AND blocked=0 AND id NOT IN (SELECT account FROM trash)').bind(await sha(token), Date.now(), id, pass).run();
   if (!r.meta.changes) throw new Fail(401,'wrong');
   return json({ id, token, name });
@@ -105,7 +107,7 @@ async function login(req: Request, db: D1) {
 }
 
 async function who(req: Request, db: D1) {
-  const a = await db.prepare('SELECT a.id, a.name, (a.blocked OR a.id IN (SELECT account FROM trash)) AS blocked FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ?').bind(await sha(bearer(req))).first<{ id: string; name: string; blocked: number }>();
+  const a = await db.prepare('SELECT a.id, a.name, (a.blocked OR a.id IN (SELECT account FROM trash)) AS blocked FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.token = ? AND s.created > ?').bind(await sha(bearer(req)), Date.now() - SESSION_LIFE).first<{ id: string; name: string; blocked: number }>();
   if (!a) throw new Fail(401, 'logged-out');
   if (a.blocked) throw new Fail(403, 'blocked');
   await db.prepare('UPDATE accounts SET seen = ? WHERE id = ?').bind(Date.now(), a.id).run();
@@ -131,40 +133,47 @@ async function sync(req: Request, db: D1) {
   // also covers a reset or revocation between authentication and a write.
   const epoch = async () => (await db.prepare(epochSQL).bind(a.id).first<{epoch:number}>())!.epoch;
   const start = await epoch(), seen = Number.isSafeInteger(b.epoch) ? b.epoch : 0;
-  const guard = `(${epochSQL})=? AND EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.account=? AND s.token=? AND a.blocked=0)`;
-  const args = [a.id, seen, a.id, await sha(bearer(req))];
+  const guard = `(${epochSQL})=? AND EXISTS(SELECT 1 FROM sessions s JOIN accounts a ON a.id=s.account WHERE s.account=? AND s.token=? AND s.created>? AND a.blocked=0)`;
+  const args = [a.id, seen, a.id, await sha(bearer(req)), now - SESSION_LIFE];
   for (const k of keeps) await db.prepare(`INSERT INTO history (account,key,data,at,kept) SELECT ?,?,?,?,1 WHERE ${guard}`).bind(a.id,k.key,text(k.data),now,...args).run();
 
   const dev = String(b.dev ?? '').slice(0, 64);
   const done: Record<string, number> = {};
-  const room = puts.length ? MAX_DOCS - (await db.prepare('SELECT COUNT(*) AS n FROM docs WHERE account = ?').bind(a.id).first<{ n: number }>())!.n : 0;
-  let added = 0;
-  for (const p of puts) {
-    const data = text(p.data), base = Number(p.base) || 0;
-    if (base === 0) {
-      if (added >= room) continue;
-      const r = await db.prepare(`INSERT INTO docs SELECT ?,?,1,?,?,? WHERE ${guard} ON CONFLICT DO NOTHING`).bind(a.id, p.key, data, now, dev,...args).run();
-      if (r.meta.changes) { done[p.key] = 1; added++; }
-      continue;
+  if (puts.length) {
+    if (new Set(puts.map(p => p.key)).size !== puts.length ||
+        puts.some(p => !Number.isSafeInteger(p.base) || p.base < 0)) throw new Fail(400, 'bad-request');
+
+    // D1 batches roll back errors, but a stale UPDATE matching zero rows is
+    // successful SQL. Check every base in one predicate and publish all rows
+    // with one UPSERT. The history statements see the same pre-write snapshot.
+    const checks = [guard, '(SELECT count(*) FROM docs WHERE account=?) + ? <= ?'];
+    const values = [...args, a.id, puts.filter(p => !p.base).length, MAX_DOCS];
+    for (const p of puts) {
+      checks.push('coalesce((SELECT ver FROM docs WHERE account=? AND key=?),0)=?');
+      values.push(a.id, p.key, p.base);
+      // Reject pre-refund and pre-points writes together with their siblings.
+      if (p.key === 'career' && p.base) {
+        const c = p.data as { refund?: unknown; points?: number } | null;
+        for (const field of ['refund', 'points'] as const) if (c?.[field] == null) {
+          checks.push("NOT EXISTS(SELECT 1 FROM docs WHERE account=? AND key='career' AND json_extract(data,?) IS NOT NULL)");
+          values.push(a.id, '$.' + field);
+        }
+      }
     }
-    // A tab still running the pre-refund build must not put retired levels back
-    // over a converted balance. The version check below also covers a racing write.
-    if (p.key === 'career' && !(p.data as { refund?: unknown } | null)?.refund) {
-      const paid = await db.prepare("SELECT 1 FROM docs WHERE account = ? AND key = 'career' AND ver = ? AND json_extract(data, '$.refund') IS NOT NULL").bind(a.id, base).first();
-      if (paid) continue;
-    }
-    // A cached pre-split build must not erase earned points, including a spent-to-zero balance.
-    if (p.key === 'career' && (p.data as { points?: number } | null)?.points == null) {
-      const split = await db.prepare("SELECT 1 FROM docs WHERE account = ? AND key = 'career' AND ver = ? AND json_extract(data, '$.points') IS NOT NULL").bind(a.id, base).first();
-      if (split) continue;
-    }
-    // both or neither: a batch is one transaction
-    const list = [db.prepare(`UPDATE docs SET ver=ver+1,data=?,at=?,dev=? WHERE account=? AND key=? AND ver=? AND ${guard}`).bind(data,now,dev,a.id,p.key,base,...args)];
-    if (archived(p.key, !!p.lost)) list.unshift(db.prepare(`INSERT INTO history (account,key,data,at,kept) SELECT account,key,data,?,? FROM docs WHERE account=? AND key=? AND ver=? AND ${guard}`).bind(now,p.lost ? 1 : 0,a.id,p.key,base,...args));
-    const r = await db.batch(list);
-    if (r[r.length - 1].meta.changes) {
-      done[p.key] = base + 1;
-      await db.prepare('DELETE FROM history WHERE account = ?1 AND key = ?2 AND kept = 0 AND n NOT IN (SELECT n FROM history WHERE account = ?1 AND key = ?2 AND kept = 0 ORDER BY n DESC LIMIT ?3)').bind(a.id, p.key, HISTORY).run();
+    const valid = checks.join(' AND ');
+    const history = puts.filter(p => p.base && archived(p.key, !!p.lost));
+    const batch = history.map(p => db.prepare(`INSERT INTO history (account,key,data,at,kept)
+      SELECT account,key,data,?,? FROM docs WHERE account=? AND key=? AND ${valid}`)
+      .bind(now, p.lost ? 1 : 0, a.id, p.key, ...values));
+    const incoming = puts.map(() => 'SELECT ? AS key, ? AS ver, ? AS data').join(' UNION ALL ');
+    batch.push(db.prepare(`INSERT INTO docs (account,key,ver,data,at,dev)
+      SELECT ?, incoming.key, incoming.ver, incoming.data, ?, ? FROM (${incoming}) incoming WHERE ${valid}
+      ON CONFLICT(account,key) DO UPDATE SET ver=excluded.ver,data=excluded.data,at=excluded.at,dev=excluded.dev`)
+      .bind(a.id, now, dev, ...puts.flatMap(p => [p.key, p.base + 1, text(p.data)]), ...values));
+    const result = await db.batch(batch);
+    if (result[batch.length - 1].meta.changes === puts.length) {
+      for (const p of puts) done[p.key] = p.base + 1;
+      for (const p of history) await db.prepare('DELETE FROM history WHERE account = ?1 AND key = ?2 AND kept = 0 AND n NOT IN (SELECT n FROM history WHERE account = ?1 AND key = ?2 AND kept = 0 ORDER BY n DESC LIMIT ?3)').bind(a.id, p.key, HISTORY).run();
     }
   }
 
@@ -243,8 +252,8 @@ export default {
         if (await count(db,name,Date.now()) > TRIES) throw new Fail(429,'slow-down');
         const s = secret(b), token = await sha(bearer(req));
         const result = await db.batch([
-          db.prepare('UPDATE accounts SET salt=?,pass=? WHERE id=? AND pass=? AND EXISTS(SELECT 1 FROM sessions WHERE token=?)')
-            .bind(s.salt,await sha(s.key),a.id,await sha(String(b.current)),token),
+          db.prepare('UPDATE accounts SET salt=?,pass=? WHERE id=? AND pass=? AND EXISTS(SELECT 1 FROM sessions WHERE token=? AND created>?)')
+            .bind(s.salt,await sha(s.key),a.id,await sha(String(b.current)),token,Date.now() - SESSION_LIFE),
           db.prepare('DELETE FROM sessions WHERE account=? AND token<>? AND changes()=1').bind(a.id,token)
         ]);
         if (!result[0].meta.changes) throw new Fail(400,'wrong');

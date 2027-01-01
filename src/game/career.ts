@@ -16,6 +16,7 @@ export type Trim = 'paint' | 'wheel' | 'helmet';
 export type Look = Record<Trim, string>;
 export const stock = (): Look => ({ paint: '', wheel: '', helmet: '' });
 export interface Career {
+  resultId?: string;
   /** Gold keeps the original storage key. Points buy training only. */
   credits: number;
   points: number;
@@ -116,15 +117,25 @@ export const passed = (r: SchoolRecords) => LESSONS.filter((l) => r[l.id]?.medal
 export const gradeOf = (r: SchoolRecords): Grade => { const n = passed(r); return [...GRADES].reverse().find((g) => n >= g.at)!; };
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
+// Install immutable replacements before saving: synchronous account listeners
+// must see the new balance. Restore the original references on any failure.
+function commit(c: Career, changes: Partial<Career>) {
+  const before = { ...c };
+  Object.assign(c, changes);
+  if (save('career', c)) return true;
+  for (const k of Object.keys(changes) as (keyof Career)[]) if (!(k in before)) delete c[k];
+  Object.assign(c, before);
+  return false;
+}
+
 export function licenseResult(c: Career, l: Lesson, r: LessonResult) {
   const was = gradeOf(c.licenses), before = c.licenses[l.id] ?? null,
     best = !!r.medal && beats(l, r, before);
   const earned = best && !before?.medal ? licensePay : 0;
   if (best) {
-    c.issued ??= today();
-    c.licenses[l.id] = { medal: r.medal, score: r.score };
-    c.credits += earned;
-    save('career', c);
+    const licenses = { ...c.licenses, [l.id]: { medal: r.medal, score: r.score } };
+    if (!commit(c, { issued: c.issued ?? today(), licenses, credits: c.credits + earned }))
+      return { before, best: false, earned: 0, card: '' as const, failed: true };
     save('school', c.licenses);
   }
   // the medal goes into the card, and with it perhaps the driver into the next class
@@ -134,36 +145,33 @@ export function licenseResult(c: Career, l: Lesson, r: LessonResult) {
 /** books a mission that was won. A better medal pays in full, one that is there already only a part */
 export function missionResult(c: Career, m: Mission, medal: MissionMedal, r: Pick<MissionResult, 'time' | 'score'>, sponsor = c.potential.sponsor) {
   const old = c.missions[m.id], was = c.times[m.id], now = scoreOf(m, r), best = !(was <= now), training = payout(m, medal, old), earned = prize(training, sponsor);
-  if (!old || ranks.indexOf(medal) < ranks.indexOf(old)) c.missions[m.id] = medal;
-  if (best) c.times[m.id] = now;
-  c.points += training; c.credits += earned; save('career', c);
+  const missions = !old || ranks.indexOf(medal) < ranks.indexOf(old) ? { ...c.missions, [m.id]: medal } : c.missions;
+  if (!commit(c, { missions, times: best ? { ...c.times, [m.id]: now } : c.times,
+    points: c.points + training, credits: c.credits + earned }))
+    return { earned: 0, training: 0, best: false, before: was ?? 0, failed: true };
   return { earned, training, best: best && was !== undefined, before: was ?? 0 };
 }
 export function train(c: Career, k: Skill) {
   const n = c.potential[k], price = cost(n);
   if (!price || c.points < price) return false;
-  const was = { points: c.points, potential: c.potential };
-  c.points -= price; c.potential = { ...c.potential, [k]: n + 1 };
-  if (save('career', c)) return true;
-  Object.assign(c, was); return false;
+  return commit(c, { points: c.points - price, potential: { ...c.potential, [k]: n + 1 } });
 }
 export const hasPart = (c: Career, id: string) => { const q = partById(id); return !!q && (!q.price || c.parts.includes(id)); };
 /** buys a part if need be and bolts it on */
 export function fitPart(c: Career, id: string): boolean {
   const q = partById(id); if (!q) return false;
-  if (!hasPart(c, id)) { if (c.credits < q.price) return false; c.credits -= q.price; c.parts.push(id); }
-  c.kit = { ...c.kit, [q.slot]: id }; save('career', c); return true;
+  const owned = hasPart(c, id), price = owned ? 0 : q.price;
+  if (c.credits < price) return false;
+  return commit(c, { credits: c.credits - price, parts: owned ? c.parts : [...c.parts, id], kit: { ...c.kit, [q.slot]: id } });
 }
-export function fitKit(c: Career, kit: Kit) { for (const id of Object.values(kit)) if (!hasPart(c, id)) return false; c.kit = { ...kit }; save('career', c); return true; }
+export function fitKit(c: Career, kit: Kit) {
+  return Object.values(kit).every(id => hasPart(c, id)) && commit(c, { kit: { ...kit } });
+}
 export const trimPrice = (c: Career, k: Trim, color: string) => (!color || c.owned.includes(k + color) ? 0 : coatOf(k, color)?.price ?? 0);
 export function equip(c: Career, k: Trim, color: string, slot = 0) {
   const price = trimPrice(c, k, color);
   if (!coatOf(k, color) || c.credits < price) return false;
-  if (price) {
-    c.credits -= price;
-    c.owned.push(k + color);
-  }
-  (slot ? c.second : c.look)[k] = color;
-  save('career', c);
-  return true;
+  const target = slot ? 'second' : 'look';
+  return commit(c, { credits: c.credits - price, owned: price ? [...c.owned, k + color] : c.owned,
+    [target]: { ...c[target], [k]: color } });
 }
