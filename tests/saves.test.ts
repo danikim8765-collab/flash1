@@ -76,3 +76,19 @@ describe('documents', () => {
     useShelf(memoryShelf()); expect(await recover(null)).toEqual([]); saveOften('race/gp', { lap: 2 }); expect(load('race/gp')).toEqual({ lap: 2 });
   });
 });
+
+it('waits for a vault that opens after the former 1.5 second cutoff',async()=>{
+  const { vi } = await import('vitest');
+  const { openVault } = await import('../src/game/vault');
+  const request = { result: {}, onsuccess: () => {} };
+  vi.useFakeTimers();
+  vi.stubGlobal('indexedDB',{ open:()=>request });
+  try {
+    let settled=false;
+    const opened = openVault().then(v=>{ settled=true; return v; });
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(settled).toBe(false);
+    request.onsuccess();
+    expect(await opened).not.toBeNull();
+  } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});

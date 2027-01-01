@@ -12,10 +12,10 @@ export interface Vault {
 }
 
 const NAME = 'flash-one', STORE = 'docs';
-/** null when the browser has none, does not allow it or does not answer */
-export function openVault(patience = 1500): Promise<Vault | null> {
-  return new Promise((done) => {
-    const late = setTimeout(() => done(null), patience), end = (v: Vault | null) => { clearTimeout(late); done(v); };
+/** null when the browser has none, does not allow it or blocks the open request */
+export function openVault(): Promise<Vault | null> {
+  return new Promise((end) => {
+    // A slow open can still hold the only copy of a race. Wait for the actual result.
     try {
       const ask = indexedDB.open(NAME, 1);
       ask.onupgradeneeded = () => { ask.result.createObjectStore(STORE); };

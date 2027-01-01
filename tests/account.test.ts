@@ -527,3 +527,199 @@ it('can explicitly choose an older device career over an account with points', a
   await a.on().sync();
   expect(load('career')).toMatchObject({ credits: 910, points: 0, parts: ['engine1'] });
 });
+
+describe('admin changes on a running game', () => {
+  it('fences stale writes, including new keys, fast laps and a deferred in-race save', async () => {
+    const { a, b } = await pair();
+    await b.on().login('하나', PW);
+    const { id, token } = load<any>('account');
+    b.busy(true); save('tt/spa', { best: 50 }); save('race/gp', { lap: 2 });
+    expect((await admin('act', { id, act: 'reset', scope: 'all', confirm: '하나' })).status).toBe(200);
+    await b.on().sync();
+    expect(credits()).toBe(500);
+    const stale = await post('/api/sync', { put: [{ key: 'tt/new', base: 0, data: { best: 20 } }] }, undefined, token);
+    expect((await stale.json() as any).done).toEqual({});
+    b.busy(false); await b.on().sync(); await a.on().sync();
+    for (const k of ['race/gp', 'tt/spa', 'story', 'tt/new']) expect(load(k)).toBeNull();
+    expect(load<any>('career')?.credits ?? 0).toBe(0);
+    expect(a.on().conflict).toBeNull();
+    expect(count("SELECT COUNT(*) n FROM history WHERE key='race/gp' AND kept=1")).toBe(1);
+    const { snapshots } = await (await admin('detail', { id })).json() as any;
+    expect((await admin('act', { id, act: 'undo', n: snapshots[0].n, confirm: '하나' })).status).toBe(200);
+    await a.on().sync(); expect(credits()).toBe(500); expect(load('tt/spa')).toEqual({ best: 100 });
+  });
+
+  it('deletes reversibly, revokes sessions and requires explicit confirmation', async () => {
+    const { a } = await pair(), { id, token } = load<any>('account');
+    for (const act of ['delete','reset']) expect((await admin('act', { id, act, scope: 'all' })).ok).toBe(false);
+    expect((await admin('act', { id, act: 'delete', confirm: '하나' })).ok).toBe(true);
+    expect((await post('/api/sync', {}, undefined, token)).status).toBe(401);
+    expect(await device().on().login('하나', PW)).toBe('blocked');
+    expect((await admin('act', { id, act: 'undelete' })).ok).toBe(true);
+    expect(await a.on().login('하나', PW)).toBeNull(); expect(credits()).toBe(500);
+  });
+});
+
+describe('storage, rewards and recovery', () => {
+  it('keeps the guest in memory, then promotes every save including an in-progress checkpoint', async () => {
+    const { beginGuest } = await import('../src/game/docs');
+    const disk = memoryShelf(), vault = memoryVault();
+    useShelf(disk); await recover(vault);
+    beginGuest(); save('career',career(350)); save('school',{ passed:true }); save('settings',{ master:0 });
+    saveOften('race/gp',{ lap:4 }); save('tt/spa',{ best:88 }); save('ui',{ name:'Guest' });
+    expect(disk.keys()).toEqual(['settings']); expect(await vault.all()).toEqual([]);
+    const a = new Account({ idle:()=>true, reload(){}, money(){} },net);
+    expect(await a.signup('Guest',PW)).toBeNull();
+    useShelf(disk); await recover(vault);
+    expect(credits()).toBe(350); expect(load('race/gp')).toEqual({lap:4});
+    expect(await a.logout()).toBeNull(); expect(pack()).toEqual([]);
+    expect(await device().on().login('Guest',PW)).toBeNull(); expect(credits()).toBe(350);
+  });
+
+  it('honours an explicit server choice when an existing account is empty',async()=>{
+    await device().on().signup('empty',PW);
+    const a = device().on();save('career',career(33));await a.login('empty',PW);
+    expect(a.conflict?.first).toBe(true);
+    await a.choose('server'); expect(load('career')).toBeNull();
+    expect(count("SELECT count(*) n FROM history WHERE kept=1")).toBe(1);
+  });
+
+  it('requires the previous password and revokes all other sessions',async()=>{
+    const { a,b }=await pair();
+    await b.on().login('하나',PW);
+    expect(await a.on().password('incorrect',PW+'2')).toBe('wrong');
+    expect(await a.on().password(PW,PW+'2')).toBeNull();
+    await b.on().sync(); expect(b.on().status).toBe('login');
+    await a.on().sync(); expect(a.on().status).toBe('ok');
+    expect(await b.on().login('하나',PW+'2')).toBeNull();
+    const { id }=load<any>('account'); await admin('act',{id,act:'revoke'});
+    await a.on().sync(); expect(a.on().status).toBe('login');
+    await b.on().sync(); expect(b.on().status).toBe('login');
+  });
+
+  it('books bulk awards once, validates parts and never replays removed grants',async()=>{
+    const { a,b }=await pair(),{id}=load<any>('account');
+    b.on(); save('career',career(20)); await b.on().signup('둘',PW);
+    const give=(who:string,kind:string,amount:number,grant:string,part?:string)=>admin('act',{act:'grant',id:who,kind,amount,part,grant});
+    for (let i=0;i<2;i++) {
+      expect((await give('*','points',60,'points-01')).ok).toBe(true);
+      expect((await give('*','part',0,'part-0001','front2')).ok).toBe(true);
+    }
+    expect((await give(id,'part',0,'invalid-1','nope')).ok).toBe(false);
+    await give(id,'gold',-800,'debit-01'); await give(id,'points',-15,'debit-02');
+    await b.on().sync(); expect(load('career')).toMatchObject({credits:20,points:60,parts:['front2']});
+    await a.on().sync(); await a.on().sync();
+    expect(load('career')).toMatchObject({credits:0,points:45,parts:['engine1','front2']});
+    expect(count('SELECT count(*) n FROM audit')).toBe(4);
+    for (const scope of ['parts','money']) {
+      expect((await admin('act',{act:'reset',id,scope,confirm:'하나'})).ok).toBe(true);
+      await a.on().sync(); await a.on().sync();
+      expect(load('career')).toMatchObject({ credits:0,points:scope==='parts'?45:0,parts:[],kit:{engine:'engine0'} });
+    }
+    await give(id,'gold',100,'cash-new');
+    await a.on().sync(); expect(credits()).toBe(100);
+  });
+
+  it('isolates scoped resets and prevents an old client writing with a freshly read base',async()=>{
+    const {a}=await pair(),{id,token}=load<any>('account');
+    save('career',career(750,{points:34,parts:['engine1'],potential:{wing:5}})); save('race/gp',{lap:4});save('race/season',{lap:7});
+    await a.on().sync();
+    for(const scope of ['season','laps','potential']){
+      expect((await admin('act',{act:'reset',id,scope,confirm:'하나'})).ok).toBe(true);
+      await a.on().sync();
+      expect(load('story')).toBeNull();expect(load('race/season')).toBeNull();expect(load('race/gp')).toEqual({lap:4});
+      expect(load('career')).toMatchObject({credits:750,points:34,parts:['engine1'],potential:{wing:scope==='potential'?0:5}});
+      if (scope!=='season') expect(load('tt/spa')).toBeNull();
+    }
+    const base=count("SELECT ver n FROM docs WHERE key='career'");
+    const stale=await post('/api/sync',{ put:[{key:'career',base,data:career(2)}]},undefined,token);
+    expect((await stale.json() as any).done).toEqual({});
+  });
+
+  it('restores an owned history entry only, and all admin endpoints require authentication',async()=>{
+    const {a,b}=await pair(),{id}=load<any>('account');
+    save('career',career(990)); await a.on().sync();
+    const {history}=await (await admin('detail',{id})).json() as any;
+    const n=history.find((r:any)=>r.key==='career').n;
+    for(const path of ['act','detail','audit','users']) expect((await admin(path,{id},'bad')).status).toBe(401);
+    await b.on().signup('다른',PW);
+    expect((await admin('act',{id:load<any>('account').id,act:'restore',n,confirm:'다른'})).ok).toBe(false);
+    await admin('act',{id,act:'restore',n,confirm:'하나'});
+    await a.on().sync(); expect(credits()).toBe(500);
+    expect(JSON.stringify(await (await admin('audit',{})).json())).not.toContain('pass');
+  });
+});
+
+it('preserves offline purchases across a money reset and subsequent training across its undo',async()=>{
+  const {a}=await pair(),{id}=load<any>('account');
+  save('career',career(190,{parts:['engine1','front1'],points:17}));
+  await admin('act',{act:'reset',id,scope:'money',confirm:'하나'});
+  await a.on().sync();
+  expect(load('career')).toMatchObject({credits:0,points:0,parts:['engine1','front1']});
+  save('career',{...load<any>('career'),potential:{start:2}});
+  await a.on().sync();
+  const n=count("SELECT n FROM audit WHERE act='reset'");
+  await admin('act',{act:'undo',id,n,confirm:'하나'});
+  await a.on().sync();
+  expect(load('career')).toMatchObject({credits:500,potential:{start:2},parts:['engine1','front1']});
+});
+
+it('rejects an upload overtaken by an admin reset between comparison and commit',async()=>{
+  await pair();
+  const {id}=load<any>('account');
+  save('career',career(999)); save('tt/new',{best:40});
+  let fired=false;
+  const a=new Account({idle:()=>true,reload(){},money(){}},async (path,opts)=>{
+    if (!fired && JSON.parse(String(opts?.body)).put) {
+      fired=true;
+      await admin('act',{act:'reset',scope:'all',id,confirm:'하나'});
+    }
+    return net(path,opts);
+  });
+  await a.sync(); expect(a.status).toBe('saveFailed');
+  await a.sync(); expect(load('tt/new')).toBeNull();
+  expect(count('SELECT COUNT(*) n FROM docs WHERE data IS NOT NULL')).toBe(0);
+});
+
+it('parks a revoked device without exposing its unuploaded race to a different driver',async()=>{
+  const {a}=await pair();
+  const id=load<any>('account').id;
+  save('career',career(876));save('race/gp',{lap:2});
+  await admin('act',{act:'revoke',id});
+  await a.on().sync();
+  expect(await a.on().park()).toBe(true);
+  expect(pack()).toEqual([]);expect(load('account')).toBeNull();
+  expect(await a.on().signup('새친구',PW)).toBeNull();
+  expect(load('career')).toBeNull(); expect(load('race/gp')).toBeNull();
+  expect(await a.on().logout()).toBeNull();
+  expect(await a.on().login('하나',PW)).toBeNull();
+  expect(credits()).toBe(876); expect(load('race/gp')).toEqual({lap:2});
+});
+
+it('does not give a hidden old guest record to a different existing login',async()=>{
+  const {beginGuest,offerLegacy}=await import('../src/game/docs');
+  await pair();
+  const a=device().on();
+  save('career',career(812)); beginGuest();
+  await a.login('하나',PW);
+  expect(credits()).toBe(500);expect(await a.logout()).toBeNull();
+  offerLegacy();
+  expect(credits()).toBe(812);
+  await a.signup('옛친구',PW);
+  await a.logout();offerLegacy();
+  expect(pack()).toEqual([]);
+  expect(count("SELECT COUNT(*) n FROM history WHERE data LIKE '%812%'")).toBe(0);
+});
+
+it('restores gift eligibility with the snapshot, including undo of an undo',async()=>{
+  const {a}=await pair(), {id}=load<any>('account');
+  await admin('act',{act:'grant',id,grant:'gift-pending',amount:100});
+  await admin('act',{act:'reset',id,scope:'money',confirm:'하나'});
+  await a.on().sync();await a.on().sync();expect(credits()).toBe(0);
+  for(const amount of [600,0]) {
+    const n=count('SELECT MAX(n) n FROM audit');
+    expect((await admin('act',{act:'undo',id,n,confirm:'하나'})).ok).toBe(true);
+    await a.on().sync(); await a.on().sync(); await a.on().sync();
+    expect(credits()).toBe(amount);
+  }
+});

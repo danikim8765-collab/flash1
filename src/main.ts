@@ -1,4 +1,8 @@
-import { recover, retire, watchDriver } from './game/docs';
+import { enter } from './ui/entry';
+import { load, offerLegacy, recover, retire, watchDriver } from './game/docs';
+import { loadStory } from './game/saga';
+import { loadCareer } from './game/career';
+import { loadSeason } from './game/store';
 import { Game } from './game/game';
 import { openVault } from './game/vault';
 import { defaultPlayer } from './sim/setup';
@@ -35,7 +39,22 @@ else if (!await acquireGame()) {
   window.addEventListener('pageshow', e => { if (e.persisted) { retire(); location.reload(); } });
   probe.getExtension('WEBGL_lose_context')?.loseContext();
   // what a crash has kept from reaching the browser's own store comes back first
+  const waiting = window.setTimeout(() => {
+    const boot = document.getElementById('boot');
+    if (!boot) return;
+    const retry = document.createElement('button');
+    retry.textContent = '다시 열기';
+    retry.onclick = () => location.reload();
+    boot.style.color = 'white';
+    boot.replaceChildren('기기에 남은 기록을 확인하고 있습니다…',retry);
+  }, 3000);
   await openVault().then(recover);
+  clearTimeout(waiting);
+  offerLegacy();
+  if (load('school') || load('season')) {
+    loadStory(); loadCareer(loadSeason());
+  }
+  await enter();
   const game = new Game(canvas, root);
   void game.start().then(() => document.getElementById('boot')?.remove());
   // test hooks: ?auto=gp&c=hanbit&w=rain&laps=3&bot=0.95&skip=20&cam=tcam

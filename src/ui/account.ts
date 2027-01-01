@@ -6,18 +6,18 @@ import { div, el, span } from './dom';
 import type { Page } from './nav';
 import { H_BACK, H_OK, button, field, page } from './parts';
 
-const SAYS: Record<Status, string> = {
+export const SAYS: Record<Status, string> = {
   off: '', syncing: '맞추는 중', ok: '서버와 맞춤', offline: '연결 안 됨. 기록은 이 기기에 저장되고, 연결되면 보냅니다', login: '다시 로그인해 주세요', wrong: '닉네임이나 비밀번호가 맞지 않습니다', taken: '이미 있는 닉네임입니다',
   owner: '이 기기의 기록은 원래 계정에만 저장할 수 있습니다. 그 계정으로 다시 로그인해 주세요.',
   saveFailed: '기록 저장을 확인하지 못했습니다. 기록은 그대로 두었습니다. 다시 시도해 주세요.',
   blocked: '막힌 계정입니다', slow: '여러 번 틀렸습니다. 10분 뒤에 다시 해 주세요', error: '서버를 쓸 수 없습니다. 게임은 그대로 할 수 있습니다',
 };
-const about = (s: Summary) => `${s.credits.toLocaleString('en-US')} 골드 · ${s.points.toLocaleString('en-US')} 포인트 · 잠재력 ${s.potential}/117 · ${s.year === null ? '시즌 없음' : `${s.year} 시즌 ${(s.round ?? 0) + 1}라운드`} · 라이센스 ${s.licenses} · 랩 기록 ${s.records}`;
+export const about = (s: Summary) => `${s.credits.toLocaleString('en-US')} 골드 · ${s.points.toLocaleString('en-US')} 포인트 · 잠재력 ${s.potential}/117 · ${s.year === null ? '시즌 없음' : `${s.year} 시즌 ${(s.round ?? 0) + 1}라운드`} · 라이센스 ${s.licenses} · 랩 기록 ${s.records}`;
 
 export function accountPage(c: Ctx): Page {
   const account = c.host.account as Account, body = div('acc'), say = div('acc__say');
   say.setAttribute('role', 'status');
-  let shown = '', name = '', password = '', busy = false;
+  let changingPassword = false, shown = '', name = '', password = '', busy = false;
   const note = (t: string) => { say.textContent = t; };
   const run = async (f: () => Promise<Status | null>, logout = false) => {
     if (busy) return; busy = true; note(logout ? '마지막 기록을 서버에 저장하고 있습니다…' : SAYS.syncing);
@@ -30,7 +30,7 @@ export function accountPage(c: Ctx): Page {
   };
   const rows = () => {
     const n = field(c.host, { label: '닉네임', max: 16, get: () => name, set: (v) => (name = v), placeholder: '' });
-    const p = field(c.host, { label: '비밀번호', max: 64, get: () => password, set: (v) => (password = v), placeholder: `${MIN_PASSWORD}자 이상` });
+    const p = field(c.host, { label: '비밀번호', max: 64, literal:true, get: () => password, set: (v) => (password = v), placeholder: `${MIN_PASSWORD}자 이상` });
     p.input.type = 'password'; n.input.autocapitalize = 'off';
     for (const f of [n, p]) { f.el.classList.add('acc__fld'); enter(f.input, login); }
     return [n.el, p.el];
@@ -43,7 +43,7 @@ export function accountPage(c: Ctx): Page {
   });
   const render = () => {
     const user = account.user, q = account.conflict;
-    const mode = q ? 'ask' + JSON.stringify(q) : user ? (account.status === 'login' ? 'again' : 'in' + user.name) : 'new';
+    const mode = changingPassword && !q ? 'password' : q ? 'ask' + JSON.stringify(q) : user ? (account.status === 'login' ? 'again' : 'in' + user.name) : 'new';
     if (mode !== shown) {
       shown = mode;
       if (q) body.replaceChildren(
@@ -51,13 +51,32 @@ export function accountPage(c: Ctx): Page {
         button('이 기기 기록', () => choose('device'), 'acc__pick', span('acc__sum', about(q.device))),
         button('서버 기록', () => choose('server'), 'acc__pick', span('acc__sum', about(q.server))),
         el('p', 'acc__sub', '고르지 않은 쪽도 서버에 보관됩니다.'));
+      else if (changingPassword) {
+        const pwd = (label:string) => {
+          let value='';
+          const f=field(c.host,{label,max:64,get:()=>value,set:v=>value=v,placeholder:'8자 이상',literal:true});
+          f.input.type='password'; f.el.classList.add('acc__fld'); return f;
+        };
+        const old=pwd('현재 비밀번호'), next=pwd('새 비밀번호');
+        const change=()=> {
+          if (!old.input.value || next.input.value.length < MIN_PASSWORD) { note('현재 비밀번호와 8자 이상의 새 비밀번호를 입력하세요.'); return; }
+          void run(async()=>{
+            const bad=await account.password(old.input.value,next.input.value);
+            if (!bad) changingPassword=false;
+            return bad;
+          });
+        };
+        enter(next.input,change);
+        body.replaceChildren(old.el,next.el,el('p','acc__sub','다른 기기는 다시 로그인해야 합니다.'),
+          button('변경하기',change,'btn--main'),button('취소',()=>{changingPassword=false;render();}));
+      }
       else if (!user) body.replaceChildren(...rows(), button('로그인', login, 'btn--main'), button('새 계정 만들기', make),
-        el('p', 'acc__sub', '다른 곳에서 쓰는 비밀번호는 넣지 마세요.'));
+        el('p', 'acc__sub', '지금 계정을 만들면 이번 플레이 기록이 저장됩니다.'));
       else if (account.status === 'login') {
         name ||= user.name;
         body.replaceChildren(el('p', 'acc__h', '다시 로그인해 주세요.'), ...rows(), button('로그인', login, 'btn--main'), out());
       } else body.replaceChildren(el('p', 'acc__h', user.name),
-        el('p', 'acc__sub', '다른 기기에서 이 닉네임과 비밀번호로 로그인하면 이어집니다. 비밀번호를 잊으면 관리자에게 말해 주세요.'), out());
+        el('p', 'acc__sub', '다른 기기에서 이 닉네임과 비밀번호로 로그인하면 이어집니다. 비밀번호를 잊으면 관리자에게 말해 주세요.'), button('비밀번호 변경',()=>{changingPassword=true;render();}), out());
       c.nav.focusFirst();
     }
     if (!busy) note(account.user ? SAYS[account.status] : '');
@@ -65,6 +84,7 @@ export function accountPage(c: Ctx): Page {
 
   const back = () => { if (busy) return; stop(); if (account.conflict) account.later(); c.main(); };
   const e = page('account', '계정', [H_OK, H_BACK], body, say);
+  e.append(button('메뉴로 돌아가기',back,'btn--sub acc__return'));
   const stop = account.onChange(render);
   queueMicrotask(render);
   c.host.stage('settings');
