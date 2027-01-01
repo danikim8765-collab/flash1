@@ -23,7 +23,7 @@ describe('documents', () => {
     expect(unpack([{ key: 'career', rev: 2, at, data: { credits: 50 } }, { key: 'race/gp', rev: 2, at, data: null }])).toEqual(['career', 'race/gp']);
     const second = pack(at - 1); expect(second.find((d) => d.key === 'race/gp')?.data).toBeNull();
     useShelf(a); unpack(second); expect(load('career')).toEqual({ credits: 50 }); expect(load('race/gp')).toBeNull();
-    expect(load<any>('index').career).toEqual({ rev: 2, at });
+    expect(load<any>('index').career).toEqual({ rev: 2, at, ownerId: null, generation: expect.any(Number) });
     // an old copy changes nothing, and nobody can push settings onto another machine
     expect(unpack(first)).toEqual([]); expect(unpack([{ key: 'settings', rev: 9, at: at * 2, data: {} }])).toEqual([]);
   });
@@ -91,4 +91,35 @@ it('waits for a vault that opens after the former 1.5 second cutoff',async()=>{
     request.onsuccess();
     expect(await opened).not.toBeNull();
   } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
+it('migrates an intact login and its vault-only race without changing revisions', async () => {
+  const disk = memoryShelf();
+  disk.set('account', JSON.stringify({ id: 'one', token: 'local', ready: true, seen: {} }));
+  disk.set('career', '{"credits":812}');
+  disk.set('index', '{"career":{"rev":4,"at":100}}');
+  disk.set('school', '{"pass":"gold"}');
+  const vault = memoryVault(new Map([['race/gp', { text: '{"lap":7}', rev: 9, at: 110 }]]));
+  useShelf(disk); await recover(vault);
+  const gen = load<any>('account').generation;
+  expect(gen).toBeGreaterThan(0);
+  expect(pack()).toContainEqual({ key: 'career', data: { credits: 812 }, ownerId: 'one', generation: gen, rev: 4, at: 100 });
+  expect(load('school')).toEqual({ pass: 'gold' });
+  useShelf(disk); await recover(vault);
+  expect(load('race/gp')).toEqual({ lap: 7 });
+  disk.remove('account'); useShelf(disk); await recover(vault);
+  expect(pack()).toEqual([]); expect(load('career')).toBeNull();
+});
+
+it('leaves a legacy save intact when the generation cannot be committed', async () => {
+  const disk = memoryShelf();
+  disk.set('account', '{"id":"one","token":"old"}');
+  disk.set('career', '{"credits":812}');
+  const before = disk.keys();
+  useShelf({ ...disk, set(k, v) { if (k === 'account') throw Error('full'); disk.set(k, v); } });
+  await recover(memoryVault());
+  expect(disk.keys()).toEqual(before);
+  expect(load('career')).toEqual({ credits: 812 });
+  expect(load('account')).toEqual({ id: 'one', token: 'old' });
+  expect((await import('../src/game/docs')).canExchange()).toBe(false);
 });

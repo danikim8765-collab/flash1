@@ -6,6 +6,7 @@ import type { Lesson, LessonResult } from '../sim/school';
 import { LESSONS, beats } from '../sim/school';
 import { payout, ranks, scoreOf, type Mission, type MissionMedal, type MissionResult } from '../sim/mission';
 import type { SchoolRecords, SeasonState } from '../ui/contract';
+import { driverId } from './docs';
 import { load, save, type Medal } from './store';
 
 export const licensePay = 60;
@@ -21,7 +22,7 @@ export interface Career {
   /** Kept at zero for saves opened by pre-potential clients. */
   levels: { crew: number; tyres: number };
   potential: Potential;
-  refund: { amount: number; seen: boolean; source?: string; legacyTraining?: number };
+  refund: { amount: number; seen: boolean; id?: string; ownerId?: string | null; legacyTraining?: number };
   look: Look;
   second: Look;
   owned: string[];
@@ -73,9 +74,13 @@ export function legacyTraining(c: OldCareer) {
 export function migrateCareer(saved: OldCareer): Career {
   const paid = (k: keyof typeof prices) => prices[k].slice(0, Math.max(0, saved.levels[k])).reduce((a, b) => a + b, 0);
   const amount = saved.refund || saved.potential ? 0 : paid('crew') + paid('tyres');
-  const refund = saved.refund ?? { amount, seen: !amount,
-    source: amount ? [saved.levels.crew, saved.levels.tyres, saved.credits].join('/') : undefined };
-  const spent = refund.source ? legacyTraining(saved) : 0;
+  // A receipt describes exactly one conversion. Old fingerprints cannot prove
+  // shared ownership and are never used to combine two careers.
+  const receipt = saved.refund ?? { amount, seen: !amount };
+  const refund = receipt.amount && !receipt.id
+    ? { amount: receipt.amount, seen: receipt.seen, id: crypto.randomUUID(), ownerId: driverId() }
+    : receipt;
+  const spent = receipt.amount ? legacyTraining(saved) : 0;
   return {
     ...saved, ...partsFrom(saved), second: saved.second ?? stock(), times: saved.times ?? {},
     issued: saved.issued ?? (passed(saved.licenses) ? today() : undefined),
@@ -88,7 +93,7 @@ export function loadCareer(season: SeasonState | null): Career {
   if (saved?.levels && saved.look && saved.licenses && saved.missions && Array.isArray(saved.owned)) {
     const c = migrateCareer(saved);
     // One document write includes the receipt, retired levels, parts conversion and money.
-    if (!saved.refund || !saved.potential || saved.levels.crew || saved.levels.tyres) save('career', c);
+    if (!saved.refund || (saved.refund.amount && !saved.refund.id) || !saved.potential || saved.levels.crew || saved.levels.tyres) save('career', c);
     return c;
   }
   const initial = newCareer(season, load<SchoolRecords>('school') ?? {});

@@ -13,6 +13,7 @@ export async function enter(): Promise<void> {
     await account.sync();
     if (
       !['login', 'blocked'].includes(account.status) &&
+      load<{ ready: boolean }>('account')?.ready &&
       !load<{ locked: boolean }>('account')?.locked &&
       !load('parked/' + load<{ id: string }>('account')?.id)
     )
@@ -80,7 +81,7 @@ export async function enter(): Promise<void> {
             show();
           }),
         );
-      } else if (!bad) start();
+      } else if (!bad && load<{ ready: boolean }>('account')?.ready) start();
       else if (account.user) show();
     };
     const show = () => {
