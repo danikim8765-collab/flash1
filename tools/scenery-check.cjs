@@ -38,11 +38,13 @@ const meter = () => {
       await p.goto(`http://127.0.0.1:${PORT}/dev/scenery.html?c=${c}&q=${Q}&engine=1&wet=${arg('wet', '0')}`, { waitUntil: 'load', timeout: 120000 }); await p.waitForFunction('window.__ready === true', null, { timeout: 120000, polling: 200 });
       const out = { views: {} };
       for (const i of views) {
-        const v = VIEWS[i], r = await p.evaluate(([v, n]) => {
+        const v = VIEWS[i], r = await p.evaluate(async ([v, n]) => {
           const s = T.length * v[0], p = T.at(s, v[1]), yaw = Math.atan2(p.tx, p.tz) + (v[3] * Math.PI) / 180, up = (v[4] * Math.PI) / 180 + Math.atan(p.slope ?? 0) * Math.cos((v[3] * Math.PI) / 180), e = [p.x, p.y + v[2], p.z];
           // the bench takes an eye and a point to look at
-          const q = [...e, e[0] + Math.sin(yaw) * Math.cos(up) * 50, e[1] + Math.sin(up) * 50, e[2] + Math.cos(yaw) * Math.cos(up) * 50, v[5]].map((x) => x.toFixed(3)).join(','); shot(q); shot(q); const ms = [], gl = ENG.renderer.getContext(), one = new Uint8Array(4);
-          for (let k = 0; k < n; k++) { const t = performance.now(); shot(q); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one); ms.push(performance.now() - t); }
+          const q = [...e, e[0] + Math.sin(yaw) * Math.cos(up) * 50, e[1] + Math.sin(up) * 50, e[2] + Math.cos(yaw) * Math.cos(up) * 50, v[5]].map((x) => x.toFixed(3)).join(','); shot(q); shot(q); const ms = [], gl = ENG.renderer.getContext();
+          // drawing is over when the card says so, not when the last command has been sent
+          const over = async () => { const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); while (gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED) await new Promise((r) => { const m = new MessageChannel(); m.port1.onmessage = r; m.port2.postMessage(0); }); gl.deleteSync(f); };
+          for (let k = 0; k < n; k++) { await over(); const t = performance.now(); shot(q); await over(); ms.push(performance.now() - t); }
           return { calls: ENG.stats.calls, tris: ENG.stats.triangles, ms: n ? Math.round(ms.sort((a, b) => a - b)[n >> 1]) : undefined };
         }, [v, TIME]); out.views[i] = r; await p.screenshot({ path: path.join(OUT, `${c}-${i}.png`), timeout: 120000 });
       }

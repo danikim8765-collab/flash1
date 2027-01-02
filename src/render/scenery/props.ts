@@ -56,7 +56,7 @@ export function buildMarshals(st: Stage, edges: Edges) {
     g.frame(ox, Math.min(e.y[i], st.site.ground(ox, oz) + 0.3), oz, yaw);
     g.paint('#f2f2ee', 0.8).ao(0.6, 1); g.box(0, -0.8, 0, 2.6, 3.1, 1.9, Face.Sides); g.paint('#ff7a1a', 0.6).ao(1, 1); g.box(0, 2.3, 0.15, 3.0, 0.16, 2.6, Face.All); g.box(0, 0.75, 0.96, 2.62, 0.28, 0.03, Face.F);
     g.paint('#1d2329', 0.3); g.panel(0, 1.15, 0.97, 2.1, 0.85);
-    for (const k of [-1, 1]) { const c = Math.cos(yaw), n = Math.sin(yaw), X = k * 1.9, Z = 0.9; st.person(s, ox + c * X + n * Z, e.y[i] - 0.1, oz - n * X + c * Z, 1.78, 11 / 32, 0, 0.5, 0.05, 0.62, 0.36, 0.16, 0); }
+    for (const k of [-1, 1]) { const c = Math.cos(yaw), n = Math.sin(yaw), X = k * 1.9, Z = 0.9, px = ox + c * X + n * Z, pz = oz - n * X + c * Z; st.person(s, px, st.site.drawn(px, pz) - 0.05, pz, 1.78, 11 / 32, 0, 0.5, 0.05, 0.62, 0.36, 0.16, 0); }
   });
 }
 

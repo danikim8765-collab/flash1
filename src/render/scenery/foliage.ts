@@ -102,9 +102,9 @@ function conifer(k: Kit, tiles: string[]): number {
   const { g, r, low, t } = k, H = 15, tiers = low ? 5 : 8, seg = low ? 4 : 5;
   trunk(k, 'bark-fir', 0.24, 0.05, H * 0.9);
   for (let i = 0; i <= tiers; i++) {
-    const tip = i === tiers, f = i / tiers, y0 = tip ? H - 2.1 : 0.9 + (H - 2.6) * f ** 0.96, R = tip ? 0.34 : 3.25 * (1 - f) ** 0.92 + 0.42, drop = tip ? 2.1 : (low ? 4.0 : 2.7) * (1 - f * 0.3), n = tip ? 3 : f > 0.7 ? 4 : seg, rot = r.next() * 6.28;
+    const tip = i === tiers, f = i / tiers, y0 = tip ? H - 3.3 : 0.9 + (H - 2.6) * f ** 0.96, R = tip ? 0.3 : 3.25 * (1 - f) ** 0.92 + 0.42, drop = tip ? 3.3 : (low ? 4.0 : 2.7) * (1 - f * 0.3), n = tip ? 3 : f > 0.7 ? 4 : seg, rot = r.next() * 6.28;
     for (let j = 0; j < n; j++) {
-      const a = rot + (j / n) * 6.2832 + r.range(-0.18, 0.18), q = tip ? 1 : r.range(0.78, 1.18), b = t[tiles[(i + j) % tiles.length]], sx = Math.sin(a), cz = Math.cos(a), W = tip ? 0.42 : (R * (n === 4 ? 0.98 : 0.84) + 0.08) * q, y = y0 + (tip ? 0 : (((j * 2) % n) / n - 0.4) * (H / tiers) * 0.9 + r.range(-0.3, 0.3)), flip = r.chance(0.5), deep = 0.88 + 0.12 * f; g.paint('#ffffff', 0.8, 0, 0, 1);
+      const a = rot + (j / n) * 6.2832 + r.range(-0.18, 0.18), q = tip ? 1 : r.range(0.78, 1.18), b = t[tiles[(i + j) % tiles.length]], sx = Math.sin(a), cz = Math.cos(a), W = tip ? 0.5 : (R * (n === 4 ? 0.98 : 0.84) + 0.08) * q, y = y0 + (tip ? 0 : (((j * 2) % n) / n - 0.4) * (H / tiers) * 0.9 + r.range(-0.3, 0.3)), flip = r.chance(0.5), deep = 0.88 + 0.12 * f; g.paint('#ffffff', 0.8, 0, 0, 1);
       const P = (e: number, rad: number, yy: number, w: number, top: boolean, s: number) => g.vert(sx * rad + cz * w * e, yy, cz * rad - sx * w * e, sx + cz * e * 0.55, top ? 0.9 : 0.42, cz - sx * e * 0.55, flip === e > 0 ? b.u0 : b.u1, top ? b.v1 : b.v0, s * deep);
       const A0 = P(-1, R * q, y, W, false, 1), B = P(1, R * q, y, W, false, 1), C = P(1, 0.08 * R, y + drop, W * (tip ? 0.12 : 0.6), true, tip ? 0.9 : 0.6), D = P(-1, 0.08 * R, y + drop, W * (tip ? 0.12 : 0.6), true, tip ? 0.9 : 0.6); g.tri(A0, B, C); g.tri(A0, C, D);
     }
