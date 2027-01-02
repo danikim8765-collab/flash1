@@ -13,9 +13,13 @@ const K = SKIN.mono, BACK = -.13, TIP = 1.01;
 const lip = (z: number) => { const x = RIM(z); return x > 1e-4 && z < TIP ? MONO.tAtX(z, x) : 0; };
 
 /** where the arms of the front suspension go into the survival cell: place, towards the wheel */
-export const PICKUP: [V3, V3][] = [[[.13, .462, 2.17], [.72, .488, 1.955]], [[.17, .505, 1.62], [.72, .488, 1.945]], [[.12, .245, 2.22], [.72, .222, 1.955]], [[.17, .245, 1.52], [.72, .222, 1.945]], [[.12, .515, 1.87], [.60, .235, 1.95]], [[.13, .375, 2.14], [.655, .405, 2.085]]];
+export const PICKUP: [V3, V3][] = [[[.10, .438, 2.17], [.72, .488, 1.955]], [[.17, .505, 1.62], [.72, .488, 1.945]], [[.12, .245, 2.22], [.72, .222, 1.955]], [[.17, .245, 1.52], [.72, .222, 1.945]], [[.12, .515, 1.87], [.60, .235, 1.95]], [[.13, .375, 2.14], [.655, .405, 2.085]]];
 /** the point where a line from inside leaves the survival cell */
-export function exit(a: V3, c: V3): V3 { let lo = 0, hi = 1; const inside = (p: V3) => { let m = 1e9; for (let t = 0; t <= 4; t += .05) { const q = MONO.at(p[2], t); if (Math.abs(q[1] - p[1]) < .02) m = Math.min(m, 1e9), m = Math.max(q[0], m === 1e9 ? 0 : m); } const top = MONO.at(p[2], 0)[1], low = MONO.at(p[2], 4)[1]; return p[1] < top && p[1] > low && m !== 1e9 && p[0] < m; }; if (!inside(a)) return a; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (inside(mix3(a, c, m))) lo = m; else hi = m; } return mix3(a, c, lo); }
+export function exit(a: V3, c: V3): V3 {
+  // half the width of the tub at this place, between two points of its outline: a rounded shoulder is much narrower a finger further up
+  const inside = (p: V3) => { let w = -1, q = MONO.at(p[2], 0); for (let i = 1; i <= 160; i++) { const r = MONO.at(p[2], i / 40); if ((q[1] - p[1]) * (r[1] - p[1]) <= 0 && q[1] !== r[1]) w = Math.max(w, q[0] + (r[0] - q[0]) * (p[1] - q[1]) / (r[1] - q[1])); q = r; } return p[0] < w; };
+  if (!inside(a)) return a; let lo = 0, hi = 1; for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (inside(mix3(a, c, m))) lo = m; else hi = m; } return mix3(a, c, lo);
+}
 
 export function chassis(b: Hero) {
   const zs = steps([JOINT, NUM[0], 1.7, 1.4, 1.15, TIP], .05), open = [TIP, 1.006, 1.0, .992, .982, .97, .955, .935, .91, .88, .845, ...steps([.80, .4, 0, BACK], .05)];
@@ -34,7 +38,7 @@ export function chassis(b: Hero) {
     b.seam(K, [[1.70, 0], [1.70, .068], [1.672, .094], [1.28, .106], [1.25, .078], [1.25, 0]], .007); b.screws(K, [[1.682, .030], [1.655, .080], [1.53, .086], [1.40, .091], [1.298, .092], [1.268, .030]], .0046, Fx.Turn);
     b.screws(K, [[JOINT - .026, .05], [JOINT - .026, .15], [JOINT - .026, .25], [JOINT - .026, .345]], .0068);
     // ── sleeves where the suspension goes in
-    for (const [a, c] of PICKUP) { const p = exit(a, c), d = norm(sub(c, a)), flatArm = c[1] > .3 || a[1] < .3; b.set(H.carbon, 'carbon'); b.sweep([add(p, mul(d, -.018)), add(p, mul(d, .0035)), add(p, mul(d, .006))], 20, (k, q) => { const r = k > .9 ? .86 : 1; return [Math.cos(q) * (flatArm ? .041 : .034) * r, Math.sin(q) * .0165 * r]; }, [0, 0, 1], { crease: 30 }); b.set(H.hole, 'black'); b.sweep([add(p, mul(d, .0061)), add(p, mul(d, .0064))], 20, (k, q) => { const r = k ? .02 : .84; return [Math.cos(q) * (flatArm ? .041 : .034) * r, Math.sin(q) * .0165 * r]; }, [0, 0, 1], { crease: 90 }); }
+    for (const [a, c] of PICKUP) { const p = exit(a, c), d = norm(sub(c, a)), flatArm = c[1] > .3 || a[1] < .3; b.set(H.carbon, 'carbon'); b.sweep([add(p, mul(d, -.034)), add(p, mul(d, .0035)), add(p, mul(d, .006))], 20, (k, q) => { const r = k > .9 ? .86 : 1; return [Math.cos(q) * (flatArm ? .041 : .034) * r, Math.sin(q) * .0165 * r]; }, [0, 0, 1], { crease: 30 }); b.set(H.hole, 'black'); b.sweep([add(p, mul(d, .0061)), add(p, mul(d, .0064))], 20, (k, q) => { const r = k ? .02 : .84; return [Math.cos(q) * (flatArm ? .041 : .034) * r, Math.sin(q) * .0165 * r]; }, [0, 0, 1], { crease: 90 }); }
     // ── beams that take a hit from the side, under the sidepod; radiator mounts
     b.set(H.carbon, 'carbon'); for (const [y, z, x1] of [[.505, -.02, .66], [.30, .00, .56]] as const) { b.sweep([[.30, y, z], [.48, y - .01, z], [x1, y - .025, z]], 18, (k, q) => [Math.cos(q) * (.040 - .010 * k), Math.sin(q) * (.030 - .008 * k)], [0, 0, 1], { caps: true }); b.set(H.titan, 'titan'); for (const e of [-1, 1]) b.nut([.335, y + e * .03, z + e * .045], [1, 0, 0], .009, .008); b.set(H.carbon, 'carbon'); }
     // ── mirrors
@@ -63,7 +67,7 @@ export function chassis(b: Hero) {
 const smoothUp = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
 
 function halo(b: Hero) {
-  const path = smooth([[-.008, .884, .800], [.014, .884, .7994], [.045, .885, .7928], [.088, .886, .772], [.170, .890, .668], [.218, .892, .50], [.245, .884, .30], [.260, .860, .13], [.268, .806, .0], [.275, .740, -.09]], 6), pil = smooth([[0, .640, 1.045], [0, .730, .960], [0, .818, .874], [0, .888, .800]], 5), I = ISL.halo, n = 22, look = { rough: .3, metal: 0, kind: Kind.Halo };
+  const path = smooth([[-.008, .884, .800], [.014, .884, .7994], [.045, .885, .7928], [.088, .886, .772], [.170, .890, .668], [.218, .892, .50], [.245, .884, .30], [.260, .860, .13], [.268, .806, .0], [.275, .740, -.09]], 6), pil = smooth([[0, .598, 1.132], [0, .657, 1.074], [0, .735, .986], [0, .818, .882], [0, .8835, .800]], 6), I = ISL.halo, n = 22, look = { rough: .3, metal: 0, kind: Kind.Halo };
   b.both((L) => {
     // the writing reads from nose to tail on both sides, so on the right its stretch of the picture runs the other way
     const m = path.length, u = (i: number) => i / (m - 1), a0 = Math.round(.27 * (m - 1)), a1 = Math.round(.83 * (m - 1)), R = path.map((_, i) => [path[Math.max(0, i - 1)], path[i], path[Math.min(m - 1, i + 1)]]), S = (i: number, j: number): V3 => { const a = (j / n) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), t = norm(sub(R[i][2], R[i][0])), x = norm(sub([0, 1, 0], mul(t, t[1]))), y = cross(t, x); return add(path[i], add(mul(x, c * .0205 * (c > 0 ? 1 - .10 * s * s : 1)), mul(y, s * .0275 * (1 + .06 * s)))); };
@@ -73,8 +77,8 @@ function halo(b: Hero) {
     b.set(H.titan, 'titan'); const e = path.length - 1; b.sweep([path[e - 3], path[e - 1], path[e]], n, (_k, a) => [Math.cos(a) * .0245, Math.sin(a) * .0315], [0, 0, 1], { crease: 30, caps: true }); for (const d of [-.030, .030]) b.nut([.302, .742, -.083 + d], [1, .1, 0], .0075, .006);
     const p = (k: number): V3 => { const i = Math.round(k * e); return path[i]; }; b.set(H.carbon, 'carbon'); for (const k of [.45, .55, .65]) b.screw(add(p(k), [0, .0207, 0]), [0, 1, 0], .0042);
   });
-  b.set(look, 'halo'); b.sweep(pil, 20, (k, a) => { const c = Math.cos(a), s = Math.sin(a), w = .040 + .012 * Math.abs(k - .4); return [c * w * (c > 0 ? .82 : 1.1), s * (.0135 + .012 * k * k) * (c < 0 ? 1 - .45 * c * c : 1)]; }, [0, .6, .7], { crease: 80, uv: () => uvIn(I, .98, .5) });
-  b.set(H.titan, 'titan'); b.sweep([add(pil[0], [0, -.02, .012]), add(pil[1], [0, -.006, .004]), pil[1]], 20, (k, a) => [Math.cos(a) * (.060 - .006 * k), Math.sin(a) * (.022 - .002 * k)], [0, .6, .7], { crease: 30 }); b.both(() => b.nut([.0195, .672, 1.012], [.9, .25, .2], .0062, .005));
+  b.set(look, 'halo'); b.sweep(pil, 20, (k, a) => { const c = Math.cos(a), s = Math.sin(a), w = k < .74 ? .040 + .010 * k : .0474 - .031 * Math.pow((k - .74) / .26, 1.4); return [c * w * (c > 0 ? .82 : 1.1), s * (.0135 + .012 * k * k) * (c < 0 ? 1 - .45 * c * c : 1)]; }, [0, .6, .7], { crease: 80, uv: () => uvIn(I, .98, .5) });
+  b.set(H.titan, 'titan'); const f0 = pil[2], f1 = pil[8], foot = (t: number) => mix3(f0, f1, t); b.sweep([foot(0), foot(.8), foot(1), foot(1.03)], 20, (k, a) => { const r = k > .99 ? .62 : k > .6 ? .92 : 1, c = Math.cos(a); return [c * .054 * r, Math.sin(a) * .0235 * r * (c < 0 ? 1 - .4 * c * c : 1)]; }, [0, .6, .7], { crease: 30 }); // closed at the top, so that one cannot look into it b.both(() => b.nut([.0225, .676, 1.052], [1, .15, .15], .0062, .005));
 }
 
 /** housing open to the rear with the glass set back in it, held by two blades */

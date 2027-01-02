@@ -64,6 +64,9 @@ export const ASSEMBLIES: readonly Assembly[] = [
   { id: 'engine', name: '엔진', slots: ['engine'], pull: [0, 1, 0], inner: true, make: (b, f) => engine(b, f.engine) },
 ];
 
+/** the wheels are no meshes of this list (hero/wheel.ts: one shape in front, one behind, all four turn). ShowroomCar.pose() takes them off */
+export const WHEELS: readonly { name: string; pull: V3 }[] = [{ name: '왼쪽 앞바퀴', pull: [1, 0, 0] }, { name: '오른쪽 앞바퀴', pull: [-1, 0, 0] }, { name: '왼쪽 뒷바퀴', pull: [1, 0, 0] }, { name: '오른쪽 뒷바퀴', pull: [-1, 0, 0] }];
+
 /** a mesh and the shade its modeller gave it */
 interface Made { data: MeshData; own: Uint8Array }
 /** all meshes of one car; asks for a part again when what is fitted in its slots changes */

@@ -1,6 +1,6 @@
 /**
  * The front wings of the garage. One entry is one wing; its number is the number of the part (data/parts.ts, `front0` …), and both the
- * race car (body.ts) and the close-up model (hero/front-wing.ts) are built from it. To add a wing: an entry here, a part there. Nothing
+ * race car (body.ts) and the close-up model (hero/front.ts) are built from it. To add a wing: an entry here, a part there. Nothing
  * else counts them; there is room for 32 (KIT_BITS in data/parts.ts).
  */
 import type { Swatch } from './layout';

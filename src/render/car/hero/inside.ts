@@ -19,8 +19,8 @@ export function cooling(b: Hero) {
     const hose = (p: V3[], r: number, c: '#1a1b1e' | '#23262c' | '#3b3f46') => { const s = smooth(p, 4); b.set(H.rubber, c); b.pipe(s, r, 12); b.set(H.steel, 'steel'); for (const k of [1, s.length - 3]) { const d = norm([s[k + 1][0] - s[k][0], s[k + 1][1] - s[k][1], s[k + 1][2] - s[k][2]]); b.lathe(s[k], d, [[0, r], [0, r + .0022], [.010, r + .0022], [.010, r]], 14); } };
     hose([[.40, .572, .080], [.37, .600, -.03], [.345, .545, -.14], [.315, .49, -.26], [.285, .47, -.37]], .021, '#1a1b1e'); hose([[.42, .305, .26], [.42, .245, .16], [.41, .195, .02], [.37, .165, -.14], [.30, .17, -.30]], .019, '#1a1b1e');
     if (!L) { // on the right: cooler for the oil behind the one for the water, and the box that runs the electric side
-      b.set(H.core, 'steel'); const D = (u: number, v: number, d = 0): V3 => [.40 + .29 * u, .16 + .25 * v, -.34 - .10 * v - d]; b.grid(5, 5, (i, j) => D(i / 4, j / 4), { dir: [0, .3, 1] }); b.grid(3, 3, (i, j) => D(i / 2, j / 2, .045), { dir: [0, -.3, -1] }); b.set(H.alu, 'steel'); for (const v of [0, 1]) b.pipe([D(-.03, v, .022), D(1.03, v, .022)], .026, 14, true); hose([[.44, .42, -.47], [.40, .44, -.56], [.34, .40, -.66], [.27, .36, -.74]], .015, '#23262c');
-      b.set(H.satin, '#16181c'); b.block([.565, .235, -.68], [.105, 0, 0], [0, .070, 0], [0, 0, .135], .010); b.set(H.alu, 'steel'); for (let i = 0; i < 9; i++) b.block([.565, .309, -.79 + i * .0275], [.090, 0, 0], [0, .0050, 0], [0, 0, .0045], .001); b.sticker([.671, .240, -.68], [1, 0, 0], [0, 1, 0], .16, .027, ST.hv); b.set(H.gloss, '#ff7a18'); for (const y of [.205, .25]) b.pipe(smooth([[.46, y, -.66], [.42, y + .02, -.66], [.37, y + .07, -.62], [.32, y + .09, -.58]], 5), .0095, 10);
+      b.set(H.core, 'steel'); const D = (u: number, v: number, d = 0): V3 => [.39 + .235 * u, .235 + .205 * v, -.34 - .10 * v - d]; b.grid(5, 5, (i, j) => D(i / 4, j / 4), { dir: [0, .3, 1] }); b.grid(3, 3, (i, j) => D(i / 2, j / 2, .045), { dir: [0, -.3, -1] }); b.set(H.alu, 'steel'); for (const v of [0, 1]) b.pipe([D(-.03, v, .022), D(1.03, v, .022)], .026, 14, true); hose([[.44, .42, -.47], [.40, .44, -.56], [.34, .40, -.66], [.27, .36, -.74]], .015, '#23262c');
+      b.set(H.satin, '#16181c'); b.block([.540, .240, -.68], [.095, 0, 0], [0, .065, 0], [0, 0, .135], .010); b.set(H.alu, 'steel'); for (let i = 0; i < 9; i++) b.block([.540, .309, -.79 + i * .0275], [.080, 0, 0], [0, .0050, 0], [0, 0, .0045], .001); b.sticker([.636, .240, -.68], [1, 0, 0], [0, 1, 0], .16, .027, ST.hv); b.set(H.gloss, '#ff7a18'); for (const y of [.205, .25]) b.pipe(smooth([[.46, y, -.66], [.42, y + .02, -.66], [.37, y + .07, -.62], [.32, y + .09, -.58]], 5), .0095, 10);
     }
   });
 }
@@ -37,6 +37,11 @@ function adopt(b: Hero, g: THREE.BufferGeometry, m: THREE.Matrix4, skip?: (p: V3
   }
   b.weather = 1; void sw; void curve; void range; void flat;
 }
-/** the pack lies beside the engine under the left sidepod, where one finds it when that is off */
-export function battery(b: Hero, n: number) { const long = [.56, .46, .86, .62, .74][n] ?? .6, k = Math.min(.86, .66 / long); adopt(b, batteryGeometry(n), new THREE.Matrix4().compose(new THREE.Vector3(.548, .058, -.46), new THREE.Quaternion(), new THREE.Vector3(.82, .86, k))); }
+/** the pack sits beside the engine in the left sidepod, above the undercut, where one finds it when that is off: on a tray with its legs on the floor */
+export function battery(b: Hero, n: number) {
+  const long = [.56, .46, .86, .62, .74][n] ?? .6, k = Math.min(.70, .54 / long), x = .505, y = .222, z = -.335, L = long * k / 2;
+  adopt(b, batteryGeometry(n), new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(.64, .66, k)));
+  b.set(H.carbon, 'carbon'); b.block([x, y - .003, z], [.125, 0, 0], [0, .004, 0], [0, 0, L + .012], .002); b.set(H.titan, 'titan');
+  for (const s of [-1, 1]) for (const u of [-.095, .01]) { const t = z + s * (L - .07); b.pipe([[x + u, y - .006, t], [x + u - .03, .060, t]], .007, 10); b.nut([x + u - .03, .052, t], [0, 1, 0], .011, .010); }
+}
 export function engine(b: Hero, n: number) { adopt(b, unitGeometry(n), new THREE.Matrix4(), (p) => p[1] < .075 && Math.abs(p[2] + 1) < .9); }

@@ -54,9 +54,9 @@ export class ShowroomCar {
     }
     this.disposables.push(bm, wm, t); this.build(stockFit()); this.pose(0, null);
   }
-  /** one more mesh of a part, in the paint of the car; it changes along with what is fitted */
+  /** one more mesh of a part, in the paint of the car; it changes along with what is fitted. Not to be drawn before it has a shape: three would compile the paint without smooth normals, and keep it so */
   private mesh(id: AssemblyId): THREE.InstancedMesh {
-    const slab = this.parts.get(id)!, m = new THREE.InstancedMesh(slab.meshes[0]?.geometry ?? new THREE.BufferGeometry(), this.mat, 1); m.name = 'car-' + id; m.setMatrixAt(0, new THREE.Matrix4()); m.castShadow = !HIDDEN.includes(id); m.receiveShadow = true; m.frustumCulled = false; slab.meshes.push(m); this.disposables.push(m); return m;
+    const slab = this.parts.get(id)!, m = new THREE.InstancedMesh(slab.meshes[0]?.geometry ?? new THREE.BufferGeometry(), this.mat, 1); m.name = 'car-' + id; m.setMatrixAt(0, new THREE.Matrix4()); m.castShadow = !HIDDEN.includes(id); m.receiveShadow = true; m.frustumCulled = false; m.visible = !!m.geometry.index; slab.meshes.push(m); this.disposables.push(m); return m;
   }
   /** makes what this kit needs and the car does not have yet. A worker does it where there is one, so that nothing stutters; the answers come in the order of the questions */
   private build(f: Fit) {
@@ -72,8 +72,9 @@ export class ShowroomCar {
   private wear(made: Iterable<[AssemblyId, MeshData]>) {
     if (this.snap.value.x) this.snap.value.y = 1; // the new piece starts to slide when it is there
     for (const [id, data] of made) {
-      const g = toGeometry(data), slab = this.parts.get(id)!, old = slab.meshes[0].geometry; g.setAttribute('iA', this.a); g.setAttribute('iB', this.b); g.setAttribute('iC', this.c); for (const m of slab.meshes) m.geometry = g; old.dispose();
+      const g = toGeometry(data), slab = this.parts.get(id)!, old = slab.meshes[0].geometry; g.setAttribute('iA', this.a); g.setAttribute('iB', this.b); g.setAttribute('iC', this.c); for (const m of slab.meshes) { m.geometry = g; m.visible = true; } old.dispose();
     }
+    this.place();
   }
   /** all the parts the car can be taken into (hero/index.ts has their names and the way they come off) */
   get assemblies(): AssemblyId[] { return [...this.parts.keys()]; }
@@ -83,7 +84,7 @@ export class ShowroomCar {
   mirror(on: boolean) { for (const id of HIDDEN) for (const m of this.parts.get(id)!.meshes) m.layers.set(on ? 31 : 0); }
   private place() {
     const m = this.body2.m, base = new THREE.Matrix4().makeTranslation(0, this.lift, 0);
-    for (const a of ASSEMBLIES) { const q = this.parts.get(a.id)!, o = q.meshes[0]; m.copy(base); if (q.off) m.multiply(q.off); if (a.hub !== undefined) m.multiply(this.hubs[a.hub]); o.setMatrixAt(0, m); o.instanceMatrix.needsUpdate = true; if (a.inner) o.visible = this.inside && !this.lent.has(a.id); }
+    for (const a of ASSEMBLIES) { const q = this.parts.get(a.id)!, o = q.meshes[0]; m.copy(base); if (q.off) m.multiply(q.off); if (a.hub !== undefined) m.multiply(this.hubs[a.hub]); o.setMatrixAt(0, m); o.instanceMatrix.needsUpdate = true; o.visible = !!o.geometry.index && (!a.inner || (this.inside && !this.lent.has(a.id))); }
   }
   private inside = false; private lent = new Set<AssemblyId>();
   /** shows what the covers hide. It is made the first time it is asked for */
