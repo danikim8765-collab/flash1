@@ -3,12 +3,16 @@
  * written the longer it takes to reach the disk: a race that is saved every few seconds would be minutes old after a crash or an empty
  * battery. What goes in here is on the disk at once. It cannot be read at once, though, so the game reads it one time, when it opens.
  */
-export interface Copy { text: string | null; rev: number; at: number }
+// Absent only on pre-ownership copies. null identifies a guest, never an account.
+export interface Ownership { ownerId?: string | null; generation?: number }
+export interface Copy extends Ownership { text: string | null; rev: number; at: number }
 export interface Vault {
   all(): Promise<[key: string, copy: Copy][]>;
   /** `failed` is told when there was no room after all */
   put(key: string, copy: Copy, failed?: () => void): void;
-  clear(): Promise<void>;
+  /** Resolves only after all copies commit, rejects if the transaction aborts. */
+  putMany(entries: [string, Copy][]): Promise<void>;
+  clear(keys: string[]): Promise<void>;
 }
 
 const NAME = 'flash-one', STORE = 'docs';
@@ -40,13 +44,29 @@ export function openVault(): Promise<Vault | null> {
             vals.onsuccess = () => ok((keys.result as string[]).map((k, i) => [k, vals.result[i] as Copy])); vals.onerror = () => no(vals.error);
           }),
           put,
-          async clear() {
+          putMany: entries => new Promise<void>((resolve, reject) => {
+            // Pending transactions finish first. Supersede any queued
+            // checkpoint that has not yet been handed to IndexedDB.
+            const t = db.transaction(STORE, 'readwrite');
+            t.oncomplete = () => resolve();
+            t.onabort = () => reject(t.error ?? new Error('IndexedDB transaction aborted'));
+            try {
+              const store = t.objectStore(STORE);
+              for (const [key, copy] of entries) store.put(copy, key);
+              for (const [key] of entries) if (busy.has(key)) busy.set(key, null);
+            } catch (error) {
+              reject(error);
+              t.abort();
+            }
+          }),
+          async clear(keys) {
             // A coalesced job has no transaction yet. It must not run after clear.
             while (busy.size) await new Promise<void>(resolve => waiting.add(resolve));
             await new Promise<void>((resolve, reject) => {
               const t = db.transaction(STORE, 'readwrite');
               t.oncomplete = () => resolve(); t.onabort = () => reject(t.error);
-              t.objectStore(STORE).clear();
+              const store = t.objectStore(STORE);
+              for (const key of keys) store.delete(key);
             });
           },
         });
@@ -54,4 +74,4 @@ export function openVault(): Promise<Vault | null> {
     } catch { end(null); }
   });
 }
-export const memoryVault = (m = new Map<string, Copy>()): Vault => ({ all: async () => [...m], clear: async () => m.clear(), put: (k, c) => void m.set(k, c) });
+export const memoryVault = (m = new Map<string, Copy>()): Vault => ({ all: async () => [...m], clear: async keys => { for (const key of keys) m.delete(key); }, put: (k, c) => void m.set(k, c), async putMany(entries) { for (const [k,c] of entries) m.set(k,c); } });

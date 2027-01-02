@@ -1,3 +1,5 @@
+/* Resume the loading lamps when the driver has been chosen. */
+#boot:has(~ .entry) {display:none}
 .ui.entry {
   inset: 0; z-index: 10; pointer-events: auto; overflow: auto;
   display: flex; align-items: stretch; font-size: 16px;
@@ -5,7 +7,7 @@
 }
 .entry__panel {
   position: relative; isolation: isolate; width: min(46vw,680px); min-width: 490px;
-  display: flex; flex-direction: column; justify-content: center;
+  display: flex; flex-direction: column; justify-content: safe center;
   min-height: min-content; padding: 44px clamp(44px,6vw,106px);
 }
 .entry__panel::before {
@@ -23,7 +25,7 @@
 .entry form {margin-top:10px;gap:16px}
 .entry label {gap:7px;font-size:14px;font-weight:700}
 .entry button,.entry input {
-  width:100%; padding:14px 16px; background:#1e242f; color:inherit;
+  width:100%; min-height:44px; padding:14px 16px; background:#1e242f; color:inherit;
   font:650 16px var(--kor); border:1px solid #39414e; border-radius:4px;
 }
 .entry input {background:#0c1017;font-weight:500;user-select:text}
@@ -39,11 +41,46 @@
 .entry__pick {text-align:left}
 .entry__pick small {display:block;margin-top:6px;color:inherit;font-weight:500}
 @media(max-width:760px){
-  .ui.entry {background-size:100% auto;background-position:top center;background-repeat:no-repeat;align-items:flex-start}
-  .entry__panel {width:100%;min-width:0;margin-top:min(24vh,42vw);padding:24px max(22px,7vw) 30px;background:var(--ink);border-top:4px solid var(--signal)}
+  .ui.entry {background-size:100% auto;background-position:top center;background-repeat:no-repeat}
+  .entry__panel {width:100%;min-width:0;margin-top:clamp(0px,100dvh - 650px,42vw);padding:24px max(22px,7vw) 30px;background:var(--ink);border-top:4px solid var(--signal)}
   .entry__panel::before {display:none}
   .entry__brand {margin-bottom:20px;gap:7px}
   .entry__brand strong {font-size:23px}
   .entry__brand .lamps {font-size:10px}
 }
-@media(max-height:550px){.entry__panel{margin-top:0;background:#0b0d11ed;padding-block:24px}}
+@media(max-height:720px), (max-width:760px) and (max-height:790px){
+  .entry__panel {padding-block:16px}
+  .entry__brand {margin-bottom:16px}
+  .entry__body {gap:8px}
+  .entry form {gap:10px;margin-top:4px}
+  .entry label {gap:4px}
+  .entry button,.entry input {padding-block:10px}
+  .entry__guest {margin-top:6px;padding-top:10px}
+}
+@media(max-width:760px) and (max-height:790px){
+  .entry__panel {margin-top:clamp(0px,100dvh - 560px,42vw)}
+}
+@media(max-width:760px) and (max-height:610px){
+  .entry__panel {margin-top:0}
+}
+/* Keep the fields and both account actions together on short landscape screens. */
+@media(min-width:560px) and (max-height:550px){
+  .ui.entry {background-size:cover}
+  .entry__panel:has(.entry__guest) {
+    width:100%; padding:2vh 5vw; margin-top:0; background:#0b0d11ed;
+    display:grid; align-content:safe center; column-gap:5vw; row-gap:8px;
+    grid-template: 'brand form' auto 'heading form' auto 'intro form' auto
+                   'guest alternate' auto 'note note' auto / 1fr 1fr;
+  }
+  .entry__panel:has(.entry__guest)::before {display:none}
+  .entry__body:has(.entry__guest) {display:contents}
+  .entry__brand {grid-area:brand;align-self:center;margin:0}
+  .entry h1 {grid-area:heading;align-self:end}
+  .entry__body > p {grid-area:intro}
+  .entry form {grid-area:form;margin:0}
+  .entry__body > button {grid-area:alternate;align-self:center}
+  .entry__guest {grid-area:guest;margin:0;padding:0;border:0}
+  .entry__guest button {text-align:left;padding-inline:0}
+  .entry__note {grid-area:note;margin:0}
+  .entry__note:empty {display:none}
+}

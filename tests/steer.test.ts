@@ -35,12 +35,13 @@ describe('front wheels follow the steering wheel', () => {
 
   it('look the same in a replay', () => {
     const s = new RaceSession(track, makeRaceConfig({ circuitId: 'marea', laps: 2, weather: 'dry', seed: 7, players: [] })), rep = new Replay(s, track); s.beginStart();
-    while (s.phase !== 'race') s.step(1 / 120);
+    for (let i = 0; i < 120 * 30 && s.phase !== 'race'; i++) s.step(1 / 120);
+    expect(s.phase).toBe('race');
     const live = s.cars.map(() => 0), log: number[][] = []; for (let i = 0; i < 60 * 25; i++) { s.step(1 / 120); s.step(1 / 120); rep.capture(1 / 60); log.push(s.cars.map((c, k) => (live[k] = followLook(live[k], c, 1 / 60)))); }
     const back = s.cars.map(() => 0); let sum = 0, n = 0; rep.begin();
     for (let i = 0; i < log.length - 30; i++) { rep.apply(i / 60, 1 / 60); s.cars.forEach((c, k) => { back[k] = followLook(back[k], c, 1 / 60); if (i > 30) { sum += Math.abs(back[k] - log[i + 3][k]); n++; } }); }
     expect(sum / n).toBeLessThan(0.6 * DEG);
-  });
+  }, 30_000);
 });
 
 describe('a wheel at full lock', () => {

@@ -147,6 +147,7 @@ it('pays in full for a better medal and only a part for one that is there', () =
     // nobody gets rich by driving the short ones over and over
     expect(payout(m, 'gold', 'gold') / m.span).toBeLessThan(1.1);
   }
+  useShelf(memoryShelf());
   const c = newCareer(null, {}), m = missionById('podium');
   expect(missionResult(c, m, 'silver', { time: 190, score: 2 })).toMatchObject({ earned: payout(m, 'silver'), best: false });
   expect(missionResult(c, m, 'gold', { time: 195, score: 1 })).toMatchObject({ earned: payout(m, 'gold'), best: true });
@@ -209,6 +210,7 @@ describe('races with a twist', () => {
 });
 
 it('pays training only for driving, with sponsorship affecting gold alone', () => {
+  useShelf(memoryShelf());
   const c = newCareer(null, {}), m = missionById('podium');
   c.potential.sponsor = 9;
   const first = payout(m, 'gold'), again = payout(m, 'gold', 'gold');

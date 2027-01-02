@@ -5,10 +5,12 @@ import worker, { type D1, type Env, type Stmt } from '../server/worker';
 import { Account, FULL, bookGrants, setFull } from '../src/game/account';
 import { newSalt, stretch } from '../src/game/secret';
 import { memoryVault } from '../src/game/vault';
-import { recover, saveOften, pack, load, memoryShelf, save, useShelf, forget, type Doc, type Shelf } from '../src/game/docs';
+import { beginGuest, recover, saveOften, pack, load, memoryShelf, save, useShelf, forget, type Doc, type Shelf } from '../src/game/docs';
 
 /** D1 as far as the worker uses it, on a real SQLite */
-function d1(sql = new DatabaseSync(':memory:')) {
+function d1() {
+  // Use SQLite's parser limit, not a string check on generated SQL.
+  const sql = new DatabaseSync(':memory:', { limits: { compoundSelect: 5, variableNumber: 100 } });
   const prepare = (q: string, v: unknown[] = []): Stmt & { exec(): { results: any[]; meta: { changes: number } } } => {
     const exec = () => {
       const s = sql.prepare(q), a = v as any[];
@@ -188,7 +190,7 @@ describe('account', () => {
     const acc = new Account(host, async (path, opts) => {
       const result = await net(path, opts);
       const body = JSON.parse(String(opts?.body));
-      if (body.put || body.known['tt/spa']) return result;
+      if (path !== '/api/sync' || body.put || body.known['tt/spa']) return result;
       if (mismatch) {
         const snapshot = await result.json() as any;
         snapshot.docs.find((d: Doc) => d.key === 'race/gp').data = { lap: 1 };
@@ -229,7 +231,7 @@ describe('account', () => {
     expect(credits()).toBe(500); expect(load<any>('story').year).toBe(2028); expect(load<any>('tt/spa').best).toBe(100); expect(b.reloads).toBe(1);
   });
 
-  it('asks when both have records, and keeps the side that was not chosen', async () => {
+  it('archives a replaced server record but never uploads a rejected guest', async () => {
     for (const side of ['device', 'server'] as const) {
       const { a, b } = await pair(side);
       b.on(); save('career', career(70)); save('tt/monza', { best: 80 });
@@ -242,7 +244,7 @@ describe('account', () => {
       expect(credits()).toBe(side === 'device' ? 70 : 500);
       await a.on().sync(); expect(credits()).toBe(side === 'device' ? 70 : 500);
       const lost = side === 'device' ? '"credits":500' : '"credits":70';
-      expect(count(`SELECT COUNT(*) AS n FROM history WHERE kept = 1 AND key = 'career' AND data LIKE '%${lost}%'`)).toBeGreaterThan(0);
+      expect(count(`SELECT COUNT(*) AS n FROM history WHERE kept = 1 AND key = 'career' AND data LIKE '%${lost}%'`)).toBe(side === 'device' ? 1 : 0);
     }
   });
 
@@ -258,6 +260,45 @@ describe('account', () => {
     expect(b.on().conflict).toMatchObject({ first: false }); expect(credits()).toBe(900); expect(load<any>('tt/spa').best).toBe(90);
     await b.on().choose('server'); expect(credits()).toBe(600); expect(load<any>('story').year).toBe(2028);
     await a.on().sync(); expect(load<any>('tt/spa').best).toBe(90); expect(a.on().conflict).toBeNull();
+  });
+
+  it('enforces the D1 five-term compound SELECT limit in the test database', () => {
+    const five = Array(5).fill('SELECT 1').join(' UNION ALL ');
+    expect(sql.prepare(five).all()).toHaveLength(5);
+    expect(() => sql.prepare(five + ' UNION ALL SELECT 1')).toThrow(/too many terms in compound SELECT/);
+  });
+
+  it.each([6, 7, 8, 22, 200])('uploads %i guest records on signup and reopens the account', async n => {
+    const d = device(), a = d.on();
+    beginGuest();
+    save('career', career(800)); save('story', { year: 2028 });
+    for (let i = 2; i < n; i++) save('tt/' + i, { best: i + 50 });
+    expect(await a.signup('가입', PW)).toBeNull();
+    expect(a.conflict?.first).toBe(true);
+    await a.choose('device');
+    expect(a.status).toBe('ok');
+    expect(count('SELECT COUNT(*) n FROM docs WHERE ver=1')).toBe(n);
+    useShelf(d.shelf);
+    await new Account({ idle: () => true, reload() {}, money() {} }, net).sync();
+    expect(load('account')).toMatchObject({ ready: true, transfer: { complete: true } });
+    expect(pack()).toHaveLength(n);
+  });
+
+  it('saves offline edits and flushes another full batch before logout', async () => {
+    const a = device().on();
+    expect(await a.signup('복귀', PW)).toBeNull();
+    const laps = (best: number) => { for (let i = 0; i < 16; i++) save('tt/' + i, { best: best + i }); };
+    online = false;
+    laps(100); await a.sync(); expect(a.status).toBe('offline');
+    online = true;
+    await a.sync(); expect(a.status).toBe('ok');
+    expect(count('SELECT COUNT(*) n FROM docs WHERE ver=1')).toBe(16);
+    laps(90);
+    expect(await a.logout()).toBeNull();
+    expect(count('SELECT COUNT(*) n FROM docs WHERE ver=2')).toBe(16);
+    expect(count('SELECT COUNT(*) n FROM history')).toBe(16);
+    expect(await a.login('복귀', PW)).toBeNull();
+    expect(load('tt/15')).toEqual({ best: 105 });
   });
 
   it('uploads many records a few at a time', async () => {
@@ -433,11 +474,11 @@ describe('nickname account and potential', () => {
     expect((await r.json() as any).done.career).toBeUndefined();
     stale.on(); loadCareer(null);
     await stale.on().sync();
-    if (stale.on().conflict) await stale.on().choose('device');
+    if (stale.on().conflict) await stale.on().choose('server');
     check(); await stale.on().sync();
     await a.on().sync(); check();
   },30000);
-  it('keeps an offline purchase and its receipt when the selected account is still on the old build', async () => {
+  it('migrates only the selected account when it is still on the old build', async () => {
     const { loadCareer, newCareer, train, takeRefundNotice } = await import('../src/game/career');
     const a = device(), b = device();
     const { refund, potential, points, ...before } = newCareer(null, {});
@@ -450,10 +491,10 @@ describe('nickname account and potential', () => {
     c.points = 25;
     expect(train(c,'start')).toBe(true);
     await b.on().login('구버전',PW); await b.on().choose('server');
-    expect(loadCareer(null)).toMatchObject({ credits:150, points:0, potential:{start:1}, missions:{clean:'silver'} });
-    expect(takeRefundNotice(loadCareer(null))).toBe(0);
+    expect(loadCareer(null)).toMatchObject({ credits:150, points:0, potential:{start:0}, missions:{clean:'silver'} });
+    expect(takeRefundNotice(loadCareer(null))).toBe(140);
     await b.on().sync(); await a.on().sync();
-    expect(loadCareer(null)).toMatchObject({ credits:150, points:0, potential:{start:1}, refund:{seen:true} });
+    expect(loadCareer(null)).toMatchObject({ credits:150, points:0, potential:{start:0}, refund:{seen:true} });
   },30000);
   it('recognises potential alone at zero balance as worth keeping on first login',async()=>{
     const { newCareer,train,loadCareer } = await import('../src/game/career');
@@ -493,7 +534,7 @@ it('syncs points-only careers, protects them from old writes and restores both b
   expect(load('career')).toMatchObject({ points:61, credits:300 });
 });
 
-it('reconciles a shared refund without charging gold for later point purchases', async () => {
+it('never carries unverified legacy training or a super balance into the chosen server career', async () => {
   const { newCareer, loadCareer, train } = await import('../src/game/career');
   const { refund, potential, points, ...base } = newCareer(null, {});
   const old = { ...base, levels: { crew: 1, tyres: 0 }, credits: 10 };
@@ -510,7 +551,7 @@ it('reconciles a shared refund without charging gold for later point purchases',
   expect(setFull(c, true)).toBe(true);
   await b.on().login('이전', PW);
   await b.on().choose('server');
-  expect(loadCareer(null)).toMatchObject({ credits: 125, points: 12, potential: { wing: 1, chase: 1 }, missions: { clean: 'silver' } });
+  expect(loadCareer(null)).toMatchObject({ credits: 150, points: 0, potential: { wing: 0, chase: 0 }, missions: { clean: 'silver' } });
 });
 
 it('can explicitly choose an older device career over an account with points', async () => {
@@ -570,6 +611,9 @@ describe('storage, rewards and recovery', () => {
     expect(disk.keys()).toEqual(['settings']); expect(await vault.all()).toEqual([]);
     const a = new Account({ idle:()=>true, reload(){}, money(){} },net);
     expect(await a.signup('Guest',PW)).toBeNull();
+    expect(a.conflict?.first).toBe(true);
+    expect(count('SELECT COUNT(*) n FROM docs')).toBe(0);
+    await a.choose('device');
     useShelf(disk); await recover(vault);
     expect(credits()).toBe(350); expect(load('race/gp')).toEqual({lap:4});
     expect(await a.logout()).toBeNull(); expect(pack()).toEqual([]);
@@ -581,7 +625,7 @@ describe('storage, rewards and recovery', () => {
     const a = device().on();save('career',career(33));await a.login('empty',PW);
     expect(a.conflict?.first).toBe(true);
     await a.choose('server'); expect(load('career')).toBeNull();
-    expect(count("SELECT count(*) n FROM history WHERE kept=1")).toBe(1);
+    expect(count("SELECT count(*) n FROM history WHERE kept=1")).toBe(0);
   });
 
   it('requires the previous password and revokes all other sessions',async()=>{
@@ -706,6 +750,8 @@ it('does not give a hidden old guest record to a different existing login',async
   offerLegacy();
   expect(credits()).toBe(812);
   await a.signup('옛친구',PW);
+  expect(a.conflict?.first).toBe(true);
+  await a.choose('device');
   await a.logout();offerLegacy();
   expect(pack()).toEqual([]);
   expect(count("SELECT COUNT(*) n FROM history WHERE data LIKE '%812%'")).toBe(0);
@@ -722,4 +768,352 @@ it('restores gift eligibility with the snapshot, including undo of an undo',asyn
     await a.on().sync(); await a.on().sync(); await a.on().sync();
     expect(credits()).toBe(amount);
   }
+});
+
+describe('account transfer regressions', () => {
+  const host = { idle: () => true, reload() {}, money() {} };
+  it('never copies A to B after losing only localStorage', async () => {
+    const vault = memoryVault(), disk = new Map<string, string>();
+    useShelf(memoryShelf(disk)); await recover(vault);
+    save('career', career(812, { points: 24 })); saveOften('race/gp', { lap: 7 });
+    expect(await new Account(host, net).signup('계정A', PW)).toBeNull();
+    const { id, generation } = load<{ id: string; generation: number }>('account')!;
+    expect(generation).toBeGreaterThan(0);
+    for (const [,copy] of await vault.all()) expect(copy).toMatchObject({ ownerId: id, generation });
+    saveOften('race/gp', { lap: 8 }); // not on the server yet
+    disk.clear();
+    useShelf(memoryShelf(disk)); await recover(vault);
+    const b = new Account(host, net);
+    expect(await b.signup('계정B', PW)).toBeNull();
+    await b.sync();
+    for (const table of ['docs', 'history'])
+      expect(count(`SELECT COUNT(*) n FROM ${table} d JOIN accounts a ON d.account=a.id WHERE a.name='계정B'`)).toBe(0);
+    expect(pack()).toEqual([]);
+    expect(await b.logout()).toBeNull();
+    expect(await b.login('계정A', 'invalid-pw')).toBe('wrong');
+    expect(pack()).toEqual([]);
+    expect(await b.login('계정A', PW)).toBeNull();
+    expect(b.conflict?.first).toBe(true);
+    await b.choose('device');
+    expect(load('career')).toMatchObject({ credits: 812, points: 24 });
+    expect(load('race/gp')).toEqual({ lap: 8 });
+  });
+
+  it('resumes server choice after the first post-bind sync fails with an empty account', async () => {
+    const { beginGuest } = await import('../src/game/docs');
+    await device().on().signup('빈계정', PW);
+    const disk = memoryShelf(), vault = memoryVault();
+    useShelf(disk); await recover(vault); beginGuest(); save('career', career(531));
+    const a = new Account(host, async (path, opts) => {
+      if (path === '/api/sync' && disk.get('account')) throw Error('offline after bind');
+      return net(path, opts);
+    });
+    expect(await a.login('빈계정', PW)).toBeNull();
+    expect(a.conflict?.first).toBe(true);
+    await a.choose('server');
+    expect(a.status).toBe('offline');
+    const { id } = load<{ id: string }>('account')!;
+    expect(load('account')).toMatchObject({ ready: false, transfer: { accountId: id, side: 'server', versions: {}, complete: false } });
+    expect(save('career', career(531))).toBe(false); // stale game while reloading
+    useShelf(disk); await recover(vault);
+    const restarted = new Account(host, net);
+    await restarted.sync(); await restarted.sync();
+    expect(count("SELECT COUNT(*) n FROM docs WHERE data LIKE '%531%'")).toBe(0);
+    expect(count("SELECT COUNT(*) n FROM history WHERE data LIKE '%531%'")).toBe(0);
+    expect(load('career')).toBeNull();
+    expect(load('account')).toMatchObject({ ready: true, transfer: { complete: true } });
+  });
+
+  it('keeps the chosen 300 points and zero start after a matching legacy refund', async () => {
+    const { newCareer, loadCareer, train } = await import('../src/game/career');
+    const { refund, potential, ...base } = newCareer(null, {});
+    const old = { ...base, levels: { crew: 1, tyres: 0 }, credits: 10 };
+    const a = device().on();
+    save('career', { ...old, points: 300 }); loadCareer(null);
+    expect(await a.signup('환불', PW)).toBeNull();
+    const receipt = loadCareer(null).refund;
+    expect(receipt).toMatchObject({ id: expect.any(String), ownerId: load<any>('account').id });
+    const b = device().on();
+    save('career', { ...old, points: 32 }); expect(train(loadCareer(null), 'start')).toBe(true);
+    expect(loadCareer(null).refund.id).not.toBe(receipt.id);
+    await b.login('환불', PW);
+    expect(b.conflict).toMatchObject({ device: { points: 7 }, server: { points: 300 } });
+    await b.choose('server'); await b.sync();
+    expect(loadCareer(null)).toMatchObject({ points: 300, potential: { start: 0 } });
+    expect(JSON.parse(String(sql.prepare("SELECT data FROM docs WHERE key='career'").get()?.data)))
+      .toMatchObject({ points: 300, potential: { start: 0 } });
+  });
+
+  it('rechecks the displayed server versions before replacing them and resumes the new choice', async () => {
+    const { a, b } = await pair();
+    const account = b.on();
+    save('career', career(88));
+    await account.login('하나', PW);
+    expect(account.conflict?.server.credits).toBe(500);
+    a.on(); save('career', career(900)); await a.on().sync();
+    b.on(); await account.choose('device');
+    expect(account.conflict?.server.credits).toBe(900);
+    expect(load('account')).toMatchObject({ ready: false, transfer: { side: 'device', versions: { career: 1 } } });
+    expect(count("SELECT COUNT(*) n FROM docs WHERE data LIKE '%900%'")).toBe(1);
+    online = false;
+    await account.choose('server');
+    expect(account.status).toBe('offline');
+    expect(load('account')).toMatchObject({ ready: false, transfer: { side: 'server', versions: { career: 2 } } });
+    online = true;
+    useShelf(b.shelf); await new Account(host, net).sync();
+    expect(credits()).toBe(900);
+    expect(count("SELECT COUNT(*) n FROM history WHERE data LIKE '%88%'")).toBe(0);
+  });
+
+  it('retries a device choice after the first upload reply is lost', async () => {
+    const { b } = await pair();
+    b.on(); save('career', career(73));
+    for (let i = 0; i < 10; i++) save('tt/' + i, { best: 100 + i });
+    const acc = new Account(host, async (path, opts) => {
+      const res = await net(path, opts);
+      if (JSON.parse(String(opts?.body)).put?.length) throw Error('lost batch');
+      return res;
+    });
+    await acc.login('하나', PW); await acc.choose('device');
+    expect(acc.status).toBe('offline');
+    useShelf(b.shelf);
+    const retry = new Account(host, net);
+    await retry.sync();
+    expect(retry.conflict).toBeNull();
+    expect(load('account')).toMatchObject({ ready: true, transfer: { side: 'device', complete: true } });
+    expect(count("SELECT COUNT(*) n FROM docs WHERE key LIKE 'tt/%' AND data IS NOT NULL")).toBe(10);
+    expect(credits()).toBe(73);
+  });
+
+  it('asks before a legacy signup and never sends a hidden archive or an unowned vault', async () => {
+    const { offerLegacy } = await import('../src/game/docs');
+    const disk = memoryShelf();
+    disk.set('career', JSON.stringify(career(47)));
+    disk.set('archive', JSON.stringify([{ key: 'career', data: career(807) }]));
+    const vault = memoryVault(new Map([['race/gp', { text: '{"lap":14}', rev: 2, at: 40 }]]));
+    useShelf(disk); await recover(vault); offerLegacy();
+    const acc = new Account(host, net);
+    expect(await acc.signup('옛기록', PW)).toBeNull();
+    expect(acc.conflict?.device.credits).toBe(47);
+    expect(count('SELECT COUNT(*) n FROM docs')).toBe(0);
+    await acc.choose('device'); await acc.sync();
+    expect(credits()).toBe(47);
+    expect(count('SELECT COUNT(*) n FROM docs')).toBe(1);
+    expect(count('SELECT COUNT(*) n FROM history')).toBe(0);
+    expect(load('race/gp')).toBeNull();
+    expect(await vault.all()).toContainEqual(['race/gp', expect.objectContaining({ rev: 2 })]);
+  });
+
+  it('fails closed on an old interrupted binding without a persisted choice', async () => {
+    const a = device().on();
+    await a.signup('중단', PW);
+    save('career', career(531));
+    save('account', { ...load<any>('account'), ready: false });
+    const retry = new Account(host, net);
+    await retry.sync(); await retry.sync();
+    expect(retry.conflict?.first).toBe(true);
+    expect(count('SELECT COUNT(*) n FROM docs')).toBe(0);
+    await retry.choose('server');
+    expect(load('career')).toBeNull();
+    expect(count('SELECT COUNT(*) n FROM history')).toBe(0);
+  });
+});
+
+it('keeps the selected device balance even for two versions of the same refund receipt', async () => {
+  const { newCareer, loadCareer, train } = await import('../src/game/career');
+  const { refund, potential, ...base } = newCareer(null, {});
+  const a = device(), b = device();
+  a.on(); save('career', { ...base, levels: { crew: 1, tyres: 0 }, credits: 10, points: 32 });
+  loadCareer(null);
+  await a.on().signup('같은영수증', PW);
+  await b.on().login('같은영수증', PW);
+  const chosen = { ...loadCareer(null), points: 300 };
+  save('career', chosen);
+  a.on(); expect(train(loadCareer(null), 'start')).toBe(true); await a.on().sync();
+  await b.on().sync();
+  expect(b.on().conflict).toMatchObject({ device: { points: 300 }, server: { points: 7 } });
+  await b.on().choose('device'); await b.on().sync(); await a.on().sync();
+  expect(loadCareer(null)).toEqual(chosen);
+});
+
+it('refuses to use an account pointer changed before the storage event arrives', async () => {
+  const { a, b } = await pair();
+  await b.on().signup('공용', PW);
+  const other = b.shelf.get('account')!;
+  const acc = a.on();
+  save('career', career(812, { points: 24 }));
+  a.shelf.set('account', other);
+  expect(saveOften('race/gp', { lap: 3 })).toBe(false);
+  await acc.sync();
+  expect(acc.status).toBe('saveFailed');
+  expect(count("SELECT COUNT(*) n FROM docs WHERE data LIKE '%812%'")).toBe(0);
+});
+
+it('retains the ownership claim if just the token disappears', async () => {
+  const { a, b } = await pair();
+  await b.on().signup('공용', PW);
+  const acc = a.on();
+  save('career', career(812, { points: 24 }));
+  save('account', { ...load<any>('account'), token: '' });
+  await acc.sync();
+  expect(acc.status).toBe('login');
+  expect(acc.user?.name).toBe('하나');
+  expect(await acc.login('공용', PW)).toBe('owner');
+  expect(await acc.login('하나', PW)).toBeNull();
+  expect(credits()).toBe(812);
+});
+
+it('quarantines pre-upgrade parked guest archives instead of sending or deleting them', async () => {
+  const { a } = await pair();
+  const state = load<any>('account');
+  const archive = [{ key: 'career', data: career(812), rev: 1, at: 100 }];
+  const parked = { state: { ...state, token: '' }, docs: pack(), archive };
+  await a.on().logout();
+  save('parked/' + state.id, parked);
+  expect(await a.on().login('하나', PW)).toBeNull();
+  const gen = load<any>('account').generation;
+  expect(load('quarantine/' + state.id + '/' + gen)).toEqual(archive);
+  expect(credits()).toBe(500);
+  expect(count("SELECT COUNT(*) n FROM history WHERE data LIKE '%812%'")).toBe(0);
+});
+
+describe('durable account changes', () => {
+  const host = { idle: () => true, reload() {}, money() {} };
+  it('rejects the whole result if only the season base is stale and retries once', async () => {
+    const { a } = await pair();
+    a.on(); save('race/season', { lap: 5 }); await a.on().sync();
+    const before = sql.prepare('SELECT * FROM docs ORDER BY key').all();
+    const history = count('SELECT COUNT(*) n FROM history');
+    save('career', career(800)); save('story', { year: 2028, season: { round: 4 } }); forget('race/season');
+    for (let i = 0; i < 5; i++) save('tt/extra' + i, { best: i + 80 });
+    const stale = new Account(host, (path, opts) => {
+      const body = JSON.parse(String(opts?.body));
+      for (const p of body.put ?? []) if (p.key === 'story') p.base++;
+      return net(path, { ...opts, body: JSON.stringify(body) });
+    });
+    await stale.sync();
+    expect(stale.status).toBe('saveFailed');
+    expect(sql.prepare('SELECT * FROM docs ORDER BY key').all()).toEqual(before);
+    expect(count('SELECT COUNT(*) n FROM history')).toBe(history);
+    await a.on().sync(); await a.on().sync();
+    expect(count("SELECT COUNT(*) n FROM docs WHERE key LIKE 'tt/extra%' AND ver=1")).toBe(5);
+    expect(count("SELECT COUNT(*) n FROM docs WHERE key IN ('career','story','race/season') AND ver=2")).toBe(3);
+    expect(count("SELECT COUNT(*) n FROM docs WHERE key='race/season' AND data IS NULL")).toBe(1);
+  });
+
+  it('keeps career, season and checkpoint together across a batch boundary', async () => {
+    const a = device().on();
+    for (let i=0;i<7;i++) save('tt/'+i,{best:100});
+    save('career',career(10)); save('story',{year:2027}); save('race/season',{lap:2});
+    await a.signup('묶음', PW);
+    for (let i=0;i<7;i++) save('tt/'+i,{best:90});
+    save('career',career(50)); save('story',{year:2028}); forget('race/season');
+    const batches: string[][] = [];
+    const acc = new Account(host, (path, opts) => {
+      const { put } = JSON.parse(String(opts?.body));
+      if (put) batches.push(put.map((p:Doc) => p.key));
+      return net(path, opts);
+    });
+    await acc.sync();
+    expect(batches).toContainEqual(expect.arrayContaining(['career','story','race/season']));
+  });
+
+  it('does not report logout until revocation is confirmed', async () => {
+    await pair();
+    const acc = new Account(host, async (path, opts) => {
+      if (path === '/api/logout') throw Error('lost request');
+      return net(path, opts);
+    });
+    expect(await acc.logout()).toBe('offline');
+    expect(acc.user?.name).toBe('하나');
+    expect(credits()).toBe(500);
+    expect(await new Account(host, net).logout()).toBeNull();
+    expect(count('SELECT COUNT(*) n FROM sessions')).toBe(0);
+  });
+
+  it('expires abandoned sessions even if the logout request never reaches the server', async () => {
+    const { a } = await pair();
+    sql.exec('UPDATE sessions SET created=1');
+    await a.on().sync();
+    expect(a.on().status).toBe('login');
+    expect(credits()).toBe(500);
+  });
+
+  it('revokes the new session when its local account pointer cannot be saved', async () => {
+    const disk = memoryShelf();
+    useShelf({ ...disk, set(k,v) { if(k==='account') throw Error('full'); disk.set(k,v); } });
+    const acc = new Account(host, net);
+    expect(await acc.signup('저장실패', PW)).toBe('saveFailed');
+    expect(count('SELECT COUNT(*) n FROM sessions')).toBe(0);
+  });
+
+  it('honours a confirmed 300 gold device choice after a past reset', async () => {
+    const { b } = await pair();
+    const { id } = load<any>('account');
+    await admin('act', { act:'reset', id, scope:'money', confirm:'하나' });
+    const acc = b.on(); save('career', career(300, {points:0}));
+    await acc.login('하나',PW);
+    expect(acc.conflict?.device.credits).toBe(300);
+    await acc.choose('device'); await acc.sync();
+    expect(acc.status).toBe('ok');
+    expect(credits()).toBe(300);
+    expect(count("SELECT COUNT(*) n FROM docs WHERE key='career' AND json_extract(data,'$.credits')=300")).toBe(1);
+  });
+});
+
+it('keeps a checkpoint until a disputed result is resolved, and restores it with the server choice', async () => {
+  const { a, b } = await pair();
+  save('race/season', {lap:5}); await a.on().sync();
+  await b.on().login('하나', PW);
+  save('career', career(700)); await b.on().sync();
+  a.on(); save('career', career(900,{resultId:'race1'}));
+  save('story',{year:2028,season:{round:4},resultId:'race1'}); forget('race/season');
+  await a.on().sync();
+  expect(a.on().conflict).toBeTruthy();
+  expect(count("SELECT COUNT(*) n FROM docs WHERE key='race/season' AND data IS NOT NULL")).toBe(1);
+  await a.on().choose('server');
+  expect(load('race/season')).toEqual({lap:5});
+  expect(credits()).toBe(700); expect(load<any>('story').season.round).toBe(3);
+});
+
+it('surrenders a parked login token when another career is already present', async () => {
+  const {a} = await pair();
+  await admin('act',{act:'revoke',id:load<any>('account').id});
+  await a.on().sync(); expect(await a.on().park()).toBe(true);
+  save('career',career(812));
+  expect(await a.on().login('하나',PW)).toBe('owner');
+  expect(count('SELECT COUNT(*) n FROM sessions')).toBe(0);
+  expect(credits()).toBe(812);
+});
+
+it('requires a fresh decision if the reset happens after the initial comparison', async () => {
+  const {b} = await pair(), id = load<any>('account').id;
+  const acc = b.on(); save('career',career(300));
+  await acc.login('하나',PW);
+  await admin('act',{act:'reset',id,scope:'money',confirm:'하나'});
+  await acc.choose('device');
+  expect(acc.conflict?.server.credits).toBe(0);
+  expect(count("SELECT COUNT(*) n FROM docs WHERE key='career' AND json_extract(data,'$.credits')=300")).toBe(0);
+});
+
+it('retries revocation with the same token if only the logout reply is lost', async () => {
+  await pair();
+  let replies = 0;
+  const acc = new Account({ idle: () => true, reload() {}, money() {} }, async (path, opts) => {
+    const response = await net(path, opts);
+    if (path === '/api/logout' && !replies++) throw Error('lost reply');
+    return response;
+  });
+  expect(await acc.logout()).toBeNull();
+  expect(replies).toBe(2);
+  expect(acc.user).toBeNull();
+  expect(count('SELECT COUNT(*) n FROM sessions')).toBe(0);
+});
+
+it('rejects an oversized season without publishing its reward in an earlier request', async () => {
+  const {a} = await pair();
+  save('career',career(800)); save('story',{log:'x'.repeat(3_800_000)});
+  await a.on().sync();
+  expect(a.on().status).not.toBe('ok');
+  expect(count("SELECT COUNT(*) n FROM docs WHERE key='career' AND ver=1")).toBe(1);
 });

@@ -37,6 +37,7 @@ export interface Chapter {
   me: { team: string; pos: number; points: number; wins: number; teamPos: number }; top: { name: string; team: string; points: number; me?: 1 }[]; rounds: RoundLog[]; difficulty: Difficulty; rival?: { name: string; mine: number; theirs: number };
 }
 export interface Story {
+  resultId?: string;
   v: 1; seed: number; year: number;
   /** 'race': the season is on. 'gala': it is decided and waits to be celebrated. 'sign': which team next year */
   phase: 'race' | 'gala' | 'sign';

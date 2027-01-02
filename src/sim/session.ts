@@ -418,6 +418,13 @@ export class RaceSession implements SessionLike {
     else if (this.tutor?.drives(v)) this.tutor.drive(v, dt);
     else if (c.player >= 0) this.help(v);
     else this.drivers[i]?.update(dt);
+    // AI planning excludes cars already under pit control. Follow the queue
+    // before the handover too, while keeping normal steering on the approach.
+    if (c.player < 0 && c.pit.phase === 'requested' && mod(this.track.pit.s0 - c.s, L) < 330) {
+      const target = this.queueSpeed(c, Infinity, false, Infinity);
+      const pedal = pedalToward(v, target);
+      if (pedal < 0) { v.ctl.throttle = 0; v.ctl.brake = Math.max(v.ctl.brake, -pedal); }
+    }
     const s0 = c.s, wingWasOpen = c.drsOpen;
     v.step(dt, this.env);
     // The Lagos Altos run-up starts inside a zone that spans the timing line.
@@ -547,7 +554,9 @@ export class RaceSession implements SessionLike {
       const to = mod(pl.s0 - c.s, L);
       const lastLap = c.lap >= this.config.laps - 1 && this.racing;
       if (lastLap) { p.phase = 'none'; return; }
-      if (to < pl.approach && c.speed > 8) { p.phase = 'entry'; v.ghost = v.parked = 0; this.events.emit('pitEntry', { car: c.id }); }
+      // The chicane can bring a queued AI below the normal handover speed.
+      const queued = t.exit && c.player < 0 && !c.offTrack;
+      if (to < pl.approach && (c.speed > 8 || queued)) { p.phase = 'entry'; v.ghost = v.parked = 0; this.events.emit('pitEntry', { car: c.id }); }
       return;
     }
     const boxS = pl.boxS[TEAMS.findIndex((q) => q.id === c.team.id)];
@@ -659,6 +668,47 @@ export class RaceSession implements SessionLike {
     const grip = lerp(1, 0.72, this.weather.wet); return V[Math.min(R.n - 1, k + 2)] * Math.sqrt(grip);
   }
 
+  private queueSpeed(c: CarState, want: number, boxing: boolean, toBox: number) {
+    const t = this.track, L = t.length, p = c.pit;
+    // The tail of a wet queue can be stationary before the limiter.
+    // Reserve braking distance as well as time to react to the next stop.
+    // The tight entry shortcut needs a braking margin even on dry tyres.
+    const caution = t.cut ? 1 : clamp01(this.weather.wet * 1.7);
+    const decel = lerp(15, 9, caution);
+    // Follow a moving queue at its own speed, including the braking zone before
+    // the limiter. Leave cars already parked off the fast lane room to be passed.
+    for (const o of this.cars) {
+      if (o === c || o.retired || o.pit.phase === 'none' || (o.pit.phase === 'requested' && p.phase !== 'requested')) continue;
+      let gap = loopDelta(o.s, c.s, L);
+      if (gap > 0 && (t.cut || t.exit)) gap = Math.min(gap, Math.hypot(o.x - c.x, o.z - c.z)); // a way in of its own is shorter than the lap beside it
+      if (gap <= 0 || gap > 120) continue;
+      // On the chicane approach, cars can hand over inside braking distance.
+      // Contacts are disabled during entry, so cap the closing speed here.
+      if (t.exit && (p.phase === 'entry' || p.phase === 'requested') && gap < CAR.noseX + CAR.tailX + 1.5) {
+        c.u = Math.min(c.u, Math.max(0, o.u - 1));
+      }
+      const sameBox = boxing && o.team.id === c.team.id && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'release');
+      if (o.pit.phase === 'exit' && Math.abs(o.d - c.d) > 2.6 &&
+          c.speed > 14 && gap + 18 < c.speed * 1.35) continue;
+      // As we pull out, keep following a passing car even before the
+      // lateral gap closes. It can be braking for the very next box.
+      const merging = p.phase === 'exit' && toBox > -25 && o.pit.phase === 'lane';
+      // Across a bend the two track offsets can differ even on the same path.
+      const followingBend = (t.cut || t.exit) && p.phase === 'lane' && o.pit.phase === 'lane';
+      if (!sameBox && !merging && !followingBend && o.pit.phase !== 'exit' && p.phase !== 'entry' && p.phase !== 'requested' && Math.abs(o.d - c.d) > 2.6) continue;
+      // Pace the approach to an occupied stall instead of braking to
+      // zero at the back of the queue and blocking the through lane.
+      const room = gap - (sameBox ? 9 : 8) - caution - lerp(.18, .38, caution) * c.speed;
+      want = Math.min(want, Math.sqrt(o.u * o.u + 2 * decel * Math.max(0, room)));
+      if (sameBox && o.pit.phase === 'box') {
+        want = Math.min(want, Math.max(0,room) / Math.max(.9, o.pit.total-o.pit.t+.8));
+        continue;
+      }
+      want = Math.min(want, Math.max(0, o.u + room * 1.25));
+    }
+    return want;
+  }
+
   /** drives cars in the pit lane and after the flag */
   private autopilot(v: Vehicle, dt: number) {
     const c = v.st, t = this.track, L = t.length, pl = t.pit, p = c.pit;
@@ -690,29 +740,7 @@ export class RaceSession implements SessionLike {
         this.guidePit(v, toBox, true, dt);
       else if ((p.phase === 'lane' || p.phase === 'exit') && Math.abs(toBox) < 28)
         this.guidePit(v, toBox, false, dt);
-      // Follow a moving queue at its own speed, including the braking zone before
-      // the limiter. Leave cars already parked off the fast lane room to be passed.
-      for (const o of this.cars) {
-        if (o === c || o.retired || o.pit.phase === 'none' || o.pit.phase === 'requested') continue;
-        let gap = loopDelta(o.s, c.s, L);
-        if (gap > 0 && (t.cut || t.exit)) gap = Math.min(gap, Math.hypot(o.x - c.x, o.z - c.z)); // a way in of its own is shorter than the lap beside it
-        if (gap <= 0 || gap > 65) continue;
-        const sameBox = boxing && o.team.id === c.team.id && (o.pit.phase === 'lane' || o.pit.phase === 'box' || o.pit.phase === 'release');
-        if (o.pit.phase === 'exit' && Math.abs(o.d - c.d) > 2.6 &&
-            c.speed > 14 && gap + 18 < c.speed * 1.35) continue;
-        // As we pull out, keep following a passing car even before the
-        // lateral gap closes. It can be braking for the very next box.
-        const merging = p.phase === 'exit' && toBox > -25 && o.pit.phase === 'lane';
-        if (!sameBox && !merging && o.pit.phase !== 'exit' && p.phase !== 'entry' && Math.abs(o.d - c.d) > 2.6) continue;
-        // Pace the approach to an occupied stall instead of braking to
-        // zero at the back of the queue and blocking the through lane.
-        const room = gap - (sameBox ? 9 : 8) - .18 * c.speed;
-        if (sameBox && o.pit.phase === 'box') {
-          want = Math.min(want, Math.max(0,room) / Math.max(.9, o.pit.total-o.pit.t+.8));
-          continue;
-        }
-        want = Math.min(want, Math.max(0, o.u + room * 1.25));
-      }
+      want = this.queueSpeed(c, want, boxing, toBox);
       const ped = pedalToward(v, want);
       v.ctl.throttle = clamp(ped, 0, 1) * (p.phase === 'exit' ? 0.9 : 1); v.ctl.brake = clamp(-ped, 0, 1);
       if (want < 0.4 || (boxing && toBox < 0.35)) { v.ctl.brake = 1; v.ctl.throttle = 0; }

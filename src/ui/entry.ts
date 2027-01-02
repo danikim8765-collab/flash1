@@ -2,7 +2,9 @@ import { Account } from '../game/account';
 import { beginGuest, canExchange, load, pack } from '../game/docs';
 import { MIN_PASSWORD } from '../game/secret';
 import { div, el, lamps } from './dom';
-import { about, SAYS } from './account';
+import { about, choiceNote, SAYS } from './account';
+import '../styles/fonts.css';
+import '../styles/base.css';
 import '../styles/entry.css';
 
 // No Game or menu listeners until the driver has been chosen. In particular,
@@ -13,6 +15,7 @@ export async function enter(): Promise<void> {
     await account.sync();
     if (
       !['login', 'blocked'].includes(account.status) &&
+      load<{ ready: boolean }>('account')?.ready &&
       !load<{ locked: boolean }>('account')?.locked &&
       !load('parked/' + load<{ id: string }>('account')?.id)
     )
@@ -28,7 +31,6 @@ export async function enter(): Promise<void> {
   panel.append(logo, body, note);
   root.append(panel);
   document.body.append(root);
-  document.getElementById('boot')?.remove();
   const input = (label: string, type: string, autocomplete: string) => {
     const i = el('input');
     i.type = type;
@@ -72,7 +74,7 @@ export async function enter(): Promise<void> {
         };
         body.replaceChildren(
           el('h1', '', '어느 기록을 쓸까요?'),
-          el('p', '', '두 기록은 합치지 않습니다. 고르지 않은 기록은 서버 이력에 보관합니다.'),
+          el('p', '', choiceNote(q.first)),
           pick('server', '계정에 저장된 기록'),
           pick('device', '이 기기 기록으로 교체'),
           button('돌아가기', () => {
@@ -80,7 +82,7 @@ export async function enter(): Promise<void> {
             show();
           }),
         );
-      } else if (!bad) start();
+      } else if (!bad && load<{ ready: boolean }>('account')?.ready) start();
       else if (account.user) show();
     };
     const show = () => {
@@ -99,8 +101,8 @@ export async function enter(): Promise<void> {
       body.replaceChildren(el('h1', '', signup ? '새 계정 만들기' : owner ? '다시 로그인' : '드라이버 로그인'));
       if (owner) body.append(el('p', '', owner.name + ' 계정으로 로그인하면 기기에 남은 기록을 이어서 저장합니다.'));
       else if (legacy)
-        body.append(el('p', '', '예전 기록이 있습니다. 새 계정을 만들면 한 번만 옮기고, 로그인하면 사용할 기록을 고를 수 있습니다.'));
-      else body.append(el('p', '', signup ? '다른 곳에서 쓰지 않는 비밀번호를 사용하세요.' : '로그인하면 다른 기기에서도 이어서 달릴 수 있어요.'));
+        body.append(el('p', '', '예전 기록이 있습니다. 가입하거나 로그인할 때 사용할 기록을 선택하세요.'));
+      else body.append(el('p', '', signup ? '다른 곳에서 쓰지 않는 비밀번호를 사용하세요.' : '다른 기기에서도 이어서 달릴 수 있어요.'));
       body.append(form);
       if (!owner)
         body.append(
@@ -111,7 +113,7 @@ export async function enter(): Promise<void> {
           }),
           div(
             'entry__guest',
-            el('p', '', '계정 없이는 저장되지 않습니다. 새로고침하거나 게임을 끄면 처음부터 시작합니다.'),
+            el('p', '', '새로고침하거나 종료하면 게스트 기록이 사라집니다.'),
             button('계정 없이 하기', () => {
               beginGuest();
               start();

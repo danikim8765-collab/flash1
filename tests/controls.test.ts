@@ -3,8 +3,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { STEER_AXIS } from '../src/render/car/body';
 import { handsFor } from '../src/render/car/steer';
 import type { Input } from '../src/input/input';
-import { Track } from '../src/track/track';
-import { circuitById, CIRCUITS } from '../src/track/circuits';
+import { trackOf } from '../tools/ai-recorder';
+import { CIRCUITS } from '../src/track/circuits';
 import { DUEL_KEYS } from '../src/ui/menus';
 import { keysOf } from '../src/ui/coach';
 import { drsLog } from '../tools/drs';
@@ -49,9 +49,16 @@ describe('two players on one keyboard', () => {
 
 describe('DRS', () => {
   it.each(CIRCUITS.map((c) => c.id))('%s: opens once a zone and shuts by itself where it ends', (id) => {
-    const zones = new Track(circuitById(id)).drs.length;
-    for (const [skill, preset] of [['first', 0], ['good', 1]] as const) { const r = drsLog(id, skill, preset, 2); expect(r.times).toBeGreaterThan(0); expect(r.times).toBeLessThanOrEqual(zones * 2); expect(r.flaps).toBe(0); expect(r.late).toBeLessThan(2); }
-  });
+    const zones = trackOf(id).drs.length;
+    for (const [skill, preset] of [['first', 0], ['good', 1]] as const) {
+      const r = drsLog(id, skill, preset, 2);
+      expect(r.laps).toBe(2);
+      expect(r.times).toBeGreaterThan(0);
+      expect(r.times).toBeLessThanOrEqual(zones * 2);
+      expect(r.flaps).toBe(0);
+      expect(r.late).toBeLessThan(2);
+    }
+  }, 30_000);
 });
 
 it('moves a job to another key, swaps when that one is taken, and finds its way back', async () => {

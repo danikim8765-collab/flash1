@@ -14,6 +14,10 @@ export const SAYS: Record<Status, string> = {
 };
 export const about = (s: Summary) => `${s.credits.toLocaleString('en-US')} 골드 · ${s.points.toLocaleString('en-US')} 포인트 · 잠재력 ${s.potential}/117 · ${s.year === null ? '시즌 없음' : `${s.year} 시즌 ${(s.round ?? 0) + 1}라운드`} · 라이센스 ${s.licenses} · 랩 기록 ${s.records}`;
 
+export const choiceNote = (first: boolean) => first
+  ? '서버 기록을 선택하면 이 기기 기록은 업로드하지 않습니다.'
+  : '두 기록은 합치지 않습니다. 선택한 기록으로 이어서 플레이합니다.';
+
 export function accountPage(c: Ctx): Page {
   const account = c.host.account as Account, body = div('acc'), say = div('acc__say');
   say.setAttribute('role', 'status');
@@ -50,7 +54,7 @@ export function accountPage(c: Ctx): Page {
         el('p', 'acc__h', q.first ? '기록이 두 곳에 있습니다. 어느 쪽을 쓸까요?' : '다른 기기의 기록과 갈라졌습니다. 어느 쪽을 쓸까요?'),
         button('이 기기 기록', () => choose('device'), 'acc__pick', span('acc__sum', about(q.device))),
         button('서버 기록', () => choose('server'), 'acc__pick', span('acc__sum', about(q.server))),
-        el('p', 'acc__sub', '고르지 않은 쪽도 서버에 보관됩니다.'));
+        el('p', 'acc__sub', choiceNote(q.first)));
       else if (changingPassword) {
         const pwd = (label:string) => {
           let value='';

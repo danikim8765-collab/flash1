@@ -75,7 +75,7 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
 // Keep the mixed player/AI checks above. A full AI grid has a different box
 // order, including a stopped queue behind the first Valfagne box (seed 1).
 for (const def of CIRCUITS) for (const limit of [130, 80]) {
-  const conditions = def.id === 'spa' || def.id === 'interlagos' ? ['dry', 'rain'] as const : ['dry'] as const;
+  const conditions = def.id === 'spa' || def.id === 'interlagos' || (limit === 130 && ['marea', 'eisental', 'silverstone'].includes(def.id)) ? ['dry', 'rain'] as const : ['dry'] as const;
   for (const weather of conditions) it(`${def.id} services all 20 AI cars on one pit call at ${limit} km/h in ${weather}`, () => {
     const t = new Track(def, limit === 130);
     const race = new RaceSession(t, makeRaceConfig({
@@ -100,9 +100,20 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
     race.events.on('pitExit', ({ car }) => events[car].push('exit'));
     for (const c of race.cars) race.requestPit(c.id, true, 'H');
     race.beginStart();
-    let closest = Infinity;
+    let closest = Infinity, inline = Infinity;
     for (let k = 0; k < 150 * 120 && events.some(e => !e.includes('exit')); k++) {
       race.step(1 / 120);
+      // Cars on the same path must not pass through one another. Resolve
+      // distances in the car's frame so a separate stall is not a follower.
+      for (const c of race.cars) {
+        if (c.pit.phase !== 'lane' && c.pit.phase !== 'entry') continue;
+        const sin = Math.sin(c.yaw), cos = Math.cos(c.yaw);
+        for (const o of race.cars) {
+          if (o.id >= c.id || (o.pit.phase !== 'lane' && o.pit.phase !== 'entry')) continue;
+          const x = o.x - c.x, z = o.z - c.z;
+          if (Math.abs(x*cos - z*sin) < CAR.halfWidth * 2) inline = Math.min(inline, Math.abs(x*sin + z*cos));
+        }
+      }
       if (def.id !== 'interlagos') continue;
       // Check real passing cars, including their yaw when merging from
       // neighbouring stalls. pit-crew.test.ts measures the posed envelope.
@@ -119,6 +130,7 @@ for (const def of CIRCUITS) for (const limit of [130, 80]) {
         }
       }
     }
+    expect(inline).toBeGreaterThanOrEqual(CAR.noseX + CAR.tailX);
     if (def.id === 'interlagos') {
       expect(closest).toBeLessThan(Infinity);
       expect(closest).toBeGreaterThan(2.95);
