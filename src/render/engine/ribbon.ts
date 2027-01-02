@@ -124,7 +124,13 @@ function bankAt(track: Track, r: number, flat: number, g: number, last: boolean,
 const spot = blankSample();
 /** how high the verge behind the barrier is drawn at a place, between the rows buildRibbon gives it; far below where there is none */
 export function vergeHeight(track: Track, data: RibbonData, x: number, z: number): number {
-  const p = track.project(x, z, -1, spot), i = p.i, left = p.d > 0, sg = left ? 1 : -1, wall = left ? track.wallL[i] : track.wallR[i], r = Math.abs(p.d) - wall, ext = data.ext[left ? 0 : 1][i]; if (r > Math.min(21, ext) || track.inner === sg || track.onDeck(i)) return -1e9;
+  const p = track.project(x, z, -1, spot), sg = p.d > 0 ? 1 : -1, d = Math.abs(p.d), f = clamp01(p.s / track.ds - p.i), i = p.i; if (track.inner === sg) return -1e9;
+  // the mesh runs straight from one sample of the lap to the next: so does this
+  const a = vergeAt(track, data, i, sg, d), b = f > 0.01 ? vergeAt(track, data, (i + 1) % track.n, sg, d) : a; return a < -1e8 || b < -1e8 ? Math.max(a, b) : lerp(a, b, f);
+}
+/** ... straight out from one sample of the lap, `ad` metres from its middle */
+function vergeAt(track: Track, data: RibbonData, i: number, sg: 1 | -1, ad: number): number {
+  const wall = sg > 0 ? track.wallL[i] : track.wallR[i], r = ad - wall, ext = data.ext[sg > 0 ? 0 : 1][i]; if (r > Math.min(21, ext) + 0.05 || track.onDeck(i)) return -1e9;
   const at = (q: number, k: number) => { const d = sg * (wall + q), flat = track.inner || track.survey ? track.topAt(i, d) : track.y[i] + track.bankOffset(track.bank[i], d); return k < 2 ? flat : bankAt(track, q, flat, track.groundHeight(track.x[i] + track.lx[i] * d, track.z[i] + track.lz[i] * d), k === 3, ext); };
   const e = [0, Math.min(3.6, ext * 0.45), Math.min(10, ext * 0.72), Math.min(21, ext)], k = r < e[1] ? 0 : r < e[2] ? 1 : 2; return lerp(at(e[k], k), at(e[k + 1], k + 1), clamp01((r - e[k]) / Math.max(0.01, e[k + 1] - e[k])));
 }

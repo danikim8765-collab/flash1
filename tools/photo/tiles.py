@@ -186,7 +186,7 @@ GREEN = (.070, .098, .030)
 MAKE = {
     'fir-a': lambda: bough('fir-a', 1, (.066, .086, .036)), 'fir-b': lambda: bough('fir-b', 2, (.060, .080, .034)),
     'oak-a': lambda: crown('oak-a', 3, oak(), (.112, .146, .042)), 'oak-b': lambda: crown('oak-b', 4, oak(), (.128, .158, .046), count=215),
-    'birch-a': lambda: crown('birch-a', 5, heart(), (.160, .182, .052), size=30, count=300, droop=1.1, ragged=.26), 'birch-b': lambda: crown('birch-b', 6, heart(), (.172, .190, .054), size=30, count=250, droop=1.1, ragged=.34),
+    'birch-a': lambda: crown('birch-a', 5, heart(), (.160, .182, .052), size=30, count=300, droop=1.1, ragged=.26),
     'olive-a': lambda: crown('olive-a', 7, spoon(), (.150, .166, .092), size=34, count=300, per=9, hue=.05), 'olive-b': lambda: crown('olive-b', 8, spoon() + lance(), (.142, .160, .084), size=36, count=270, per=9, hue=.05),
     'evergreen': lambda: crown('evergreen', 9, oval(), (.088, .118, .040), size=40, count=270), 'ash': lambda: crown('ash', 10, feather(), (.124, .152, .050), size=170, count=250, per=3, curl=(.5, .85), spread=.7, reach=(.5, .9)),
     'gum': lambda: crown('gum', 11, lance(), (.130, .142, .076), size=66, count=260, per=7, droop=1.5, ragged=.3, curl=(.6, 1), reach=(1.6, 2.4), hue=.06), 'bamboo': lambda: crown('bamboo', 12, lance(), (.190, .212, .058), size=72, count=250, per=6, droop=1.4, ragged=.3, curl=(.5, .8), reach=(1.5, 2.2), hue=.05),

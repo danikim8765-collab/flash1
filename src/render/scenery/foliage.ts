@@ -29,6 +29,8 @@ const SHEETS: Record<string, { sprays: string[]; barks: string[]; frond?: string
   city: { sprays: ['oak-a', 'oak-b', 'birch-a'], barks: ['plane', 'birch'], tuft: 'tuft' },
 };
 const sheetOf = (t: ThemeId) => SHEETS[t] ?? SHEETS[t === 'forest' || t === 'ardennes' ? 'wood' : 'city'];
+/** the pictures a theme's plants are made from (render/photo) */
+export const plantPhotos = (t: ThemeId): string[] => { const sh = sheetOf(t); return [...sh.sprays, ...sh.barks.map((n) => 'bark-' + n), sh.tuft, ...(sh.frond ? [sh.frond] : [])]; };
 /** colour of the stand-in when a picture did not arrive */
 const PLAIN: [RegExp, string][] = [[/^bark/, '#6a5f52'], [/^blossom/, '#e0b8c2'], [/dry/, '#8a7c50'], [/^(fir|cedar|cypress|pine)/, '#33422c'], [/./, '#4c5c30']];
 
@@ -242,7 +244,7 @@ function plantsOf(theme: ThemeId): Entry[] {
 
 export async function foliageFor(theme: ThemeId, spec: TierSpec): Promise<PlantSet> {
   const low = spec.tier === 'low', K = spec.tier === 'low' || spec.tier === 'medium' ? 1 : 2, sh = sheetOf(theme), canvas = () => { const c = document.createElement('canvas'); c.width = c.height = A * K; return c; };
-  const got = await photos([...sh.sprays, ...sh.barks.map((n) => 'bark-' + n), sh.tuft, ...(sh.frond ? [sh.frond] : [])]);
+  const got = await photos(plantPhotos(theme));
   const src = canvas(), { tiles: t, boxes } = layTiles(src.getContext('2d', { willReadFrequently: true })!, K, theme, got), cv = canvas(), c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(src, 0, 0);
   const kinds: Record<string, PlantKind> = {}, regions = boxes; let x = 4;
   for (const [name, halfW, w, build] of plantsOf(theme)) {
