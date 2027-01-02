@@ -1,5 +1,7 @@
 /** The scenes for tools/stills.cjs. cars: [metres ahead, metres left of the line, km/h, tyre], the player first. The lettering stands on the left, so everything happens right of the middle */
 module.exports = {
+  // the car of the menus, in its own room
+  car: { garage: 'mirae', shot: { az: .9, el: .09, r: 10.4, fov: 26, ty: .42 } },
   clean: { s: 646, cars: [[0, 0, 235]], shot: { az: .52, el: .05, r: 7.4, fov: 40, x: .4, y: .08 }, roll: .05 },
   launch: { grid: true, run: 9.4, shot: { az: 2.86, el: .12, r: 8, fov: 50, x: .34, y: -.02 }, roll: -.03 },
   traffic: { s: 200, cars: [[0, 2.6, 290], [11, -1.2, 230], [21, 3, 226], [32, -1.6, 225], [44, 1.8, 224], [58, -1, 224], [74, 2, 224], [92, -1, 224]], run: .5, shot: { az: 2.8, el: .2, r: 8.6, fov: 46, x: .34, y: 0 } },

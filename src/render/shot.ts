@@ -48,6 +48,10 @@ export class ShotRig {
   constructor() { this.s[0].z = 0.94; }
   cut(shot: Shot) { KEYS.forEach((k, i) => { this.goal[k] = this.now[k] = shot[k]; this.s[i].set(shot[k]); }); }
   to(shot: Shot, w = this.w) { this.w = w; for (const k of KEYS) this.goal[k] = shot[k]; }
+  /** go on from another picture, as if it had been here all along (a hand has turned the car, turntable.ts) */
+  adopt(shot: Shot, spin = 0) { KEYS.forEach((k, i) => { this.now[k] = this.s[i].x = shot[k]; }); this.s[0].v = spin; }
+  /** stop going round, here */
+  stay() { this.goal.az = this.now.az; this.s[0].v = 0; }
   /** turn at this moment, rad/s */
   get spin() { return this.s[0].v; }
   /** give it a shove: a swing that starts by itself and comes back */
@@ -72,4 +76,11 @@ export function shiftView(cam: THREE.PerspectiveCamera, x: number, y: number) {
   cam.filmOffset = 0; const v = (cam.view ??= { enabled: true, fullWidth: 1, fullHeight: 1, offsetX: 0, offsetY: 0, width: 1, height: 1 });
   v.enabled = true; v.fullWidth = v.fullHeight = v.width = v.height = 1; v.offsetX = -x / 2; v.offsetY = y / 2;
   cam.updateProjectionMatrix();
+}
+const FLIP = new THREE.Matrix4().makeScale(1, -1, 1);
+/** the camera under a polished floor at y = 0: what it sees is the picture in the floor, upside down. Mirroring its own y too keeps the handedness (and the winding of the faces) */
+export function mirrorCam(cam: THREE.PerspectiveCamera, out: THREE.PerspectiveCamera) {
+  out.matrixAutoUpdate = false; out.matrixWorldAutoUpdate = false; out.matrixWorld.copy(cam.matrixWorld).premultiply(FLIP).multiply(FLIP); out.matrixWorldInverse.copy(out.matrixWorld).invert(); out.projectionMatrix.copy(cam.projectionMatrix);
+  // a picture that has been moved up (shiftView) is moved down in the floor; otherwise part of the floor looks past the edge of it
+  out.projectionMatrix.elements[9] *= -1;
 }

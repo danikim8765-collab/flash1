@@ -193,6 +193,8 @@ export class Game implements UIHost {
     if (this.state !== 'menu') return; this.showroom?.stage(...a);
     const f = this.filmFor, s = this.season(); f.t = this.film.pause; f.circuit = a[1]?.circuit ?? (a[0] === 'hub' && s ? s.rounds[s.round] ?? '' : a[0] === 'school' ? SCHOOL : f.circuit);
   }
+  get hand() { return this.showroom!.hand; }
+  garageSoon(on: boolean) { if (this.state === 'menu') this.showroom?.garageSoon(on); }
   fitPart(at: Parameters<UIHost['stage']>[0]) { this.showroom?.fit(at); this.showroom?.bench.spin(); }
   partPhoto(id: string, el: HTMLElement) { this.showroom?.bench.photo(id, el); }
   partTurn(id: string | null, el?: HTMLElement) { this.showroom?.bench.turn(id, el); }
@@ -618,7 +620,8 @@ export class Game implements UIHost {
   private tuneT = 0;
   private tuneQuality(dt: number) {
     this.tuneT += dt; if (this.tuneT < 0.5) return; this.tuneT = 0;
-    const e = this.engine; if (!e.struggling || !(this.state === 'race' || this.state === 'after' ? e.crawling : this.state !== 'loading')) return;
+    // another tier means another car and a dark room for a moment: not while somebody is turning it
+    const e = this.engine; if (!e.struggling || (this.state === 'menu' && this.showroom?.hand.moving) || !(this.state === 'race' || this.state === 'after' ? e.crawling : this.state !== 'loading')) return;
     if (e.lowerTier()) { this.fx?.setTier(e.tier); this.ui.toast('화질 자동 조절'); }
   }
   /** while somebody is choosing, the film for what they are looking at is put together on its own thread */

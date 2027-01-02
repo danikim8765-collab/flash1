@@ -7,7 +7,7 @@ What the game offers the UI is `UIHost` in `src/ui/contract.ts`, with a comment 
 - **Races**: `startRace(cfg)`, `nextSeasonRace(compound?)`, `seasonRace({ length, light, difficulty })`, `waiting(slot)` / `resumeRace(slot)` / `dropWaiting(slot)` for a race left in the middle, `keeps()` = is it safe to leave this one.
 - **Years**: `newStory(…)`, `outlook()`, `closeYear()`, `sign(offer)`.
 - **Potential** uses `stage('potential', { skill, upgrade })` with a null skill for the wide shot. The career purchase commits before the reveal. Calling the same stage again skips straight to the new equipment.
-- **The garage behind the menu**: `showCar`, `stage(at, { toward, circuit })`, `tryKit(kit)` for a look at parts, `fitPart(at)` when one was bought. Parts in cells: `partPhoto(id, el)` puts a picture of the real part into `el`, `partTurn(id, el)` lets it turn there (null = none), `partsSoon(ids)` gets some ready ahead. `el` keeps its drawing until the picture is there, and for good where no second context is to be had.
+- **The garage behind the menu**: `showCar`, `stage(at, { keep, circuit })`, `hand` (the car can be turned: `turnable` in `src/ui/turn.ts`), `garageSoon(on)` while the cursor is on its door, `tryKit(kit)` for a look at parts, `fitPart(at)` when one was bought. Parts in cells: `partPhoto(id, el)` puts a picture of the real part into `el`, `partTurn(id, el)` lets it turn there (null = none), `partsSoon(ids)` gets some ready ahead. `el` keeps its drawing until the picture is there, and for good where no second context is to be had.
 
 ```ts
 export class UI {
