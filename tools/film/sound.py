@@ -1,5 +1,5 @@
 """What one hears: a hall that breathes, a heart under it, the light that passes over the paint, the clack of the lamps, then the engine of the game (engine-sound.cjs).
-   python sound.py <folder with engine.f32> <out.wav> [--stars]     --stars draw|cut: a blade where the light flares on chrome, drawn from its sheath or one quick cut"""
+   python sound.py <folder with engine.f32> <out.wav> [--stars]     --stars draw|cut|high|low: where the light flares on chrome. A blade, drawn or cutting; or the star of an old cartoon, one thin line of sound, high or lower"""
 import sys, wave
 import numpy as np
 R, LONG = 48000, 10.6; N = int(R * LONG); T = np.arange(N) / R; G = np.random.default_rng(4)
@@ -26,6 +26,15 @@ def blade(how, size, seed):
     y = band(y, 2600, 17000); return y / np.abs(y).max() * np.clip((1.5 - t) / .2, 0, 1)
 
 
+def star(how):
+    """the glint of a hand drawn star: one line, thin and straight. A short hiss that closes on a single tone, and the tone runs out and is gone: no second note, no echo, no trembling"""
+    n = int(1. * R); t = np.arange(n) / R; B = np.random.default_rng(3); top = {'high': 5400., 'low': 3700.}[how]; q = np.maximum(t - .030, 0)
+    f = top * (1 - .30 * np.exp(-t / .016)); on = np.clip(t / .030, 0, 1) ** 2; fall = np.exp(-q * 5.2)
+    y = sum(a * np.exp(-q * d) * np.sin(2 * np.pi * np.cumsum(f * m + c) / R) for m, c, a, d in ((1, 0, 1., 0), (1, 4.5, .30, 0), (1.5, 0, .22, 5), (2, 0, .34, 3), (2.5, 0, .10, 8))) * on * fall
+    hiss = B.standard_normal(n); y += band(hiss, 5500, 14000) * np.clip(t / .008, 0, 1) * np.exp(-np.maximum(t - .012, 0) / .022) * .9 + band(hiss, top * .97, top * 1.03) * on * fall * 1.1
+    y = band(y, 1500, 17000); return y / np.abs(y).max() * np.clip((1. - t) / .2, 0, 1)
+
+
 def main(src, dst, chrome):
     out = np.zeros((N, 2)); noise = [G.standard_normal(N) for _ in range(2)]
     for c in range(2):
@@ -47,9 +56,13 @@ def main(src, dst, chrome):
     out += (np.sin(2 * np.pi * 120 * T) * .006 * ease(6.2, 7, T) * (1 - ease(8.4, 9.6, T)))[:, None]
     # the catch is felt before it is heard
     t = np.arange(int(1.2 * R)) / R; boom = np.sin(2 * np.pi * (34 * t + 3.2 * (1 - np.exp(-t * 14)))) * np.exp(-t * 4.2); put(out, 5.55, boom * .62); put(out, 8.15, boom * .5)
-    if chrome:
+    if chrome in ('draw', 'cut'):
         for at, side, k, size in ((2.95, .3, .62, .7), (3.42, -.25, 1., 1.), (4.25, .35, 1., .9), (5.02, -.4, .8, .65), (6.50, .2, .8, .6), (6.86, -.25, 1.15, 1.1)):
             x = blade(chrome, size, int(at * 100)); put(out, at - (.13 * size if chrome == 'draw' else .012), x * .24 * k, 1 - max(0, side), 1 + min(0, side))
+    elif chrome:
+        # once a shot, where the largest star opens: more of them, and it is broken glass again
+        x = star(chrome)
+        for at, side, k in ((3.42, -.2, 1.), (4.25, .25, 1.), (6.75, -.1, 1.7)): put(out, at - .035, x * .20 * k, 1 - max(0, side), 1 + min(0, side))
     e = np.fromfile(src + '/engine.f32', np.float32).reshape(-1, 2)[:N]; far = 1 - .62 * ease(8.9, 9.9, T[:len(e)]); out[:len(e)] += e * 2.9 * far[:, None]   # it drives away from us
     # the hall answers
     n = int(1.1 * R); tail = np.stack([G.standard_normal(n), G.standard_normal(n)], 1) * np.exp(-np.arange(n) / R * 5.2)[:, None]; L = N + n; wet = np.stack([np.fft.irfft(np.fft.rfft(out[:, c], L) * np.fft.rfft(tail[:, c], L), L)[:N] for c in range(2)], 1); wet = np.stack([band(wet[:, c], 120, 4200) for c in range(2)], 1); out += wet * .011
