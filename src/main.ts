@@ -1,9 +1,7 @@
 import { enter } from './ui/entry';
 import { load, offerLegacy, recover, retire, watchDriver } from './game/docs';
-import { loadStory } from './game/saga';
 import { loadCareer } from './game/career';
 import { loadSeason } from './game/store';
-import { Game } from './game/game';
 import { openVault } from './game/vault';
 import { defaultPlayer } from './sim/setup';
 import type { LessonId } from './sim/school';
@@ -39,24 +37,40 @@ else if (!await acquireGame()) {
   window.addEventListener('pageshow', e => { if (e.persisted) { retire(); location.reload(); } });
   probe.getExtension('WEBGL_lose_context')?.loseContext();
   // what a crash has kept from reaching the browser's own store comes back first
+  const boot = document.getElementById('boot')!;
+  const lamps = Array.from(boot.children);
+  const retry = document.createElement('button');
+  retry.textContent = '다시 열기';
+  retry.onclick = () => location.reload();
   const waiting = window.setTimeout(() => {
-    const boot = document.getElementById('boot');
-    if (!boot) return;
-    const retry = document.createElement('button');
-    retry.textContent = '다시 열기';
-    retry.onclick = () => location.reload();
     boot.style.color = 'white';
     boot.replaceChildren('기기에 남은 기록을 확인하고 있습니다…',retry);
   }, 3000);
-  await openVault().then(recover);
-  clearTimeout(waiting);
+  try {
+    await openVault().then(recover);
+    clearTimeout(waiting);
+    if (retry.isConnected) boot.replaceChildren(...lamps);
+    await launch();
+    boot.remove();
+  } catch (err) {
+    clearTimeout(waiting);
+    console.error(err);
+    boot.remove();
+    fail('게임을 불러오지 못했습니다. 연결을 확인하고 다시 열어 주세요.');
+    document.querySelector('.boot-fail')?.append(retry);
+  }
+}
+
+async function launch() {
   offerLegacy();
   if (load('school') || load('season')) {
+    const { loadStory } = await import('./game/saga');
     loadStory(); loadCareer(loadSeason());
   }
   await enter();
+  const { Game } = await import('./game/game');
   const game = new Game(canvas, root);
-  void game.start().then(() => document.getElementById('boot')?.remove());
+  await game.start();
   // test hooks: ?auto=gp&c=hanbit&w=rain&laps=3&bot=0.95&skip=20&cam=tcam
   const q = new URLSearchParams(location.search);
   (window as any).__game = game;

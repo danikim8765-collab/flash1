@@ -18,7 +18,7 @@ import { RaceFx } from '../render/fx/index';
 import { GuideLine } from '../render/guide';
 import { Cones } from '../render/cones';
 import { LessonMarks } from '../render/marks';
-import { buildScenery, type Scenery } from '../render/scenery/index';
+import type { Scenery } from '../render/scenery/index';
 import { RaceEngineer } from '../sim/engineer';
 import { pedalToward, steerToward } from '../sim/follow';
 import { Rewind } from '../sim/rewind';
@@ -383,6 +383,8 @@ export class Game implements UIHost {
       this.engine.settle();
       const key = worldKey();
       if (this.worldKey !== key) {
+        const { buildScenery } = await import('../render/scenery/index');
+        if (stale()) return;
         this.scenery?.dispose(); this.scenery = null; this.world = null; this.worldKey = '';
         stage(0.04, '노면을 까는 중'); await nextFrame();
         this.track = new Track(circuitById(req.circuitId), lightRace); this.refTimes.set(req.circuitId, this.track.refLap);
@@ -470,7 +472,7 @@ export class Game implements UIHost {
       else { this.intro = new IntroCamera(track, me, from); this.state = 'intro'; this.input.driving = true; this.ui.showIntro(session); this.audio.ui('sweep'); this.reveal = shown ? melt : from ? () => veil.melt(520) : () => veil.slash(1, 420); }
     } catch (err) {
       console.error(err);
-      if (!stale()) { this.film.drop(); this.ui.veil.drop(); this.ui.toast('불러오기 실패, 화질을 낮춰 주세요'); this.quitToMenu(); }
+      if (!stale()) { this.film.drop(); this.ui.veil.drop(); this.ui.toast('불러오지 못했습니다. 연결 상태와 화질 설정을 확인해 주세요.'); this.quitToMenu(); }
     }
   }
   /**
