@@ -1,7 +1,7 @@
 """Puts a livery on light that is already there. Paint answers light in a straight line: picture = black + colour x (white - black), so two films of a finish
 (film.py --mode black, white) make the film of every livery in it. Which colour goes where is read from the map (--mode map): the place in the livery that each sample sees.
    python dye.py <black frames> <white frames> <map frames> <paint.png> <out>"""
-import glob, os, shutil, sys
+import glob, json, os, sys
 from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
@@ -27,7 +27,7 @@ def dye(black, white, tex, m): return np.maximum(black + colour(tex, m) * (white
 
 
 if __name__ == '__main__':
-    K, W, M, P, O = sys.argv[1:6]; os.makedirs(O, exist_ok=True); tex = livery(P)
+    K, W, M, P, O = sys.argv[1:6]; os.makedirs(O, exist_ok=True); tex = livery(P); car = {k: v for k, v in json.load(open(P[:-4] + '.json')).items() if k in ('finish', 'primary')}
     def one(f):
-        n = os.path.basename(f)[:-4]; im = dye(read(f'{K}/{n}.exr'), read(f'{W}/{n}.exr'), tex, np.load(f)); OpenEXR.File({'compression': OpenEXR.DWAA_COMPRESSION, 'type': OpenEXR.scanlineimage}, {'RGB': im[..., ::-1].astype(np.float16)}).write(f'{O}/{n}.exr'); shutil.copy(f[:-4] + '.json', f'{O}/{n}.json')
+        n = os.path.basename(f)[:-4]; im = dye(read(f'{K}/{n}.exr'), read(f'{W}/{n}.exr'), tex, np.load(f)); OpenEXR.File({'compression': OpenEXR.DWAA_COMPRESSION, 'type': OpenEXR.scanlineimage}, {'RGB': im[..., ::-1].astype(np.float16)}).write(f'{O}/{n}.exr'); json.dump({**json.load(open(f[:-4] + '.json')), **car}, open(f'{O}/{n}.json', 'w'))
     with ThreadPoolExecutor(4) as E: list(E.map(one, sorted(glob.glob(M + '/*.npz'))))
