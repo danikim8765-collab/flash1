@@ -10,15 +10,17 @@ import '../styles/patches.css';
 
 export function patchesPage(c: Ctx): Page {
   let index = 0;
-  const date = el('time'), count = span('patches__count');
+  const date = el('time'), latest = span('patches__latest', '최신'), count = span('patches__count');
+  const header = el('header', 'patches__header', el('h1', '', '패치노트'), latest, date);
   const title = el('h2', 'patches__title'), items = el('ul', 'patches__items');
-  const body = div('patches__body', div('patches__date', date, count), title, items);
+  const body = div('patches__body', title, items);
   body.setAttribute('aria-live', 'polite');
   const show = () => {
     const patch = PATCHES[index];
     date.dateTime = patch.date;
     date.textContent = patch.date.replaceAll('-', '.');
-    count.textContent = (index === 0 ? '최신  ·  ' : '') + (index + 1) + ' / ' + PATCHES.length;
+    latest.hidden = index !== 0;
+    count.textContent = (index + 1) + ' / ' + PATCHES.length;
     title.textContent = patch.title;
     items.replaceChildren(...patch.changes.map(text => el('li', '', text)));
     body.scrollTop = 0;
@@ -44,8 +46,8 @@ export function patchesPage(c: Ctx): Page {
     const scroll = (dir: number) => { body.scrollTop += dir * body.clientHeight * .75; return b; };
     b.go = { up: () => scroll(-1), down: () => scroll(1) };
   }
-  const bar = div('patches__actions', newer, close, older);
-  const panel = div('patches__panel', el('h1', 'scr__title', '패치노트'), body, bar);
+  const bar = el('footer', 'patches__actions', newer, count, older, close);
+  const panel = el('article', 'patches__panel', header, body, bar);
   panel.dataset.in = 'u';
   const root = page('patches', null, [[['←', '→'], '←→', '날짜 변경'], H_BACK], panel);
   const driver = driverId();

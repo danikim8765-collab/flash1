@@ -1,24 +1,40 @@
-.patches { display: grid; place-items: center; background: rgba(11,13,17,.68); }
-.patches__panel { width: min(max(42rem, 520px), 92vw); max-height: calc(100% - 8rem); display: flex; flex-direction: column; background: var(--ink); border-top: .26rem solid var(--signal); }
-.patches__panel .scr__title { padding: 1.85rem 2.2rem 1.5rem; }
-.patches__body { overflow: auto; padding: 1.6rem 2.2rem 2rem; background: var(--ink2); scrollbar-color: var(--mute) var(--ink2); }
-.patches__date { display: flex; align-items: center; justify-content: space-between; font: 800 1.15rem/1 var(--lat); }
-.patches__count { color: var(--mute); font-size: 1rem; }
-.ui .patches__title { margin: 1.25rem 0 1rem; font-weight: 800; font-size: 1.66rem; letter-spacing: -.04em; }
-.patches__items { margin: 0; padding: 0; list-style: none; display: grid; gap: .72rem; font-size: max(14px, 1.16rem); line-height: 1.45; }
-.patches__items li { padding-left: 1rem; position: relative; }
-.patches__items li::before { content: ''; position: absolute; left: 0; top: .45em; height: .56em; width: .27em; transform: skewX(-12deg); background: var(--signal); }
-.patches__actions { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 2px; padding-top: 2px; }
-.patches__actions .btn { height: 3.6rem; padding: 0; gap: .6rem; }
+.patches { display: grid; place-items: center; background: rgba(11,13,17,.72); }
+.patches__panel {
+  --gutter: 3.2rem;
+  width: min(max(62rem, 76vw), 92vw, 76rem);
+  max-height: calc(100% - 9rem);
+  display: flex; flex-direction: column;
+  background: var(--ink2);
+}
+.patches__header, .patches__actions { display: flex; align-items: center; padding-inline: var(--gutter); background: var(--ink); }
+.patches__header { gap: 1rem; padding-block: 1.45rem; }
+.patches__header h1 { display: flex; align-items: center; gap: 1.2rem; margin-right: auto; font-size: 1.45rem; font-weight: 900; letter-spacing: -.045em; }
+.patches__header h1::before { content: ''; width: .38rem; height: 1.15em; transform: skewX(-13deg); background: var(--signal); box-shadow: .58rem 0 var(--signal); }
+.patches__latest { color: var(--signal); font-size: 1.05rem; font-weight: 800; }
+.patches__header time, .patches__count { color: var(--mute); font: 700 1.1rem/1 var(--lat); }
+.patches__body { overflow: auto; padding: 2.25rem var(--gutter) 2.45rem; scrollbar-color: var(--mute) var(--ink2); }
+.ui .patches__title { padding-bottom: 1.6rem; border-bottom: 1px solid #3b434f; font-weight: 900; font-size: 2.45rem; line-height: 1.2; letter-spacing: -.045em; }
+.patches__items { margin: 1.65rem 0 0; padding: 0; list-style: none; display: grid; gap: 1.05rem; font-size: max(14px, 1.3rem); line-height: 1.55; }
+.patches__items li { padding-left: 1.25rem; position: relative; }
+.patches__items li::before { content: ''; position: absolute; left: 0; top: .5em; height: .55em; width: .25em; transform: skewX(-12deg); background: var(--signal); }
+.patches__actions { gap: 1.2rem; padding-block: 1.25rem; }
+.patches__actions .btn { height: 3.3rem; padding: 0 1rem; gap: .6rem; font-size: 1.1rem; }
+.patches__actions .btn:last-child { margin-left: auto; width: 12rem; font-size: 1.3rem; }
 .patches__actions [aria-disabled] { color: #737e8e; cursor: default; pointer-events: none; }
 .patches__newer { flex-direction: row-reverse; }
+@media (max-width: 640px), (max-height: 480px) {
+  .patches__panel { --gutter: 1.6rem; width: 94vw; }
+  .patches__header, .patches__actions { gap: .75rem; padding-block: .95rem; }
+  .patches__body { padding-block: 1.6rem 2rem; }
+  .ui .patches__title { padding-bottom: 1rem; font-size: 2.1rem; }
+  .patches__items { margin-top: 1rem; gap: .7rem; }
+  .patches__actions .btn { padding-inline: .65rem; height: 3.8rem; font-size: 1.25rem; gap: .3rem; }
+  .patches__actions .btn:last-child { width: min(9rem, 24vw); }
+}
 @media (max-height: 480px) {
   .patches__panel { max-height: calc(100% - 5rem); margin-bottom: 2.4rem; }
-  .patches__panel .scr__title, .patches__body { padding-block: .9rem; }
-  .ui .patches__title { margin-block: .6rem; }
+  .patches__header, .patches__actions { padding-block: .5rem; }
+  .patches__body { padding-block: .9rem; }
   .patches__items { gap: .4rem; }
   .patches .hints { bottom: .7rem; }
-}
-@media (max-width: 640px) {
-  .patches__panel .scr__title, .patches__body { padding-inline: 1.4rem; }
 }

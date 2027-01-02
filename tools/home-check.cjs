@@ -39,6 +39,8 @@ async function check() {
     assert.equal(await screen(), 'patches');
     const date = () => p.locator('.patches time').textContent();
     const latest = await date();
+    const width = await p.locator('.patches__panel').evaluate(e => e.clientWidth / innerWidth);
+    assert.ok(width >= 0.75, 'The announcement should fill at least three quarters of a 16:9 screen');
     await key('ArrowRight');
     assert.notEqual(await date(), latest);
     await pad('left');
@@ -48,7 +50,7 @@ async function check() {
     assert.equal(await p.locator('.tile__lamp').count(), 0);
     assert.equal(await p.locator('.main .tiles > .tile').count(), 9);
     await key('ArrowUp');
-    const tools = [['설정', 'settings'], ['조작', 'controls'], ['도움말', 'help'], ['계정', 'account'], ['패치노트', 'patches']];
+    const tools = [['설정', 'settings'], ['조작', 'controls'], ['도움말', 'help'], ['패치노트', 'patches'], ['계정', 'account']];
     for (const [i, [label, id]] of tools.entries()) {
       if (i) await pad('right');
       assert.equal(await focus(), label);
@@ -58,6 +60,8 @@ async function check() {
       await pad('back');
       assert.equal(await focus(), label);
     }
+    await pad('right');
+    assert.equal(await focus(), '계정');
     await pad('down');
     assert.equal(await p.locator('.tiles .tile:focus').count(), 1);
     await p.locator('.tiles [aria-label="팀"]').click();

@@ -71,8 +71,8 @@ export function mainPage(c: Ctx): Page {
     tool('설정', PIC.sliders, 'settings', () => c.settings(c.main)),
     tool('조작', PIC.pad, 'controls', () => c.controls(c.main)),
     tool('도움말', PIC.help, 'controls', () => c.help(c.main)),
-    ...(host.account ? [tool('계정', ICON.account, 'settings', () => c.open(accountPage(c)))] : []),
     tool('패치노트', ICON.notes, 'settings', () => c.open(patchesPage(c))),
+    ...(host.account ? [tool('계정', ICON.account, 'settings', () => c.open(accountPage(c)))] : []),
   ];
   const bar = div('main__tools', label, ...tools);
   bar.dataset.in = 'd';
