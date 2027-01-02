@@ -10,7 +10,8 @@ import { HEAD } from './shape';
 import { blobTexture, loadFonts } from './assets';
 import { ShowroomCar } from './showroom-car';
 import { CircuitLight, type CircuitShape } from './circuit3d';
-import { ShotRig, blankShot, placeShot, type Shot } from '../shot';
+import { ShotRig, blankShot, mirrorCam, placeShot, type Shot } from '../shot';
+import { Turntable } from '../turntable';
 import { FOOT, LAMPS, ROOM } from '../workshop/set';
 import { Training, type Visit } from '../workshop/training';
 import { Workshop, type ShopLevels, type ShopPart } from '../workshop/workshop';
@@ -47,8 +48,10 @@ export interface ShowroomScene {
   /** build it while nobody is waiting */
   prepareShop(): void;
   readonly shop: Workshop | null;
-  /** the camera swings round the car to a new place; `cut` = be there already */
-  setShot(s: Shot, cut?: boolean, w?: number): void;
+  /** the camera swings round the car to a new place; `cut` = be there already, `keep` = but stay on this side of the car */
+  setShot(s: Shot, cut?: boolean, w?: number, keep?: boolean): void;
+  /** the side from which one sees the car, if somebody has turned it by hand */
+  readonly turned: number | null;
   /** what the camera shows right now */
   readonly shot: Shot;
   /** how fast the picture sweeps sideways, screen widths per second */
@@ -62,10 +65,12 @@ export interface ShowroomScene {
   update(dt: number): void;
   dispose(): void;
 }
+/** a narrow picture needs a wider lens */
+export const lens = (fov: number, aspect: number) => (aspect > 1.5 ? fov : fov * Math.min(2, 1.5 / Math.max(aspect, .5)));
 /** the picture nobody asked for anything yet */
 export const HOME: Shot = { ...blankShot(), az: .82, el: .05, r: 11.95, fov: 26, ty: .8, x: .375 };
 
-export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: QualityTier = 'high'): ShowroomScene {
+export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: QualityTier = 'high', hand = new Turntable()): ShowroomScene {
   void loadFonts();
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#050608'); scene.name = 'showroom';
   scene.userData = { exposure: 1.05, bloom: .07, vignette: .30, contrast: 1.05, saturation: 1.03 };
@@ -118,11 +123,10 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
       c = mix(c, vec3(0.0045, 0.0052, 0.0065), smoothstep(7.5, 16.0, r) * (1.0 - uShop)); gl_FragColor = vec4(c, 1.0); ${outChunk} }` });
   const floorG = new THREE.CircleGeometry(30, 64); floorG.rotateX(-Math.PI / 2); const floor = new THREE.Mesh(floorG, floorM); scene.add(floor);
   let shop: Workshop | null = null, training: Training | null = null, active = false;
-  const clip = new THREE.Vector4(), plane = new THREE.Plane(), qv = new THREE.Vector4(), flipY = new THREE.Matrix4().makeScale(1, -1, 1);
+  const clip = new THREE.Vector4(), plane = new THREE.Plane(), qv = new THREE.Vector4();
   if (refl) floor.onBeforeRender = (r, _s, cam) => {
     const pc = cam as THREE.PerspectiveCamera; floorU.uCam.value.setFromMatrixPosition(pc.matrixWorld);
-    // mirror the camera across y = 0; mirroring its own y too keeps the handedness (and face winding) intact
-    vcam.matrixAutoUpdate = false; vcam.matrixWorldAutoUpdate = false; vcam.matrixWorld.copy(pc.matrixWorld).premultiply(flipY).multiply(flipY); vcam.matrixWorldInverse.copy(vcam.matrixWorld).invert(); vcam.projectionMatrix.copy(pc.projectionMatrix);
+    mirrorCam(pc, vcam);
     tm.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(vcam.projectionMatrix).multiply(vcam.matrixWorldInverse);
     // oblique near plane on the floor
     plane.normal.set(0, 1, 0); plane.constant = 0; plane.applyMatrix4(vcam.matrixWorldInverse); clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant); const P = vcam.projectionMatrix.elements;
@@ -132,11 +136,17 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
 
   let t = 0, since = 0, dim = 0, pend: [string, 0 | 1, Look?] | null = null, cur = '', surge = 0, want = false, inside = false, turn = 1, part: ShopPart | null = null, lv: ShopLevels = { tyres: 0, crew: 0, stop: 2.35 }, kit: Kit = stockKit(), look: Look | undefined;
   const build = () => { if (shop) return shop; shop = new Workshop(renderer, tier, car, env.texture); pivot.add(shop.group); if (cur) shop.setTeam(dress(teamById(cur), look)); shop.show(part, lv, kit); return shop; };
-  const rig = new ShotRig(), eye = blankShot(); rig.cut(HOME);
+  const rig = new ShotRig(), eye = blankShot(), own = blankShot(); let seen: Shot = own; rig.cut(HOME);
+  // once somebody has turned the car by hand it stands where they left it: the slow walk round it stops, until another screen calls the camera
+  let still = false, alive = 1; const freeze = () => { if (still) return; still = true; rig.stay(); };
+  const setShot = (s: Shot, cut = false, w = 6.4, keep = false) => {
+    if (hand.touched) { freeze(); const spin = hand.spin; rig.adopt({ ...seen, x: rig.now.x, fov: rig.now.fov }, spin); rig.goal.az = rig.now.az + spin * .3; hand.rest(); }
+    if (!keep) still = false; if (cut) rig.cut(s); else rig.to(keep ? { ...s, az: rig.goal.az } : s, w);
+  };
   const pose = () => {
     // the camera stays on its axis and the room turns under it: the soft lights keep following the camera, so the paint is always lit at its best
-    const a = camera.aspect, wide = smoothstep(1.2, 1.6, a), now = rig.now;
-    Object.assign(eye, now, { az: 0, x: now.x * wide, fov: a > 1.5 ? now.fov : now.fov * Math.min(2, 1.5 / Math.max(a, .5)), el: now.el + .012 * Math.sin(t * .17), r: now.r * (1 - .05 * surge) });
+    const a = camera.aspect, wide = smoothstep(1.2, 1.6, a); Object.assign(own, rig.now, { x: rig.now.x * wide, fov: lens(rig.now.fov, a) });
+    const now = hand.view(own, Math.tan(own.fov * Math.PI / 360), a); seen = now; Object.assign(eye, now, { az: 0, el: now.el + .012 * Math.sin(t * .17) * alive, r: now.r * (1 - .05 * surge) });
     const yaw = -now.az, sy = Math.sin(yaw), cy = Math.cos(yaw); eye.tx = now.tx * cy + now.tz * sy; eye.tz = now.tz * cy - now.tx * sy;
     placeShot(camera, eye, 0, 0, 0, 0);
     pivot.rotation.y = yaw; floorU.uYaw.value.set(sy, cy); wallU.uSpin.value = yaw; if (inside) scene.environmentRotation.set(0, yaw, 0);
@@ -146,7 +156,8 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     t += dt; since += dt; surge = damp(surge, 0, 3.2, dt); if (!dim && !car.ready) since = 0; // the lights come on when the car is there
     // never quite still: a slow walk round the subject, less when standing close
     const power = active ? training!.update(dt,rig) : 1;
-    rig.step(dt, active ? 0 : Math.sin(t * .16) * .16 * clamp01((rig.goal.r - 2) / 9));
+    hand.step(dt); if (hand.touched) freeze(); alive = damp(alive, still ? 0 : 1, 2.5, dt);
+    rig.step(dt, active || still ? 0 : Math.sin(t * .16) * .16 * clamp01((rig.goal.r - 2) / 9));
     if (pend) { dim = Math.max(0, dim - dt * 6.5); if (dim <= 0) { car.setTeam(...pend); cur = pend[0]; shop?.setTeam(dress(teamById(cur), pend[2])); training?.setTeam(teamById(cur)); pend = null; since = 0; } }
     else if (cur) dim = damp(dim, since > .16 ? 1 : 0, 6.5, dt);
     for (let i = 0; i < 5; i++) { const v = pend ? wallU.uLit.value[i] * Math.exp(-dt * 14) : cur ? clamp01((since - i * .055) * 16) : 0; wallU.uLit.value[i] = v; }
@@ -195,7 +206,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
         scene.environmentRotation.set(0,0,0);
       }
     },
-    setShop(on, p = null, l, k) { want = on; part = p; if (l) lv = l; if (k) kit = k; if (shop) shop.show(part, lv, kit); else if (on && inside) build(); }, prepareShop() { build(); }, get shop() { return shop; }, setShot: (s, cut, w) => { if (cut) rig.cut(s); else rig.to(s, w ?? 6.4); }, shot: rig.now,
+    setShop(on, p = null, l, k) { want = on; part = p; if (l) lv = l; if (k) kit = k; if (shop) shop.show(part, lv, kit); else if (on && inside) build(); }, prepareShop() { build(); }, get shop() { return shop; }, setShot, get shot() { return hand.touched ? seen : rig.now; }, get turned() { return still ? seen.az : null; },
     get sweep() { return rig.spin / (2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)); },
     portrait, setCircuit: (c) => light.show(c), surge: (k) => { surge = Math.max(surge, k); },
     dispose() { studio?.wall.dispose(); training?.dispose(); shop?.dispose(); car.dispose(); env.dispose(); rt.dispose(); wallG.dispose(); wallM.dispose(); floorG.dispose(); floorM.dispose(); light.dispose(); key.shadow.map?.dispose(); },

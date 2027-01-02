@@ -356,6 +356,10 @@
 .main .tile__pic>span {min-width:0}
 
 /* Utilities sit on the same baseline as the wordmark. Leave the artwork to the tiles. */
+/* the car behind these two pages can be taken in the hand: no scrolling, no zooming of the page itself */
+.main, .look { touch-action: none; cursor: grab; } :is(.main, .look).turning { cursor: grabbing; }
+.main__turn { position: absolute; left: 50%; bottom: 20.1rem; translate: -50% 0; display: flex; align-items: center; gap: 1rem; padding: .5rem 1rem; background: rgba(11, 13, 17, .78); color: var(--flash); font-weight: 700; font-size: 1rem; white-space: nowrap; transition: opacity .3s linear; } .main__360 { font: 900 1.15rem/1 var(--lat); letter-spacing: -.04em; color: var(--signal); } .main__turn b { font: inherit; } .main__turn b + b { padding-left: 1rem; border-left: 1px solid rgba(247, 246, 242, .25); } .main__turn.gone { opacity: 0; }
+.look__back.btn { position: absolute; left: 4rem; top: 2.8rem; flex-direction: row-reverse; } .look__how { color: #dfe3e8; } .ui[data-device='pad'] .look__how .cap { display: inline-grid; }
 .main__tools { position: absolute; top: 2.8rem; right: 4rem; display: flex; gap: .3rem; max-width: calc(100% - 23rem); }
 .main__tool.btn { width: 3.1rem; min-width: 0; padding: 0; gap: 0; background: rgba(23,27,34,.94); }
 .main__tool .btn__t { display: none; }
@@ -364,6 +368,8 @@
 .main__tools:focus-within .main__label { display: block; }
 .main .tile--team .logo { width: 4rem; }
 .main .tile--team .logo svg { width: 100%; }
+/* a phone lying on its side: between the name and the tools, not over the car */
+@media (max-height: 480px) { .main__turn { top: 3.1rem; bottom: auto; } }
 @media (max-width: 760px) {
   .main__brand, .main .tiles, .main .hints { left: 2rem; }
   .main__tools, .main .tiles { right: 2rem; }
@@ -377,6 +383,7 @@
 @media (max-width: 640px) {
   .main__tools { max-width: calc(100% - 18rem); }
   .main__label { top: calc(100% + .4rem); right: 0; }
+  .main__turn { bottom: calc(6.4rem + min(21rem, 48vh)); }
   .main .tiles { grid-template-columns: 1.5fr repeat(4,minmax(0,1fr)); grid-template-rows: repeat(2, minmax(0,1fr)); height: min(21rem, 48vh); }
   .main .tile { padding-block: .55rem; }
   .main .tile--season { grid-row: span 2; }
@@ -390,6 +397,8 @@
   .main__brand, .main .tiles, .main .hints { left: 1rem; }
   .main__tools, .main .tiles { right: 1rem; }
   .main .tiles { grid-template-columns: repeat(3, minmax(0,1fr)); grid-template-rows: repeat(3,minmax(0,1fr)); height: min(32rem, 48vh); }
+  .main__turn { bottom: calc(6.4rem + min(32rem, 48vh)); }
+  .look__back.btn, .look .hints { left: 1rem; }
   .main .tile--season { grid-row: auto; }
   .main .tile--season .tile__k { font-size: 1.55rem; }
   .main .tile__k { margin-left: .3rem; }

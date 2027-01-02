@@ -2,9 +2,10 @@ import { overview, type Visit } from '../render/workshop/training';
 import { levelsOf, type Skill } from '../data/potential';
 import type { Look } from '../game/career';
 /** The car that stands in the light behind the menus. Every screen is a place to look at it from; going there is the transition. */
-import { createShowroomScene, type ShowroomScene } from '../render/car/index';
+import { createShowroomScene, lens, type ShowroomScene } from '../render/car/index';
 import type { Engine, ViewSpec } from '../render/engine/engine';
-import { blankShot, mixShot, type Shot } from '../render/shot';
+import { blankShot, type Shot } from '../render/shot';
+import { LOOK, MENU, Turntable, type Reach } from '../render/turntable';
 import { circuitById } from '../track/circuits';
 import type { Stage } from '../ui/contract';
 import { mapOf } from '../ui/maps';
@@ -17,6 +18,7 @@ const STAGES: Record<Stage, Shot> = {
   title: shot({ az: 1.02, el: .02, r: 10.4, ty: .95, x: .34, y: -.24 }),
   first: shot({ az: .5, el: .05, r: 14.6, x: .02, y: .46 }),
   main: shot({ az: .857, el: .055, r: 12.2, x: .06, y: .34 }),
+  look: shot({ el: .1, r: 9.6, ty: .56 }),
   opening: shot({ az: .72, el: .05, r: 12.2, ty: .6, x: .4, y: .24 }),
   sign: shot({ az: .6, el: .05, r: 11.8, ty: .6, x: .38, y: .12 }),
   gp: shot({ az: .62, el: .05, r: 16.4, ty: .55, x: .42, y: -.09 }),
@@ -50,6 +52,13 @@ const STAGES: Record<Stage, Shot> = {
 /** which screens stand in the workshop, and what they came to see there */
 const SHOP: Partial<Record<Stage, ShopPart | null>> = { garage: null, front: 'front', rear: 'rear', brake: 'brake', susp: 'susp', battery: 'battery', engine: 'engine', tyres: 'tyres', crew: 'crew', paint: 'paint', wheel: 'wheel', helmet: 'helmet' };
 
+/** what the player's hand may do with the car, where it may do anything. A screen that wants it adds a line here and calls `turnable` (ui/turn.ts) */
+const HAND: Partial<Record<Stage, Reach>> = { main: MENU, look: LOOK };
+
+/** seen from the side the car needs this much room to the left and right of the middle (m): on a narrow screen the camera stands back */
+const BROAD = 3.35;
+const roomy = (s: Shot, aspect: number): Shot => ({ ...s, r: Math.max(s.r, BROAD / (Math.tan(lens(s.fov, aspect) * Math.PI / 360) * aspect)) });
+
 /** screens of races with equal cars, or with somebody else's */
 const EQUAL = new Set<Stage>(['duel', 'duel1', 'duel2', 'timetrial', 'school', 'champion']);
 
@@ -64,27 +73,29 @@ export class Showroom {
   private whip = { x: 0, y: 0, hold: 1, cx: .5 };
   potential = levelsOf;
   private visit: Visit | null = null;
-  private place: Stage = 'title'; private ahead = 0;
+  private place: Stage = 'title'; private ahead = 0; private aspect = 16 / 9;
   /** how good the parts are by now */
   levels: () => ShopLevels = () => ({ tyres: 0, crew: 0, stop: 2.35 });
   /** the parts that are bolted on, and the ones held up for a look */
   kit: () => Kit = stockKit; private trying: Kit | null = null;
   tryOn(kit: Kit | null): void { this.trying = kit; this.enter(); }
 
+  /** the player's hand on the car */
+  readonly hand = new Turntable();
   /** the parts in the cells */
   readonly bench: Bench;
   constructor(private engine: Engine) { this.bench = new Bench(engine, () => this.room?.car ?? null); }
 
   show(team: string, seat: 0 | 1, look?: Look): void { const same = team === this.team && this.place in SHOP; this.look = look; this.team = team; this.seat = seat; this.room?.setTeam(team, seat, look, same); }
-  /** swing over to a screen's place. `toward` leans part of the way to another one: what the cursor is pointing at */
-  stage(at: Stage, o: { skill?: Skill | null; upgrade?: boolean; toward?: Stage; circuit?: string | null; fast?: boolean } = {}): void {
+  /** swing over to a screen's place. `keep`: but stay on the side from which the player sees the car now */
+  stage(at: Stage, o: { skill?: Skill | null; upgrade?: boolean; circuit?: string | null; fast?: boolean; keep?: boolean } = {}): void {
     this.visit = at === 'potential' ? { focus: o.skill ?? null, levels: this.potential(), upgrade: !!o.upgrade } : null;
-    this.at = o.toward ? mixShot(STAGES[at], { ...STAGES[o.toward], x: STAGES[at].x, y: STAGES[at].y, r: Math.max(8.5, STAGES[o.toward].r), fov: 26, tz: 0 }, .42) : STAGES[at];
-    this.room?.setShot(this.at, false, o.fast ? 8.5 : at in SHOP ? 5.2 : 6.4); this.place = at; this.enter(); this.room?.setTraining(this.visit);
-    // the workshop is built while the cursor stands on its tile, not when the door opens
-    if (o.toward === 'garage' && !this.room?.shop) this.ahead = .35; else if (!(at in SHOP)) this.ahead = 0;
+    this.at = at in HAND ? roomy(STAGES[at], this.aspect) : STAGES[at]; this.room?.setShot(this.at, false, o.fast ? 8.5 : at in SHOP ? 5.2 : 6.4, o.keep); this.hand.reach = HAND[at] ?? MENU; this.place = at; this.enter(); this.room?.setTraining(this.visit);
+    if (!(at in SHOP)) this.ahead = 0;
     this.circuit = o.circuit ?? null; this.hang();
   }
+  /** the workshop is built while the cursor stands on its tile, not when the door opens */
+  garageSoon(on: boolean): void { this.ahead = on && !this.room?.shop ? .35 : 0; }
   private enter(): void { this.room?.setShop(this.place in SHOP, SHOP[this.place] ?? null, this.levels(), this.trying ?? this.kit()); this.room?.setKit(EQUAL.has(this.place) ? 0 : kitCode(this.trying ?? this.kit()), this.place in SHOP); }
   /** something new was bought: it goes on while we look */
   fit(at: Stage): void { this.enter(); const p = SHOP[at]; if (p) this.room?.shop?.fit(p); }
@@ -111,7 +122,9 @@ export class Showroom {
   update(dt: number): ViewSpec {
     if (!this.room || this.tier !== this.engine.tier) this.build();
     const r = this.room!, el = this.engine.renderer.domElement;
-    r.camera.aspect = Math.max(0.5, el.clientWidth / Math.max(1, el.clientHeight));
+    const a = Math.max(0.5, el.clientWidth / Math.max(1, el.clientHeight)); r.camera.aspect = a;
+    // the tablet has been turned over: the whole car again, from the same side
+    if (Math.abs(a - this.aspect) > .01) { this.aspect = a; if (this.place in HAND) r.setShot((this.at = roomy(STAGES[this.place], a)), false, 6.4, true); }
     if (this.ahead > 0 && (this.ahead -= dt) <= 0) { r.prepareShop(); const k = this.kit(); this.bench.prepare(SLOTS.map((s) => k[s])); }
     r.update(dt);
     // the room smears past a quick swing, the car in the middle of it does not
@@ -124,10 +137,10 @@ export class Showroom {
     const m = mapOf(this.circuit); this.room?.setCircuit({ id: m.id, p: m.p, h: m.h, drs: m.drs, box: m.box, color: GLOW[circuitById(m.id).theme] });
   }
   private build(): void {
-    this.room?.dispose();
+    const az = this.room?.turned ?? null; this.room?.dispose(); this.hand.rest();
     this.tier = this.engine.tier;
-    const r = (this.room = createShowroomScene(this.engine.renderer, this.engine.tier));
-    r.setTeam(this.team, this.seat,this.look); r.setShot(this.at, true); this.hang(); this.enter(); r.setTraining(this.visit);
+    const r = (this.room = createShowroomScene(this.engine.renderer, this.engine.tier, this.hand));
+    r.setTeam(this.team, this.seat,this.look); r.setShot(az === null ? this.at : { ...this.at, az }, true); this.hang(); this.enter(); r.setTraining(this.visit);
     this.view = { scene: r.scene, camera: r.camera, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0, whip: this.whip };
   }
 }
