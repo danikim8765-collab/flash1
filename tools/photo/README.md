@@ -3,7 +3,7 @@
 Trees, grass, gravel, sand, clouds and walls of every circuit are made from public-domain photographs (CC0) of [Poly Haven](https://polyhaven.com/license). Only pictures were taken, no 3D
 models: every shape in the game is its own. The people in the stands are not photographs either, they are figures rendered by `crowd.py`.
 
-The finished pictures are in `src/render/photo/*.webp` (about 2.7 MB in all; a circuit loads only the ones it shows, 0.9 to 1.3 MB). The game reads them through `src/render/photo.ts`.
+The finished pictures are in `src/render/photo/*.webp` (2.7 MB in all; a circuit loads only the ones it shows, 1.4 to 1.6 MB). The game reads them through `src/render/photo.ts`.
 Who took them is listed for players in `public/credits.html`; `fetch.py` has the list with what each one is used for.
 
 ## Making them again

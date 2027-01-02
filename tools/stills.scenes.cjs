@@ -44,3 +44,5 @@ module.exports = {
   half: { gp: 'hanbit', weather: 'rain', s: 300, on: 1, cars: [[-90, 0, 230], [0, 1.2, 230], [-9, -1.6, 230], [-17, 1.4, 230], [-27, -.8, 230], [-38, 1, 230], [-50, -.6, 230], [-64, .6, 230]], wet: .8, rain: .7, cloud: 1, run: 1.4, shot: { az: .3, el: .07, r: 9, fov: 40, x: .3, y: -.06 }, lens: .3 },
   light: { gp: 'beodeul', s: 480, on: 1, cars: [[-90, 0, 290], [0, 2, 290], [-1.4, -1.6, 290], [-9, .4, 290], [-19, 1, 290], [-31, -1, 290]], run: .5, shot: { az: .26, el: .05, r: 7.6, fov: 40, tx: -1.6, x: .32, y: .02 }, roll: -.03 },
 };
+// the picture of the patch note about the scenery: the woods of Querceto
+module.exports.scenery = module.exports['at-monza'];
