@@ -6,6 +6,7 @@ import { ICON } from './icons';
 import type { Focusable, Page } from './nav';
 import { H_BACK, button, page } from './parts';
 import { markPatchRead } from './patchRead';
+import { still } from './scenes';
 import '../styles/patches.css';
 
 function iconButton(name: string, icon: string, action: () => void, cls = ''): Focusable {
@@ -24,10 +25,15 @@ export function patchesPage(c: Ctx): Page {
     const patch = PATCHES[index];
     date.dateTime = patch.date;
     date.textContent = patch.date.slice(2).replaceAll('-', '.');
+    const image = el('img', 'patches__image');
+    image.alt = '';
+    image.src = still(patch.image);
     body.replaceChildren(
       div('patches__lead', el('h2', 'patches__title', patch.title), el('p', '', patch.intro)),
-      ...patch.sections.map(({ heading, changes }) => el('section', '',
-        el('h3', '', heading), el('ul', '', ...changes.map(text => el('li', '', text))))),
+      image,
+      ...patch.sections.map(({ heading, text }) => el('section', '', el('h3', '', heading), el('p', '', text))),
+      el('section', 'patches__summary', el('h3', '', '핵심 요약'),
+        el('ul', '', ...patch.summary.map(line => el('li', '', line)))),
     );
     body.scrollTop = 0;
     for (const [b, off] of [[newer, index === 0], [older, index === PATCHES.length - 1]] as const) {
@@ -60,5 +66,12 @@ export function patchesPage(c: Ctx): Page {
   close.addEventListener('focus', () => markPatchRead(driver, PATCHES[0]), { once: true });
   show();
   c.host.stage('settings');
-  return { id: 'patches', el: root, depth: 2, first: () => close, back: c.main };
+  return {
+    id: 'patches', el: root, depth: 2, first: () => close, back: c.main,
+    key(e) {
+      if (e.code !== 'Home' && e.code !== 'End') return false;
+      body.scrollTop = e.code === 'Home' ? 0 : body.scrollHeight;
+      return true;
+    },
+  };
 }

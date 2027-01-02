@@ -43,7 +43,9 @@ async function check() {
     const viewport = p.viewportSize();
     assert.ok(panel.width >= viewport.width * .83 && panel.height >= viewport.height * .8, 'Large announcement panel');
     assert.match(latest, /^\d{2}\.\d{2}\.\d{2}$/);
-    assert.ok(await p.locator('.patches section h3').count());
+    const body = p.locator('.patches__body');
+    assert.ok(await body.locator('section p').count());
+    assert.ok(await body.locator('.patches__summary:last-child li').count());
     const close = p.getByRole('button', { name: '패치노트 닫기' });
     const x = await close.boundingBox();
     assert.ok(x.x > panel.x + panel.width * .9 && x.y < panel.y + panel.height * .1);
@@ -94,13 +96,13 @@ async function check() {
     await p.setViewportSize({ width: 568, height: 320 });
     await p.getByRole('button', { name: '이전 글' }).click();
     assert.notEqual(await date(), latest);
-    const body = p.locator('.patches__body');
-    // Exercise a long post even if a future release only has one line.
-    await body.evaluate(e => e.append(e.querySelector('section').cloneNode(true)));
     const bottom = await p.locator('.patches__panel').evaluate(e => e.getBoundingClientRect().bottom);
     assert.ok(bottom < (await p.locator('.patches .hints').boundingBox()).y);
     await pad('down');
     assert.ok(await body.evaluate(e => e.scrollTop > 0));
+    const summary = body.locator('.patches__summary');
+    await key('End');
+    assert.ok(await summary.evaluate(e => e.getBoundingClientRect().bottom <= e.parentElement.getBoundingClientRect().bottom + 1));
     await key('ArrowLeft');
     assert.equal(await date(), latest);
     assert.equal(await body.evaluate(e => e.scrollTop), 0);

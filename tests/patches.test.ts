@@ -1,21 +1,24 @@
+import { existsSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PATCHES } from '../src/data/patches';
 import { hasReadPatch, markPatchRead } from '../src/ui/patchRead';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('keeps one short note per day, newest first', () => {
+it('keeps one article with a closing summary per day, newest first', () => {
   expect(PATCHES.length).toBeGreaterThan(0);
-  PATCHES.forEach(({ date, title, intro, sections }, i) => {
+  PATCHES.forEach(({ date, title, intro, image, sections, summary }, i) => {
     expect(new Date(date).toISOString().slice(0, 10)).toBe(date);
     if (i) expect(PATCHES[i - 1].date > date).toBe(true);
     expect(title.trim()).toBeTruthy();
     expect(intro.trim()).toBeTruthy();
+    expect(existsSync(`public/stills/${image}.webp`)).toBe(true);
+    expect(summary.length).toBeGreaterThan(0);
+    summary.forEach(line => expect(line.trim()).toBeTruthy());
     expect(sections.length).toBeGreaterThan(0);
-    sections.forEach(({ heading, changes }) => {
+    sections.forEach(({ heading, text }) => {
       expect(heading.trim()).toBeTruthy();
-      expect(changes.length).toBeGreaterThan(0);
-      changes.forEach(line => expect(line.trim()).toBeTruthy());
+      expect(text.trim()).toBeTruthy();
     });
   });
 });
