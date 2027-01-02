@@ -27,8 +27,10 @@ const meter = () => {
 };
 (async () => {
   fs.mkdirSync(OUT, { recursive: true }); const file = path.join(OUT, 'cost.json'), cost = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {}, queue = only.slice();
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
+  // a browser for each job: one browser draws everything in a single thread
+  const open = () => chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
   const work = async () => {
+    const b = await open();
     for (let c; (c = queue.shift());) {
       const p = await b.newPage({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1 }); let kb = 0; await p.addInitScript(meter);
       p.on('response', async (r) => { if (/\.(webp|jpg|png|ktx2|avif)(\?|$)/.test(r.url())) try { kb += (await r.body()).length / 1024; } catch { /* gone */ } });
@@ -47,6 +49,7 @@ const meter = () => {
       Object.assign(out, await p.evaluate('__mb()'), { loadedKB: Math.round(kb) }); cost[c] = out; console.log(c, 'calls', Math.max(...Object.values(out.views).map((v) => v.calls)), 'tris', Math.max(...Object.values(out.views).map((v) => v.tris)), 'MB', out.textures, '+', out.buffers, 'KB', out.loadedKB, TIME ? 'ms ' + Object.values(out.views).map((v) => v.ms) : '');
       await p.close();
     }
+    await b.close();
   };
-  await Promise.all(Array.from({ length: +arg('jobs', '2') }, work)); fs.writeFileSync(file, JSON.stringify(cost, null, 1)); await b.close();
+  await Promise.all(Array.from({ length: +arg('jobs', '2') }, work)); fs.writeFileSync(file, JSON.stringify(cost, null, 1));
 })().catch((e) => { console.error(e); process.exit(1); });

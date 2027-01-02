@@ -11,7 +11,6 @@ shrub_03 Diffuse,Alpha 1k                    | heart-shaped leaves: birch, plane
 shrub_04 Diffuse,Alpha 1k                    | spoon-shaped leaves: olive, desert shrubs
 searsia_lucida Diffuse,Alpha 1k              | oval leaves and bare twigs
 jacaranda_tree leaves_diff,leaves_alpha 1k   | feathered leaves: ash, jacaranda
-grass_medium_01 Diffuse,Alpha 2k             | tussocks of the verge
 grass_bermuda_01 Diffuse,Alpha 2k            | blades: fronds of the palms
 jolcham_oak_bark_01 Diffuse 1k | bark
 pine_bark Diffuse 1k | bark
@@ -28,6 +27,8 @@ dense_sand Diffuse,Displacement 1k           | desert
 concrete_wall_008 Diffuse,Displacement,Rough 1k   | concrete
 corrugated_iron_02 Diffuse,Displacement,Rough 1k  | sheet metal
 red_brick_03 Diffuse,Displacement,Rough 1k        | brick
+kloofendal_48d_partly_cloudy_puresky hdri 4k | a few clouds, fair weather
+sunflowers_puresky hdri 4k                   | broken clouds
 """
 
 def get(url, to=None):
@@ -40,11 +41,11 @@ def fetch(out, photos):
     want = [q.split('|')[0].split() for q in photos.strip().splitlines()]
     def one(w):
         a, maps, res = w
-        todo = [m for m in maps.split(',') if not any(os.path.exists(f'{out}/{a}-{m}.{e}') for e in ('jpg', 'png'))]
+        todo = [m for m in maps.split(',') if not any(os.path.exists(f'{out}/{a}-{m}.{e}') for e in ('jpg', 'png', 'hdr'))]
         if not todo: return
         d = json.loads(get(f'https://api.polyhaven.com/files/{a}'))
         for m in todo:
-            q = d[m][res]; e = 'png' if 'lpha' in m else 'jpg'; get(q[e]['url'], f'{out}/{a}-{m}.{e}'); print(a, m, res)
+            q = d[m][res]; e = 'hdr' if m == 'hdri' else 'png' if 'lpha' in m else 'jpg'; get(q[e]['url'], f'{out}/{a}-{m}.{e}'); print(a, m, res)
     with cf.ThreadPoolExecutor(6) as ex: list(ex.map(one, want))
 
 if __name__ == '__main__': fetch(sys.argv[1], PHOTOS)

@@ -93,7 +93,7 @@ void main() {
 			float deck = smoothstep( 0.66, 0.9, cover );                                // a closed deck has no single clouds to photograph
 			if ( deck < 1.0 ) {
 				vec2 ph = photoClouds( dir ); float pd = smoothstep( mix( 0.34, 0.0, smoothstep( 0.2, 0.5, cover ) ), 1.0, ph.g ) * ( 0.80 + 0.20 * ph.r );
-				vec3 pc = mix( uCloudShade, uCloudLit, 0.06 + 0.70 * ph.r * ph.r + 0.10 * ph.r ) + uSunRad * pow( mu01, 14.0 ) * ( 1.0 - pd ) * 0.10 * clear;
+				vec3 pc = mix( uCloudShade, uCloudLit, 0.14 + 0.58 * ph.r * ph.r + 0.14 * ph.r ) + uSunRad * pow( mu01, 14.0 ) * ( 1.0 - pd ) * 0.10 * clear;
 				pc = mix( pc, haze, exp( - y * 9.0 ) * 0.8 ); col = mix( col, pc, pd * ( 1.0 - deck ) * smoothstep( 0.0, 0.05, dir.y ) );
 			}
 		#else

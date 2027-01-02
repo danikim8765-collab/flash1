@@ -79,7 +79,6 @@ spoon = lambda: SHEET('shrub_04', [(130, 95, 220, 320, 0), (230, 640, 325, 915, 
 oval = lambda: SHEET('searsia_lucida', [(40, 70, 195, 215, 130), (265, 145, 445, 250, 75), (20, 205, 155, 385, 150), (495, 25, 595, 205, 15)])
 feather = lambda: SHEET('jacaranda_tree', [(150, 10, 1000, 470, 97), (265, 580, 1000, 1000, -85)], maps=('leaves_diff', 'leaves_alpha'), clean=0)
 twigs = lambda: SHEET('searsia_lucida', [(5, 365, 205, 885, 0), (270, 490, 480, 960, 0)], clean=0)
-clumps = lambda: SHEET('grass_medium_01', [(195, 750, 472, 876, 0), (590, 755, 775, 850, 0), (30, 870, 175, 972, 0), (240, 885, 495, 975, 0), (580, 870, 780, 984, 0)], clean=0)
 blade = lambda: SHEET('grass_bermuda_01', [(920, 580, 938, 850, 0), (945, 580, 962, 850, 0)], clean=0)
 
 def crown(name, seed, leaves, mean, size=40, count=250, per=8, ragged=.16, droop=.25, spread=.9, reach=(2.2, 3.6), stem=(.05, .04, .025), hue=.10, shade=.34, curl=(.45, 1.0)):

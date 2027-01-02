@@ -1,7 +1,7 @@
 # FLASH ONE: architecture and module contracts
 
 A 3D open-wheel racing game in the browser. TypeScript + three.js (r188, `WebGLRenderer`, WebGL2) + plain DOM UI, bundled by Vite, hosted as static files (Cloudflare).
-**Priorities, in order: 1. driving feel, 2. smooth on a student laptop (integrated GPU), 3. looks/sound like a console game.** Everything is original or procedural: no real teams, logos, drivers, circuits, no downloaded models/textures/sounds. UI language is Korean with Latin broadcast codes.
+**Priorities, in order: 1. driving feel, 2. smooth on a student laptop (integrated GPU), 3. looks/sound like a console game.** Everything is original or procedural: no real teams, logos, drivers, circuits, no downloaded models/textures/sounds. The one exception are public-domain photographs (CC0) as material for the scenery: leaves, bark, ground, walls, clouds (`tools/photo/README.md`); no photographs of people, no downloaded 3D models. UI language is Korean with Latin broadcast codes.
 
 ## Conventions (do not deviate)
 - Metres, seconds, radians. World Y up. `forward(yaw) = (sin yaw, 0, cos yaw)`, `left(yaw) = (cos yaw, 0, -sin yaw)`. A three.js object whose nose points to **+Z** gets `rotation.y = yaw`; its **+X is the car's LEFT**.
@@ -115,7 +115,8 @@ Cost switches are in `TierParams`: `mirror` (size), `ao` (taps), `air` (steps); 
 
 Light from the street: `lightmaps.ts` bakes lamps and signs into `uAirMap` (linear, top view, with mips). Mist, spray, props, walls and the car paint (`car/material.ts`, `streetUniforms()`) all read that one map, so a new sign lights everything around it by itself.
 
-Surfaces: `scenery/surface.ts` holds brick, concrete, metal and stone (normal, albedo, roughness) in one texture array for the `pbr` tiers. Rooms behind windows and shop shelves are ray-cast in `towers.ts`. Small wall clutter goes through `Stage.propKind()/prop()` (one instanced draw per kind).
+Photographs: `render/photo.ts` loads `render/photo/*.webp`; a picture that cannot be had gives `null` and the caller paints a plain stand-in, so a circuit always loads. What the race colours differently from the loading film is in `engine/raceLook.ts`, never in `LOOKS` or `PALETTES`, which the film shares. People on banks stand on `site.drawn(x, z)`, the ground as the meshes show it.
+Surfaces: `scenery/surface.ts` holds brick, concrete, metal (photographs) and stone (normal, albedo, roughness) in one texture array for the `pbr` tiers. Rooms behind windows and shop shelves are ray-cast in `towers.ts`. Small wall clutter goes through `Stage.propKind()/prop()` (one instanced draw per kind).
 
 Night colours: amber and warm white carry the picture, cyan/red/green are accents. No pink light: it turns the haze pink.
 

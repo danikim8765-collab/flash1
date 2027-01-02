@@ -59,7 +59,7 @@ export interface TierSpec {
 }
 export const TIERS: Record<QualityTier, TierSpec> = {
   low: { tier: 'low', density: 0.75, crowd: 0.42, detailFar: 380, fenceFar: 190, treeNear: 50, tuftFar: 42, crowdFar: 260, step: 8, atlas: 1024, pbr: false, shadows: false },
-  medium: { tier: 'medium', density: 0.75, crowd: 0.65, detailFar: 620, fenceFar: 330, treeNear: 90, tuftFar: 70, crowdFar: 480, step: 5, atlas: 2048, pbr: true, shadows: true },
+  medium: { tier: 'medium', density: 0.75, crowd: 0.65, detailFar: 620, fenceFar: 330, treeNear: 78, tuftFar: 70, crowdFar: 480, step: 5, atlas: 2048, pbr: true, shadows: true },
   high: { tier: 'high', density: 1, crowd: 1, detailFar: 850, fenceFar: 480, treeNear: 170, tuftFar: 85, crowdFar: 750, step: 4, atlas: 2048, pbr: true, shadows: true },
   ultra: { tier: 'ultra', density: 1.25, crowd: 1.25, detailFar: 1200, fenceFar: 700, treeNear: 240, tuftFar: 110, crowdFar: 1200, step: 4, atlas: 4096, pbr: true, shadows: true },
 };
