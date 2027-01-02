@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { CarState, WeatherState } from '../../core/types';
 import { fenceTexture, grungeTexture, type Atlas } from './atlas';
-import { surfaceTexture } from './surface';
 import type { TierSpec, WorldLike } from './types';
 
 interface U<T> { value: T }
@@ -45,7 +44,7 @@ export class Mats {
   private fenceBase: THREE.Color;
   private ambSky?: THREE.Color; private sunCol?: THREE.Color; private wetU?: U<number>; private fogU?: U<number>; private nightU?: U<number>;
 
-  constructor(readonly spec: TierSpec, atlas: Atlas, world: WorldLike, night: number, fenceHex: string) {
+  constructor(readonly spec: TierSpec, atlas: Atlas, world: WorldLike, night: number, fenceHex: string, surf: THREE.Texture | null = null) {
     const u = this.u; this.road = world.road;
     u.uNight.value = night; u.uNear.value = spec.treeNear;
     const W = (world.uniforms ?? {}) as Record<string, U<unknown> | undefined>;
@@ -56,7 +55,7 @@ export class Mats {
     if (typeof W.uNight?.value === 'number') this.nightU = W.uNight as U<number>;
 
     if (W.uAirMap && W.uAirRect) { u.uAirMap = W.uAirMap as U<THREE.Texture | null>; u.uAirRect = W.uAirRect as U<THREE.Vector4>; }
-    if (spec.pbr) u.uSurf.value = surfaceTexture(spec.tier === 'medium' ? 256 : 512);
+    u.uSurf.value = surf;
 
     const grunge = grungeTexture(); u.uGrunge.value = grunge;
     const ftex = fenceTexture(spec.tier === 'low' ? 128 : 256);
@@ -103,14 +102,16 @@ export class Mats {
         ${spec.pbr ? `// years outdoors: rain has drawn streaks down everything upright, paint has come off in chips, and tyres and trolleys have left scuffs
         float upright = vGr.z * vTint.a; if (upright > 0.05) {
           float run = texture2D(uGrunge, vec2(vGr.x * 0.61, vGr.y * 0.045)).g * 0.7 + gr.y * 0.3, scuff = texture2D(uGrunge, vec2(vGr.x * 0.10, vGr.y * 1.3) + 0.37).r, chip = texture2D(uGrunge, vGr.xy * 1.7).g;
-          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.60, 0.55, 0.47), smoothstep(0.50, 0.78, run) * upright * (0.75 + 0.45 * uWet));
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + 0.02, smoothstep(0.66, 0.74, scuff) * upright * 0.55);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.19, 0.18), smoothstep(0.74, 0.80, chip * 0.8 + run * 0.2) * upright * 0.6);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.55), smoothstep(0.54, 0.84, run) * upright * (0.55 + 0.45 * uWet));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + 0.02, smoothstep(0.68, 0.78, scuff) * upright * 0.35);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.19, 0.18), smoothstep(0.74, 0.80, chip * 0.8 + run * 0.2) * upright * 0.3);
         }` : ''}
         diffuseColor.rgb *= 1.0 - 0.32 * uWet * vTint.a;`)
         .replace('#include <roughnessmap_fragment>', /* glsl */ `
         // the same patch of concrete or sheet metal gives colour, roughness and relief
-        float worn = min(vTint.a * 1.4, 1.0) * (1.0 - smoothstep(0.02, 0.2, vAux.x)); vec4 srf = texture(uSurf, vec3(vGr.xy * 0.5, vAux.z > 0.25 ? 2.0 : 1.0));
+        float worn = min(vTint.a * 1.4, 1.0) * (1.0 - smoothstep(0.02, 0.2, vAux.x)); 
+        // roofs are of folded sheet; what stands upright in metal is a rail, a post, a frame: galvanised, clouded, without ribs
+        bool metal = vAux.z > 0.25, sheet = metal && vGr.z < 0.3; vec4 srf = texture(uSurf, vec3(vGr.xy * (metal && !sheet ? 1.3 : 0.5), sheet ? 2.0 : 1.0)); if (metal && !sheet) { srf.rg = mix(vec2(0.5), srf.rg, 0.35); }
         diffuseColor.rgb *= mix(1.0, srf.b * 2.0, worn * 0.85);
         float roughnessFactor = clamp((vAux.y + grK * 0.35) * mix(1.0, srf.a * 2.0, worn), 0.03, 1.0) * (1.0 - 0.55 * uWet * vTint.a);`)
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vAux.z;')

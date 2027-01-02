@@ -185,7 +185,9 @@ export class Stage {
     const c = this.crowds[this.chunk(s)], l = (r + g + b) / 3; // real crowds are duller than their team shirts
     const night = this.track.def.night, k = night ? 0.7 : 0.46, q = night ? 0.26 : 0.8; if (night) self *= 0.4;
     r = (r + (l - r) * k) * q; g = (g + (l - g) * k) * q; b = (b + (l - b) * k) * q;
-    c.pos.push(x, y, z, h); c.spr.push(u, v, asp, phase); c.tin.push(r, g, b, self);
+    // half of them come from the second sheet, and half of each stand the other way round
+    const hash = (phase * 7.77) % 1; if (hash > 0.5) v += 0.5; if ((phase * 31.3) % 1 > 0.5) asp = -asp;
+    c.pos.push(x, y, z, h * 1.12); c.spr.push(u, v, asp, phase); c.tin.push(r, g, b, self);
   }
   plant(kind: PlantKind, x: number, y: number, z: number, scale: number, yaw: number, tint: [number, number, number], self = 0, stretch = 1) {
     let k = this.kinds.indexOf(kind); if (k < 0) k = this.kinds.push(kind) - 1;

@@ -1,7 +1,7 @@
 /** Road ribbon geometry: asphalt, kerbs, run-off and verge up to and beyond the barrier, cut into chunks along the lap. */
 import * as THREE from 'three';
 import { clamp, clamp01, lerp, loopDelta, mod, smoothstep } from '../../core/math';
-import { BERM, Surface, type Track } from '../../track/track';
+import { BERM, blankSample, Surface, type Track } from '../../track/track';
 
 export const KERB_H = 0.05;
 
@@ -117,6 +117,18 @@ export function pushAttribs(b: RibbonBuffers, track: Track, data: RibbonData, i:
   b.ref.push(sv ? (pd || lane(track, i)) * track.pit.side : pit && track.inPitRange(s) ? track.pitPathD(s) * track.pit.side : 0, open ? 1e3 : left ? track.wallL[i] : track.wallR[i], lerp(track.tx[i], track.tx[j], f) * kl, lerp(track.tz[i], track.tz[j], f) * kl);
 }
 
+/** the verge `r` metres behind the barrier, on its way from the level of the road to the landscape */
+function bankAt(track: Track, r: number, flat: number, g: number, last: boolean, ext: number): number {
+  const y = lerp(flat, track.survey ? g : Math.max(g, flat - 12), smoothstep(3, 21, r)); return last ? Math.min(y, g) - (ext < 20 ? lerp(0.05, 0.4, clamp01(ext / 20)) : 0.4) : y;
+}
+const spot = blankSample();
+/** how high the verge behind the barrier is drawn at a place, between the rows buildRibbon gives it; far below where there is none */
+export function vergeHeight(track: Track, data: RibbonData, x: number, z: number): number {
+  const p = track.project(x, z, -1, spot), i = p.i, left = p.d > 0, sg = left ? 1 : -1, wall = left ? track.wallL[i] : track.wallR[i], r = Math.abs(p.d) - wall, ext = data.ext[left ? 0 : 1][i]; if (r > Math.min(21, ext) || track.inner === sg || track.onDeck(i)) return -1e9;
+  const at = (q: number, k: number) => { const d = sg * (wall + q), flat = track.inner || track.survey ? track.topAt(i, d) : track.y[i] + track.bankOffset(track.bank[i], d); return k < 2 ? flat : bankAt(track, q, flat, track.groundHeight(track.x[i] + track.lx[i] * d, track.z[i] + track.lz[i] * d), k === 3, ext); };
+  const e = [0, Math.min(3.6, ext * 0.45), Math.min(10, ext * 0.72), Math.min(21, ext)], k = r < e[1] ? 0 : r < e[2] ? 1 : 2; return lerp(at(e[k], k), at(e[k + 1], k + 1), clamp01((r - e[k]) / Math.max(0.01, e[k + 1] - e[k])));
+}
+
 export interface RoadChunk { geometry: THREE.BufferGeometry; s0: number; s1: number }
 
 export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, straightStep: number): RoadChunk[] {
@@ -174,12 +186,8 @@ export function buildRibbon(track: Track, data: RibbonData, chunkLen: number, st
         let y: number;
         if (isNaN(H[q]) && track.onDeck(i)) y = flat - (q === 0 || q === cols - 1 ? 0.12 : 0);
         else if (isNaN(H[q])) {
-          // blend the verge into the landscape; the last row dives under the terrain skin
-          const ad = Math.abs(d), left = d > 0, wall = left ? track.wallL[i] : track.wallR[i], ext = data.ext[left ? 0 : 1][i];
-          const g = track.groundHeight(x, z), last = q === 0 || q === cols - 1;
-          const t = smoothstep(3, 21, ad - wall);
-          y = lerp(flat, sv ? g : Math.max(g, flat - 12), t);
-          if (last) y = Math.min(y, g) - (ext < 20 ? lerp(0.05, 0.4, clamp01(ext / 20)) : 0.4);
+          // the last row dives under the terrain skin
+          const left = d > 0; y = bankAt(track, Math.abs(d) - (left ? track.wallL[i] : track.wallR[i]), flat, track.groundHeight(x, z), q === 0 || q === cols - 1, data.ext[left ? 0 : 1][i]);
         } else y = flat + H[q];
         b.pos.push(x, y, z);
         pushAttribs(b, track, data, i, s, d, track.onDeck(i) ? 0 : M[q]);

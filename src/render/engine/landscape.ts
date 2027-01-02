@@ -62,8 +62,8 @@ export function buildTerrain(track: Track, near: number, far: number): TerrainTi
     g.setIndex(idx); g.computeBoundingSphere();
     const piece: TerrainTile = { geometry: g };
     // The distant hills use much larger triangles than the source grid. Interpolate
-    // the very triangle drawn above, excluding skirts, to anchor trees to those hills.
-    if (track.def.theme === 'paulista') piece.heightAt = (x, z) => {
+    // the very triangle drawn above, excluding skirts, to anchor trees and people to them.
+    piece.heightAt = (x, z) => {
       if (x < x0 || z < z0 || x > x0 + tw || z > z0 + th) return;
       const u = (x - x0) * cx / tw, v = (z - z0) * cz / th;
       const i = Math.min(cx - 1, Math.floor(u)), j = Math.min(cz - 1, Math.floor(v));

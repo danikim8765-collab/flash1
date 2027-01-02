@@ -25,7 +25,7 @@ function cell(st: Stage, x: number, z: number) {
 /** stands and dances of the visitors: a few people round a point */
 function crowd(st: Stage, x: number, z: number, r: number, n: number) {
   const { site, track, spec } = st, rng = site.rng; if (spec.tier === 'low') return; const s = track.project(x, z, -1).s;
-  for (let k = 0; k < n * spec.crowd; k++) { const a = rng.range(0, 6.28), q = Math.sqrt(rng.next()) * r, X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q; if (site.free(X, Z, 1, Occ.Road | Occ.Built)) st.person(s, X, site.ground(X, Z) - 0.05, Z, rng.range(1.5, 1.8), rng.int(0, 31) / 32, 0, 0.5, rng.next(), 0.5, 0.5, 0.5, 0); }
+  for (let k = 0; k < n * spec.crowd; k++) { const a = rng.range(0, 6.28), q = Math.sqrt(rng.next()) * r, X = x + Math.cos(a) * q, Z = z + Math.sin(a) * q; if (site.free(X, Z, 1, Occ.Road | Occ.Built)) st.person(s, X, site.drawn(X, Z) - 0.05, Z, rng.range(1.5, 1.8), rng.int(0, 31) / 32, 0, 0.5, rng.next(), 0.5, 0.5, 0.5, 0); }
 }
 
 // ───────────────────────── the park ─────────────────────────

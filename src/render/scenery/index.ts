@@ -4,6 +4,7 @@ import type { Track } from '../../track/track';
 import { TEAMS, isKorean } from '../../data/teams';
 import { addCommonTiles, addThemeTiles, Atlas, KO, LATIN, SHOPS, VSHOPS } from './atlas';
 import { buildBarriers, buildBoards, Edge, planPads } from './barriers';
+import { surfaceTexture } from './surface';
 import { CROWD_FRAME, crowdTexture, placeStands, standing } from './crowd';
 import { Mats } from './materials';
 import { buildGantry, buildPit } from './pit';
@@ -46,8 +47,8 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   addCommonTiles(atlas, track.corners, track.def, track.pitLimitKmh); addThemeTiles(atlas, theme);
   await atlas.finish(step);
   await pause(0.15);
-  const mats = new Mats(spec, atlas, world, track.def.night ? 1 : theme === 'desert' ? 0.5 : 0, { river: '#a9b8b4', coast: '#aeb6ba', airfield: '#aab2b2', city: '#8f98a8', forest: '#9aa39f', desert: '#b5a694', ardennes: '#a4ada9', paulista: '#92adb0', satoyama: '#93b0a8' }[theme]);
-  const site = new Site(track, 1000 + track.def.id.length * 77 + track.def.name.charCodeAt(0), world.terrainHeight);
+  const mats = new Mats(spec, atlas, world, track.def.night ? 1 : theme === 'desert' ? 0.5 : 0, { river: '#a9b8b4', coast: '#aeb6ba', airfield: '#aab2b2', city: '#8f98a8', forest: '#9aa39f', desert: '#b5a694', ardennes: '#a4ada9', paulista: '#92adb0', satoyama: '#93b0a8' }[theme], spec.pbr ? await surfaceTexture(tier === 'medium' ? 256 : 512) : null);
+  const site = new Site(track, 1000 + track.def.id.length * 77 + track.def.name.charCodeAt(0), world.terrainHeight, world.surfaceHeight);
   const st = new Stage(track, spec, atlas, mats, site);
   const edges = { 1: new Edge(track, 1), [-1]: new Edge(track, -1) } as Record<1 | -1, Edge>;
   await pause(0.2);
@@ -82,7 +83,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   // clusters of people along the fences
   if (tier !== 'low' && !open) for (const c of track.corners) for (const side of [1, -1] as const) if (!site.pitSide(c.s1, side, 30)) standing(st, edges[side], c.s1 + 20, 70, track.def.street ? 1.0 : 2.8, track.def.street ? 0.5 : 0.35);
   await pause(0.85);
-  const crowdTex = mats.own(crowdTexture(theme));
+  const crowdTex = mats.own(await crowdTexture(theme, tier));
   if (plants) { mats.own(plants.texture); for (const k of Object.values(plants.kinds)) st.own(k.geo); }
   await st.finish(step, plants?.texture ?? null, plants?.tuft ?? null, crowdTex, CROWD_FRAME, track.def.night || theme === 'desert');
   const flyer = tier === 'low' ? null : new Flyer(st, theme === 'city');

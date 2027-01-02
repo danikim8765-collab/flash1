@@ -10,7 +10,7 @@ export const PAD = 5;
 export const LATIN = '"Archivo Variable","Archivo","Helvetica Neue",Arial,sans-serif';
 export const KO = '"Pretendard Variable","Pretendard","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif';
 
-/** Shelf-packed canvas atlas, 2048 design pixels wide, height as needed. */
+/** Tightly packed canvas atlas, 2048 design pixels wide, height as needed. */
 export class Atlas {
   private tiles: Tile[] = [];
   private map = new Map<string, Tile>();
@@ -33,15 +33,22 @@ export class Atlas {
   }
   /** pack, then paint in slices */
   async finish(breathe: () => Promise<void>) {
-    const W = 2048, sorted = this.tiles.slice().sort((a, b) => b.h - a.h || b.w - a.w);
-    const shelves: { y: number; h: number; x: number }[] = [];
-    let H = 0;
-    for (const t of sorted) {
-      const w = t.w + PAD * 2, h = t.h + PAD * 2;
-      let s = shelves.find((q) => q.h >= h && q.h <= h * 1.7 && q.x + w <= W);
-      if (!s) { s = { y: H, h, x: 0 }; shelves.push(s); H += h; }
-      t.x = s.x + PAD; t.y = s.y + PAD; s.x += w;
-    }
+    const W = 2048, orders: ((a: Tile, b: Tile) => number)[] = [(a, b) => b.h - a.h || b.w - a.w, (a, b) => b.w - a.w || b.h - a.h, (a, b) => b.w * b.h - a.w * a.h, (a, b) => Math.max(b.w, b.h * 3) - Math.max(a.w, a.h * 3) || b.w - a.w];
+    // skyline: each tile goes where its lower edge comes to lie highest up, so that small ones fill the steps beside the big ones
+    const pack = (order: Tile[]) => {
+      const sky: { x: number; y: number; w: number }[] = [{ x: 0, y: 0, w: W }]; let H = 0;
+      for (const t of order) {
+        const w = t.w + PAD * 2, h = t.h + PAD * 2; let best = -1, by = Infinity;
+        for (let i = 0; i < sky.length && sky[i].x + w <= W; i++) { let y = 0; for (let j = i, r = w; r > 0; r -= sky[j++].w) y = Math.max(y, sky[j].y); if (y < by) { by = y; best = i; } }
+        const x = sky[best].x; t.x = x + PAD; t.y = by + PAD; H = Math.max(H, by + h);
+        let r = w, j = best; while (r > 0 && sky[j].w <= r) r -= sky[j++].w; if (r > 0) { sky[j].x += r; sky[j].w -= r; }
+        sky.splice(best, j - best, { x, y: by + h, w });
+        for (let i = sky.length - 1; i > 0; i--) if (sky[i].y === sky[i - 1].y) { sky[i - 1].w += sky[i].w; sky.splice(i, 1); }
+      }
+      return H;
+    };
+    // the order that needs the least room wins
+    let sorted = this.tiles, H = Infinity; for (const o of orders) { const t = this.tiles.slice().sort(o), h = pack(t); if (h < H) { H = h; sorted = t; } } pack(sorted);
     H = Math.ceil(H / 4) * 4;
     this.height = H;
     const k = this.px / 2048;

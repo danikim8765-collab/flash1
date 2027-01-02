@@ -4,6 +4,8 @@ import type { CarState, QualityTier, WeatherState } from '../../core/types';
 /** The few things scenery reads from the world engine. Everything is optional so dev pages can pass a stand-in. */
 export interface WorldLike {
   readonly terrainHeight?: (x: number, z: number) => number;
+  /** the land and the verge beside the lap, whichever lies on top */
+  readonly surfaceHeight?: (x: number, z: number) => number;
   /** WorldUniforms of the engine; read defensively (uWet, uNight, uTime) */
   readonly uniforms?: object;
   readonly sun?: THREE.DirectionalLight;

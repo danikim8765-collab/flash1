@@ -2,14 +2,17 @@ import * as THREE from 'three';
 import { TEAMS } from '../../data/teams';
 import type { ThemeId } from '../../track/circuits';
 import { mod } from '../../core/math';
+import type { QualityTier } from '../../core/types';
 import { Occ } from './site';
 import type { Stage } from './stage';
 import { type Edge, Wall } from './barriers';
+import { photos, pixels } from '../photo';
 import { AD_COUNT, HERO_COUNT } from './atlas';
 import { Face, type Geo } from './geo';
 
 const COLS = 32;
-export const CROWD_FRAME = new THREE.Vector4(1 / COLS, 0.5, 0, 0.5);
+/** width and height of one picture, and how much higher the cheering one lies */
+export const CROWD_FRAME = new THREE.Vector4(1 / COLS, 0.25, 0, 0.25);
 
 /**
  * Cut-out texture with its own mip chain. Invisible texels take the colour of the nearest leaves (no dark fringe), and every level is
@@ -53,38 +56,35 @@ export function cutoutTexture(cv: HTMLCanvasElement, regions: [x: number, y: num
   return t;
 }
 
-/** 32 people, two frames each (lower row: arms down, upper row: arms up) */
-export function crowdTexture(theme: ThemeId): THREE.DataTexture {
-  const cv = document.createElement('canvas'); cv.width = COLS * 32; cv.height = 128;
-  const c = cv.getContext('2d')!;
-  const skin = ['#f0c8a0', '#e0ac7c', '#c68b5c', '#8d5a34', '#5c3a22', '#f3d3b3'], hair = ['#1b1512', '#3a2618', '#6b4526', '#c9a15a', '#0f0f12', '#8a8a8a'];
-  // cloth in a crowd is worn, folded and half in shadow: team colours read as a hint, not as paint
-  const dull = (hex: string, k: number, q: number) => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255, l = r * 0.3 + g * 0.59 + b * 0.11, f = (v: number) => Math.round((v + (l - v) * k) * q); return `rgb(${f(r)},${f(g)},${f(b)})`; };
-  const K = theme === 'city' ? 0.66 : 0.4, Q = theme === 'city' ? 0.62 : 0.86;
-  const fan = TEAMS.map((t) => dull(t.id === 'noctis' ? t.secondary : t.primary, K, Q));
-  const plain = theme === 'desert' ? ['#f4efe4', '#ffffff', '#e8dcc4', '#c9b48e', '#1f6f73'] : theme === 'city' ? ['#1b1d26', '#e9ecf2', '#3a4152', '#8d95a8', '#57606f'] : theme === 'airfield' ? ['#24477f', '#f2f4f5', '#c5302c', '#3f5a4a', '#e8a53a'] : theme === 'forest' || theme === 'ardennes' ? ['#d8351f', '#2b4a38', '#f2efe6', '#e9a21a', '#274a7a'] : theme === 'paulista' ? ['#ffcf15', '#09875b', '#f6f3e2', '#f9dc3a', '#1e53ab'] : theme === 'satoyama' ? ['#f4f4f0', '#2b2f38', '#c8372f', '#e9e4d6', '#33507a'] : ['#ffffff', '#f7e6c4', '#79b8c9', '#e2572b', '#2f4b6b'];
-  for (let i = 0; i < COLS; i++) for (let fr = 0; fr < 2; fr++) {
-    const x = i * 32, y = fr ? 0 : 64, sk = skin[(i * 5) % 6], team = i % 10, isFan = i % 3 !== 2, shirt = isFan ? fan[team] : plain[i % 5], cap = i % 4 === 1 ? (isFan ? dull(TEAMS[team].accent, K, Q) : dull('#ffffff', 0, Q)) : null;
-    c.save(); c.beginPath(); c.rect(x, y, 32, 64); c.clip(); c.translate(x + 16, y);
-    c.fillStyle = ['#1e2a3c', '#2d2d30', '#4a5a72', '#6e6250', '#20242a'][(i * 3) % 5]; c.fillRect(-6, 42, 5.4, 22); c.fillRect(0.8, 42, 5.4, 22);
-    c.fillStyle = shirt.startsWith('#') ? dull(shirt, 0, Q) : shirt; c.beginPath(); c.moveTo(-8, 24); c.quadraticCurveTo(0, 19, 8, 24); c.lineTo(7, 45); c.lineTo(-7, 45); c.fill();
-    c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(2.5, 24, 5, 21);
-    if (isFan) { c.fillStyle = dull(TEAMS[team].secondary, K, Q); c.fillRect(-7, 30, 14, 3.4); }
-    { const f = c.createLinearGradient(0, 22, 0, 46); f.addColorStop(0, 'rgba(255,255,255,.10)'); f.addColorStop(0.35, 'rgba(0,0,0,0)'); f.addColorStop(1, 'rgba(0,0,0,.42)'); c.fillStyle = f; c.fillRect(-8, 21, 16, 25); }
-    c.lineWidth = 4; c.lineCap = 'round'; c.strokeStyle = shirt.startsWith('#') ? dull(shirt, 0, Q) : shirt;
-    if (fr) {
-      const s = i % 3; c.beginPath(); c.moveTo(-7, 26); c.lineTo(-11, 14); c.moveTo(7, 26); c.lineTo(11, 14); c.stroke();
-      c.strokeStyle = sk; c.lineWidth = 3.2; c.beginPath(); c.moveTo(-11, 14); c.lineTo(s === 1 ? -5 : -10, 5); c.moveTo(11, 14); c.lineTo(s === 1 ? 5 : 11, 5); c.stroke();
-      if (i % 5 === 0) { c.fillStyle = fan[(i * 7) % 10]; c.fillRect(-13, 0, 26, 7); c.fillStyle = '#fff'; c.fillRect(-10, 3, 20, 1.6); }
-      else if (i % 5 === 3) { c.fillStyle = fan[(i * 3) % 10]; c.fillRect(8, 0, 8, 7); }
-    } else { c.beginPath(); c.moveTo(-8, 26); c.lineTo(-9, 37); c.moveTo(8, 26); c.lineTo(9, 37); c.stroke(); c.strokeStyle = sk; c.lineWidth = 3; c.beginPath(); c.moveTo(-9, 37); c.lineTo(-7, 42); c.moveTo(9, 37); c.lineTo(7, 42); c.stroke(); }
-    c.fillStyle = sk; c.beginPath(); c.arc(0, 15, 5.4, 0, 7); c.fill(); c.fillRect(-2, 18, 4, 5);
-    c.fillStyle = cap ?? hair[(i * 7) % 6]; c.beginPath(); c.arc(0, 13.4, 5.9, Math.PI * 0.98, Math.PI * 2.02); c.fill();
-    if (!cap && i % 2) c.fillRect(-6, 12, 2.4, 9);
-    if (theme === 'desert' && i % 4 === 2) { c.fillStyle = '#f7f3ea'; c.beginPath(); c.moveTo(-6.5, 12); c.quadraticCurveTo(0, 4, 6.5, 12); c.lineTo(8, 24); c.lineTo(-8, 24); c.fill(); c.fillStyle = sk; c.fillRect(-3.4, 12, 6.8, 6); c.fillStyle = '#1b1512'; c.fillRect(-6, 9.6, 12, 1.6); }
-    c.restore();
+/** what the people of a country wear when it is not their team's shirt: mostly white, black, grey, blue, and a little of the local colour */
+const WEAR: Partial<Record<ThemeId, string[]>> = {
+  desert: ['#f4efe4', '#ffffff', '#e8dcc4', '#c9b48e', '#1f6f73', '#2b2f38'], city: ['#1b1d26', '#e9ecf2', '#3a4152', '#8d95a8', '#57606f', '#22304a'], airfield: ['#24477f', '#f2f4f5', '#8f2b2a', '#3f5a4a', '#2b2f36', '#9aa0a6'],
+  forest: ['#a33024', '#2b4a38', '#f2efe6', '#24282e', '#274a7a', '#8b8f92'], ardennes: ['#f2efe6', '#24282e', '#a33024', '#274a7a', '#8b8f92', '#c99a2c'], paulista: ['#f2c81e', '#0a7a51', '#f6f3e2', '#24282e', '#1e4f9a', '#f2f2ee'], satoyama: ['#f4f4f0', '#2b2f38', '#b23a32', '#e9e4d6', '#33507a', '#8e959b'],
+};
+const PLAIN = ['#f4f4f2', '#23272d', '#8c9196', '#2f4b6b', '#d9d2c4', '#a8553c'];
+/**
+ * 64 people, two poses each: watching (the lower row of a pair) and cheering. They are figures of our own, rendered by tools/photo/crowd.py with white shirts;
+ * here the shirts, caps and flags take the colours of the teams and of the country. Without the picture there are dark shapes, enough for a stand in the distance.
+ */
+export async function crowdTexture(theme: ThemeId, tier: QualityTier): Promise<THREE.DataTexture> {
+  const w = tier === 'low' ? 32 : tier === 'medium' ? 48 : 64, h = w * 2, W = w * COLS, H = h * 4, got = await photos(['crowd', 'crowd-dye'] as const);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d', { willReadFrequently: true })!; c.imageSmoothingQuality = 'high';
+  if (!got.crowd || !got['crowd-dye']) {
+    for (let i = 0; i < COLS * 4; i++) { const x = (i % COLS) * w, y = Math.floor(i / COLS) * h; c.fillStyle = PLAIN[(i * 5) % 6]; c.beginPath(); c.roundRect(x + w * 0.3, y + h * 0.26, w * 0.4, h * 0.34, w * 0.1); c.fill(); c.fillStyle = '#2b2f38'; c.fillRect(x + w * 0.33, y + h * 0.56, w * 0.34, h * 0.44); c.fillStyle = '#9c6f52'; c.beginPath(); c.arc(x + w / 2, y + h * 0.19, w * 0.1, 0, 7); c.fill(); }
+    return cutoutTexture(cv, [[0, 0, W, H]], 5);
   }
-  return cutoutTexture(cv, [[0, 0, cv.width, cv.height]], 5);
+  c.drawImage(got.crowd, 0, 0, W, H); const px = c.getImageData(0, 0, W, H), d = px.data, dye = pixels(got['crowd-dye'], W, H);
+  // cloth in a crowd is worn and washed: colours lose a little of their purity
+  const lin = (hex: string, dull: number) => { const n = parseInt(hex.slice(1), 16), v = [n >> 16, (n >> 8) & 255, n & 255].map((q) => (q / 255) ** 2.2), l = v[0] * 0.3 + v[1] * 0.59 + v[2] * 0.11; return v.map((q) => 0.02 + 0.93 * (q + (l - q) * dull)); };
+  const wear = (WEAR[theme] ?? PLAIN).map((q) => lin(q, 0.12)), fan = TEAMS.map((t) => [t.id === 'noctis' ? t.secondary : t.primary, t.secondary, t.accent].map((q) => lin(q, 0.22))), out = (v: number) => 255 * Math.min(1, v) ** (1 / 2.2);
+  for (let i = 0; i < COLS * 2; i++) {
+    const team = fan[i % 10], isFan = i % 5 === 0 || i % 5 === 3, a = i === 11 ? [1, 1, 1] : isFan ? team[0] : wear[(i * 7 + (i >> 3)) % wear.length], b = isFan ? team[(i >> 1) % 2 ? 1 : 2] : i % 3 ? wear[(i * 5 + 1) % wear.length] : team[0];
+    for (let up = 0; up < 2; up++) { const x0 = (i % COLS) * w, y0 = (3 - Math.floor(i / COLS) * 2 - up) * h; for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      const o = (y * W + x) * 4; if (!d[o + 3]) continue; const m = Math.min(1, dye[o] / 255), n = Math.min(1 - m, dye[o + 1] / 255); if (m + n < 0.03) continue;
+      for (let q = 0; q < 3; q++) { const v = (d[o + q] / 255) ** 2.2; d[o + q] = out(v * (1 - m - n) + (v / 0.8) * (m * a[q] + n * b[q])); }
+    } }
+  }
+  c.putImageData(px, 0, 0); return cutoutTexture(cv, [[0, 0, W, H]], 5);
 }
 
 export interface StandPalette { frame: string; roof: string; roofUnder: string; seatA: string; seatB: string; back: string; fascia: string; canvas: boolean }
@@ -195,9 +195,10 @@ export function standing(st: Stage, e: Edge, s0: number, len: number, off: numbe
   const t = st.track, rng = st.site.rng, self = t.def.night ? 0.2 : 0.02;
   const n = Math.round(len * density * st.spec.crowd);
   for (let q = 0; q < n; q++) {
-    const s = mod(s0 + rng.next() * len, t.length), i = t.idx(s), o = off + rng.next() * depth, x = e.x[i] + e.ox[i] * o + t.tx[i] * rng.range(-1, 1), z = e.z[i] + e.oz[i] * o + t.tz[i] * rng.range(-1, 1);
+    // people come with somebody: four of five gather round the places where others stand
+    const g = 1 + Math.floor(q / 4.3) * 1.618, near = q % 5 ? 0.12 : 1, u = rng.next(), v = rng.next(), s = mod(s0 + (near < 1 ? (g * 7.31 % 1) * (1 - 2.2 / len) + (u * 2.2) / len : u) * len, t.length), i = t.idx(s), o = off + (near < 1 ? (g * 3.77 % 1) * 0.86 + v * Math.min(0.14, 1.6 / depth) : v) * depth, x = e.x[i] + e.ox[i] * o + t.tx[i] * (rng.range(-1, 1) * near), z = e.z[i] + e.oz[i] * o + t.tz[i] * (rng.range(-1, 1) * near);
     if (!st.site.free(x, z, 0.5, Occ.Road | Occ.Built)) continue;
-    const y = o < 4 ? e.y[i] - 0.05 : st.site.ground(x, z), br = rng.range(0.38, 0.58);
+    const y = st.site.drawn(x, z), br = rng.range(0.38, 0.58);
     st.person(s, x, y - 0.05, z, rng.range(1.55, 1.85), rng.int(0, 31) / 32, 0, 0.5, rng.next(), br, br, br, self);
   }
 }

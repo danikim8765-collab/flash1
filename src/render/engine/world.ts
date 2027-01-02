@@ -13,7 +13,7 @@ import { TrackLights, type ReflectedLight } from './lightmaps';
 import { cloneLook, LOOKS, mixLook, type Look, type ThemeLook } from './looks';
 import { mirrorUniforms, type MirrorUniforms } from './mirror';
 import type { TierParams } from './quality';
-import { buildCut, buildRibbon, prepareRibbon } from './ribbon';
+import { buildCut, buildRibbon, prepareRibbon, vergeHeight } from './ribbon';
 import { RoadState } from './roadState';
 import { createWorldUniforms, FOG, fogUniforms, type WorldUniforms } from './shared';
 import { cloudMap, Sky, type SkyState } from './sky';
@@ -30,6 +30,7 @@ export interface WorldStats { road: number; decals: number; terrain: number; tri
 
 export class World {
   terrainHeight?: (x: number, z: number) => number;
+  surfaceHeight?: (x: number, z: number) => number;
   readonly group = new THREE.Group();
   private readonly ground = new THREE.Group();
   readonly sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -103,7 +104,7 @@ export class World {
   /** Builds in slices so that the loading bar can move. */
   static async create(track: Track, scene: THREE.Scene, renderer: THREE.WebGLRenderer, params: TierParams, shadows: boolean, step: (p: number, label: string) => Promise<void>): Promise<World> {
     await step(0.02, '하늘 그리는 중');
-    const [tex, clouds] = await Promise.all([sharedTextures(params.detailTex, params.anisotropy), cloudMap(SKY_OF[track.def.theme] ?? 'sky-fair', params.tier === 'low' ? 1024 : params.rich ? 3072 : 2048)]), w = new World(track, scene, renderer, params, tex, clouds);
+    const [tex, clouds] = await Promise.all([sharedTextures(params.detailTex, params.anisotropy), cloudMap(SKY_OF[track.def.theme] ?? 'sky-fair', params.tier === 'low' || track.def.night ? 1024 : params.rich ? 3072 : 2048)]), w = new World(track, scene, renderer, params, tex, clouds);
     w.applyShadow(params, shadows);
     const { theme } = track.def, pal = racePalette(theme), u = w.uniforms;
     await step(0.2, '아스팔트 까는 중');
@@ -115,13 +116,9 @@ export class World {
     const decals = buildDecals(track, data, atlas, 400);
     await step(0.56, '지형 올리는 중');
     const tiles = buildTerrain(track, params.terrainNear, params.terrainFar);
-    if (track.def.theme === 'paulista') w.terrainHeight = (x, z) => {
-      for (const tile of tiles) {
-        const y = tile.heightAt?.(x, z);
-        if (y !== undefined) return y;
-      }
-      return track.groundHeight(x, z);
-    };
+    const skin = (x: number, z: number) => { for (const tile of tiles) { const y = tile.heightAt?.(x, z); if (y !== undefined) return y; } return track.groundHeight(x, z); };
+    if (track.def.theme === 'paulista') w.terrainHeight = skin;
+    w.surfaceHeight = (x, z) => Math.max(skin(x, z), vergeHeight(track, data, x, z), track.patchDepth(x, z) > 0 ? track.groundHeight(x, z) : -1e9);
     await step(0.74, '지형 올리는 중');
 
     const mask = track.survey ? landMask(track) : null; if (mask) w.trash.push(mask.texture);

@@ -11,7 +11,7 @@ export class Site {
   readonly x0: number; readonly z0: number; readonly w: number; readonly h: number;
   private readonly occ: Uint8Array;
   private readonly smp: TrackSample = blankSample();
-  constructor(readonly track: Track, seed: number, readonly terrainHeight?: (x: number, z: number) => number) {
+  constructor(readonly track: Track, seed: number, readonly terrainHeight?: (x: number, z: number) => number, private readonly surface?: (x: number, z: number) => number) {
     this.rng = new Rng(seed);
     const b = track.bounds, pad = 455, north = track.def.terrain.cape ? CAPE.beyond - 5 : pad;
     this.x0 = b.minX - pad; this.z0 = b.minZ - north;
@@ -37,6 +37,8 @@ export class Site {
     return ix < 0 || iz < 0 || ix >= this.w || iz >= this.h ? -1 : iz * this.w + ix;
   }
   ground(x: number, z: number) { return this.track.groundHeight(x, z); }
+  /** the ground as it is drawn, which cuts corners and keeps level behind the barrier: for whoever stands on it and is seen to */
+  drawn(x: number, z: number) { return this.surface?.(x, z) ?? this.ground(x, z); }
   /** lowest / highest ground under an oriented rectangle */
   footing(x: number, z: number, yaw: number, hw: number, hd: number): [number, number] {
     const c = Math.cos(yaw), s = Math.sin(yaw);
