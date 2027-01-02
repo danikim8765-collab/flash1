@@ -10,7 +10,7 @@ from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 from studio import Net, Studio, ease, clamp, keys, lerp, EXHAUST
 
-LONG = 9.0
+LONG = 10.0
 CUTS = dict(outline=0., nose=2.3, flank=3.75, fire=5.2, lamps=6.05, away=7.45)
 CATCH = 5.55   # the engine fires
 LAMPS = [6.15 + .15 * i for i in range(6)]
@@ -18,7 +18,7 @@ GO = 8.15      # the car is let go
 
 
 def shot(t): return [k for k, v in CUTS.items() if t >= v - 1e-6][-1]
-def gone(t): u = max(0., t - GO); return 7.5 * u * u
+def gone(t): u = max(0., t - GO); return 9. * u * u
 def revs(t): return 0. if t < CATCH else .35 + .65 * math.exp(-(t - CATCH) * 3.2) + (.6 * ease(GO - .55, GO - .15, t))
 
 
@@ -47,7 +47,7 @@ def light(st, t, k):
     elif k == 'fire':
         f = 0 if t < CATCH else math.exp(-(t - CATCH) * 7.) * (.75 + .25 * math.sin(t * 90.)); st.dim(edge=(1.4, 1.4), wave=(-3.3, 2.9, .7), side=(3.4, -4.6, .9), over=.42, flanks=.40, fire=f, rain=.35 + .65 * (t > CATCH - .2))
     elif k == 'lamps': s = ease(6.5, 7.2, t); st.dim(rows=[11. * (.55 * ease(a, a + .04, t) + .45 * ease(a + .06, a + .16, t)) for a in LAMPS], edge=(5. * s, 5. * s), back=6, over=.12 + .95 * s, flanks=.10 + .95 * s, front=.05 + .40 * s, rain=1)
-    else: o = ease(7.5, 8.35, t); st.dim(rows=[5.] * 6, edge=2., over=.5, flanks=.4, gate=min(.97, o * 1.0), day=4.5 + 12. * ease(8.55, 9., t), rain=1)
+    else: o = ease(7.5, 8.35, t); st.dim(rows=[5.] * 6, edge=2., over=.5, flanks=.4, gate=min(.97, o * 1.0), day=4.5 + 12. * ease(9.55, 10., t), rain=1)
 
 
 # where chrome throws stars: a place on the car, and when the lamp comes by (seconds); develop.py draws them if nothing is in the way

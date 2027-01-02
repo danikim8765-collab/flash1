@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import OpenEXR
 cv2.setNumThreads(1)
-GO, LONG = 8.15, 9.0
+GO, LONG = 8.15, 10.0
 
 
 def ease(a, b, x): x = min(1, max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x)
@@ -95,7 +95,7 @@ def develop(path):
     im = glow(im)
     if info['finish'] == 'chrome' and info['stars']: im = stars(im, info)
     y, x = np.mgrid[0:h, 0:w].astype(np.float32); r = np.hypot((x / w - .5) * 1.0, (y / h - .5) * .8); im *= (1 - .55 * np.clip((r - .22) / .45, 0, 1) ** 1.6)[..., None]
-    white = ease(8.62, LONG - .04, t); im = im * (1.25 * ease(0, .3, t) * (1 + 2.5 * white)) + np.float32([1.05, 1.0, .95]) * 9 * white ** 2.2
+    white = ease(9.50, LONG - .04, t); im = im * (1.25 * ease(0, .3, t) * (1 + 2.5 * white)) + np.float32([1.05, 1.0, .95]) * 9 * white ** 2.2
     v = curve(im); l = v @ np.float32([.3, .6, .1]); v += (np.float32([-.006, .002, .010]) * ((1 - l) ** 6)[..., None]) * (l > .002)[..., None]
     g = np.random.default_rng(int(t * 1000)); v += ((g.random((h, w, 1), np.float32) + g.random((h, w, 1), np.float32) - 1) * (1.6 / 255)); return (np.clip(v, 0, 1) * 255 + .5).astype(np.uint8)
 

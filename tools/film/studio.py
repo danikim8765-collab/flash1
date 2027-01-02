@@ -69,6 +69,9 @@ class Studio:
         for i in range(N): o = box('slat', (-HALF + .6, DOOR - .02, i * h + .004), (HALF - .6, DOOR + .03, (i + 1) * h - .004), steel); o.parent = self.slats
         box('lintel', (-HALF, DOOR - .12, GATE), (HALF, DOOR + .2, TOP + .6), wall); [box('jamb', (min(s * HALF, s * (HALF - .62)), DOOR - .12, 0), (max(s * HALF, s * (HALF - .62)), DOOR + .2, GATE), wall) for s in (-1, 1)]
         n = Net('day'); self.day = n.node('ShaderNodeEmission', None, Color=(.90, .95, 1.), Strength=0.); m = bpy.data.meshes.new('day'); m.from_pydata([(-16, 16, -.5), (16, 16, -.5), (16, 16, 12), (-16, 16, 12)], [], [(0, 1, 2, 3)]); m.materials.append(n.end(self.day.outputs[0])); self.sky = link(bpy.data.objects.new('day', m))
+        # the day is thick with light: sheets of it, one behind the other, take the car in as it drives away
+        n = Net('mist'); self.mist = n.node('ShaderNodeEmission', None, Color=(.90, .95, 1.), Strength=0.); k = n.end(n.node('ShaderNodeMixShader', i0=.20, i1=n.node('ShaderNodeBsdfTransparent'), i2=self.mist.outputs[0])); k.cycles.emission_sampling = 'NONE'; self.veil = []
+        for y in np.arange(8.6, 15.8, .5): m = bpy.data.meshes.new('mist'); m.from_pydata([(-16, y, .002), (16, y, .002), (16, y, 12), (-16, y, 12)], [], [(0, 1, 2, 3)]); m.materials.append(k); o = link(bpy.data.objects.new('mist', m)); o.visible_shadow = o.visible_diffuse = False; self.veil.append(o)
     def lights(self):
         W = (1., .965, .92); C = (.78, .89, 1.)
         # lamps of the hall, row by row from the back to the door; long lines of light on both walls for the flanks; a bar behind the car for its outline
@@ -91,7 +94,9 @@ class Studio:
         self.sky_.set(over); self.front.set(front); [f.set(flanks) for f in self.flanks]; self.back.set(back); self.wave.set(wave[2] if wave else 0.); self.side.set(side[2] if side else 0.)
         if wave: self.wave.o.location = (0, wave[0], wave[1])
         if side: self.side.o.location = (side[0], side[1], 0)
-        self.day.inputs['Strength'].default_value = day; self.sky.hide_render = day <= 0; self.slats.location.z = gate * GATE; self.car.body[4].node_tree.nodes['rain'].outputs[0].default_value = rain * 30
+        self.day.inputs['Strength'].default_value = self.mist.inputs['Strength'].default_value = day; self.sky.hide_render = day <= 0
+        for o in self.veil: o.hide_render = day <= 0
+        self.slats.location.z = gate * GATE; self.car.body[4].node_tree.nodes['rain'].outputs[0].default_value = rain * 30
         self.fire.default_value = 150 * fire; self.flame.hide_render = fire <= .01; self.flame.parent = self.car.root; self.flame.location = (0, EXHAUST[1] - .06 - .20 * fire, EXHAUST[2]); self.flame.scale = (.035 + .02 * fire, .05 + .20 * fire, .035 + .02 * fire)
     def camera(self, eye, at, lens=50., focus=None, stop=2.8, roll=0.):
         c = self.cams.get('c')
@@ -99,4 +104,4 @@ class Studio:
         c.location = eye; q = (Vector(at) - Vector(eye)).to_track_quat('-Z', 'Y'); c.rotation_quaternion = (q.to_matrix() @ Matrix.Rotation(roll, 3, 'Z')).to_quaternion(); d = c.data; d.sensor_width = 36; d.lens = lens; d.dof.use_dof = focus is not None; d.clip_start = .02
         if focus is not None: d.dof.focus_distance = (Vector(focus) - Vector(eye)).length if hasattr(focus, '__len__') else focus; d.dof.aperture_fstop = stop
     def quality(self, w, h, spp, noise=.02):
-        s, c = self.s, self.s.cycles; s.render.resolution_x, s.render.resolution_y, s.render.resolution_percentage = w, h, 100; c.samples = spp; c.use_adaptive_sampling = True; c.adaptive_threshold = noise; c.adaptive_min_samples = 2; c.use_light_tree = False; c.denoising_prefilter = 'FAST'; c.use_denoising = True; c.denoiser = 'OPENIMAGEDENOISE'; c.denoising_input_passes = 'RGB_ALBEDO_NORMAL'; c.max_bounces = 4; c.diffuse_bounces = 1; c.glossy_bounces = 4; c.transmission_bounces = 2; c.sample_clamp_indirect = 8; c.caustics_reflective = c.caustics_refractive = False; c.blur_glossy = .3; s.render.use_persistent_data = True; s.view_settings.view_transform = 'Raw'
+        s, c = self.s, self.s.cycles; s.render.resolution_x, s.render.resolution_y, s.render.resolution_percentage = w, h, 100; c.samples = spp; c.use_adaptive_sampling = True; c.adaptive_threshold = noise; c.adaptive_min_samples = 2; c.use_light_tree = False; c.denoising_prefilter = 'FAST'; c.use_denoising = True; c.denoiser = 'OPENIMAGEDENOISE'; c.denoising_input_passes = 'RGB_ALBEDO_NORMAL'; c.max_bounces = 4; c.diffuse_bounces = 1; c.glossy_bounces = 4; c.transmission_bounces = 2; c.transparent_max_bounces = 20; c.sample_clamp_indirect = 8; c.caustics_reflective = c.caustics_refractive = False; c.blur_glossy = .3; s.render.use_persistent_data = True; s.view_settings.view_transform = 'Raw'
