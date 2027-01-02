@@ -69,7 +69,9 @@ export function circuitsPage(c: Ctx, o: PickOptions): Page {
   let n = 0;
   const rows = groups.map((g) => { const own = cards.slice(n, (n += g.list.length)), reel = div('pick__in', ...own); return { own, reel, el: div('pick__row', div('pick__g', span('', g.name), span('pick__c', String(g.list.length))), div('pick__v', reel)) }; });
   /** a row that is longer than the screen follows the cursor */
-  const slide = () => { for (const { own, reel } of rows) { const view = reel.parentElement!.clientWidth, over = reel.scrollWidth - view, at = own.indexOf(cards[now]); if (over <= 1) reel.style.transform = ''; else if (at >= 0) reel.style.transform = `translateX(${Math.max(-over, Math.min(0, view * 0.45 - own[at].offsetLeft - own[at].offsetWidth / 2))}px)`; } };
+  const slide = () => {
+    if (c.touchOnly) { cards[now].scrollIntoView({ inline: 'nearest', block: 'nearest' }); return; }
+    for (const { own, reel } of rows) { const view = reel.parentElement!.clientWidth, over = reel.scrollWidth - view, at = own.indexOf(cards[now]); if (over <= 1) reel.style.transform = ''; else if (at >= 0) reel.style.transform = `translateX(${Math.max(-over, Math.min(0, view * 0.45 - own[at].offsetLeft - own[at].offsetWidth / 2))}px)`; } };
   // left and right run through all of them, up and down change the heading
   rows.forEach(({ own }, r) => own.forEach((e) => {
     const i = cards.indexOf(e), beside = (d: 1 | -1) => () => { const x = e.getBoundingClientRect(), mid = x.left + x.width / 2; let best: HTMLElement | null = null, far = Infinity; for (const q of rows[(r + d + rows.length) % rows.length].own) { const b = q.getBoundingClientRect(), off = Math.abs(b.left + b.width / 2 - mid); if (off < far) { far = off; best = q; } } return best; };

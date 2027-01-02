@@ -10,7 +10,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto', spec: null, renderScale: 1, dynamicRes: true, targetFps: 60, shadows: true, postfx: true, motionBlur: 0.45, cameraShake: 0.6, fov: 72,
   master: 0.8, engine: 0.85, sfx: 0.85, ambience: 0.7, music: 0.55, radioVoice: false, units: 'kmh', racingLine: 'corners', hud: 'full', splitDir: 'horizontal',
   // the car accelerates by itself unless somebody asks for the pedal
-  assists: { ...PLAYER_ASSISTS, autoGas: true, guide: 0.6 }, keySteer: 1, steerBy: 'keys', mouseSteer: 1, difficulty: 0,
+  assists: { ...PLAYER_ASSISTS, autoGas: true, guide: 0.6 }, keySteer: 1, steerBy: 'keys', touchSteer: 'bar', mouseSteer: 1, difficulty: 0,
 };
 export function loadSettings(): Settings {
   const s = load<Partial<Settings>>('settings') ?? {};

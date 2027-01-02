@@ -1,0 +1,160 @@
+/* Leave account forms, article scrolling and the two-finger showroom alone. */
+.ui:not(.touch) .touch-nav, .touch .hints:not(.look__how), .touch .kcs, .touch .hud :is(.ko, .keys, .pit__key, .pit__cy, .tyr__key) { display: none; }
+.touch .opt__s { touch-action: none; }
+.touch .main__tool.btn { min-width: 44px; min-height: 44px; }
+.touch .opt__a { position: relative; }
+.touch .opt__a::after { content: ''; position: absolute; inset: -8px; }
+.touch .fld__i { font-size: max(16px, 1.15rem); }
+.touch .f, .touch-nav { touch-action: manipulation; }
+.touch .reel, .touch .pick__v { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-block: .65rem; margin-block: -.65rem; }
+.touch .reel { height: 12.4rem; }
+.touch-nav, .drive__key {
+  appearance: none; border: 0; border-radius: 5px; padding: 0; color: var(--flash);
+  background: rgb(11 13 17 / .8); font: 800 max(13px, 1rem)/1 var(--kor);
+  -webkit-tap-highlight-color: transparent; pointer-events: auto;
+}
+.touch-nav { position: absolute; z-index: 4; left: 4rem; bottom: max(8px, 1rem, env(safe-area-inset-bottom)); min-height: 44px; padding: 0 1.4rem; background: #252c36; }
+.rply .touch-nav { left: auto; right: 4rem; }
+.touch-nav:active { color: var(--ink); background: var(--flash); }
+.touch-guide { width: 100%; display: grid; gap: 2px; }
+.touch-guide > div { display: grid; grid-template-columns: 15rem 1fr; align-items: center; min-height: 4.4rem; padding: 0 1.5rem; background: var(--ink2); font-size: 1.22rem; }
+.touch-guide span { font-weight: 900; }
+
+.touch-driving, .touch-driving body, .touch-driving #view, .drive, .drive * {
+  touch-action: none; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.touch-driving {
+  --edge: max(16px, 1.4rem, env(safe-area-inset-left), env(safe-area-inset-right));
+  --foot: max(24px, 2rem, env(safe-area-inset-bottom));
+  --key: clamp(44px, 3.25rem, 58px);
+  --pedal: clamp(112px, 9.2rem, 156px);
+  --gap: 6px;
+  --left: clamp(238px, 18rem, 294px);
+}
+.drive, .drive__area { position: absolute; inset: 0; pointer-events: none; }
+.drive__tools, .drive__left, .drive__right { position: absolute; display: grid; gap: var(--gap); }
+.drive__tools { top: max(1rem, env(safe-area-inset-top)); right: var(--edge); width: max(14rem, 158px); grid-template-columns: 1fr 1fr var(--key); }
+.drive__left { bottom: var(--foot); left: var(--edge); width: var(--left); }
+.drive__right { bottom: var(--foot); right: var(--edge); width: clamp(174px, 14rem, 230px); grid-template-columns: 1fr 1fr; }
+.drive__row, .drive__gears, .drive__tyres:not([hidden]) { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--gap); }
+.drive__key { display: grid; place-items: center; height: var(--key); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .24); }
+.drive__key * { pointer-events: none; }
+.drive__key:is(.down,.linked,.requested) { color: var(--ink); background: var(--flash); }
+.drive__pause i { width: 14px; height: 17px; border-inline: 5px solid; }
+.drive__pit.requested { background: var(--yellow); }
+.drive__key .tyre { font-size: max(15px, 1rem); }
+.drive__boost { color: var(--yellow); }
+.drive__boost span { display: flex; gap: .25em; align-items: center; }
+.drive__boost:is(.down,.linked) { background: var(--yellow); }
+.drive__drs.down { background: var(--green); }
+.drive__steering { display: grid; gap: var(--gap); }
+.drive__gears button:not(.drive__centre) { font-size: 26px; }
+.drive__gears:has(.drive__centre:not(:only-child)) { grid-template-columns: 1fr 2fr 1fr; }
+.drive__steering:has(.drive__dial) { grid-template-columns: auto 1fr; align-items: center; }
+.drive__steering:has(.drive__dial) .drive__gears { grid-column: 2; grid-row: 1; grid-auto-flow: row; }
+.drive__dial, .drive__dial.down {
+  width: calc(var(--pedal) + 18px); height: auto; aspect-ratio: 1; border-radius: 50%;
+  background: radial-gradient(#15192380 54%, #090d15dc 55%); border: 2px solid #ffffff6b;
+}
+.drive__dial.down { border-color: var(--signal); }
+.drive__dial span { width: 83%; }
+.drive__dial:not(.down) span { transition: transform .12s ease-out; }
+.drive__dial svg { width: 100%; }
+.touch-driving:has(.drive__dial) .hud--single .mini { margin-bottom: 18px; }
+
+.drive__wheel, .drive__wheel.down { height: calc(var(--pedal) - 28px); min-height: 70px; margin-bottom: 14px; padding: 0 20px; background: linear-gradient(105deg, #111723dc, #090d15b8); border-radius: 42px; }
+.drive__track { width: 100%; height: 8px; position: relative; background: repeating-linear-gradient(90deg, #ffffff6b 0 2px, transparent 2px 10%); border-right: 2px solid #ffffff6b; }
+.drive__track::before, .drive__track::after { content: ''; position: absolute; top: 50%; width: 10px; height: 10px; border: solid #fff; border-width: 0 0 3px 3px; }
+.drive__track::before { left: 1px; transform: translateY(-50%) rotate(45deg); }
+.drive__track::after { right: 0; transform: translateY(-50%) rotate(225deg); }
+.drive__track i { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 46px; height: 46px; border-radius: 50%; background: var(--flash); box-shadow: 0 2px 9px #0008; }
+.drive__track i::before { content: ''; display: block; width: 5px; height: 16px; margin: auto; background: var(--signal); }
+.drive__wheel.down i { background: var(--signal); }
+.drive__wheel.down i::before { background: white; }
+.drive__brake { --paint: #ff4928; }
+.drive__throttle { --paint: #2bdd8f; }
+.drive__right :is(.drive__brake,.drive__throttle) { position: relative; height: var(--pedal); overflow: hidden; border-bottom: 5px solid var(--paint); color: white; background: #090e18b8; }
+.drive__right b { position: relative; text-shadow: 0 1px 4px black; }
+.drive__right i { position: absolute; inset: 0; background: var(--paint); opacity: .84; transform-origin: bottom; transform: scaleY(0); }
+.drive__right b::before { content: ''; display: block; width: 12px; height: 12px; margin: 0 auto 12px; transform: rotate(45deg); border: solid var(--paint); border-width: 3px 0 0 3px; }
+.drive__right .down b::before { border-color: white; }
+
+/* Keep both broadcast rails clear of the thumbs, including with the pit window open. */
+.touch-driving .hud { --m: var(--edge); }
+.touch-driving .hud__rt { top: calc(max(1rem, env(safe-area-inset-top)) + var(--key) + var(--gap)); }
+.touch-driving .hud__rb { bottom: calc(var(--foot) + var(--key) + var(--pedal) + 2 * var(--gap)); }
+.touch-driving .mini { bottom: calc(var(--foot) + 2 * var(--key) + var(--pedal) + 3 * var(--gap) - var(--m)); }
+.touch-driving .hud__b { left: 24%; right: 24%; }
+.touch-driving .pit__o { flex: 1; min-height: 40px; justify-content: center; }
+.touch-driving .pit__o .tyre { font-size: 1rem; }
+.touch-driving .pit__h { min-height: 36px; }
+
+/* Each half of a local duel has its own pair of thumb controls. */
+.drive[data-split="horizontal"] .drive__area { height: 50%; }
+.drive[data-split="horizontal"] [data-slot="1"] { top: 50%; }
+.drive[data-split="vertical"] .drive__area { width: 50%; }
+.drive[data-split="vertical"] [data-slot="1"] { left: 50%; }
+.touch-driving:has(.hud--duel) { --key: 44px; --pedal: 94px; --foot: 14px; --edge: 12px; --gap: 4px; }
+.drive:not([data-split=""]) .drive__wheel { height: var(--pedal); margin-bottom: 0; }
+.touch-driving .hud--horizontal .mini { bottom: 0; left: calc(var(--left) + 8px); width: 7rem; height: 4.2rem; }
+.touch-driving .hud--horizontal .hud__rt { right: calc(max(14rem, 158px) + var(--edge) + 4px); top: var(--edge); }
+.touch-driving .hud--horizontal .sky { display: none; }
+.drive:not([data-split=""]) .drive__dial { width: var(--pedal); }
+.touch-driving .hud--horizontal .hud__rb { width: 14rem; grid-template-columns: 1fr; }
+.touch-driving .hud--horizontal .tyrbox { position: absolute; right: calc(100% + 4px); width: 10rem; bottom: 0; }
+.touch-driving .hud--horizontal .pit { display: none; }
+.touch-driving .hud--horizontal .tyr__car { display: none; }
+.touch-driving .hud--vertical .clu { bottom: 164px; }
+.touch-driving .hud--vertical .tyrbox { bottom: calc(170px + 7.8rem); left: auto; right: var(--edge); }
+.touch-driving .hud--vertical .mini { bottom: 212px; }
+.touch .dkeys { display: none; }
+
+.drive__gears + .drive__wheel { height: calc(var(--pedal) - var(--gap) - var(--key)); margin-bottom: 0; }
+
+@media (max-height: 720px) {
+  .touch-driving:has(.hud--horizontal) { --pedal: 76px; }
+}
+@media (min-aspect-ratio: 3/2) {
+  .touch-driving .hud--single .sky__fc { display: none; }
+  .touch-driving .hud--single .rad:not(.on) { position: absolute; }
+
+  .touch-driving .hud--single .pit__os { display: none; }
+  .touch-driving .hud--single .pit__next { display: grid; }
+  .touch-driving .hud--single .rad.on { position: absolute; right: calc(100% + .4rem); top: 0; width: 13rem; }
+}
+@media (max-width: 900px) {
+  .touch-driving .drive[data-split="vertical"] .drive__left { width: 48%; }
+  .touch-driving .drive[data-split="vertical"] .drive__right { width: 44%; }
+  .touch-driving .drive[data-split="vertical"] .drive__row { grid-template-columns: repeat(2, 1fr); grid-auto-flow: row; }
+  .touch-driving .drive[data-split="vertical"] .drive__tyres { grid-template-columns: repeat(3, 1fr); grid-auto-flow: row; }
+  .touch-driving .hud--vertical .mini { bottom: 320px; }
+}
+
+/* Landscape phones have very little height above the pedals. */
+@media (max-height: 520px) {
+  .touch-driving { --pedal: 80px; --foot: max(10px, env(safe-area-inset-bottom)); --left: 212px; --gap: 4px; }
+  .touch-driving .drive__right { width: 148px; }
+  .touch-driving .drive__wheel { height: 78px; min-height: 48px; margin-bottom: 0; }
+  .touch-driving .drive__gears + .drive__wheel { height: 48px; }
+  .touch-driving .drive__dial { width: 94px; }
+  .touch-driving .hud--single .mini { left: calc(var(--left) + 4px); bottom: 0; width: 7rem; height: 4.5rem; }
+  .touch-driving .hud--single .sky, .touch-driving .hud--single .tyr__car, .touch-driving .hud--single .pit { display: none; }
+  .touch-driving .hud--single .tyrbox { position: absolute; right: calc(100% + 4px); bottom: 0; width: 9rem; }
+  .touch-driving .hud--single .hud__rt { right: calc(var(--edge) + 162px); top: 1rem; }
+  .touch-driving .hud--single .hud__c { top: 6rem; }
+  .touch-driving .hud--single .tw { --rh: 1.05rem; }
+}
+
+@media (max-width: 480px) {
+  .touch-driving { --left: 51vw; --edge: 8px; --gap: 4px; --pedal: 100px; }
+  .drive__right { width: 42vw; }
+  .drive__key { font-size: 12px; }
+  .drive__tyres:not([hidden]) { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
+  .touch-driving .hud--single .mini { bottom: calc(var(--foot) + 274px); }
+  .touch-driving .hud--single .hud__c { top: 12rem; width: 100%; }
+  /* In portrait the speed cluster already displays the gear, rev lights and DRS. */
+  .touch-driving .hud--single :is(.sft, .wng) { display: none; }
+  .touch-driving .hud--single .hud__b { left: 0; right: 0; bottom: calc(var(--foot) + 174px); }
+  .touch-driving .hud--single .pit__os, .touch-driving .hud--single .sky__fc { display: none; }
+  .touch-driving .hud--single .pit__next { display: grid; }
+}

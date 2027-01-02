@@ -1,6 +1,7 @@
 import { approach, clamp, clamp01, lerp, smoothstep } from '../core/math';
 import { emptyControls, type Compound, type Controls } from '../core/types';
 import { KeySteer } from '../sim/vehicle';
+import { TouchInput } from './touch';
 import { MouseWheel } from './mouse';
 
 export type Action = 'pit' | 'camera' | 'reset' | 'pause' | 'hud' | 'nextTyre' | 'prevTyre' | 'drs' | 'skip';
@@ -20,6 +21,18 @@ export function codeOf(e: { code: string; key: string; location?: number }): str
 class PadState { prev: boolean[] = []; steer = 0; }
 
 export class Input {
+  readonly fingers = [new TouchInput(), new TouchInput()];
+  private touch = false;
+  onPads?: (connected: boolean) => void;
+  useTouch(active: boolean) {
+    if (this.touch === active) return;
+    this.touch = active;
+    this.clear();
+    this.usingPad.fill(false);
+    this.fingers.forEach(f => f.clear());
+    this.shiftQ.fill(0);
+    this.grab();
+  }
   /** set by the game: true only while cars are being driven */
   get driving() { return this.on; } set driving(v: boolean) { if (v && !this.on) this.wheel.center(); this.on = v; if (v) this.soon = false; this.grab(); }
   private on = false;
@@ -31,7 +44,7 @@ export class Input {
   private wheel = new MouseWheel(); private buttons = 0; private scrollT = 0; private scrolled = 0; private holding = false;
   /** the mouse is a steering wheel right now: no cursor, no clicks */
   private grab() {
-    const h = this.on && this.byMouse && !this.two;
+    const h = !this.touch && this.on && this.byMouse && !this.two;
     if (h !== this.holding) { this.holding = h; this.buttons = 0; if (h) this.wheel.center(); document.documentElement.classList.toggle('wheeling', h); }
     if (this.wanted) { this.tries = 8; this.seize(); } else if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -42,7 +55,7 @@ export class Input {
    * The browser holds the cursor (pointer lock) while the mouse is the wheel, so it can never run into the edge of the screen.
    * Escape makes the browser let go and keeps the key to itself: losing the mouse means pause. Without the lock, moves are read off the cursor.
    */
-  private get wanted() { return this.byMouse && !this.two && (this.on || this.soon); }
+  private get wanted() { return !this.touch && this.byMouse && !this.two && (this.on || this.soon); }
   private locked = false; private tries = 0; private triedT = -1e4; private lostT = -1e4;
   private seize() {
     const now = performance.now(); if (this.locked || !this.wanted || now - this.triedT < 350) return;
@@ -137,10 +150,18 @@ export class Input {
 
   /** poll once per frame, before the simulation */
   poll(dt: number, speeds: [number, number]): [Controls, Controls] {
+    const live: Gamepad[] = [];
+    for (const g of navigator.getGamepads?.() ?? []) if (g && g.connected && g.buttons.length >= 10) live.push(g);
+    this.onPads?.(live.length > 0);
     for (let s = 0; s < 2; s++) {
       const o = this.out[s]; o.shift = 0; o.drs = false; o.boost = false; o.steer = 0; o.throttle = 0; o.brake = 0;
       this.look[s] = false;
       if (s === 1 && !this.duel) continue;
+      if (this.touch && this.driving) {
+        this.fingers[s].read(o, dt, speeds[s]);
+        this.look[s] = this.fingers[s].look;
+        continue;
+      }
       const b = bindings[layoutOf(this.duel,s)];
       const L = this.any(b.left), R = this.any(b.right);
       o.steer = this.keySteer[s].update(L, R, speeds[s], dt, this.quick);
@@ -156,14 +177,11 @@ export class Input {
       o.shift = this.shiftQ[s]; this.shiftQ[s] = 0;
       if (L || R || o.throttle || o.brake) this.usingPad[s] = false;
     }
-    this.pollPads(dt, speeds); this.boost[0] = this.out[0].boost; this.boost[1] = this.duel && this.out[1].boost;
+    this.pollPads(live, dt, speeds); this.boost[0] = this.out[0].boost; this.boost[1] = this.duel && this.out[1].boost;
     return this.out as [Controls, Controls];
   }
 
-  private pollPads(dt: number, speeds: [number, number]) {
-    const list = navigator.getGamepads ? navigator.getGamepads() : [];
-    const live: Gamepad[] = [];
-    for (const g of list) if (g && g.connected && g.buttons.length >= 10) live.push(g);
+  private pollPads(live: Gamepad[], dt: number, speeds: [number, number]) {
     this.navT -= dt;
     live.slice(0, 2).forEach((g, k) => {
       // one pad in a duel belongs to player 2, so the keyboard owner keeps the keys

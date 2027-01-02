@@ -1,5 +1,6 @@
 /** Settings and controls pages. The right side of the settings page stays open so changes show live on the picture. */
 import { actions, actionsFor, bindable, bindings, moveKey, resetKeys, type Layout } from '../input/bindings';
+import { requestTilt } from '../input/tilt';
 import { codeOf } from '../input/input';
 import type { Assists, DeviceSpec, Settings } from '../core/types';
 import { DEFAULT_SETTINGS } from '../game/store';
@@ -42,6 +43,15 @@ export function modeRow(c: Ctx, again: () => void): Row {
 const STEER: Record<Settings['steerBy'], string> = { keys: '키보드', mouse: '마우스' };
 export function steerRow(c: Ctx, again: () => void): Row {
   const { host } = c;
+  if (c.touchOnly) return choice(host, {
+    label: '조향', values: ['bar', 'wheel', 'tilt'] as const, get: () => host.settings.touchSteer,
+    set: touchSteer => {
+      if (touchSteer === 'tilt') void requestTilt();
+      host.updateSettings({ touchSteer });
+      again();
+    },
+    show: v => ({ bar: '터치 바', wheel: '휠', tilt: '기울기' })[v],
+  });
   return choice(host, { label: '조향', values: ['keys', 'mouse'] as const, get: () => host.settings.steerBy, set: (v) => { host.updateSettings({ steerBy: v }); again(); }, show: (v) => STEER[v] });
 }
 
@@ -63,7 +73,7 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
       pick('프레임', [30, 60, 120] as const, () => host.settings.targetFps, (v) => put({ targetFps: v }), String),
       T('그림자', 'shadows'), T('광원 효과', 'postfx'), S('모션 블러', 0, 1, 0.05, 'motionBlur'), S('카메라 흔들림', 0, 1, 0.05, 'cameraShake'), S('시야각', 60, 100, 2, 'fov', (v) => `${v}°`),
     ] },
-    { name: '어시스트', keys: ['steerBy', 'racingLine', 'difficulty'], help: ['autoGas', 'autoBrake', 'autoGear', 'autoDrs', 'guide'], rows: [
+    { name: '어시스트', keys: [c.touchOnly ? 'touchSteer' : 'steerBy', 'racingLine', 'difficulty'], help: ['autoGas', 'autoBrake', 'autoGear', 'autoDrs', 'guide'], rows: [
       modeRow(c, () => syncAll()), steerRow(c, () => syncAll()), A('자동 가속', 'autoGas'), A('자동 브레이크', 'autoBrake'), gearRow(c, () => syncAll()), A('자동 DRS', 'autoDrs'), AS('트랙 유지', 0.1, 'guide'),
       pick('레이싱 라인', ['off', 'corners', 'full'] as const, () => host.settings.racingLine, (v) => put({ racingLine: v }), (v) => ({ off: '끔', corners: '코너', full: '전체' })[v]),
       pick('난이도', [0, 1, 2, 3] as const, () => host.settings.difficulty, (v) => put({ difficulty: v }), difficultyName),
@@ -133,9 +143,9 @@ function usage(l:Layout) {
   for (const a of actionsFor(l)) for (const k of bindings[l][a]) map[k]=actions[a];
   return map;
 }
-type View = 'solo' | 'duel' | 'mouse' | 'pad';
+type View = 'touch' | 'solo' | 'duel' | 'mouse' | 'pad';
 /** The keyboard as it lies on the table. A key with a job is picked up with Enter or a click, and the next key pressed gets the job. */
-export function controlsPage(c: Ctx, back: () => void, start: View = c.host.settings.steerBy === 'mouse' ? 'mouse' : 'solo'): Page {
+export function controlsPage(c: Ctx, back: () => void, start: View = c.touchOnly ? 'touch' : c.host.settings.steerBy === 'mouse' ? 'mouse' : 'solo'): Page {
   const { host } = c, view = div('ctl__view'), foot = div('ctl__foot'), say = div('ctl__say'); let mode: View = start, held = ''; const keyEls = new Map<string, Focusable>();
   const layoutOfKey = (code: string): Layout => (mode === 'solo' ? 'solo' : usage('p1')[code] && code !== 'Escape' ? 'p1' : 'p2');
   const key = (use: Record<string, string>, p1: Record<string, string> | null) => ([code, label, w = 1]: K) => {
@@ -145,8 +155,17 @@ export function controlsPage(c: Ctx, back: () => void, start: View = c.host.sett
     k.addEventListener('click', () => { if (held) drop(code); else if (job && code !== 'Escape') lift(code); }); return k;
   };
   const draw = () => {
-    keyEls.clear(); held = ''; view.classList.remove('lifted'); foot.classList.toggle('off', mode === 'pad' || mode === 'mouse'); say.replaceChildren();
-    if (mode === 'pad') view.replaceChildren(padDrawing()); else if (mode === 'mouse') view.replaceChildren(mouseDrawing());
+    keyEls.clear(); held = ''; view.classList.remove('lifted'); foot.classList.toggle('off', mode === 'touch' || mode === 'pad' || mode === 'mouse'); say.replaceChildren();
+    if (mode === 'touch') view.replaceChildren(div('touch-guide', ...[
+      ['조향', '조향에서 터치 바, 휠, 기울기를 고르세요. 휠은 테두리를 잡고 돌립니다.'],
+      ['기울기', '기기를 똑바로 들고 중앙 맞춤을 누르세요. 센서가 꺼져도 바를 쓸 수 있습니다.'],
+      ['가속 · 브레이크', '오른쪽 페달 위쪽을 누르면 세게, 아래쪽을 누르면 약하게 밟습니다.'],
+      ['BOOST', '누르는 동안 배터리를 씁니다. 가속에서 위로 밀어도 됩니다.'],
+      ['DRS · 변속', 'DRS 구간에서 눌러 뒷날개를 여세요. 수동 기어는 −와 +로 바꿉니다.'],
+      ['피트', '타이어를 눌러 종류를 고르세요. PIT를 누르면 요청하고 다시 누르면 취소합니다.'],
+      ['시점 · HUD', '오른쪽 위에서 카메라와 화면 정보를 바꾸거나 잠시 멈출 수 있습니다.'],
+    ].map(([k, v]) => div('', span('', k), v))));
+    else if (mode === 'pad') view.replaceChildren(padDrawing()); else if (mode === 'mouse') view.replaceChildren(mouseDrawing());
     else {
       const p1 = mode === 'duel' ? usage('p1') : null, k = key(p1 ? { ...usage('p2'), ...p1 } : usage('solo'), p1);
       view.replaceChildren(div('kb', ...BOARD.map((r) => div('kb__r', ...r.map(k)))), div('kb kb--arrows', div('kb__r', k(['ArrowUp', '↑'])), div('kb__r', k(['ArrowLeft', '←']), k(['ArrowDown', '↓']), k(['ArrowRight', '→']))));
@@ -167,7 +186,7 @@ export function controlsPage(c: Ctx, back: () => void, start: View = c.host.sett
     const fly = (e: HTMLElement | undefined, a: DOMRect, b: DOMRect) => { if (!e || reducedMotion()) return; e.style.zIndex = '2'; e.animate([{ translate: `${a.left - b.left}px ${a.top - b.top}px`, scale: '1.12' }, { translate: '0 0', scale: '1' }], { duration: 420, easing: SNAP }).onfinish = () => { e.style.zIndex = ''; }; };
     fly(keyEls.get(code), was, there); if (swap) fly(keyEls.get(from), there, was); keyEls.get(code)!.focus({ preventScroll: true });
   };
-  const tabs = ([['solo', '키보드'], ['duel', '2인'], ['mouse', '마우스'], ['pad', '게임패드']] as const).map(([m, t]) => {
+  const tabs = ([...(c.touchOnly ? [['touch', '터치']] as const : []), ['solo', '키보드'], ['duel', '2인'], ['mouse', '마우스'], ['pad', '게임패드']] as const).map(([m, t]) => {
     const b: Focusable = div('tab f', span('tab__lamp'), t); b.dataset.m = m; b.tabIndex = 0; b.setAttribute('role', 'tab');
     b.addEventListener('focus', () => { if (mode !== m) { mode = m; draw(); } }); b.addEventListener('click', () => { mode = m; draw(); host.uiSound('select'); });
     return b;

@@ -56,7 +56,9 @@ export function scenesPage(c: Ctx, o: { id: string; title: string; ok: string; g
     const q = items[i], b = brief(q.facts, q.name, q.goal, q.prize()); text.replaceChildren(b.facts, b.name, b.goal, b.prize);
     if (!first) { nudge(b.name, way * 2.4); nudge(b.goal, way * 1.6); [...b.prize.children].forEach((e, k) => pop(e, 1.12, 260 + k * 60)); } first = false;
   };
-  const slide = (e: HTMLElement) => { const view = reel.parentElement!.clientWidth, x = Math.max(Math.min(0, view - reel.scrollWidth), Math.min(0, view * 0.42 - e.offsetLeft - e.offsetWidth / 2)); reel.style.transform = `translateX(${x}px)`; };
+  const slide = (e: HTMLElement) => {
+    if (c.touchOnly) { e.scrollIntoView({ inline: 'nearest', block: 'nearest' }); return; }
+    const view = reel.parentElement!.clientWidth, x = Math.max(Math.min(0, view - reel.scrollWidth), Math.min(0, view * 0.42 - e.offsetLeft - e.offsetWidth / 2)); reel.style.transform = `translateX(${x}px)`; };
   const cards = items.map((q, i) => {
     const img = el('img', 'card__i') as HTMLImageElement; img.alt = ''; img.decoding = 'async'; img.src = still(q.id, true); img.onerror = () => img.remove();
     const e = div('card f poster--' + circuitById(q.circuitId).theme, img, span('card__n', q.name), q.medal ? disc(q.medal) : null); e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', q.name);

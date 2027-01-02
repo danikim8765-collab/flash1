@@ -32,7 +32,7 @@ async function real(focusOf: () => number, hook: { fx: RaceFx | null }): Promise
   const settings: Settings = {
     quality: tier, spec: null, renderScale: 1, dynamicRes: false, targetFps: 60, shadows: true, postfx: true, motionBlur: +(qs.get('blur') ?? 0.4), cameraShake: 0, fov: 70,
     master: 0, engine: 0, sfx: 0, ambience: 0, music: 0, radioVoice: false, units: 'kmh', racingLine: 'off', hud: 'off', splitDir: 'horizontal',
-    assists: { steer: 1, abs: true, tc: 2, stability: 1, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: true }, keySteer: 1, steerBy: 'keys', mouseSteer: 1, difficulty: 1,
+    assists: { steer: 1, abs: true, tc: 2, stability: 1, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: true }, keySteer: 1, steerBy: 'keys', touchSteer: 'bar', mouseSteer: 1, difficulty: 1,
   };
   const eng = new Engine(canvas, settings); eng.lockScale = 1; S = eng.scene;
   const split = qs.has('split'); if (split) eng.setSplit(2);

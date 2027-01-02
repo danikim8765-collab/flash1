@@ -18,10 +18,14 @@ import '../styles/base.css';
 import '../styles/menu.css';
 import '../styles/hud.css';
 import '../styles/help.css';
+import '../styles/touch.css';
+import type { Input } from '../input/input';
+import { touchDevice } from '../input/touch';
+import { TouchDeck } from './touch';
 import { isRace, type GameMode, type SessionLike, type WeatherMode } from '../core/types';
 import type { LessonReport, ResultsExtra, UIHost } from './contract';
 import type { Ctx } from './ctx';
-import { div, reducedMotion, span } from './dom';
+import { div, el, reducedMotion, span } from './dom';
 import { HudView, type HudSession, type Split } from './hud';
 import { Loading, ReplayBar, introPage, pausePage, resultsPage } from './flow';
 import { mainPage } from './home';
@@ -52,15 +56,17 @@ export class UI {
   private toastT = 0;
   private under: Page | null = null;
 
-  constructor(readonly root: HTMLElement, readonly host: UIHost) {
+  private readonly deck?: TouchDeck;
+  constructor(readonly root: HTMLElement, readonly host: UIHost, input?: Input) {
     root.classList.add('ui'); motionVars(root); root.append(this.veil.el, this.layer.hud, div('panes', ...this.panes), this.layer.scr, this.layer.rep, this.layer.toast);
     this.layer.toast.setAttribute('role', 'status');
     this.nav_ = new Nav((k) => host.uiSound(k));
     root.dataset.device = 'key'; this.nav_.onDevice = (d) => { root.dataset.device = d; };
     const profile = loadProfile();
-    const mm = (q: string) => matchMedia(q).matches;
+    const touchOnly = touchDevice();
+    if (input && touchOnly) this.deck = new TouchDeck(root, input, host);
     this.ctx = {
-      host, nav: this.nav_, profile, touchOnly: mm('(pointer: coarse)') && !mm('(any-pointer: fine)'),
+      host, nav: this.nav_, profile, touchOnly,
       save: () => saveProfile(profile), open: (p) => this.open(p),
       main: () => this.open(mainPage(this.ctx)), season: () => this.open(seasonPage(this.ctx)),
       settings: (back) => this.open(settingsPage(this.ctx, back, this.views.length > 0)), controls: (back) => this.open(controlsPage(this.ctx, back, this.duelOn() ? 'duel' : undefined)),
@@ -75,6 +81,16 @@ export class UI {
     const old = this.nav_.page, way: Way = old && p && (p.depth ?? 9) < (old.depth ?? 9) ? -1 : 1;
     if (old && old.el !== p?.el) leave(old.el,way);
     if (old && p && old !== p && old.id !== 'replay' && p.depth !== undefined && p.depth !== old.depth) this.host.uiSound('sweep');
+    if (p && this.deck && !p.el.querySelector('.touch-nav')) {
+      const skip = p.id === 'intro' || p.id === 'replay';
+      const back = p.back && !['title', 'look', 'account', 'pause', 'potential', 'patches', 'results', 'finale'].includes(p.id);
+      if (skip || back) {
+        const b = el('button', 'touch-nav', skip ? '건너뛰기' : '‹  뒤로');
+        b.setAttribute('aria-label', skip ? '건너뛰기' : '뒤로');
+        b.onclick = () => { if (skip) p.start?.(); else { this.host.uiSound('back'); p.back?.(); } };
+        p.el.append(b);
+      }
+    }
     if (p) { recall(p.el); this.layer.scr.append(p.el); enter(p.el, way, { delay: old ? 70 : 0 }); }
     this.pane(p?.pane);
     this.layer.scr.dataset.id = p?.id ?? '';
@@ -86,7 +102,7 @@ export class UI {
     const [l, r, k = 0.9] = q ?? [0, 0]; const set = (e: HTMLElement, w: number, s: number) => { e.style.transform = `translateX(${s * (w ? w : -7)}rem) skewX(-7deg)`; if (w) e.style.opacity = String(k); };
     set(this.panes[0], l, 1); set(this.panes[1], r, -1);
   }
-  private dropHud() { this.under = null; this.flagged = false; this.views.forEach((v) => { v.dispose(); leave(v.el, 1, 160, 'in'); }); this.views = []; delete this.layer.hud.dataset.split; this.root.classList.remove('racing'); }
+  private dropHud() { this.deck?.stop(); this.under = null; this.flagged = false; this.views.forEach((v) => { v.dispose(); leave(v.el, 1, 160, 'in'); }); this.views = []; delete this.layer.hud.dataset.split; this.root.classList.remove('racing'); }
   private dropReplay() { this.replay_ = null; }
 
   /** opening titles; any key goes on to the main menu */
@@ -117,6 +133,7 @@ export class UI {
     this.views = (split ? [0, 1] : [slots[0] ?? 0]).map((s) => this.view(s, split, true));
     if (split) this.layer.hud.dataset.split = split;
     this.layer.hud.append(...this.views.map((v) => v.el)); this.views.forEach((v) => v.arrive());
+    this.deck?.start(session, split);
   }
   private view(slot: number, split: Split, help: boolean) {
     const s = this.session as HudSession, first = this.ctx.profile.done[UI.kind(s)] === 0;
@@ -131,16 +148,17 @@ export class UI {
     const old = this.views;
     this.views = old.map((v) => this.view(v.slot, split, true).adopt(v));
     old.forEach((v) => v.dispose());
+    if (!this.nav_.page) this.deck?.start(this.session!, split);
     this.layer.hud.dataset.split = split; this.layer.hud.replaceChildren(...this.views.map((v) => v.el));
   }
-  updateHud(dt: number): void { if (this.dem && this.nav_.page === this.dem.page) this.dem.update(dt); for (const v of this.views) v.update(dt); if (this.views.length) this.afterFlag(); }
+  updateHud(dt: number): void { this.deck?.update(); if (this.dem && this.nav_.page === this.dem.page) this.dem.update(dt); for (const v of this.views) v.update(dt); if (this.views.length) this.afterFlag(); }
   /** once nobody is driving any more the picture is one TV frame: a duel folds into a single view for the winner of the two */
   private flagged = false;
   private afterFlag() {
     if (this.flagged) return;
     const s = this.session as HudSession, me = this.views.map((v) => s.cars.find((c) => c.player === v.slot)!);
     if (!isRace(s.config.mode) || !(s.over || me.every((c) => c.finished || c.retired))) return;
-    this.flagged = true;
+    this.flagged = true; this.deck?.stop();
     if (this.views.length === 1) { this.views[0].toTv(); return; }
     const best = s.standings.find((q) => s.cars[q.car].player >= 0)!, slot = s.cars[best.car].player, old = this.views;
     this.views = [this.view(slot, null, false).adopt(old.find((v) => v.slot === slot) ?? old[0]).toTv('승리')];
@@ -148,11 +166,13 @@ export class UI {
   }
 
   showPause(): void {
+    this.deck?.stop();
     // pausing during the fly-by keeps its graphics for later
     if (this.nav_.page?.id === 'intro') this.under = this.nav_.page;
     this.open(pausePage(this.ctx, this.session, () => this.showPause()));
   }
   hidePause(): void { const u = this.under; this.under = null; if (this.nav_.page) this.open(u);
+    if (this.views.length) this.deck?.start(this.session!, this.duelOn() ? this.host.settings.splitDir : null);
     if (this.views.length && this.hudKeys !== keyRevision) {
       this.hudKeys = keyRevision;
       const old=this.views, split=old.length===2 ? this.host.settings.splitDir : null;
