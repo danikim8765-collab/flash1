@@ -70,14 +70,14 @@ def twill():
 
 
 def materials(src, info, mode=None):
-    """`mode`: None as it is, black / white: the paint without its colours, for the light alone; ink / mask: only the colours, or where they are (dye.py). One per kind; chrome and its like are told apart by `info['finish']`"""
+    """`mode`: None as it is; black / white: every colour of the livery black, or white, for the light alone; map: which point of the livery is seen (dye.py). One per kind; chrome and its like are told apart by `info['finish']`"""
     M, weave = {}, twill(); paint = image(f"{src}/paint-{info['team']}-{info['coat']}.png"); grain = image(f'{src}/grain.png', False); rough, metal, coat = info['surface'][:3]
     chrome = info['finish'] == 'chrome'
     if chrome: rough, metal = .035, 1.
     def surface(n):
         m = n.rgb(n.attr('mat', 'Color')); return m[0], m[1]
     def ink(n):
-        c = n.attr('ink', 'Color'); return n.mix(n.attr('ink', 'Alpha'), n.image(paint, n.uv()), c)
+        c = n.attr('ink', 'Color'); return n.mix(n.attr('ink', 'Alpha'), {'black': (0., 0., 0.), 'white': (1., 1., 1.)}.get(mode) or n.image(paint, n.uv()), c)
     def seams(n, base, r):
         """the joint between two panels, and the screws that hold them"""
         f = n.node('ShaderNodeSeparateXYZ', None, i0=n.attr('fx', 'Vector')).outputs; fx = n.attr('fxid'); x = n.math('ABSOLUTE', n.sub(n.mul(f[0], 2.), 1.)); seam = n.math('COMPARE', fx, 1., .1); gap = n.mul(seam, n.step(.17, .09, x)); lip = n.mul(seam, n.step(.10, .36, x))
@@ -96,15 +96,11 @@ def materials(src, info, mode=None):
         if info['finish'] == 'metallic':
             fl = n.node('ShaderNodeTexVoronoi', None, dict(feature='F1')); n.put(fl, 'Vector', n.attr('place', 'Vector')); n.put(fl, 'Scale', 1400.); flake = n.node('ShaderNodeVectorMath', None, dict(operation='SUBTRACT'), i0=fl.outputs['Color'], i1=(.5, .5, .5)).outputs[0]
             nm = n.node('ShaderNodeVectorMath', None, dict(operation='NORMALIZE'), i0=n.node('ShaderNodeVectorMath', None, dict(operation='ADD'), i0=n.node('ShaderNodeNewGeometry', 'Normal'), i1=n.shade(.22, flake)).outputs[0]).outputs[0]
-        if mode in ('black', 'white'): col = (0., 0., 0.) if mode == 'black' else (1., 1., 1.)
         cloth, _ = weft(n, base)
         if mode in ('black', 'white'): bare = 0.   # where the carbon shows is the livery's affair: one light for every team
         off = n.math('MAXIMUM', dark, head); M_ = n.mul(n.mixf(own, metal, 0.), n.inv(dark)); C = 0. if chrome else n.mul(n.inv(off), coat)
         col, R, M_, C = n.mix(bare, col, cloth), n.mixf(bare, R, .38), n.mixf(bare, M_, .35), n.mixf(bare, C, .5)
         if name == 'halo': col, R, M_, C = n.mix(inner, col, (.006, .0062, .0068)), n.mixf(inner, R, .72), n.mixf(inner, M_, 0.), n.mixf(inner, C, 0.)
-        if mode in ('ink', 'mask'):
-            paint_ = n.inv(inner) if name == 'halo' else 1.
-            M[KIND[kind]] = m = n.end(n.node('ShaderNodeEmission', Color=col if mode == 'ink' else (1., 1., 1.), Strength=paint_)); m.cycles.emission_sampling = 'NONE'; continue
         k = dict(Base_Color=col, Metallic=M_, Roughness=R, Coat_Weight=C, Coat_Roughness=.03)
         if nm is not None: k['Normal'] = nm
         M[KIND[kind]] = n.end(n.skin(**k))
@@ -117,6 +113,11 @@ def materials(src, info, mode=None):
     n = Net('core'); M[13] = n.end(n.skin(Base_Color=(.12, .12, .13), Metallic=.8, Roughness=.45)); n = Net('screen'); M[14] = n.end(n.skin(Base_Color=(.06, .06, .06), Metallic=.8, Roughness=.5))
     n = Net('sticker'); M[15] = n.end(n.skin(Base_Color=n.image(image(f'{src}/sticker.png'), n.uv()), Roughness=.35, Coat_Weight=.3)); n = Net('foil'); M[16] = n.end(n.skin(Base_Color=(.7, .5, .2), Metallic=1., Roughness=.3, Normal=n.bump(n.rgb(n.image(grain, n.coord(5.5), False, True))[2], .01)))
     n = Net('web'); M[17] = n.end(n.skin(Base_Color=ink(n), Roughness=.8)); n = Net('lens'); M[18] = n.end(n.skin(Base_Color=(.02, .02, .02), Roughness=.1, Coat_Weight=1.))
+    if mode == 'map':
+        for k in (KIND['Paint'], KIND['Halo'], 1, 2, 3, 17):
+            n = Net('map'); w = n.inv(n.attr('ink', 'Alpha')); _, _, head, dark, _ = seams(n, (0., 0., 0.), 0.); w = n.mul(w, n.mul(n.inv(head), n.inv(dark))) if k not in (1, 3, 17) else w
+            if k == KIND['Halo']: d = n.node('ShaderNodeVectorMath', None, dict(operation='SUBTRACT'), i0=(0, .30, .79), i1=n.attr('place', 'Vector')).outputs[0]; d = n.node('ShaderNodeVectorMath', None, dict(operation='DOT_PRODUCT'), i0=n.node('ShaderNodeVectorMath', None, dict(operation='NORMALIZE'), i0=d).outputs[0], i1=n.attr('face', 'Vector')).outputs['Value']; w = n.mul(w, n.inv(n.step(.05, .3, d)))
+            q = n.node('ShaderNodeSeparateXYZ', None, i0=n.uv()).outputs; M[k] = n.end(n.node('ShaderNodeEmission', Color=n.node('ShaderNodeCombineColor', i0=q[0], i1=q[1], i2=1.), Strength=w)); M[k].cycles.emission_sampling = 'NONE'
     # ── wheels
     W = {}; n = Net('tread'); g = n.rgb(n.image(grain, n.coord(6.), False, True)); W[0] = n.end(n.skin(Base_Color=n.shade(n.add(.75, n.mul(g[0], .5)), (.019, .018, .017)), Roughness=.62, Normal=n.bump(g[0], .0012, .35)))
     n = Net('flank'); u = n.node('ShaderNodeMapping', i0=n.uv(), Scale=(2, 1, 1)); t = n.rgb(n.image(image(f'{src}/flank.png', False), u)); W[1] = n.end(n.skin(Base_Color=n.mix(n.mul(t[1], .85), (.0135, .0135, .0135), (.42, .030, .020)), Roughness=.58, Normal=n.bump(t[0], .0011, .8)))

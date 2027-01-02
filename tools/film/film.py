@@ -4,9 +4,11 @@ Writes linear half float EXRs, develop.py makes the picture. Frames that are alr
 import argparse, json, math, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
+import numpy as np
+import OpenEXR
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
-from studio import Studio, ease, clamp, keys, lerp, EXHAUST
+from studio import Net, Studio, ease, clamp, keys, lerp, EXHAUST
 
 LONG = 9.0
 CUTS = dict(outline=0., nose=2.3, flank=3.75, fire=5.2, lamps=6.05, away=7.45)
@@ -68,9 +70,22 @@ def notes(st, t, k):
     return out
 
 
+def raw(path):
+    c = OpenEXR.File(path).channels(); return next(iter(c.values())).pixels[..., :3].astype(np.float32)
+def atlas(st):
+    """only the livery and its image in the floor are left: everything else is black, and nothing shines"""
+    n = Net('blank'); blank = n.end(n.node('ShaderNodeEmission', Color=(0., 0., 0.), Strength=0.)); n = Net('mirror'); mirror = n.end(n.node('ShaderNodeBsdfGlossy', Color=(1., 1., 1.), Roughness=.13))
+    for o in bpy.data.objects:
+        if o.type != 'MESH': continue
+        for q in o.material_slots:
+            if q.material and not q.material.name.startswith('map'): q.material = mirror if o.name.startswith('floor') else blank
+    c = st.s.cycles; c.max_bounces = c.glossy_bounces = 1; c.diffuse_bounces = c.transmission_bounces = 0; c.use_denoising = c.use_adaptive_sampling = False; c.blur_glossy = 0
+
+
 def main():
-    a = argparse.ArgumentParser(); a.add_argument('src'); a.add_argument('team'); a.add_argument('coat', type=int); a.add_argument('out'); a.add_argument('--size', default='1920x1080'); a.add_argument('--spp', type=int, default=4); a.add_argument('--frames', default=None); a.add_argument('--fps', type=int, default=30); a.add_argument('--mode', choices=['black', 'white', 'ink', 'mask']); a.add_argument('--seconds', type=float, default=0); a = a.parse_args()
-    os.makedirs(a.out, exist_ok=True); st = Studio(a.src, a.team, a.coat, a.mode); flat = a.mode in ('ink', 'mask'); W, H = map(int, a.size.split('x')); st.quality(W, H, a.spp); s = st.s; r = s.render; r.use_motion_blur = True; r.motion_blur_shutter = .35; r.fps = a.fps; im = r.image_settings; im.file_format = 'OPEN_EXR'; im.color_depth = '16'; im.exr_codec = 'DWAA'; im.color_mode = 'RGB'
+    a = argparse.ArgumentParser(); a.add_argument('src'); a.add_argument('team'); a.add_argument('coat', type=int); a.add_argument('out'); a.add_argument('--size', default='1920x1080'); a.add_argument('--spp', type=int, default=4); a.add_argument('--frames', default=None); a.add_argument('--fps', type=int, default=30); a.add_argument('--mode', choices=['black', 'white', 'map']); a.add_argument('--seconds', type=float, default=0); a = a.parse_args()
+    os.makedirs(a.out, exist_ok=True); st = Studio(a.src, a.team, a.coat, a.mode); flat = a.mode == 'map'; W, H = map(int, a.size.split('x')); st.quality(W, H, a.spp); s = st.s; r = s.render; r.use_motion_blur = True; r.motion_blur_shutter = .35; r.fps = a.fps; im = r.image_settings; im.file_format = 'OPEN_EXR'; im.color_depth = '16'; im.exr_codec = 'DWAA'; im.color_mode = 'RGB'
+    if flat: atlas(st); im.color_depth = '32'; im.exr_codec = 'ZIP'
     lo, hi, by = (list(map(int, (a.frames or f'0:{round(LONG * a.fps)}:1').split(':'))) + [1])[:3]; t0 = time.time(); did = 0
     for f in range(lo, hi, by):
         name = f'{a.out}/{f:04d}'
@@ -84,8 +99,14 @@ def main():
             for o in (st.car.root, *st.car.wheels): o.keyframe_insert('location', frame=f + 1 + d); o.keyframe_insert('rotation_euler', frame=f + 1 + d)
             c.keyframe_insert('location', frame=f + 1 + d); c.keyframe_insert('rotation_quaternion', frame=f + 1 + d)
         pose(st, t); st.camera(**view(st, t, k)); light(st, t, k); s.cycles.seed = f
-        if flat: st.dim(); c = s.cycles; c.max_bounces = c.glossy_bounces = 1; c.diffuse_bounces = 0; c.use_denoising = c.use_adaptive_sampling = False
-        s.cycles.samples = a.spp + (1 if not flat and k in ('nose', 'flank', 'lamps') else 0); s.frame_set(f + 1); info = notes(st, t, k); r.filepath = name + '.exr'; bpy.ops.render.render(write_still=True); json.dump(info, open(name + '.json', 'w')); did += 1
+        info = notes(st, t, k)
+        if flat:
+            # one sample to a picture: a place in the livery cannot be averaged, only its colour can
+            st.dim(); c = s.cycles; c.samples = a.spp; c.use_sample_subset = True; c.sample_subset_length = 1; U = []
+            for i in range(a.spp): c.sample_offset = i; s.update_tag(); s.frame_set(f + 1); r.filepath = name + '.exr'; bpy.ops.render.render(write_still=True); U.append(raw(name + '.exr'))
+            os.remove(name + '.exr'); U = np.stack(U); w = U[..., 2]; on = w > 1e-3; W_ = np.maximum(w, 1e-3)[..., None]; np.savez_compressed(name + '.npz', uv=np.where(on[..., None], np.clip(U[..., :2] / W_, 0, 1) * 65535, 0).astype(np.uint16), w=(np.clip(w, 0, 1) * 255).round().astype(np.uint8))
+        else: s.cycles.samples = a.spp + (1 if k in ('nose', 'flank', 'lamps') else 0); s.frame_set(f + 1); r.filepath = name + '.exr'; bpy.ops.render.render(write_still=True)
+        json.dump(info, open(name + '.json', 'w')); did += 1
         if did % 10 == 1: print(f, k, f'{(time.time() - t0) / did:.1f} s a frame', flush=True)
         if a.seconds and time.time() - t0 > a.seconds: break
 
