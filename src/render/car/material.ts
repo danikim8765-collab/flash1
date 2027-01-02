@@ -2,10 +2,13 @@
 import * as THREE from 'three';
 import type { QualityTier } from '../../core/types';
 import type { MeshData } from './mesh';
-import { SHAPE_W, shapeTexture } from './assets';
-import { CHARGE, CHARGE_Z, FLAP_TURN, HEAD, STEER_PIVOT } from './body';
-import { STEERING_GLSL } from './arms';
+import { shapes } from './assets';
+import { CHARGE, CHARGE_Z, FLAP_TURN, HEAD } from './shape';
+import { FITTED, SHAPE_AT } from './shapes';
+import { STEERING_GLSL, STEER_PIVOT } from './arms';
 import { SW } from './layout';
+import { HERO_COLOR, HERO_FRAG, HERO_LIFT, HERO_MAP, HERO_NORMAL, HERO_VERT, type HeroUniforms } from './hero/surface';
+import { HERO_WHEEL } from './hero/wheel';
 import { WRECK_FRAG_HEAD, WRECK_MAP, WRECK_NORMAL, WRECK_VERT } from './wreck';
 
 export type Shader = { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string };
@@ -19,6 +22,7 @@ export function toGeometry(d: MeshData): THREE.BufferGeometry {
   g.setAttribute('aUv', new THREE.BufferAttribute(d.uv, 4, true));
   g.setAttribute('aMat', new THREE.BufferAttribute(d.mat, 4, true));
   g.setAttribute('aPart', new THREE.BufferAttribute(d.part, 4, true));
+  if (d.fx) g.setAttribute('aFx', new THREE.BufferAttribute(d.fx, 4, true)); if (d.col) g.setAttribute('aCol', new THREE.BufferAttribute(d.col, 4, true));
   g.setIndex(new THREE.BufferAttribute(d.index, 1));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .4, .3), 3.2);
   g.boundingBox = new THREE.Box3(new THREE.Vector3(-1, 0, -2.5), new THREE.Vector3(1, 1.1, 3));
@@ -37,20 +41,24 @@ let dark: { neon: THREE.DataArrayTexture; pool: THREE.DataTexture } | null = nul
 /** no street around the car: black textures of the right kind, strength 0 */
 export function streetUniforms(): Pick<CarUniforms, 'uNeon' | 'uPool' | 'uStreet' | 'uDmg' | 'uShape'> {
   if (!dark) { dark = { neon: new THREE.DataArrayTexture(new Uint8Array(8), 1, 1, 2), pool: new THREE.DataTexture(new Uint8Array(4), 1, 1) }; dark.neon.needsUpdate = dark.pool.needsUpdate = true; }
-  return { uNeon: { value: dark.neon }, uPool: { value: dark.pool }, uStreet: { value: new THREE.Vector4(1, 13, 0, 0) }, uDmg: { value: null }, uShape: { value: shapeTexture() } };
+  return { uNeon: { value: dark.neon }, uPool: { value: dark.pool }, uStreet: { value: new THREE.Vector4(1, 13, 0, 0) }, uDmg: { value: null }, uShape: { value: shapes().texture } };
 }
 
 /**
- * The parts of the garage: moves a vertex to its place on the part this car has on. iB.y = 1 if the head is hidden, then three bits
- * per slot with the number of the part (data/parts.ts, kitCode).
+ * The parts of the garage: moves a vertex to its place on the part this car has on. iB.y = 1 if the head is hidden + 2 * the number of
+ * the kit (data/parts.ts, kitCode).
  */
-const SHAPE_VERT = /* glsl */ `
-uniform highp sampler2D uShape;
-int fitted(int slot){ return (int(iB.y + 0.5) >> (3 * slot - 2)) & 7; }
+const HERO_SHAPE = /* glsl */ `${FITTED}
+int fitted(int slot){ return kitPart(int(iB.y + 0.5) >> 1, slot); }
+bool shape(inout vec3 p, inout vec3 n, out float shade, out float surf){ shade = 1.0; surf = 0.0; return false; }
+`; // the close-up model is built with its parts on
+const SHAPE_VERT = () => /* glsl */ `
+uniform highp sampler2D uShape;${shapes().glsl}${SHAPE_AT}${FITTED}
+int fitted(int slot){ return kitPart(int(iB.y + 0.5) >> 1, slot); }
 bool shape(inout vec3 p, inout vec3 n, out float shade, out float surf){
   int k = int(aPart.z * 255.0 + 0.5) + 256 * int(aPart.w * 255.0 + 0.5); if (k == 0) return false;
-  int v = fitted(int(aPart.y * 255.0 + 0.5)); if (v == 0) return false;
-  int i = (k - 1) * 8 + (v - 1) * 2; ivec2 at = ivec2(i % ${SHAPE_W}, i / ${SHAPE_W}); vec4 a = texelFetch(uShape, at, 0), b = texelFetch(uShape, at + ivec2(1, 0), 0);
+  int slot = int(aPart.y * 255.0 + 0.5), v = fitted(slot); if (v == 0) return false;
+  ivec2 at = shapeAt(slot, k, v); vec4 a = texelFetch(uShape, at, 0), b = texelFetch(uShape, at + ivec2(1, 0), 0);
   p = a.xyz; n = b.xyz; shade = a.w; surf = b.w; return true;
 }
 `;
@@ -66,7 +74,7 @@ varying vec3 vL; varying vec4 vM; varying vec3 vO; varying vec4 vF; varying vec4
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v*c + cross(k, v)*s + k*dot(k, v)*(1.0-c); }
 ${STEERING_GLSL}
 /** hinge of the flap (y, z) and how far it opens */
-const vec3 HINGE[5] = vec3[5](${FLAP_TURN.map(v3).join(', ')});
+const vec3 HINGE[${FLAP_TURN.length}] = vec3[${FLAP_TURN.length}](${FLAP_TURN.map(v3).join(', ')});
 `;
 /** moves DRS flap, steering wheel + arms; hides the head */
 const PART_FN = /* glsl */ `
@@ -139,13 +147,14 @@ if (kind == 5.0) { // steering wheel display: iC.z packs gear + 16 * km/h + 8192
   float i = floor(vL.x * 15.0), on = step((i + 0.5) / 15.0, (vC.y - 0.62) / 0.36), d = length((fract(vec2(vL.x * 15.0, vL.y)) - 0.5) * vec2(1.0, 0.9));
   vec3 c = i < 5.0 ? vec3(0.05, 1.0, 0.25) : i < 10.0 ? vec3(1.0, 0.08, 0.05) : vec3(0.15, 0.25, 1.0);
   diffuseColor.rgb = vec3(0.02); cGlow = c * on * (1.0 - smoothstep(0.36, 0.5, d)) * 1.7;
-} else if (kind > 8.5) { // charge of the battery: a row of cells that empties from the back
+} else if (kind > 8.5 && kind < 12.5) { // charge of the battery: a row of cells that empties from the back
   int b = int(kind - 8.5); float len = CHARGE[b].x, u = (CHZ - vO.z) / len, cells = floor(len / 0.04 + 0.5), q = fract(u * cells), w = fwidth(u * cells);
   vec3 c = b == 0 ? vec3(0.45, 1.0, 0.06) : b == 1 ? vec3(0.04, 0.30, 1.0) : b == 2 ? vec3(1.0, 0.10, 0.75) : vec3(0.12, 0.85, 1.0);
   float cell = mix(smoothstep(0.08, 0.08 + w, q) * (1.0 - smoothstep(0.80, 0.80 + w, q)), 0.72, smoothstep(0.3, 1.0, w));
   diffuseColor.rgb = vec3(0.006); cGlow = c * cell * (vC.w >= floor(u * cells) / cells + 0.02 ? 1.15 : 0.03);
 } else {
   diffuseColor.rgb = texture(uLivery, vL).rgb;
+  HERO_COLOR
   if (kind == 8.0) { // halo: painted outside, matte black where it faces the driver
     vec3 toHead = vec3(0.0, 0.79, 0.30) - vO; float inn = smoothstep(0.0, 0.35, dot(vON, toHead) / max(length(vON) * length(toHead), 1e-4));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.006, 0.0062, 0.0068), inn); kind = inn > 0.5 ? 2.0 : 0.0; if (inn > 0.5) { cRough = 0.72; cMetal = 0.0; }
@@ -157,7 +166,8 @@ if (kind == 5.0) { // steering wheel display: iC.z packs gear + 16 * km/h + 8192
     cRough = mix(mix(vF.x, vM.x, own), 0.44, bare); cMetal = mix(vF.y * (1.0 - own), 0.0, bare); cCoat = vF.z * (1.0 - bare);
     if (bare > 0.5) kind = 1.0;
   }
-  if (kind == 1.0) { // 2×2 twill, only where it can be resolved
+  HERO_MAP
+  if (kind == 1.0 && !CAR_HERO) { // 2×2 twill, only where it can be resolved
     vec2 q = carPlane() * 230.0; float w = max(fwidth(q.x), fwidth(q.y)), fade = 1.0 - smoothstep(0.25, 0.8, w);
     if (fade > 0.0) { vec2 c = floor(q); float t = step(1.0, mod(c.x + c.y, 4.0) * 0.5); float s = t > 0.5 ? fract(q.x) : fract(q.y); float k = (t * 0.7 + 0.3) * (0.55 + 0.9 * s * (1.0 - s) * 2.0); diffuseColor.rgb *= mix(1.0, 0.55 + 1.1 * k, fade); cRough += (0.12 - 0.22 * t) * fade; }
   } else if (kind == 4.0) { vec2 q = abs(fract(vO.xy * vec2(110.0, 95.0)) - 0.5); float led = 1.0 - smoothstep(0.26, 0.42, length(q)); cGlow = vec3(1.0, 0.03, 0.02) * vC.x * (2.0 + 9.0 * led); diffuseColor.rgb = mix(vec3(0.012, 0.002, 0.002), vec3(0.10, 0.004, 0.004), led); }
@@ -199,24 +209,27 @@ if (uDrops > 0.02 && kind < 4.0) {
 #endif
 `;
 
-export function bodyMaterial(tier: QualityTier, u: CarUniforms, opts: { coat?: boolean } = {}): THREE.MeshStandardMaterial {
-  const coat = opts.coat ?? (tier === 'high' || tier === 'ultra');
+/** `hero`: for the close-up model (hero/), whose meshes have `aFx` and `aCol` */
+export function bodyMaterial(tier: QualityTier, u: CarUniforms, opts: { coat?: boolean; hero?: HeroUniforms } = {}): THREE.MeshStandardMaterial {
+  const hero = opts.hero, coat = opts.coat ?? (tier === 'high' || tier === 'ultra');
   const m = coat ? new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: .05 }) : new THREE.MeshStandardMaterial();
   m.roughness = 1; m.metalness = 1; m.color.set(0xffffff); m.emissive.set(0xffffff);
   m.name = 'car-body';
   if (tier !== 'low') m.defines = { ...m.defines, CAR_DROPS: '' };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + BODY_VERT_HEAD + SHAPE_VERT + WRECK_VERT)
+    Object.assign(s.uniforms, u, hero);
+    if (hero) s.vertexShader = s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n' + HERO_LIFT);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + BODY_VERT_HEAD + (hero ? HERO_VERT + HERO_SHAPE : SHAPE_VERT()) + WRECK_VERT)
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal, kP = position; float kShade = 1.0, kSurf = 0.0; bool kOn = shape(kP, objectNormal, kShade, kSurf);' + bodyNor + '\nvON = objectNormal; vec3 transformed = kP;' + bodyPos + '\nvO = transformed; float dentK = 0.0; if (iB.x > 0.5) crash(transformed, objectNormal, dentK);')
       .replace('#include <begin_vertex>', `vL = vec3(mix(aUv.xy, aUv.zw, iA.y), iA.x); vM = aMat; if (kOn) { vM.w = kShade; if (kSurf > 0.5) { int q = int(kSurf + 0.5) - 1; vM = vec4(float((q >> 5) & 31) / 31.0, float((q >> 10) & 31) / 31.0, float(q >> 15) / 255.0, kShade); q &= 31; vL.xy = (vec2(${f(SW.x)}, ${f(SW.y)}) + (vec2(float(q % ${SW.cols}), float(q / ${SW.cols})) + 0.5) * ${f(SW.size)}) / 1024.0; } } vF = uFinish[int(iA.x + 0.5)]; vS = vec4(iB.z, iB.w, floor(aPart.x * 255.0 + 0.5) == 2.0 ? 1.0 : -dentK, iB.x); vC = iC; vWing = vec3(kP.yz - HINGE[fitted(3)].xy, floor(aPart.x * 255.0 + 0.5) == 1.0 ? iA.z : 0.0); // Sleeves need no flap coordinates, reuse the varying for cloth.
         if (vS.z > 0.5 && aPart.y < 0.99) vWing = vec3(abs(position.x) - 0.126, aPart.y * 0.51, -1.0);
-        vD = iD; vH = transformed.y; { vec2 fw = normalize(vec2(instanceMatrix[2].x, instanceMatrix[2].z + 1e-4)); vec2 o = fw * transformed.z + vec2(fw.y, -fw.x) * transformed.x; vD.x += dot(o, iD.zw); vD.y += dot(o, vec2(iD.w, -iD.z)); }`);
-    s.fragmentShader = patchFrag(s.fragmentShader, BODY_FRAG_HEAD + WRECK_FRAG_HEAD, BODY_MAP, WRECK_NORMAL + DROPS)
+        ${hero ? 'vFx = aFx; vCol = aCol;' : ''} vD = iD; vH = transformed.y; { vec2 fw = normalize(vec2(instanceMatrix[2].x, instanceMatrix[2].z + 1e-4)); vec2 o = fw * transformed.z + vec2(fw.y, -fw.x) * transformed.x; vD.x += dot(o, iD.zw); vD.y += dot(o, vec2(iD.w, -iD.z)); }`);
+    s.fragmentShader = patchFrag(s.fragmentShader, `#define CAR_HERO ${!!hero}\n` + BODY_FRAG_HEAD + WRECK_FRAG_HEAD + (hero ? HERO_FRAG : ''), BODY_MAP.replace('HERO_COLOR', hero ? HERO_COLOR : '').replace('HERO_MAP', hero ? HERO_MAP : ''), (hero ? HERO_NORMAL : '') + WRECK_NORMAL + DROPS)
       .replace('totalEmissiveRadiance = cGlow;', 'totalEmissiveRadiance = cGlow;\nif (uStreet.z + uStreet.w > 0.01) totalEmissiveRadiance += street(inverseTransformDirection(normal, viewMatrix), inverseTransformDirection(normalize(vViewPosition), viewMatrix), clamp(cRough, 0.05, 1.0), cMetal, cCoat, diffuseColor.rgb) * mix(0.25, 1.0, cAO);')
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = cCoat;\n#endif');
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = cCoat;\n#endif')
+      .replace('#include <clearcoat_normal_fragment_maps>', hero ? '#include <clearcoat_normal_fragment_maps>\n#ifdef USE_CLEARCOAT\nclearcoatNormal = coatN;\n#endif' : '#include <clearcoat_normal_fragment_maps>');
   };
-  m.customProgramCacheKey = () => 'flash-car-body-' + coat + '-' + tier;
+  m.customProgramCacheKey = () => 'flash-car-body-' + coat + '-' + tier + (hero ? '-hero' : '');
   return m;
 }
 
@@ -225,7 +238,7 @@ export function bodyDepth(u: Pick<CarUniforms, 'uDmg' | 'uShape'>): THREE.MeshDe
   const m = new THREE.MeshDepthMaterial(); m.name = 'car-depth';
   m.onBeforeCompile = (s) => {
     s.uniforms.uDmg = u.uDmg; s.uniforms.uShape = u.uShape;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat; attribute vec4 aPart; attribute vec4 iB;' + SHAPE_VERT + WRECK_VERT)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aMat; attribute vec4 aPart; attribute vec4 iB;' + SHAPE_VERT() + WRECK_VERT)
       .replace('#include <begin_vertex>', 'vec3 transformed = position, wn = vec3(0.0, 1.0, 0.0); float wk, kSurf; shape(transformed, wn, wk, kSurf); if (iB.x > 0.5) crash(transformed, wn, wk);');
   };
   m.customProgramCacheKey = () => 'flash-car-depth'; return m;
@@ -298,12 +311,15 @@ else diffuseColor.rgb = vec3(0.002);
 if (wet > 0.01 && kind != 4.0) { diffuseColor.rgb *= 1.0 - 0.4 * wet; cRough = mix(cRough, 0.26, wet * 0.8); }
 `;
 export interface WheelUniforms { uWheel: { value: THREE.Texture }; uWheelAvg: { value: THREE.Texture } }
-export function wheelMaterial(u: WheelUniforms): THREE.MeshStandardMaterial {
+/** `hero`: for the close-up wheel (hero/wheel.ts), whose mesh has `aFx` and `aCol` */
+export function wheelMaterial(u: WheelUniforms, hero?: HeroUniforms & { uSide: THREE.IUniform<THREE.Texture> }): THREE.MeshStandardMaterial {
+  // the surfaces are replaced, what comes before and after them (kinds, heat camera, rain) stays
+  const map = hero ? WHEEL_MAP.slice(0, WHEEL_MAP.indexOf('if (kind <= 2.0) {')) + HERO_WHEEL + WHEEL_MAP.slice(WHEEL_MAP.indexOf('if (wet > 0.01')) : WHEEL_MAP;
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, emissive: 0xffffff }); m.name = 'car-wheel';
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u);
+    Object.assign(s.uniforms, u, hero);
     const rot = 'float wc = cos(iA.x), ws = sin(iA.x);';
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + WHEEL_VERT_HEAD)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + WHEEL_VERT_HEAD + (hero ? HERO_VERT : ''))
       .replace('#include <beginnormal_vertex>', `vec3 objectNormal = normal; ${rot} float isSpin = step(0.5, aPart.x);
 if (isSpin > 0.5) objectNormal.yz = vec2(wc*objectNormal.y - ws*objectNormal.z, ws*objectNormal.y + wc*objectNormal.z);`)
       .replace('#include <begin_vertex>', `vec3 transformed = position;
@@ -312,9 +328,9 @@ if (isSpin > 0.5) objectNormal.yz = vec2(wc*objectNormal.y - ws*objectNormal.z, 
   if (pt == 1.0) { float bk = floor(iB.w * 0.5 + 0.05), k = bk == 1.0 ? 1.55 : bk == 4.0 ? 1.3 : 1.0; transformed.yz = vec2(0.02, 0.05) + (transformed.yz - vec2(0.02, 0.05)) * k; transformed.x = -0.159 + (transformed.x + 0.159) * k; } }
 vO = transformed;
 if (isSpin > 0.5) transformed.yz = vec2(wc*transformed.y - ws*transformed.z, ws*transformed.y + wc*transformed.z);
-vM = aMat; vT = aUv.xy; vA = iA; vB = iB; vC = iC;`);
-    s.fragmentShader = patchFrag(s.fragmentShader, WHEEL_FRAG_HEAD, WHEEL_MAP, '');
+vM = aMat; vT = aUv.xy; vA = iA; vB = iB; vC = iC; ${hero ? 'vFx = aFx; vCol = aCol;' : ''}`);
+    s.fragmentShader = patchFrag(s.fragmentShader, WHEEL_FRAG_HEAD + (hero ? 'uniform sampler2D uSide;' + HERO_FRAG : ''), map, hero ? 'normal = raise(normal, hBase);' : '');
   };
-  m.customProgramCacheKey = () => 'flash-car-wheel';
+  m.customProgramCacheKey = () => 'flash-car-wheel' + (hero ? '-hero' : '');
   return m;
 }

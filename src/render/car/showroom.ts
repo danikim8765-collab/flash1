@@ -1,5 +1,4 @@
-import { dress, rim } from '../../data/look';
-import { brakesOf } from '../../data/parts';
+import { dress } from '../../data/look';
 import type { Look } from '../../game/career';
 import { stockKit, type Kit } from '../../data/parts';
 /** Menu hero: one car at full detail, a polished studio floor, softboxes, and five light tubes that come on like the start lights. */
@@ -7,150 +6,16 @@ import * as THREE from 'three';
 import { clamp01, damp, smoothstep } from '../../core/math';
 import { teamById } from '../../data/teams';
 import type { QualityTier } from '../../core/types';
-import { CAR } from '../../sim/spec';
-import { ATLAS, ISL } from './layout';
-import { HEAD } from './body';
-import { Part } from './mesh';
-import { blobTexture, bodyData, dashTexture, finishOf, livery, loadFonts, wheelData, wheelTextures } from './assets';
-import { bodyMaterial, streetUniforms, toGeometry, wheelMaterial, type CarUniforms } from './material';
-import { WHEEL_HW } from './wheel';
+import { HEAD } from './shape';
+import { blobTexture, loadFonts } from './assets';
+import { ShowroomCar } from './showroom-car';
 import { CircuitLight, type CircuitShape } from './circuit3d';
 import { ShotRig, blankShot, placeShot, type Shot } from '../shot';
 import { FOOT, LAMPS, ROOM } from '../workshop/set';
 import { Training, type Visit } from '../workshop/training';
 import { Workshop, type ShopLevels, type ShopPart } from '../workshop/workshop';
 
-const one = (v: number[]) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(v), 4); a.setUsage(THREE.DynamicDrawUsage); return a; };
-
-/** which triangles come off with the engine cover: airbox, spine, fin and the camera on top */
-function coverSplit(g: THREE.BufferGeometry): { rest: THREE.BufferAttribute; cover: THREE.BufferAttribute } {
-  const p = g.attributes.position, t = g.attributes.aUv, q = g.attributes.aPart, ix = g.index!, a: number[] = [], b: number[] = [], isl = [ISL.coverL, ISL.coverR, ISL.finL0, ISL.finL1, ISL.finR0, ISL.finR1];
-  for (let i = 0; i < ix.count; i += 3) {
-    let x = 0, y = 0, z = 0, u = 0, v = 0; for (let k = 0; k < 3; k++) { const e = ix.getX(i + k); x += p.getX(e) / 3; y += p.getY(e) / 3; z += p.getZ(e) / 3; u += (t.getX(e) * ATLAS) / 3; v += (t.getY(e) * ATLAS) / 3; }
-    const s = q.getY(ix.getX(i)) * 255, mine = q.getZ(ix.getX(i)) + q.getW(ix.getX(i)) > 0; // charge lights and ears go with it, the exhaust stays
-    const off = mine ? Math.round(s) === 6 || (Math.round(s) === 1 && z > -1) : z < .04 && z > -2.02 && (isl.some((r) => u >= r.x && u <= r.x + r.w && v >= r.y && v <= r.y + r.h) || (y > .79 && Math.abs(x) < .13)); (off ? b : a).push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
-  }
-  const A = p.count > 65535 ? Uint32Array : Uint16Array; return { rest: new THREE.BufferAttribute(new A(a), 1), cover: new THREE.BufferAttribute(new A(b), 1) };
-}
-/** the nose and the front wing alone */
-function noseOnly(g: THREE.BufferGeometry): THREE.BufferAttribute {
-  const p = g.attributes.position, ix = g.index!, a: number[] = []; for (let i = 0; i < ix.count; i += 3) if (Math.min(p.getZ(ix.getX(i)), p.getZ(ix.getX(i + 1)), p.getZ(ix.getX(i + 2))) > 2.40) a.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
-  return new THREE.BufferAttribute(new (p.count > 65535 ? Uint32Array : Uint16Array)(a), 1);
-}
-/** the driver without the car: helmet, neck and shoulders */
-function driverOnly(g: THREE.BufferGeometry): THREE.BufferAttribute {
-  const q = g.attributes.aPart, ix = g.index!, a: number[] = [], is = (i: number) => { const p = Math.round(q.getX(i) * 255); return p === Part.Head || p === Part.Torso; };
-  for (let i = 0; i < ix.count; i += 3) if (is(ix.getX(i))) a.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
-  return new THREE.BufferAttribute(new (g.attributes.position.count > 65535 ? Uint32Array : Uint16Array)(a), 1);
-}
-const share = (g: THREE.BufferGeometry, index: THREE.BufferAttribute) => { const o = new THREE.BufferGeometry(); for (const k in g.attributes) o.setAttribute(k, g.attributes[k]); o.setIndex(index); return o; };
-
-export class ShowroomCar {
-  readonly group = new THREE.Group();
-  /** livery colour used for accents in the set */
-  readonly color = new THREE.Color('#ffffff');
-  private all: THREE.BufferGeometry; private body: THREE.InstancedMesh; private lid: THREE.InstancedMesh; private wheels: THREE.InstancedMesh; private a: THREE.InstancedBufferAttribute; private b: THREE.InstancedBufferAttribute; private c: THREE.InstancedBufferAttribute; private wa: THREE.InstancedBufferAttribute; private wb: THREE.InstancedBufferAttribute; private wc: THREE.InstancedBufferAttribute;
-  private array: THREE.DataArrayTexture; private u: CarUniforms; private disposables: { dispose(): void }[] = []; private team = ''; private t = 0; private size: number;
-  /** the brush: where along the car it is, how bright, which of the two coats is the new one */
-  private wipe = { value: new THREE.Vector3(-9, 0, 0) }; private coats = [{ value: new THREE.Vector4() }, { value: new THREE.Vector4() }]; private brush = { value: new THREE.Color() }; private rims = [new THREE.Color(), new THREE.Color()]; private rimT = 9;
-  private hot = { value: new THREE.Vector4(0, 0, 0, 0) }; private lift = 0; private body2 = { m: new THREE.Matrix4(), off: new THREE.Vector3() };
-  /** steering offset in radians, for a little life on the turntable */
-  steer = .20;
-  /** 0 = the engine cover is on, 1 = it hangs beside the car */
-  cover = 0;
-  constructor(tier: QualityTier = 'high') {
-    const S = (this.size = tier === 'low' ? 1024 : 1536);
-    this.array = new THREE.DataArrayTexture(new Uint8Array(S * S * 8), S, S, 2); const t = this.array; t.format = THREE.RGBAFormat; t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8;
-    this.u = { uLivery: { value: t }, uFinish: { value: Array.from({ length: 12 }, () => new THREE.Vector4(.26, 0, 1, 0)) }, uDash: { value: dashTexture() }, uTime: { value: 0 }, uDrops: { value: 0 }, ...streetUniforms() };
-    const bm = this.brushed(bodyMaterial(tier === 'low' ? 'medium' : 'ultra', this.u, { coat: tier !== 'low' })), wt = wheelTextures(tier === 'low' ? 'medium' : 'high'), wm = this.scanned(wheelMaterial({ uWheel: { value: wt.map }, uWheelAvg: { value: wt.avg } }));
-    const all = (this.all = toGeometry(bodyData(0))), wg = toGeometry(wheelData(0));
-    all.setAttribute('iA', (this.a = one([0, 0, 0, 0]))); all.setAttribute('iB', (this.b = one([0, 0, 0, 0]))); all.setAttribute('iC', (this.c = one([.55, .8, 1, .86])));
-    const { rest, cover } = coverSplit(all), bg = share(all, rest), cg = share(all, cover);
-    const cc = new THREE.Color('#ff3b30'), w4 = (v: number[]) => [...v, ...v, ...v, ...v];
-    wg.setAttribute('iA', (this.wa = one([.35, 0, 0, .05, -.9, 0, 0, .05, 1.2, 0, 0, .05, -.2, 0, 0, .05]))); wg.setAttribute('iB', (this.wb = one(w4([cc.r, cc.g, cc.b, 0])))); wg.setAttribute('iC', (this.wc = one(w4([1, 1, 1, 0]))));
-    this.body = new THREE.InstancedMesh(bg, bm, 1); this.lid = new THREE.InstancedMesh(cg, bm, 1); this.wheels = new THREE.InstancedMesh(wg, wm, 4); this.body.setMatrixAt(0, new THREE.Matrix4()); this.lid.setMatrixAt(0, new THREE.Matrix4());
-    for (const m of [this.body, this.lid, this.wheels]) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m); this.disposables.push(m); }
-    this.disposables.push(all, bg, cg, wg, bm, wm, t); this.pose(0, null);
-  }
-  /** what is bolted on (data/parts.ts, kitCode). A piece that changes while one looks slides into place and lights up */
-  private code = 0; private snap = { value: new THREE.Vector2(0, 0) };
-  setKit(code: number, live = true) {
-    const was = this.code; if (code === was) return; this.code = code; this.b.setY(0, 2 * code); this.b.needsUpdate = true;
-    for (let w = 0; w < 4; w++) this.wb.setW(w, 2 * brakesOf(code)); this.wb.needsUpdate = true;
-    const slots = [0, 1, 2, 3, 4, 5].filter((i) => ((code ^ was) >> (3 * i)) & 7); this.snap.value.set(live && slots.length === 1 ? slots[0] + 1 : 0, 1);
-  }
-  /** a spare nose in the same paint, for the stand in the workshop */
-  spare(): THREE.Object3D { return this.only(noseOnly(this.all)); }
-  /** the paint that is on right now, for the parts on the bench */
-  paint() { const n = this.size * this.size * 4, k = this.wipe.value.z; return { data: (this.array.image as { data: Uint8Array }).data.subarray(k * n, (k + 1) * n), size: this.size, finish: this.coats[k].value, primary: this.two[0], accent: this.two[1] }; }
-  /** changes with the paint, empty while there is none */
-  get coat(): string { return this.team; } private two: [string, string] = ['#fff', '#fff'];
-  driver(): THREE.Object3D { return this.only(driverOnly(this.all)); }
-  private only(ix: THREE.BufferAttribute): THREE.Object3D { const g = share(this.all, ix), m = new THREE.InstancedMesh(g, this.body.material, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.frustumCulled = false; this.disposables.push(g, m); return m; }
-  /** new paint runs over the car from the nose to the tail, with a wet edge of light */
-  private brushed(m: THREE.MeshStandardMaterial) {
-    const base = m.onBeforeCompile, key = m.customProgramCacheKey();
-    m.onBeforeCompile = (s, r) => {
-      base.call(m, s, r); Object.assign(s.uniforms, { uSnap: this.snap, uWipe: this.wipe, uCoatA: this.coats[0], uCoatB: this.coats[1], uBrush: this.brush });
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uSnap; varying float vSnap;')
-        .replace('vec3 transformed = kP;', 'vSnap = aPart.z + aPart.w > 0.0 && floor(aPart.y * 255.0 + 0.5) == uSnap.x ? uSnap.y : 0.0; vec3 transformed = kP; if (vSnap > 0.0) { float e = vSnap * vSnap * vSnap; if (uSnap.x == 2.0) transformed.z += 0.16 * e; else if (uSnap.x == 3.0) transformed.y += 0.14 * e; else if (uSnap.x == 1.0) transformed.z -= 0.12 * e; }');
-      s.fragmentShader = s.fragmentShader.replace(/\bvF\.([xyz])/g, 'wF.$1').replace('#include <common>', '#include <common>\nuniform vec3 uWipe, uBrush; varying float vSnap; uniform vec4 uCoatA, uCoatB; vec4 wF;')
-        .replace('diffuseColor.rgb = texture(uLivery, vL).rgb;', 'float wd = vO.z + vO.y * 0.21 - uWipe.x, wn = step(0.0, wd); float wl = mix(1.0 - uWipe.z, uWipe.z, wn); wF = wl < 0.5 ? uCoatA : uCoatB; diffuseColor.rgb = texture(uLivery, vec3(vL.xy, wl)).rgb;')
-        .replace('totalEmissiveRadiance = cGlow;', 'totalEmissiveRadiance = cGlow + vec3(0.9, 0.95, 1.0) * vSnap * vSnap * 0.9 + uBrush * uWipe.y * (exp(-max(wd, 0.0) * 9.0) * wn * 0.55 + exp(-abs(wd) * 55.0) * 2.2);').replace('vec4 wF;', 'vec4 wF; float wd = 9.0, wn = 1.0;').replace('float wd = vO.z', 'wd = vO.z').replace('- uWipe.x, wn = step', '- uWipe.x; wn = step');
-    };
-    m.customProgramCacheKey = () => key + '-room'; return m;
-  }
-  /** the tyres through a heat camera: hot shoulders and spots while they are bad, one even green when they are good */
-  private scanned(m: THREE.MeshStandardMaterial) {
-    const base = m.onBeforeCompile;
-    m.onBeforeCompile = (s, r) => {
-      base.call(m, s, r); s.uniforms.uHot = this.hot;
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-uniform vec4 uHot; vec3 heatRamp(float t){ vec3 c = mix(vec3(0.02, 0.01, 0.16), vec3(0.03, 0.10, 0.75), smoothstep(0.0, 0.22, t)); c = mix(c, vec3(0.02, 0.62, 0.42), smoothstep(0.22, 0.44, t)); c = mix(c, vec3(0.62, 0.78, 0.04), smoothstep(0.50, 0.64, t)); c = mix(c, vec3(1.0, 0.36, 0.01), smoothstep(0.62, 0.78, t)); c = mix(c, vec3(1.0, 0.03, 0.02), smoothstep(0.78, 0.92, t)); return mix(c, vec3(1.0, 0.75, 0.55), smoothstep(0.96, 1.15, t)); }`)
-        .replace('if (wet > 0.01 && kind != 4.0)', `if (uHot.x > 0.002) {
-  float ac = vO.x / 0.15, an = atan(vO.y, vO.z), bad = 1.0 - uHot.y, T = 0.16 + 0.10 * smoothstep(0.10, 0.23, rad);
-  if (kind <= 1.0) T = mix(0.34, 0.50, smoothstep(0.25, 0.34, rad)) + step(kind, 0.5) * (0.02 + bad * (0.50 * smoothstep(0.35, 1.0, abs(ac + 0.12)) + 0.14 * sin(an * 5.0 + ac * 3.0) + 0.10 * sin(an * 13.0 - ac * 5.0) * smoothstep(0.2, 0.9, abs(ac)))) + step(0.5, kind) * bad * 0.20 * smoothstep(0.27, 0.34, rad);
-  float edge = vO.y + 0.36 - uHot.z, scan = uHot.x * step(edge, 0.0); vec3 th = heatRamp(T); diffuseColor.rgb = mix(diffuseColor.rgb, th * 0.30, scan); cRough = mix(cRough, 0.62, scan); cMetal *= 1.0 - scan; cGlow = mix(cGlow, th * 0.42, scan) + vec3(0.6, 0.9, 1.0) * exp(-abs(edge) * 160.0) * uHot.w * 1.6;
-}
-if (wet > 0.01 && kind != 4.0)`);
-    };
-    m.customProgramCacheKey = () => 'flash-car-wheel-room'; return m;
-  }
-  /** car up on its jacks, wheels off their hubs */
-  pose(lift: number, off: ((w: number, o: THREE.Vector3) => boolean) | null) {
-    this.lift = lift; const m = this.body2.m, q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), s = new THREE.Vector3(), o = this.body2.off, st = off ? 0 : this.steer;
-    for (let w = 0; w < 4; w++) {
-      const f = w < 2, sg = w % 2 ? -1 : 1; e.set(0, (f ? st : 0) + (sg < 0 ? Math.PI : 0), sg * (f ? .045 : .018)); p.set((sg * (f ? CAR.trackF : CAR.trackR)) / 2, .356 + lift, f ? CAR.a : -CAR.b);
-      if (off?.(w, o)) { p.x += sg * o.x; p.y += o.y - lift * Math.min(1, o.x * 1.6); p.z += o.z; } this.wheels.setMatrixAt(w, m.compose(p, q.setFromEuler(e), s.set((f ? .30 : .38) / (WHEEL_HW * 2), 1, 1)));
-    }
-    this.wheels.instanceMatrix.needsUpdate = true; this.a.setW(0, st * 5); this.a.needsUpdate = true; this.body.setMatrixAt(0, m.makeTranslation(0, lift, 0)); this.body.instanceMatrix.needsUpdate = true;
-  }
-  /** `k` heat camera on, `even` 0..1 how evenly they warm up, `turn` radians since the last frame */
-  heat(k: number, even: number, turn: number) {
-    this.hot.value.set(k > .002 ? 1 : 0, even, k * .80, 4 * k * (1 - k)); if (turn) { for (let w = 0; w < 4; w++) this.wa.setX(w, this.wa.getX(w) + turn); this.wa.needsUpdate = true; }
-  }
-  /** compound on the wheels, how worn */
-  tyre(c: [number, number, number], wear: number) { if (this.wb.getX(0) === Math.fround(c[0]) && this.wb.getY(0) === Math.fround(c[1])) return; for (let w = 0; w < 4; w++) { this.wb.setXYZ(w, ...c); this.wa.setW(w, wear); } this.wb.needsUpdate = this.wa.needsUpdate = true; }
-  /** `brush`: the new colours are painted on while you watch, else they are simply there */
-  setTeam(teamId: string, seat: 0 | 1, look?: Look, brush = false): void {
-    const t = dress(teamById(teamId), look), key = teamId + JSON.stringify(look);
-    if (key !== this.team) {
-      const n = brush && this.team ? 1 - this.wipe.value.z : this.wipe.value.z; this.team = key; this.two = [t.primary, t.accent]; (this.array.image as { data: Uint8Array }).data.set(livery({ team: t, drivers: [t.drivers[0], t.drivers[1]] }, this.size, false), n * this.size * this.size * 4); this.array.addLayerUpdate(n); this.array.needsUpdate = true;
-      this.coats[n].value.copy(finishOf(t)); this.color.set(t.ui); this.rims[0].setRGB(this.wc.getX(0), this.wc.getY(0), this.wc.getZ(0)); this.rims[1].set(rim(t, look)); this.wipe.value.z = n;
-      if (brush) { this.wipe.value.set(3.3, 1, n); this.brush.value.set(look?.paint || t.primary).lerp(new THREE.Color('#fff'), .35); this.rimT = 0; } else { this.wipe.value.set(-9, 0, n); this.rimT = 9; this.setRims(1); }
-    }
-    this.a.setY(0, seat); this.a.needsUpdate = true;
-  }
-  private setRims(k: number) { const [a, b] = this.rims; for (let i = 0; i < 4; i++) this.wc.setXYZ(i, a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k); this.wc.needsUpdate = true; }
-  update(dt: number): void {
-    this.t += dt; this.u.uTime.value = this.t; this.c.setX(0, .12 + .10 * Math.sin(this.t * 1.6)); this.c.needsUpdate = true;
-    this.snap.value.y = Math.max(0, this.snap.value.y - dt * 2.6);
-    const w = this.wipe.value; if (w.y) { w.x -= dt * 13; if (w.x < -3) { w.y = 0; w.x = -9; } } if (this.rimT < 1) { this.rimT = Math.min(1, this.rimT + dt * 4.5); this.setRims(this.rimT); }
-    // the cover: up first, then over to the far side
-    const k = clamp01(this.cover), up = smoothstep(0, .55, k), out = smoothstep(.3, 1, k), e = new THREE.Euler(-.10 * out, .22 * out, .34 * out, 'YXZ'); this.lid.setMatrixAt(0, this.body2.m.compose(new THREE.Vector3(-1.45 * out, this.lift + .62 * up + .28 * out, .15 * out), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(1, 1, 1))); this.lid.instanceMatrix.needsUpdate = true;
-  }
-  dispose(): void { this.group.removeFromParent(); for (const d of this.disposables) d.dispose(); }
-}
+export { ShowroomCar };
 
 const TUBES = [-5.6, -2.8, 0, 2.8, 5.6];
 
@@ -262,7 +127,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     // oblique near plane on the floor
     plane.normal.set(0, 1, 0); plane.constant = 0; plane.applyMatrix4(vcam.matrixWorldInverse); clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant); const P = vcam.projectionMatrix.elements;
     qv.set((Math.sign(clip.x) + P[8]) / P[0], (Math.sign(clip.y) + P[9]) / P[5], -1, (1 + P[10]) / P[14]); clip.multiplyScalar(2 / clip.dot(qv)); P[2] = clip.x; P[6] = clip.y; P[10] = clip.z + 1 - .003; P[14] = clip.w; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert();
-    const old = r.getRenderTarget(), au = r.shadowMap.autoUpdate, tone = r.toneMapping; floor.visible = false; shop?.mirror(true); r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(rt); r.state.buffers.depth.setMask(true); r.clear(); r.render(scene, vcam); r.setRenderTarget(old); r.shadowMap.autoUpdate = au; r.toneMapping = tone; floor.visible = true; shop?.mirror(false);
+    const old = r.getRenderTarget(), au = r.shadowMap.autoUpdate, tone = r.toneMapping; floor.visible = false; shop?.mirror(true); car.mirror(true); r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(rt); r.state.buffers.depth.setMask(true); r.clear(); r.render(scene, vcam); r.setRenderTarget(old); r.shadowMap.autoUpdate = au; r.toneMapping = tone; floor.visible = true; shop?.mirror(false); car.mirror(false);
   }; else floor.onBeforeRender = (_r, _s, cam) => { floorU.uCam.value.setFromMatrixPosition(cam.matrixWorld); };
 
   let t = 0, since = 0, dim = 0, pend: [string, 0 | 1, Look?] | null = null, cur = '', surge = 0, want = false, inside = false, turn = 1, part: ShopPart | null = null, lv: ShopLevels = { tyres: 0, crew: 0, stop: 2.35 }, kit: Kit = stockKit(), look: Look | undefined;
@@ -278,7 +143,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
   };
   const setTeam = (id: string, seat: 0 | 1, l?: Look, brush = false) => { look = l; if (id === cur && !pend) { car.setTeam(id, seat, l, brush); return; } if (cur && !pend) rig.push('az', 1.5); pend = [id, seat, l]; if (!cur) dim = 0; };
   const update = (dt: number) => {
-    t += dt; since += dt; surge = damp(surge, 0, 3.2, dt);
+    t += dt; since += dt; surge = damp(surge, 0, 3.2, dt); if (!dim && !car.ready) since = 0; // the lights come on when the car is there
     // never quite still: a slow walk round the subject, less when standing close
     const power = active ? training!.update(dt,rig) : 1;
     rig.step(dt, active ? 0 : Math.sin(t * .16) * .16 * clamp01((rig.goal.r - 2) / 9));
@@ -303,7 +168,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
   pose();
   let studio: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; wall: THREE.CanvasTexture } | null = null;
   const portrait = () => {
-    if (!cur || pend) return null;
+    if (!cur || pend || !car.ready) return null;
     if (!studio) {
       const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(16.5, 16 / 9, .1, 20), c = document.createElement('canvas'); c.width = 512; c.height = 288; const wallT = new THREE.CanvasTexture(c); wallT.colorSpace = THREE.SRGBColorSpace;
       const a = new THREE.DirectionalLight('#fff4e4', 2.6), b = new THREE.DirectionalLight('#d8e6ff', 5), d = new THREE.DirectionalLight('#ffffff', 2.4); a.position.set(2.2, 1.9, 3); b.position.set(-2.6, 1.6, -1.6); d.position.set(2.8, 1.2, -2); a.target.position.set(...HEAD); b.target.position.set(...HEAD); d.target.position.set(...HEAD);

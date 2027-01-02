@@ -89,7 +89,7 @@ export class Workshop {
     if (this.wantPeople !== this.people) { this.dark = Math.min(1, this.dark + dt * 9); if (this.dark >= 1) { this.people = this.wantPeople; this.start(); } } else this.dark = Math.max(0, this.dark - dt * 4.5);
     for (let i = 0; i < 5; i++) { const k = clamp01((since - .05 - i * .07) * 12), f = k < 1 && k > 0 ? .5 + .5 * Math.sin(since * 120 + i) ** 2 : 1; this.lit[i] = k * f * (1 - .94 * this.dark); }
     // engine: the cover goes up on its straps, the unit is there to be looked at
-    const eng = this.part === 'engine'; this.lift = damp(this.lift, eng ? 1 : 0, eng ? 4.2 : 6.5, dt); if (!eng && this.lift < .004) this.lift = 0; car.cover = this.lift; this.unit.visible = this.lift > 0;
+    const eng = this.part === 'engine'; this.lift = damp(this.lift, eng ? 1 : 0, eng ? 4.2 : 6.5, dt); if (!eng && this.lift < .004) this.lift = 0; car.cover = this.lift; const up = this.lift > 0; if (up !== this.unit.visible) { car.lend('engine', up); car.open(up); } this.unit.visible = up;
     this.fitT += dt; const f = this.fitT; if (eng) { this.uUnit.uFit.value = f < 2 ? f * 4.6 : 99; }
     this.uUnit.uHeat.value = damp(this.uUnit.uHeat.value, eng ? (f > 1.25 && f < 3.4 ? 1.5 : [.0, .10, .10, .05, .45][this.power] * (1 + .25 * Math.sin(this.t * 2.1))) : 0, 3, dt);
     // tyres: a heat camera on the rubber, and how even it is

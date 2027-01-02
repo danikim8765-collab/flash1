@@ -4,6 +4,7 @@
  * that rolls out of it leaves the lamps behind on its lacquer and gets the sky, without a single map of shadows or reflections being drawn.
  */
 import { FILMIC_GLSL } from '../render/engine/filmic';
+import { FITTED, ROWS, SHAPE_AT } from '../render/car/shapes';
 import { STEERING_GLSL } from '../render/car/arms';
 import { JACKET_GLSL } from '../render/car/person';
 import { SW } from '../render/car/layout';
@@ -11,8 +12,6 @@ import { PRINT } from './garage';
 import { HALL } from './plot';
 
 const f = (v: number) => { const s = v.toFixed(4); return s.includes('.') ? s : s + '.0'; }, v3 = (a: readonly number[]) => `vec3(${a.map(f).join(',')})`, v4 = (a: readonly number[]) => `vec4(${a.map((x) => x.toFixed(6)).join(',')})`;
-/** size of the texture with the shapes of the fitted parts */
-export const SHAPE_W = 512;
 /** people, and boxes on the floor, that keep the light off it */
 export const MEN = 14, FEET = 14;
 
@@ -273,16 +272,16 @@ layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) i
 uniform mat4 uVP, uM, uW2G; uniform vec4 uSpin; uniform float uSeat, uShadow, uWheel, uTurn, uBrake; uniform vec3 uSunDir; uniform vec4 uGroundP; uniform highp sampler2D uShape; uniform int uKit;
 out vec3 vP; out vec3 vG; out vec3 vN; out vec3 vL; out vec4 vM; out vec3 vO;
 vec3 rotAx(vec3 v, vec3 k, float a){ float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
-${STEERING_GLSL}
-void main(){
+${STEERING_GLSL}${FITTED}
+uniform ivec2 PIECE[${ROWS}];${SHAPE_AT}void main(){
   vec3 q = p, m = n.xyz; float pt = floor(part.x * 255.0 + 0.5); vM = mat; vL = vec3(mix(uv.xy, uv.zw, uSeat), 0.0);
   if (uWheel > 0.5) {
     vL.xy = uv.xy; if (pt == 254.0) q.x -= 0.028 * smoothstep(0.35, 0.9, uSpin.y); if (pt == 1.0) { float k = uBrake == 1.0 ? 1.55 : uBrake == 4.0 ? 1.3 : 1.0; q.yz = vec2(0.02, 0.05) + (q.yz - vec2(0.02, 0.05)) * k; q.x = -0.159 + (q.x + 0.159) * k; } vO = q;
     if (part.x > 0.5) { float c = cos(uSpin.x), s = sin(uSpin.x); q.yz = vec2(c * q.y - s * q.z, s * q.y + c * q.z); m.yz = vec2(c * m.y - s * m.z, s * m.y + c * m.z); }
   } else {
     // the parts from the garage this car has on: the same table the race reads
-    int k = int(part.z * 255.0 + 0.5) + 256 * int(part.w * 255.0 + 0.5), slot = int(part.y * 255.0 + 0.5), v = k == 0 ? 0 : (uKit >> (3 * slot - 3)) & 7;
-    if (v > 0) { int i = (k - 1) * 8 + (v - 1) * 2; ivec2 at = ivec2(i % ${SHAPE_W}, i / ${SHAPE_W}); vec4 a = texelFetch(uShape, at, 0), b = texelFetch(uShape, at + ivec2(1, 0), 0); q = a.xyz; m = b.xyz; vM.w = a.w;
+    int k = int(part.z * 255.0 + 0.5) + 256 * int(part.w * 255.0 + 0.5), slot = int(part.y * 255.0 + 0.5), v = k == 0 ? 0 : kitPart(uKit, slot);
+    if (v > 0) { ivec2 at = shapeAt(slot, k, v); vec4 a = texelFetch(uShape, at, 0), b = texelFetch(uShape, at + ivec2(1, 0), 0); q = a.xyz; m = b.xyz; vM.w = a.w;
       if (b.w > 0.5) { int t = int(b.w + 0.5) - 1; vM = vec4(float((t >> 5) & 31) / 31.0, float((t >> 10) & 31) / 31.0, float(t >> 15) / 255.0, a.w); t &= 31; vL.xy = (vec2(${f(SW.x)}, ${f(SW.y)}) + (vec2(float(t % ${SW.cols}), float(t / ${SW.cols})) + 0.5) * ${f(SW.size)}) / 1024.0; } }
     if (pt == 2.0) steerDriver(q, m, uTurn, part.y); vO = q;
   }

@@ -6,6 +6,7 @@ import { TAU, clamp, clamp01, lerp, mod, smoothstep, wrapAngle } from '../core/m
 import { COMPOUNDS, TEAMS, teamById } from '../data/teams';
 import { bakedAO } from '../render/car/ao';
 import { buildBody } from '../render/car/body';
+import { shapeTable } from '../render/car/shapes';
 import { FINISH, paintTeam } from '../render/car/livery';
 import type { MeshData } from '../render/car/mesh';
 import { TW, personMesh } from '../render/car/person';
@@ -55,7 +56,7 @@ export class FilmStage {
   private sky!: Prog; private world!: Prog; private hallP!: Prog; private car!: Prog; private man!: Prog; private glow!: Prog; private rainP!: Prog; private blur!: Prog; private comp!: Prog;
   private track: Track | null = null; private setId = ''; private mesh: Mesh | null = null; private glowVao: WebGLVertexArrayObject | null = null; private glowBuf: WebGLBuffer[] = []; private glowN = 0;
   private hall!: Hall; private hs: HallSet | null = null; private hallId = ''; private hallMesh: Mesh | null = null; private g2w = new Float32Array(16); private w2g = new Float32Array(16); private sunG = [0, 1, 0]; private print: WebGLTexture | null = null; private printId = '';
-  private body!: Mesh; private wheel!: Mesh; private people: Mesh[] = []; private crew: { from: number; n: number }[] = []; private who: WebGLBuffer[] = []; private bones: WebGLTexture | null = null; private tyre!: WebGLTexture; private shape!: WebGLTexture;
+  private body!: Mesh; private wheel!: Mesh; private people: Mesh[] = []; private crew: { from: number; n: number }[] = []; private who: WebGLBuffer[] = []; private bones: WebGLTexture | null = null; private tyre!: WebGLTexture; private shape!: WebGLTexture; private pieces: Int32Array<ArrayBuffer> = new Int32Array(0);
   private coats: Coat[] = []; private cars: FilmCar[] = []; private cast: Cast | null = null; private men = new Float32Array(S.MEN * 3); private feet = new Float32Array(S.FEET * 4);
   private main: Target | null = null; private refl: Target | null = null; private bl: Target[] = []; private tri: WebGLVertexArrayObject; private puffVao!: WebGLVertexArrayObject; private puffBuf!: WebGLBuffer; private puffs: Float32Array; private puffN = 0; private clouds: Cloud[] = []; private born = 0; private lag = 0; private skid: WebGLTexture | null = null; private drops: WebGLVertexArrayObject; private w = 0; private h = 0;
   private look: Look = cloneLook(LOOKS.river.clear); private sun = [0, 1, 0]; private rain = 0; private wet = 0.32; private float: boolean;
@@ -102,7 +103,7 @@ export class FilmStage {
 
   /** geometry of car and people: once */
   loadCar() {
-    if (this.body) return; const gl = this.gl, b = bakedAO('body0', buildBody(0)), m = b.morph ?? new Float32Array(0), h = Math.max(1, Math.ceil(m.length / 4 / S.SHAPE_W)), d = new Float32Array(S.SHAPE_W * h * 4); d.set(m); this.shape = this.data(S.SHAPE_W, h, d); this.body = this.carMesh(b); this.wheel = this.carMesh(bakedAO('wheel0', buildWheel(0)));
+    if (this.body) return; const gl = this.gl, b = bakedAO('body0', buildBody(0)), q = shapeTable([b]); this.shape = this.data(q.w, q.h, q.data); this.pieces = q.piece; this.body = this.carMesh(b); this.wheel = this.carMesh(bakedAO('wheel0', buildWheel(0)));
     for (const bare of [false, true]) { const q = this.carMesh(personMesh(bare, this.tier !== 'low')); gl.bindVertexArray(q.vao); const w = this.vbo(new Float32Array(S.MEN * 13), gl.ARRAY_BUFFER, gl.DYNAMIC_DRAW); for (const [i, n, o] of [[5, 4, 0], [6, 3, 16], [7, 3, 28], [8, 3, 40]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 52, o); gl.vertexAttribDivisor(i, 1); } gl.bindVertexArray(null); this.people.push(q); this.who.push(w); }
   }
   /** the game's own painter, on a sheet of its own */
@@ -257,7 +258,7 @@ export class FilmStage {
     const sunny = !mirror && this.rain < 0.9 && this.sun[1] > 0.05 && this.tier !== 'low' && !this.lite && this.sunG[1] > 0.05, near = r0.m < 90;
     // what stands in front goes first, so that the big surfaces behind are only worked out where they are seen
     const cars = (shadow: boolean) => {
-      const n = this.sister ? 2 : 1, u = this.use(this.car, w, h); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform4fv(u.uPlane, plane); gl.uniform1f(u.uHw, hw); gl.uniform3fv(u.uLampCol, lampCol); gl.uniform2f(u.uLamps, gap, power); this.tex(2, this.tyre, u.uTyre); this.tex(3, this.shape, u.uShape); gl.uniform1f(u.uShadow, +shadow);
+      const n = this.sister ? 2 : 1, u = this.use(this.car, w, h); gl.uniformMatrix4fv(u.uVP, false, vp); gl.uniform4fv(u.uPlane, plane); gl.uniform1f(u.uHw, hw); gl.uniform3fv(u.uLampCol, lampCol); gl.uniform2f(u.uLamps, gap, power); this.tex(2, this.tyre, u.uTyre); this.tex(3, this.shape, u.uShape); gl.uniform2iv(u.PIECE, this.pieces); gl.uniform1f(u.uShadow, +shadow);
       for (let q = 0; q < n; q++) {
         const car = this.runs[q], at = car.at, coat = this.coats[q] ?? { ...this.coats[0], seat: 1 - this.coats[0].seat, kit: 0 }, nl = Math.hypot(1, at.slope), N = [(-at.slope * at.tx) / nl, 1 / nl, (-at.slope * at.tz) / nl], e = q === 0 ? engine(p.fire, p.go, car.v * 3.6, p.call) : this.coats.length > 1 ? engine(p.fire - 1.4, this.go2 > 0 ? this.go2 : -1, car.v * 3.6, this.go2 > -0.6 ? this.go2 + 0.6 : -1) : { rpm: 0, on: 0, crank: 0 };
         if (q === 1 && !near && car.m === 0) continue; if (shadow && ((q && car.m === 0) || at.gz < -9)) continue;

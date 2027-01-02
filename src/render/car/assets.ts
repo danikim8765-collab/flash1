@@ -4,15 +4,13 @@ import type { DriverDef, QualityTier, TeamDef } from '../../core/types';
 import { bakedAO } from './ao';
 import { buildBody, type Lod } from './body';
 import { LATIN, FINISH, dashCanvas, paintTeam } from './livery';
-import { MORPH, SHAPES, type MeshData } from './mesh';
+import { MORPH, type MeshData } from './mesh';
+import { shapeTable, type ShapeTable } from './shapes';
 import { buildWheel, wheelTexture } from './wheel';
 
 const bodies: (MeshData | undefined)[] = [], wheels: (MeshData | undefined)[] = [];
 export function bodyData(l: Lod): MeshData {
-  if (bodies[l]) return bodies[l]; const d = (bodies[l] = bakedAO('body' + l, buildBody(l))), q = d.part, base = l ? shapeBase(l) : 0;
-  // from its place in the model to its place in the table of all models
-  if (base) for (let i = 2; i < q.length; i += 4) { const k = q[i] + 256 * q[i + 1]; if (k) { q[i] = (k + base) & 255; q[i + 1] = (k + base) >> 8; } }
-  return d;
+  return (bodies[l] ??= bakedAO('body' + l, buildBody(l)));
 }
 export function wheelData(l: Lod): MeshData { return (wheels[l] ??= bakedAO('wheel' + l, buildWheel(l))); }
 
@@ -20,33 +18,28 @@ export function wheelData(l: Lod): MeshData { return (wheels[l] ??= bakedAO('whe
  * The shapes of the parts of the garage, for the vertices of all three models: where each of them is, its shade, its normal and its surface.
  * A car says in iB.y which parts it has on; everything is still one mesh and one draw call for the whole field.
  */
-let shapes: THREE.DataTexture | null = null;
-export const SHAPE_W = 512;
-export function shapeTexture(): THREE.DataTexture {
-  if (shapes) return shapes;
-  const all = ([0, 1, 2] as Lod[]).map(bodyData), n = all.reduce((s, d) => s + d.morph!.length, 0), h = Math.ceil(n / 4 / SHAPE_W), data = new Float32Array(SHAPE_W * h * 4); let at = 0;
-  for (const d of all) { data.set(d.morph!, at * SHAPES * MORPH); at += d.morph!.length / (SHAPES * MORPH); }
-  shapes = new THREE.DataTexture(data, SHAPE_W, h, THREE.RGBAFormat, THREE.FloatType); shapes.needsUpdate = true; return shapes;
+let table: (ShapeTable & { texture: THREE.DataTexture }) | null = null;
+export function shapes(): ShapeTable & { texture: THREE.DataTexture } {
+  if (table) return table; const t = shapeTable(([0, 1, 2] as Lod[]).map(bodyData)), texture = new THREE.DataTexture(t.data, t.w, t.h, THREE.RGBAFormat, THREE.FloatType); texture.needsUpdate = true;
+  return (table = { ...t, texture });
 }
-/** how many vertices of the finer models come before this one in the table */
-export const shapeBase = (l: Lod): number => ([0, 1, 2] as Lod[]).slice(0, l).reduce<number>((s, q) => s + bodyData(q).morph!.length / (SHAPES * MORPH), 0);
 
 export const atlasSize = (tier: QualityTier) => (tier === 'low' ? 512 : tier === 'medium' ? 768 : 1024);
 
 export interface TeamSlot { team: TeamDef; drivers: DriverDef[] }
 const painted = new Map<string, Uint8Array>();
 let paintCtx: CanvasRenderingContext2D | null = null;
-const liveryKey = (s: TeamSlot, size: number, fonts: boolean) => `${s.team.id}|${s.team.primary}|${size}|${fonts ? 1 : 0}|${s.drivers.map((d) => d.code + d.number + d.helmet.join('')).join('|')}`;
+const liveryKey = (s: TeamSlot, size: number, fonts: boolean, bare: boolean) => `${s.team.id}|${s.team.primary}|${size}|${fonts ? 1 : 0}${bare ? 'b' : ''}|${s.drivers.map((d) => d.code + d.number + d.helmet.join('')).join('|')}`;
 export const fontsReady = () => { try { return document.fonts.check('900 20px "Flash Latin"') && document.fonts.check('800 20px "Flash Korean"', '미래단청'); } catch { return true; } };
 export async function loadFonts(): Promise<void> {
   try { await Promise.race([Promise.all([document.fonts.load('900 20px "Flash Latin"'), document.fonts.load('italic 900 20px "Flash Latin"'), document.fonts.load('800 20px "Flash Korean"', '미래단청')]), new Promise((r) => setTimeout(r, 1500))]); } catch { /* system fonts will do */ }
 }
 /** RGBA pixels of one team's atlas. Keeps only the current set in memory. */
-export function livery(slot: TeamSlot, size: number, keep = true): Uint8Array {
-  const k = liveryKey(slot, size, fontsReady()); let d = painted.get(k);
+export function livery(slot: TeamSlot, size: number, keep = true, bare = false): Uint8Array {
+  const k = liveryKey(slot, size, fontsReady(), bare); let d = painted.get(k);
   if (d) return d;
   if (!paintCtx || paintCtx.canvas.width !== size) { const c = document.createElement('canvas'); c.width = c.height = size; paintCtx = c.getContext('2d', { willReadFrequently: true, alpha: false })!; }
-  paintTeam(paintCtx, size, slot.team, slot.drivers);
+  paintTeam(paintCtx, size, slot.team, slot.drivers, bare);
   const im = paintCtx.getImageData(0, 0, size, size).data; d = new Uint8Array(im.buffer, 0, im.length);
   if (keep) { if (painted.size > 24) painted.clear(); painted.set(k, d); }
   return d;
