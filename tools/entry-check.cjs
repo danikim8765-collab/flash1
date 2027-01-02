@@ -8,7 +8,7 @@ const saved = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('fla
 /** What kind of machine is this? Asked once, also of those who have played before; fits every screen; the answer counts. */
 async function machine(browser) {
   const failures = [], start = async (settings, query = '') => {
-    const page = await (await browser.newContext()).newPage(); page.on('pageerror', e => failures.push(e.message));
+    const page = await (await browser.newContext({ viewport: { width: 1180, height: 820 } })).newPage(); page.on('pageerror', e => failures.push(e.message));
     // the real game, but nothing is really drawn: that takes minutes without a graphics card
     await page.addInitScript(() => { for (const f of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[f] = () => {}; });
     await page.goto(url + 'favicon.svg'); if (settings) await page.evaluate(s => localStorage.setItem('flash-one/settings', JSON.stringify(s)), settings);
@@ -17,8 +17,10 @@ async function machine(browser) {
   const game = (page) => page.waitForFunction(() => window.__game && { ...window.__game.settings, tier: window.__game.engine.tier }, null, { timeout: 60000 }).then(h => h.jsonValue());
   // somebody who has picked the quality by hand
   const old = await start({ quality: 'ultra', fov: 82 }); await old.locator('.entry [data-spec]').first().waitFor();
+  assert.ok(await old.locator('.entry .best').evaluate(e => e === document.activeElement));
+  await old.mouse.down(); await old.mouse.up(); // a second, hasty press where the guest button was is no answer
   assert.deepEqual(await old.locator('.entry [data-spec]').evaluateAll(l => l.map(e => e.dataset.spec)), ['high', 'medium', 'low', 'keep']);
-  assert.equal(await old.locator('.entry [data-spec].best').count(), 1); assert.ok(await old.locator('.entry .best').evaluate(e => e === document.activeElement));
+  assert.equal(await old.locator('.entry [data-spec].best').count(), 1);
   for (const [width, height] of [[1180,820], [1100,620], [1280,720], [390,844], [360,740], [844,390], [667,375], [568,320], [320,568]]) {
     await old.setViewportSize({ width, height }); await old.evaluate(async () => { await document.fonts.ready; await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); });
     const clipped = await old.locator('.entry').evaluate(root => { root.scrollTop = 0; const all = Array.from(root.querySelectorAll('h1, p, button')), box = all.map(e => e.getBoundingClientRect());
@@ -31,7 +33,7 @@ async function machine(browser) {
   await old.goto(url); await old.locator('.entry__guest button').click(); await game(old); // not again
   // the same, but for a lighter race; and somebody new, on keys
   const [lighter, fresh, link] = await Promise.all([start({ quality: 'ultra', fov: 82 }), start(null), start(null, '?q=medium')]);
-  await lighter.locator('.entry [data-spec="low"]').click(); s = await game(lighter); assert.equal(s.quality, 'auto'); assert.equal(s.tier, 'low'); assert.equal(s.fov, 82);
+  await lighter.waitForTimeout(400); await lighter.locator('.entry [data-spec="low"]').click(); s = await game(lighter); assert.equal(s.quality, 'auto'); assert.equal(s.tier, 'low'); assert.equal(s.fov, 82);
   await fresh.locator('.entry .best').waitFor(); assert.equal(await fresh.locator('.entry [data-spec]').count(), 3);
   await fresh.locator('.entry [data-spec="low"]').focus(); await fresh.keyboard.press('ArrowUp'); await fresh.keyboard.press('Enter'); s = await game(fresh); assert.equal(s.spec, 'medium'); assert.equal(s.tier, 'medium');
   s = await game(link); assert.equal(s.tier, 'medium'); assert.equal(s.spec, null, 'A link with ?q= says it all');
@@ -74,6 +76,7 @@ async function check() {
     const gameChunk = '**/game-*.js';
     await page.route(gameChunk, route => route.abort());
     await page.locator('.entry__guest button').click();
+    await page.locator('.entry [data-spec="medium"]').waitFor(); await page.waitForTimeout(400);
     await page.locator('.entry [data-spec="medium"]').click();
     await page.locator('.boot-fail button').waitFor({ timeout: 5000 });
     await page.unroute(gameChunk);

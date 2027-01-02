@@ -69,7 +69,7 @@ async function check() {
     async function guest(first) {
       await p.goto(url);
       await p.click('.entry__guest button');
-      if (first) { await p.waitForSelector('[data-spec]'); assert.equal(await p.evaluate(() => document.activeElement.className), 'entry__pick best'); await key('Enter'); } // the machine: asked once
+      if (first) { await p.waitForSelector('[data-spec]'); assert.equal(await p.evaluate(() => document.activeElement.className), 'entry__pick best'); await p.waitForTimeout(400); await key('Enter'); } // the machine: asked once
       await p.waitForFunction(() => window.__game, null, { polling: 10, timeout: 90000 });
       await key('Enter');
       assert.equal(await screen(), 'first');

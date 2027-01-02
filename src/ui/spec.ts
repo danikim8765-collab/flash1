@@ -26,11 +26,12 @@ export function askSpec(best: DeviceSpec): Promise<Partial<Settings> | null> {
   const kept = load<Kept>('settings'), own = kept?.quality ?? 'auto';
   if (kept?.spec || urlTier()) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const root = div('ui entry'), list = div('entry__specs');
+    const root = div('ui entry'), list = div('entry__specs'), shown = performance.now();
     const pick = (spec: DeviceSpec | null, name: string, like: string) => {
       const b = el('button', 'entry__pick', el('span', '', name)); b.type = 'button'; b.dataset.spec = spec ?? 'keep'; b.append(el('small', '', like));
       if (spec === best) { b.classList.add('best'); b.firstElementChild!.append(el('i', '', '추천')); }
       b.onclick = () => {
+        if (performance.now() - shown < 300) return; // a double press on the button before this page, which was in the same place
         const a = answer(kept, spec); if (spec) setAutoCap(null);
         // only the answer is written: whatever the player has never touched keeps following the defaults
         save('settings', { ...kept, ...a }); root.remove(); resolve(a);

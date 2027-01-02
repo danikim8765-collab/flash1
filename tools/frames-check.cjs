@@ -21,7 +21,7 @@ async function open(browser, query, settings) {
     };
   }, settings);
   await p.goto(url + query); await p.click('.entry__guest button');
-  const spec = p.locator('.entry [data-spec].best'); await Promise.race([spec.waitFor().then(() => spec.click()), p.waitForFunction(() => window.__game, null, { timeout: 60000 })]); // older builds do not ask
+  const spec = p.locator('.entry [data-spec].best'); await Promise.race([spec.waitFor().then(() => p.waitForTimeout(400)).then(() => spec.click()), p.waitForFunction(() => window.__game, null, { timeout: 60000 })]); // older builds do not ask
   return { p, errors, on: (hz, s) => p.evaluate(([hz, s]) => window.__screen(hz, s), [hz, s]) };
 }
 async function home(browser, failures) {
