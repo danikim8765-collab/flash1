@@ -224,10 +224,10 @@ export class Mats {
       if (turf) Object.assign(s.uniforms, { uRoad: this.road!.uRoad, uRoadK: this.road!.uRoadK, uCars: this.uCars });
       Object.assign(s.uniforms, { uTime: u.uTime, uNear, uWind: u.uWind, uWet: u.uWet, uLit: u.uLit });
       s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */ `#include <common>
-        attribute vec4 aCol; attribute vec4 aAux; varying vec4 vTint; varying float vFd; varying float vGlow; uniform float uTime, uNear, uWind; ${turf ? `uniform sampler2D uRoad; uniform vec2 uRoadK; uniform vec4 uCars[4];` : ''} ${sRGB}`)
+        attribute vec4 aCol; attribute vec4 aAux; varying vec4 vTint; varying float vFd; varying float vGlow, vLeaf; uniform float uTime, uNear, uWind; ${turf ? `uniform sampler2D uRoad; uniform vec2 uRoadK; uniform vec4 uCars[4];` : ''} ${sRGB}`)
         .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         vec3 ip = instanceMatrix[3].xyz; float id = distance(ip.xz, cameraPosition.xz);
-        ${turf ? 'vec2 place = floor(instanceColor.rg * 0.5); vTint = vec4(sDec(aCol.rgb) * (instanceColor.rgb - vec3(place * 2.0, 0.0)), 1.0);' : 'vTint = vec4(sDec(aCol.rgb) * instanceColor.rgb, 1.0);'} vGlow = aAux.x * aAux.x * 16.0;
+        ${turf ? 'vec2 place = floor(instanceColor.rg * 0.5); vTint = vec4(sDec(aCol.rgb) * (instanceColor.rgb - vec3(place * 2.0, 0.0)), 1.0);' : 'vTint = vec4(sDec(aCol.rgb) * instanceColor.rgb, 1.0);'} vGlow = aAux.x * aAux.x * 16.0; vLeaf = step(0.95, aCol.a);
         vFd = smoothstep(uNear * 0.965, uNear, id);
         if (vFd > 0.98) transformed = vec3(0.0);
         ${turf ? `else { // grass: stirred by the wind, thrown over by the air of a passing car, held down where a wheel has been, gone where it was torn out
@@ -247,13 +247,19 @@ export class Mats {
         if (false) {} ` : ''}
         else { float sw = max(position.y - 1.0, 0.0) * 0.012 * uWind; transformed.y += sin(uTime * 5.3 + position.x * 2.1 + position.z * 1.7 + ip.x) * min(sw, 0.06) * 0.35; transformed.x += sin(uTime * 1.3 + ip.x * 0.35 + position.y * 0.4) * sw; transformed.z += sin(uTime * 1.05 + ip.z * 0.3 + position.x) * sw; }`);
       s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n varying vec4 vTint; varying float vFd; varying float vGlow; uniform float uWet, uLit;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n varying vec4 vTint; varying float vFd; varying float vGlow, vLeaf; uniform float uWet, uLit;')
         .replace('#include <map_fragment>', /* glsl */ `#include <map_fragment>
         diffuseColor.rgb *= vTint.rgb * (1.0 - 0.25 * uWet);`)
         .replace('#include <color_fragment>', '')
-        .replace('#include <alphatest_fragment>', ALPHA('(1.0 - vFd)'))
+        // a spray seen edge-on is a smear of stretched leaves: it thins out and the ones behind it show
+        .replace('#include <alphatest_fragment>', turf ? ALPHA('(1.0 - vFd)') : `
+        vec3 eye = normalize(vViewPosition), flatN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+        diffuseColor.a *= mix(1.0, smoothstep(0.02, 0.30, abs(dot(flatN, eye))), vLeaf);` + ALPHA('(1.0 - vFd)'))
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = diffuseColor.rgb * vGlow;');
+        .replace('#include <emissivemap_fragment>', /* glsl */ `totalEmissiveRadiance = diffuseColor.rgb * vGlow;
+        #if NUM_DIR_LIGHTS > 0
+        { float thru = clamp(dot(normalize(vViewPosition), -directionalLights[0].direction), 0.0, 1.0); totalEmissiveRadiance += diffuseColor.rgb * vec3(1.15, 1.1, 0.55) * directionalLights[0].color * (0.05 + 0.20 * thru * thru * thru) * vLeaf; } // light comes through a leaf
+        #endif`);
     });
     return m;
   }

@@ -1,5 +1,6 @@
 /** Procedural sky dome, and the small prefiltered environment cube that lights every standard material. */
 import * as THREE from 'three';
+import { photo, pixels } from '../photo';
 import { FOG, HAZE_GLSL, type WorldUniforms } from './shared';
 
 const SKY_VERT = /* glsl */ `
@@ -18,6 +19,14 @@ uniform vec3 uZenith, uSunRad, uCloudLit, uCloudShade, uDiscDir, uGroundRad;
 uniform float uCover, uTimeS, uStars, uFloodEnv, uNightK;
 uniform vec2 uWindS;
 ${HAZE_GLSL}
+#ifdef PHOTO
+uniform sampler2D uClouds; uniform float uSunAz;
+/** clouds of a photographed sky: r the light on them, g how dense they are. The sun of the picture stands where the sun of the circuit does */
+vec2 photoClouds( vec3 dir ) {
+	float u = ( atan( dir.x, - dir.z ) - uSunAz ) * 0.15915494 + 0.6 + uTimeS * 0.00003, a = fract( u ), b = fract( u + 0.5 ) - 0.5; u = fwidth( a ) < fwidth( b ) + 1e-4 ? a : b;
+	float el = asin( clamp( dir.y, 0.0, 1.0 ) ) * 57.29578; return texture2D( uClouds, vec2( u, 1.0 - ( sqrt( el + 6.0 ) - 2.449490 ) / 7.348469 ) ).rg;
+}
+#endif
 
 float cloudDensity( vec2 p, float cover, float fine, out float raw ) {
 	vec4 a = texture2D( uNoise, p * 0.11 );
@@ -64,8 +73,9 @@ void main() {
 	if ( dir.y > 0.0 ) {
 		// high thin streaks
 		vec2 cp = dir.xz / ( dir.y + 0.16 );
-		float ci = texture2D( uNoise, vec2( dot( cp, vec2( 0.83, 0.55 ) ) * 0.05, dot( cp, vec2( -0.55, 0.83 ) ) * 0.28 ) + uTimeS * 0.0004 ).r;
-		ci = smoothstep( 0.42, 0.95, ci ) * ( 1.0 - uCover * 0.7 ) * 0.55 * smoothstep( 0.02, 0.2, dir.y );
+		vec2 cw = ( texture2D( uNoise, cp * 0.045 ).rg - 0.5 ) * 0.9;                 // torn and bent by the wind: straight streaks would all point at one spot of the horizon
+		float ci = texture2D( uNoise, vec2( dot( cp, vec2( 0.83, 0.55 ) ) * 0.10, dot( cp, vec2( -0.55, 0.83 ) ) * 0.17 ) + cw + uTimeS * 0.0004 ).r;
+		ci = smoothstep( 0.44, 0.95, ci ) * ( 1.0 - uCover * 0.7 ) * 0.34 * smoothstep( 0.02, 0.2, dir.y );
 		vec3 lit = uCloudLit * ( 0.55 + 0.9 * pow( mu01, 5.0 ) );
 		col = mix( col, mix( lit, col, 0.35 ), ci );
 
@@ -79,7 +89,17 @@ void main() {
 			float front = smoothstep( 0.08, 0.74, dot( dir.xz, vec2( 0.94, 0.34 ) ) - dir.y * 0.44 + 0.19 * ( ci - 0.25 ) );
 			cover = mix( cover, 1.0, front * 0.93 );
 		#endif
-		float d = cloudDensity( p, cover, fine, raw );
+		#ifdef PHOTO
+			float deck = smoothstep( 0.66, 0.9, cover );                                // a closed deck has no single clouds to photograph
+			if ( deck < 1.0 ) {
+				vec2 ph = photoClouds( dir ); float pd = smoothstep( mix( 0.34, 0.0, smoothstep( 0.2, 0.5, cover ) ), 1.0, ph.g ) * ( 0.80 + 0.20 * ph.r );
+				vec3 pc = mix( uCloudShade, uCloudLit, 0.06 + 0.70 * ph.r * ph.r + 0.10 * ph.r ) + uSunRad * pow( mu01, 14.0 ) * ( 1.0 - pd ) * 0.10 * clear;
+				pc = mix( pc, haze, exp( - y * 9.0 ) * 0.8 ); col = mix( col, pc, pd * ( 1.0 - deck ) * smoothstep( 0.0, 0.05, dir.y ) );
+			}
+		#else
+			float deck = 1.0;
+		#endif
+		float d = deck > 0.0 ? cloudDensity( p, cover, fine, raw ) * deck : 0.0;
 		if ( d > 0.002 ) {
 			vec2 toSun = normalize( uDiscDir.xz + 1e-4 ) * 0.22;
 			float d2 = cloudDensity( p + toSun * ( 1.15 - uCover * 0.5 ), cover, fine, raw2 );
@@ -156,6 +176,13 @@ export interface SkyState {
   cover: number; stars: number; flood: number; night: number;
 }
 
+/** the clouds of one of the photographed skies; null = the sky makes its own */
+export async function cloudMap(name: 'sky-fair' | 'sky-broken', w: number): Promise<THREE.DataTexture | null> {
+  const i = await photo(name); if (!i) return null; const h = Math.round((w * 3) / 16), N = w * h, d = pixels(i, w, h * 2), rg = new Uint8Array(N * 2);
+  for (let k = 0; k < N; k++) { rg[k * 2] = d[k * 4]; rg[k * 2 + 1] = d[(N + k) * 4]; }
+  const t = new THREE.DataTexture(rg, w, h, THREE.RGFormat); t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.name = 'clouds'; t.needsUpdate = true; return t;
+}
+
 export class Sky {
   readonly mesh: THREE.Mesh;
   /** disc position in the sky (may be lower than the direction used for shading) */
@@ -173,21 +200,21 @@ export class Sky {
   private step = -1;
   private readonly steps: number;
 
-  constructor(noise: THREE.Texture, rich: boolean, shared: WorldUniforms, storm = false) {
+  constructor(noise: THREE.Texture, private readonly clouds: THREE.Texture | null, rich: boolean, shared: WorldUniforms, storm = false) {
     this.u = {
       uNoise: { value: noise }, uFogP: { value: FOG }, uTimeS: shared.uTime, uWindS: shared.uWind,
       uZenith: { value: new THREE.Color() }, uSunRad: { value: new THREE.Color() }, uCloudLit: { value: new THREE.Color() }, uCloudShade: { value: new THREE.Color() },
       uGroundRad: { value: new THREE.Color() }, uDiscDir: { value: this.discDir },
-      uCover: { value: 0.2 }, uStars: { value: 0 }, uFloodEnv: { value: 0 }, uNightK: { value: 0 },
+      uCover: { value: 0.2 }, uStars: { value: 0 }, uFloodEnv: { value: 0 }, uNightK: { value: 0 }, uClouds: { value: clouds }, uSunAz: { value: 0 },
     };
     const defs: Record<string, string> = rich ? { RICH: '' } : {};
-    if (storm) defs.STORM = '';
+    if (storm) defs.STORM = ''; if (clouds) defs.PHOTO = '';
     this.mat = new THREE.ShaderMaterial({ name: 'flash-sky', vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.u, defines: defs, side: THREE.BackSide, depthWrite: false, depthFunc: THREE.LessEqualDepth });
     this.mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(10, 2), this.mat);
     this.mesh.name = 'sky'; this.mesh.frustumCulled = false; this.mesh.renderOrder = 1000; // after all opaque geometry: only visible pixels are shaded
     this.mesh.matrixAutoUpdate = false;
 
-    this.envMat = new THREE.ShaderMaterial({ name: 'flash-sky-env', vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.u, defines: storm ? { ENV: '', STORM: '' } : { ENV: '' }, side: THREE.BackSide, depthWrite: false, depthTest: false });
+    this.envMat = new THREE.ShaderMaterial({ name: 'flash-sky-env', vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: this.u, defines: { ENV: '', ...(storm ? { STORM: '' } : {}), ...(clouds ? { PHOTO: '' } : {}) }, side: THREE.BackSide, depthWrite: false, depthTest: false });
     this.filterMat = new THREE.ShaderMaterial({
       name: 'flash-env-filter', vertexShader: SKY_VERT, fragmentShader: FILTER_FRAG, defines: { SAMPLES: 40, SRC: ENV_SIZE },
       uniforms: { uSrc: { value: null }, uRough: { value: 0 } }, side: THREE.BackSide, depthWrite: false, depthTest: false,
@@ -209,7 +236,7 @@ export class Sky {
     const u = this.u;
     (u.uZenith.value as THREE.Color).copy(s.zenith); (u.uSunRad.value as THREE.Color).copy(s.sunRad);
     (u.uCloudLit.value as THREE.Color).copy(s.cloudLit); (u.uCloudShade.value as THREE.Color).copy(s.cloudShade); (u.uGroundRad.value as THREE.Color).copy(s.ground);
-    u.uCover.value = s.cover; u.uStars.value = s.stars; u.uFloodEnv.value = s.flood; u.uNightK.value = s.night;
+    u.uSunAz.value = Math.atan2(this.discDir.x, -this.discDir.z); u.uCover.value = s.cover; u.uStars.value = s.stars; u.uFloodEnv.value = s.flood; u.uNightK.value = s.night;
   }
 
   get busy(): boolean { return this.step >= 0; }
@@ -241,6 +268,6 @@ export class Sky {
   }
 
   dispose(): void {
-    this.mesh.geometry.dispose(); this.mat.dispose(); this.envMat.dispose(); this.filterMat.dispose(); this.src.dispose(); this.env.dispose();
+    this.clouds?.dispose(); this.mesh.geometry.dispose(); this.mat.dispose(); this.envMat.dispose(); this.filterMat.dispose(); this.src.dispose(); this.env.dispose();
   }
 }

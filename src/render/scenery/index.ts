@@ -72,7 +72,7 @@ export async function buildScenery(track: Track, tier: QualityTier, world: World
   buildSignage(st, edges);
   if (!open) buildService(st, edges, theme, !track.survey);
   await pause(0.45);
-  const plants = foliageFor(theme, spec);
+  const plants = await foliageFor(theme, spec);
   await pause(0.5);
   await dressTheme(st, edges, theme, plants, step);
   await pause(0.75);

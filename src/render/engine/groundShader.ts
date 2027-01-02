@@ -173,6 +173,8 @@ vec2 ripples( vec2 p, float t ) {
 }
 #endif
 
+/** dry blades among the green ones, rust-coloured pebbles among the grey */
+#define WARM( a ) ( 1.0 + ( ( a ) - 0.5 ) * ( layer > 0.5 && layer < 1.5 ? vec3( 0.65, -0.25, 0.1 ) : vec3( 0.6, 0.0, -0.6 ) ) )
 #define SEA ${CAPE.sea.toFixed(1)}
 /** open country for a theme. mown = 1 beside the track, 0 in the landscape */
 vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out float layer, out float bump ) {
@@ -201,7 +203,9 @@ vec3 country( vec2 wp, float up, float height, vec4 lo, vec4 mi, float mown, out
 		#endif
 		float steep = ( 1.0 - smoothstep( 0.66 - ROCK_UP, 0.82 - ROCK_UP, up + ( lo.r - 0.5 ) * 0.10 + ( mi.r - 0.5 ) * 0.05 ) );
 		c = mix( c, uRock * ( 0.8 + 0.4 * mi.g ), steep );
-		c *= ( 0.74 + 0.52 * mi.g ) * ( 0.88 + 0.24 * lo.b );
+		// the same lawn seen from further off: clumps, thin places, dry ones
+		vec4 far = texture( uDetail, vec3( wp.yx * 0.057 + 0.31, 1.0 ) );
+		c *= ( 0.80 + 0.40 * mi.g ) * ( 0.88 + 0.24 * lo.b ) * ( 0.30 + 1.40 * far.b ) * ( 1.0 + ( far.a - 0.5 ) * vec3( 0.45, -0.1, 0.1 ) );
 		if ( steep + bare > 0.7 ) layer = 2.0;
 		#ifdef THEME_COAST
 			// small fields between dry-stone walls: vines, stubble, turned red earth, pasture
@@ -243,7 +247,7 @@ void main() {
 		nAdd.xz += ( du.rb - 0.5 ) * 0.35;
 	#endif
 	vec4 det = texture( uDetail, vec3( duv, layer ) );
-	alb *= det.b * 2.0;
+	alb *= det.b * 2.0 * WARM( det.a );
 	#ifdef CANOPY
 		// crowns side by side: light catches their tops, between them it is dark
 		float spr = smoothstep( 0.62, 0.88, texture2D( uLand, ( vWP.xz - uLandMap.xy ) * uLandMap.zw ).b );
@@ -252,8 +256,8 @@ void main() {
 			vec2 o = vec2( float( i ), float( j ) ); vec3 h3 = fract( vec3( ci.xyx + o.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) ); h3 += dot( h3, h3.yzx + 33.33 ); vec3 r3 = fract( ( h3.xxy + h3.yzz ) * h3.zyx );
 			vec2 v = o + 0.12 + 0.76 * r3.xy - cf; float q = dot( v, v ) * mix( 1.25, 0.8, r3.z ); if ( q < F ) { F = q; toC = v; tint = r3.z; }
 		}
-		float blur = smoothstep( 0.3, 1.1, max( fwidth( cp.x ), fwidth( cp.y ) ) ), dome = mix( sqrt( max( 0.0, 1.0 - F * 1.7 ) ), 0.62, blur ), leaf = texture2D( uNoise, vWP.zx * vec2( 0.31, 0.27 ) + vWP.y * 0.05 ).g;
-		alb = mix( mix( vec3( 0.040, 0.068, 0.018 ), vec3( 0.074, 0.104, 0.026 ), lo.r * 0.5 + tint * 0.5 ), mix( vec3( 0.016, 0.033, 0.015 ), vec3( 0.030, 0.052, 0.022 ), lo.r * 0.5 + tint * 0.5 ), spr ) * ( 0.16 + 1.18 * dome ) * ( 0.62 + 0.76 * leaf ) * mix( 0.22, 1.0, smoothstep( 0.1, 0.8, vDist ) );
+		float blur = smoothstep( 0.3, 1.1, max( fwidth( cp.x ), fwidth( cp.y ) ) ), dome = mix( sqrt( max( 0.0, 1.0 - F * 1.7 ) ), 0.62, blur ), leaf = clamp( ( texture( uDetail, vec3( vWP.zx * vec2( 0.083, 0.071 ) + vWP.y * 0.02, 1.0 ) ).b - 0.5 ) * 2.6 + 0.5, 0.0, 1.3 );
+		alb = mix( mix( vec3( 0.046, 0.066, 0.021 ), vec3( 0.084, 0.100, 0.031 ), lo.r * 0.5 + tint * 0.5 ), mix( vec3( 0.021, 0.034, 0.016 ), vec3( 0.036, 0.053, 0.023 ), lo.r * 0.5 + tint * 0.5 ), spr ) * ( 0.16 + 1.18 * dome ) * ( 0.45 + 1.10 * leaf ) * mix( 0.40, 1.0, smoothstep( 0.1, 0.8, vDist ) );
 		nAdd.xz += - toC * ( 1.0 - blur ) * mix( 1.7, 2.1, spr ); bump = 0.0; det.rg = vec2( 0.5 );
 	#endif
 	film = uWet * 0.55; specOcc = TURF;
@@ -525,7 +529,7 @@ void main() {
 		vec4 det = texture( uDetail, vec3( duv, layer ) );
 		if ( onKerb > 0.5 ) det = mix( vec4( 0.5 ), det, 0.35 );
 	#endif
-	alb *= mix( 1.0, det.b * 2.0, 1.0 - 0.6 * paint );
+	alb *= mix( vec3( 1.0 ), det.b * 2.0 * WARM( det.a ), 1.0 - 0.6 * paint );
 
 	// ---- water. The racing line dries first and floods last
 	float lineK = clamp( exp( - x * x / 2.6 ) + 0.35 * exp( - sq( ( abs( x ) - 0.85 ) / 0.5 ) ), 0.0, 1.0 ) * step( ad, hw + 1.0 );

@@ -1,6 +1,7 @@
 /** Procedural tiling textures shared by sky, road and ground. Built once on the CPU, survive context loss. */
 import * as THREE from 'three';
 import { Rng } from '../../core/math';
+import { relief, type Relief } from '../photo';
 
 /** Tiling gradient noise on an integer lattice with period `per`. Range ≈ [-1, 1]. */
 function perlin(seed: number): (x: number, y: number, per: number) => number {
@@ -77,8 +78,8 @@ export function makeNoiseTexture(): THREE.DataTexture {
 export const enum Detail { Asphalt = 0, Grass = 1, Gravel = 2, Paver = 3, Sand = 4 }
 const LAYERS = 5;
 
-/** RGBA per layer: RG normal xy · B albedo multiplier (0.5 = ×1) · A height. */
-export function makeDetailArray(n: number): THREE.DataArrayTexture {
+/** RGBA per layer: RG normal xy · B albedo multiplier (0.5 = ×1) · A warmth (0.5 = the colour as it is, more = redder). Grass, gravel and sand are photographs when there are any. */
+export function makeDetailArray(n: number, shot: Relief | null = null): THREE.DataArrayTexture {
   const N = n * n, data = new Uint8Array(N * 4 * LAYERS), k = n / 512;
   const h = new Float32Array(N), alb = new Float32Array(N), p = perlin(101);
   const put = (layer: number, strength: number, contrast: number) => {
@@ -91,8 +92,12 @@ export function makeDetailArray(n: number): THREE.DataArrayTexture {
       let nx = (xl - xr) * strength, ny = (yu - yd) * strength;
       const l = 1 / Math.sqrt(nx * nx + ny * ny + 1); nx *= l; ny *= l;
       data[o + i * 4] = byte(nx * 0.5 + 0.5); data[o + i * 4 + 1] = byte(ny * 0.5 + 0.5);
-      data[o + i * 4 + 2] = byte(0.5 * (1 + (alb[i] / (mean || 1) - 1) * contrast)); data[o + i * 4 + 3] = byte(h[i]);
+      data[o + i * 4 + 2] = byte(0.5 * (1 + (alb[i] / (mean || 1) - 1) * contrast)); data[o + i * 4 + 3] = 128;
     }
+  };
+  const fromPhoto = (layer: number, k0: number, strength: number) => {
+    for (let i = 0; i < N; i++) { h[i] = shot!.height(k0, i) / 255; alb[i] = shot!.light(k0, i); } put(layer, strength, 1);
+    for (let i = 0, o = layer * N * 4 + 3; i < N; i++, o += 4) data[o] = shot!.second(k0, i);
   };
   /** round grain with a domed height profile; keeps the taller of what is there */
   const stone = (cx: number, cy: number, r: number, squash: number, ang: number, top: number, tone: number) => {
@@ -113,8 +118,10 @@ export function makeDetailArray(n: number): THREE.DataArrayTexture {
   for (let q = 0; q < 15000 * area / (k * k) * k * k; q++) stone(rng.next() * n, rng.next() * n, (1.1 + rng.next() * rng.next() * 3.6) * k + 0.35, rng.range(0.6, 1), rng.next() * 3.14, rng.range(0.35, 0.75), rng.chance(0.07) ? rng.range(1.45, 2.1) : rng.range(0.68, 1.2));
   put(Detail.Asphalt, 1.7 * k, 0.85);
 
+  if (shot) { fromPhoto(Detail.Grass, 0, 1.5 * k); fromPhoto(Detail.Gravel, 1, 2.0 * k); fromPhoto(Detail.Sand, 2, 1.6 * k); }
+
   // grass: overlapping blades, dark at the root and light at the tip
-  rng = new Rng(2);
+  if (!shot) { rng = new Rng(2);
   h.fill(0.05); alb.fill(0.42);
   for (let q = 0; q < 24000; q++) {
     let x = rng.next() * n, y = rng.next() * n, a = rng.next() * 6.283;
@@ -125,13 +132,13 @@ export function makeDetailArray(n: number): THREE.DataArrayTexture {
       x += Math.cos(a); y += Math.sin(a); a += bend;
     }
   }
-  put(Detail.Grass, 0.9 * k, 0.9);
+  put(Detail.Grass, 0.9 * k, 0.9); }
 
   // gravel trap: pebbles, two sizes
-  rng = new Rng(3);
+  if (!shot) { rng = new Rng(3);
   h.fill(0.05); alb.fill(0.45);
   for (let q = 0; q < 5200; q++) stone(rng.next() * n, rng.next() * n, rng.range(3.2, 8.5) * k, rng.range(0.6, 1), rng.next() * 3.14, rng.range(0.35, 1), rng.range(0.65, 1.3));
-  put(Detail.Gravel, 2.2 * k, 0.95);
+  put(Detail.Gravel, 2.2 * k, 0.95); }
 
   // city paving: 25 × 12.5 cm blocks in running bond
   rng = new Rng(4);
@@ -145,13 +152,13 @@ export function makeDetailArray(n: number): THREE.DataArrayTexture {
   put(Detail.Paver, 1.6 * k, 0.9);
 
   // sand: wind ripples + grain
-  rng = new Rng(5);
+  if (!shot) { rng = new Rng(5);
   for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
     const u = x / n, v = y / n, w = p(u * 4, v * 4, 4) * 0.9 + p(u * 8 + 2, v * 8, 8) * 0.35;
     const f = (((v * 13 + w) % 1) + 1) % 1, r = f < 0.72 ? f / 0.72 : (1 - f) / 0.28;
     h[i] = 0.2 + 0.55 * r * r * (3 - 2 * r) + 0.05 * rng.next(); alb[i] = 0.9 + 0.12 * r + 0.1 * rng.next();
   }
-  put(Detail.Sand, 2.6 * k, 0.9);
+  put(Detail.Sand, 2.6 * k, 0.9); }
 
   const t = new THREE.DataArrayTexture(data, n, n, LAYERS);
   t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
@@ -165,10 +172,11 @@ export function makeDetailArray(n: number): THREE.DataArrayTexture {
 export interface SharedTextures { noise: THREE.DataTexture; detail: THREE.DataArrayTexture }
 let cache: (SharedTextures & { size: number }) | null = null;
 /** Theme-independent, so it is kept between circuits. */
-export function sharedTextures(size: number, anisotropy: number): SharedTextures {
+export async function sharedTextures(size: number, anisotropy: number): Promise<SharedTextures> {
   if (!cache || cache.size !== size) {
+    const shot = await relief('ground', 3, size);
     cache?.detail.dispose();
-    cache = { noise: cache?.noise ?? makeNoiseTexture(), detail: makeDetailArray(size), size };
+    cache = { noise: cache?.noise ?? makeNoiseTexture(), detail: makeDetailArray(size, shot), size };
   }
   for (const t of [cache.noise, cache.detail]) if (t.anisotropy !== anisotropy) { t.anisotropy = anisotropy; t.needsUpdate = true; }
   return cache;

@@ -16,9 +16,10 @@ import type { TierParams } from './quality';
 import { buildCut, buildRibbon, prepareRibbon } from './ribbon';
 import { RoadState } from './roadState';
 import { createWorldUniforms, FOG, fogUniforms, type WorldUniforms } from './shared';
-import { Sky, type SkyState } from './sky';
+import { cloudMap, Sky, type SkyState } from './sky';
 import { PALETTES, type RGB } from './palette';
-import { sharedTextures } from './textures';
+import { racePalette, SKY_OF } from './raceLook';
+import { sharedTextures, type SharedTextures } from './textures';
 
 export const MAX_CAR_LIGHTS = 8;
 
@@ -69,14 +70,13 @@ export class World {
   private readonly uFlood = { value: 0 };
   private readonly uGlow = { value: 0 };
 
-  private constructor(readonly track: Track, private readonly scene: THREE.Scene, private readonly renderer: THREE.WebGLRenderer, private params: TierParams) {
+  private constructor(readonly track: Track, private readonly scene: THREE.Scene, private readonly renderer: THREE.WebGLRenderer, private params: TierParams, tex: SharedTextures, clouds: THREE.Texture | null) {
     const def = track.def, u = (this.uniforms = createWorldUniforms());
     this.theme = LOOKS[def.theme];
     this.look = cloneLook(this.theme.clear); this.rainLook = this.theme.rain;
     this.group.name = 'world';
-    const tex = sharedTextures(params.detailTex, params.anisotropy);
     this.noise = tex.noise;
-    this.sky = new Sky(tex.noise, params.rich, u, def.theme === 'paulista');
+    this.sky = new Sky(tex.noise, clouds, params.rich, u, def.theme === 'paulista');
     this.lights = new TrackLights(track); this.road = new RoadState(renderer, track.length);
     this.street = { uNeon: { value: this.lights.neon }, uPool: { value: this.lights.pool }, uStreet: { value: new THREE.Vector4(track.length, PALETTES[def.theme].canyon, 0, 0) } };
     u.uAirMap.value = this.lights.air; u.uAirRect.value.copy(this.lights.airRect);
@@ -103,9 +103,9 @@ export class World {
   /** Builds in slices so that the loading bar can move. */
   static async create(track: Track, scene: THREE.Scene, renderer: THREE.WebGLRenderer, params: TierParams, shadows: boolean, step: (p: number, label: string) => Promise<void>): Promise<World> {
     await step(0.02, '하늘 그리는 중');
-    const w = new World(track, scene, renderer, params);
+    const [tex, clouds] = await Promise.all([sharedTextures(params.detailTex, params.anisotropy), cloudMap(SKY_OF[track.def.theme] ?? 'sky-fair', params.tier === 'low' ? 1024 : params.rich ? 3072 : 2048)]), w = new World(track, scene, renderer, params, tex, clouds);
     w.applyShadow(params, shadows);
-    const { theme } = track.def, pal = PALETTES[theme], tex = sharedTextures(params.detailTex, params.anisotropy), u = w.uniforms;
+    const { theme } = track.def, pal = racePalette(theme), u = w.uniforms;
     await step(0.2, '아스팔트 까는 중');
     const data = prepareRibbon(track);
     await step(0.3, '아스팔트 까는 중');
