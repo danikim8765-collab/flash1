@@ -6,12 +6,17 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('keeps one short note per day, newest first', () => {
   expect(PATCHES.length).toBeGreaterThan(0);
-  PATCHES.forEach(({ date, title, changes }, i) => {
+  PATCHES.forEach(({ date, title, intro, sections }, i) => {
     expect(new Date(date).toISOString().slice(0, 10)).toBe(date);
     if (i) expect(PATCHES[i - 1].date > date).toBe(true);
     expect(title.trim()).toBeTruthy();
-    expect(changes.length).toBeGreaterThan(0);
-    changes.forEach(line => expect(line.trim()).toBeTruthy());
+    expect(intro.trim()).toBeTruthy();
+    expect(sections.length).toBeGreaterThan(0);
+    sections.forEach(({ heading, changes }) => {
+      expect(heading.trim()).toBeTruthy();
+      expect(changes.length).toBeGreaterThan(0);
+      changes.forEach(line => expect(line.trim()).toBeTruthy());
+    });
   });
 });
 

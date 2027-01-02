@@ -39,8 +39,14 @@ async function check() {
     assert.equal(await screen(), 'patches');
     const date = () => p.locator('.patches time').textContent();
     const latest = await date();
-    const width = await p.locator('.patches__panel').evaluate(e => e.clientWidth / innerWidth);
-    assert.ok(width >= 0.75, 'The announcement should fill at least three quarters of a 16:9 screen');
+    const panel = await p.locator('.patches__panel').boundingBox();
+    const viewport = p.viewportSize();
+    assert.ok(panel.width >= viewport.width * .83 && panel.height >= viewport.height * .8, 'Large announcement panel');
+    assert.match(latest, /^\d{2}\.\d{2}\.\d{2}$/);
+    assert.ok(await p.locator('.patches section h3').count());
+    const close = p.getByRole('button', { name: '패치노트 닫기' });
+    const x = await close.boundingBox();
+    assert.ok(x.x > panel.x + panel.width * .9 && x.y < panel.y + panel.height * .1);
     await key('ArrowRight');
     assert.notEqual(await date(), latest);
     await pad('left');
@@ -85,8 +91,22 @@ async function check() {
     assert.equal(await screen(), 'main');
     await p.locator('.main [aria-label="패치노트"]').click();
     assert.equal(await date(), latest);
-    await key('Escape');
+    await p.setViewportSize({ width: 568, height: 320 });
+    await p.getByRole('button', { name: '이전 글' }).click();
+    assert.notEqual(await date(), latest);
+    const body = p.locator('.patches__body');
+    // Exercise a long post even if a future release only has one line.
+    await body.evaluate(e => e.append(e.querySelector('section').cloneNode(true)));
+    const bottom = await p.locator('.patches__panel').evaluate(e => e.getBoundingClientRect().bottom);
+    assert.ok(bottom < (await p.locator('.patches .hints').boundingBox()).y);
+    await pad('down');
+    assert.ok(await body.evaluate(e => e.scrollTop > 0));
+    await key('ArrowLeft');
+    assert.equal(await date(), latest);
+    assert.equal(await body.evaluate(e => e.scrollTop), 0);
+    await close.click();
     assert.equal(await screen(), 'main');
+    assert.equal(await focus(), '패치노트');
     assert.deepEqual(errors, []);
     console.log('Home, patch history, reload, keyboard and pad navigation passed');
   } finally { await browser.close(); }
