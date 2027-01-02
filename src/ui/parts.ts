@@ -32,7 +32,7 @@ export function goButton(text: string, onClick: () => void): HTMLElement { retur
 
 /** one big thing to press: a picture, a name and at most one live figure. Nothing else fits on it, on purpose */
 export function tile(name: string, pic: Kid, onClick: () => void, cls = '', live?: Kid): HTMLElement {
-  const e = div('tile f ' + cls, div('tile__pic', pic), live ? div('tile__live', live) : null, span('tile__k', name), span('tile__lamp'));
+  const e = div('tile f ' + cls, div('tile__pic', pic), live ? div('tile__live', live) : null, span('tile__k', name));
   e.tabIndex = 0; e.setAttribute('role', 'button'); e.setAttribute('aria-label', name); e.addEventListener('click', onClick);
   return e;
 }
