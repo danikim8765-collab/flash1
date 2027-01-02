@@ -18,7 +18,7 @@ import { mod } from '../src/core/math';
 
 const qs = new URLSearchParams(location.search), num = (k: string, d: number) => (qs.has(k) ? +qs.get(k)! : d);
 const settings: Settings = {
-  quality: 'high', renderScale: 1, dynamicRes: false, targetFps: 60, shadows: qs.get('shadows') !== '0', postfx: true, motionBlur: num('blur', 0.6), cameraShake: 0, fov: 70,
+  quality: 'high', spec: null, renderScale: 1, dynamicRes: false, targetFps: 60, shadows: qs.get('shadows') !== '0', postfx: true, motionBlur: num('blur', 0.6), cameraShake: 0, fov: 70,
   master: 0, engine: 0, sfx: 0, ambience: 0, music: 0, radioVoice: false, units: 'kmh', racingLine: 'off', hud: 'off', splitDir: 'horizontal',
   assists: { steer: 1, abs: true, tc: 2, stability: 1, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: true }, keySteer: 1, steerBy: 'keys', mouseSteer: 1, difficulty: 1,
 };

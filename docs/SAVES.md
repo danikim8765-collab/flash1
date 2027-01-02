@@ -9,7 +9,7 @@
 | `race/gp`, `race/season` | 달리다 멈춘 그랑프리와 시즌 경기. 약 200KB, 끝나면 지워진다 (`src/game/keep.ts`, `src/sim/snapshot.ts`) | O |
 | `player` `ui` | 마지막으로 고른 팀과 메뉴 값 | O |
 | `tt/<서킷>[/날씨]` | 타임 어택 기록과 고스트 | O |
-| `settings` `camera` `keys` `loading` | 화질, 카메라, 키, 지난 로딩이 걸린 시간 | X (기기마다 다르다) |
+| `settings` `camera` `keys` `loading` | 화질과 기기 사양(`settings.spec`, 없으면 시작할 때 한 번 묻는다), 카메라, 키, 지난 로딩이 걸린 시간 | X (기기마다 다르다) |
 | `season` `school` | 예전 버전의 문서. 시즌과 라이센스를 각각 `story`와 `career`로 옮긴다 | X |
 | `index` | 문서마다 수정 번호와 시각 | 문서에 붙어서 간다 |
 

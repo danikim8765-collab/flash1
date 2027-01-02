@@ -33,12 +33,16 @@ export interface ViewSpec {
   speed: number;          // m/s, drives radial blur / vignette
   wetLens: number;        // 0..1 rain on lens
   scene?: THREE.Scene;    // render another scene (showroom) instead of the world
+  pace?: Pace;            // with `scene`: at rest every pixel, while the camera turns fewer will do
 }
 export interface PrepareHook { (camera: THREE.PerspectiveCamera, view: ViewSpec, index: number): void }
 export class Engine {
   constructor(canvas: HTMLCanvasElement, settings: Settings);
   readonly renderer: THREE.WebGLRenderer; readonly scene: THREE.Scene;
-  readonly tier: QualityTier;               // resolved tier ('auto' → benchmark/heuristic)
+  readonly tier: QualityTier;               // of the races ('auto' → what the player said about the machine, or a guess)
+  readonly homeTier: QualityTier;           // of the garage: never goes down with the races
+  stale: boolean;                           // the canvas has to be drawn again even if nothing has moved (resized, settings, context lost)
+  rest(): void;                             // nothing was drawn this time, on purpose
   readonly beforeView: Set<PrepareHook>;    // called before each view is rendered (LOD, camera-bound effects)
   applySettings(s: Settings): void;         // live, may rebuild render targets/shadow maps
   setSplit(viewCount: number): void;        // lets the engine lower cost per view
@@ -115,11 +119,19 @@ Surfaces: `scenery/surface.ts` holds brick, concrete, metal and stone (normal, a
 
 Night colours: amber and warm white carry the picture, cyan/red/green are accents. No pink light: it turns the haze pink.
 
+## What is drawn, and how often
+Nothing is drawn that nobody can see. `node tools/frames-check.cjs [url]` counts the pictures on pretended 60, 120 and 144 Hz screens against a build; run it after touching any of this.
+- **Limit** (`src/core/pacer.ts`): "프레임" is a limit, also on a fast screen. Every nth refresh is drawn, so the intervals stay even: 60 on a 120 Hz screen, 72 on 144 Hz. `Pacer.goal` is what dynamic resolution aims at: a 60 Hz screen set to 120 is not slow. The film on its worker has a pacer of its own.
+- **Standing pictures**: pause and the countdown after it are drawn when `engine.stale` is set, and once a second in case nobody said so (`Game.freeze`). Whoever changes the picture of a standing race has to set `stale`.
+- **Garage** (`Watch` in `src/render/glance.ts`): before each frame a few marks on the car and the wall, all lights and `ShowroomCar.rev` are compared with the last picture that was drawn. Less than half a pixel of movement is not worth one. The reflection in the floor and the shadow stay longer still. New things in the garage that move by themselves go into `stir` (every frame), new lights into `lights` (`news` in `render/car/showroom.ts`), new looks of the car raise `rev`.
+- **Two qualities**: the races have `engine.tier`, the garage `engine.homeTier` (`homeTier()` in `quality.ts`): as sharp as a tablet's "high" or a computer's "ultra" whatever the races use. `Engine.use` changes over, behind a held picture. At rest the garage always gets every pixel, dynamic resolution works only while it moves. Only `?q=` and a machine without a graphics card lower it.
+- **The machine** (`src/ui/spec.ts`): asked once per device, between the login and the game, also of those who have played before. `settings.spec` is where "auto" begins; `autoCap` still takes it down if the races stutter. The recommendation is `guess()`. Safari says "Apple GPU" on every device, so a tablet is guessed as medium.
+
 ## How it moves (`src/core/spring.ts`, `src/render/shot.ts`, `src/ui/motion.ts`)
 The car is on the screen from the first menu to the results; only the world round it changes.
 - **Shot**: a camera described from the car (turn, height, distance, lens, where the car sits on the screen). `readShot` writes any live camera down as one, `placeShot` turns it back, so a camera can take over from another without the picture jumping. `ShotRig` = one spring per value: a new goal in the middle of a move bends it, never restarts it.
 - **Garage** (`src/game/showroom.ts`): `STAGES` holds one shot per menu page. Pages call `host.stage(name, { keep, circuit })`: `keep` changes the place but not the side of the car the player has turned to, `circuit` hangs the track over the car as one ribbon of light (`circuit3d.ts`, one draw call). Car and room turn under a fixed camera, so the lights follow it.
-- **Hand** (`src/render/turntable.ts`): what the player's hand adds to a shot: round, over, nearer. It knows neither pointers nor three. `turnable` (`src/ui/turn.ts`) makes its moves out of mouse, one finger, two fingers and the wheel, and tells a short press from a drag; it acts on the `click`, so nothing falls through to the next page. A screen that wants the car turned calls `turnable(page, host.hand, …)` and gets a line in `HAND` (`src/game/showroom.ts`): `MENU` = only round, `LOOK` = also over it and up to `air` metres from the bodywork. The camera walks round a box a little larger than the car, so it never enters it. When another page calls the camera, `ShotRig.adopt` takes the turned picture over and glides on from there, and the hand starts again at nothing. The tier is not lowered while the car is in the hand: that would build the room again. On a narrow screen `roomy` keeps the whole car in the picture, and a tablet turned over keeps the side the player had turned to.
+- **Hand** (`src/render/turntable.ts`): what the player's hand adds to a shot: round, over, nearer. It knows neither pointers nor three. `turnable` (`src/ui/turn.ts`) makes its moves out of mouse, one finger, two fingers and the wheel, and tells a short press from a drag; it acts on the `click`, so nothing falls through to the next page. A screen that wants the car turned calls `turnable(page, host.hand, …)` and gets a line in `HAND` (`src/game/showroom.ts`): `MENU` = only round, `LOOK` = also over it and up to `air` metres from the bodywork. The camera walks round a box a little larger than the car, so it never enters it. When another page calls the camera, `ShotRig.adopt` takes the turned picture over and glides on from there, and the hand starts again at nothing. The tier of the races never changes this room. On a narrow screen `roomy` keeps the whole car in the picture, and a tablet turned over keeps the side the player had turned to.
 - **Floor of the garage** (`render/car/showroom.ts`): the car is drawn once more from below it. `mirrorCam` (`shot.ts`) makes that camera; a shot moved up in the picture (`y`) has to be moved down in the floor, or the reflection runs past the edge of its picture and is drawn out into stripes.
 - **Veil** (`Veil` in `motion.ts`): the last frame (`engine.still`, right after `render` in the same task) stays up while the world behind it is exchanged. `melt` when the car stands in the same place in both pictures (garage to grid, results to garage), `slash` for a cut. It moves on the compositor alone, so it keeps running while a circuit is built.
 - **In the race**: `IntroCamera` is one curve from the garage's last picture to the chase camera. `CamBlend` glides between two live cameras round the moving car (`C`, skipping the fly-by). `OrbitView` takes over at the flag. Cuts tear the picture sideways for a blink (`ViewSpec.whip`).

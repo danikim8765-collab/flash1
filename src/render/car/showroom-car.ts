@@ -36,6 +36,12 @@ export class ShowroomCar {
   readonly worn = { value: new THREE.Vector4(1, 1, 1, 0) };
   /** steering offset in radians, for a little life on the turntable */
   steer = .20;
+  /** goes up whenever the car looks different from before: other parts, paint, places, lamps */
+  rev = 0;
+  /** something on it is moving by itself: the brush, a part that slides into place */
+  get stirring(): boolean { return this.wipe.value.y > 0 || this.snap.value.y > 0 || this.rimT < 1; }
+  /** the rain light at the back breathes: how bright it is */
+  get lamp(): number { return this.c.getX(0); }
   /** 0 = the engine cover is on, 1 = it hangs beside the car */
   cover = 0;
   constructor(tier: QualityTier = 'high') {
@@ -83,6 +89,7 @@ export class ShowroomCar {
   /** the picture of the car in the floor, and its shadow, do without what sits behind other things */
   mirror(on: boolean) { for (const id of HIDDEN) for (const m of this.parts.get(id)!.meshes) m.layers.set(on ? 31 : 0); }
   private place() {
+    this.rev++;
     const m = this.body2.m, base = new THREE.Matrix4().makeTranslation(0, this.lift, 0);
     for (const a of ASSEMBLIES) { const q = this.parts.get(a.id)!, o = q.meshes[0]; m.copy(base); if (q.off) m.multiply(q.off); if (a.hub !== undefined) m.multiply(this.hubs[a.hub]); o.setMatrixAt(0, m); o.instanceMatrix.needsUpdate = true; o.visible = !!o.geometry.index && (!a.inner || (this.inside && !this.lent.has(a.id))); }
   }
@@ -152,7 +159,7 @@ if (wet > 0.01 && kind != 4.0)`);
   }
   /** compound on the wheels, how worn */
   tyre(c: [number, number, number], wear: number) { if (this.wb.getX(0) === Math.fround(c[0]) && this.wb.getY(0) === Math.fround(c[1])) return; for (let w = 0; w < 4; w++) { this.wb.setXYZ(w, ...c); this.wa.setW(w, wear); } this.touch(); }
-  private halves: THREE.InstancedBufferAttribute[] = []; private touch() { for (const h of this.halves) h.needsUpdate = true; }
+  private halves: THREE.InstancedBufferAttribute[] = []; private touch() { this.rev++; for (const h of this.halves) h.needsUpdate = true; }
   /** `brush`: the new colours are painted on while you watch, else they are simply there */
   setTeam(teamId: string, seat: 0 | 1, look?: Look, brush = false): void {
     const t = dress(teamById(teamId), look), key = teamId + JSON.stringify(look);
@@ -161,7 +168,7 @@ if (wet > 0.01 && kind != 4.0)`);
       this.coats[n].value.copy(finishOf(t)); this.color.set(t.ui); this.rims[0].setRGB(this.wc.getX(0), this.wc.getY(0), this.wc.getZ(0)); this.rims[1].set(rim(t, look)); this.wipe.value.z = n;
       if (brush) { this.wipe.value.set(3.3, 1, n); this.brush.value.set(look?.paint || t.primary).lerp(new THREE.Color('#fff'), .35); this.rimT = 0; } else { this.wipe.value.set(-9, 0, n); this.rimT = 9; this.setRims(1); }
     }
-    this.a.setY(0, seat); this.a.needsUpdate = true;
+    this.a.setY(0, seat); this.a.needsUpdate = true; this.rev++;
   }
   private setRims(k: number) { const [a, b] = this.rims; for (let i = 0; i < 4; i++) this.wc.setXYZ(i, a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k); this.touch(); }
   update(dt: number): void {

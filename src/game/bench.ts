@@ -35,7 +35,7 @@ export class Bench {
   /** once per frame while the menus are up */
   update(dt: number): void {
     if (!this.cells.length && !this.at && !this.next.length) return;
-    if (this.tier && this.tier !== this.engine.tier) this.close(false);
+    if (this.tier && this.tier !== this.engine.homeTier) this.close(false);
     const car = this.car(), some = this.cells.find((c) => c.el.isConnected)?.el ?? this.at?.el; if (!car?.coat) return;
     if (this.cells.length) this.cells = this.cells.filter((c) => c.el.isConnected); if (this.at && !this.at.el.isConnected) this.at = null;
     if (this.failed || !this.work(car, some)) return;
@@ -43,8 +43,8 @@ export class Bench {
   }
   /** one step of what is still to do; false = not ready to draw yet */
   private work(car: ShowroomCar, some: HTMLElement | undefined): boolean {
-    this.tier = this.engine.tier;
-    if (!this.gl) { try { this.gl = new PartBench(this.engine.tier); this.setup = this.gl.setup(); } catch { this.failed = true; } return false; } // no second context to be had: the drawings stay
+    this.tier = this.engine.homeTier;
+    if (!this.gl) { try { this.gl = new PartBench(this.engine.homeTier); this.setup = this.gl.setup(); } catch { this.failed = true; } return false; } // no second context to be had: the drawings stay
     const gl = this.gl; if (gl.lost) { this.close(false); this.failed = true; return false; }
     if (this.setup) { if (this.setup.next().done) this.setup = null; return false; }
     if (car.coat !== this.coat) { this.coat = car.coat; gl.paint(car.paint()); this.photos.clear(); for (const c of this.cells) c.done = ''; return gl.ready; }
@@ -54,7 +54,7 @@ export class Bench {
     // Keep the current pictures during a drag. Only rebuild if the cell size changed.
     if (some && (!this.w || (this.resizeAt && performance.now() >= this.resizeAt))) {
       const w = some.offsetWidth, h = some.offsetHeight; if (!w || !h) return false; this.resizeAt = 0;
-      const ratio = Math.min(RATIO[this.engine.tier], devicePixelRatio || 1);
+      const ratio = Math.min(RATIO[this.engine.homeTier], devicePixelRatio || 1);
       if (w !== this.w || h !== this.h || ratio !== this.ratio) {
         this.w = w; this.h = h; this.ratio = ratio; gl.size(w, h, ratio); this.photos.clear(); for (const c of this.cells) c.done = '';
       }

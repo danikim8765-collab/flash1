@@ -1,4 +1,7 @@
 import { enter } from './ui/entry';
+import { askSpec } from './ui/spec';
+import { guess } from './render/engine/quality';
+import type { DeviceSpec } from './core/types';
 import { load, offerLegacy, recover, retire, watchDriver } from './game/docs';
 import { loadCareer } from './game/career';
 import { loadSeason } from './game/store';
@@ -35,6 +38,7 @@ else if (!await acquireGame()) {
 } else {
   watchDriver(() => location.reload());
   window.addEventListener('pageshow', e => { if (e.persisted) { retire(); location.reload(); } });
+  const spec = guess(probe) as DeviceSpec; // never more than "high"
   probe.getExtension('WEBGL_lose_context')?.loseContext();
   // what a crash has kept from reaching the browser's own store comes back first
   const boot = document.getElementById('boot')!;
@@ -50,7 +54,7 @@ else if (!await acquireGame()) {
     await openVault().then(recover);
     clearTimeout(waiting);
     if (retry.isConnected) boot.replaceChildren(...lamps);
-    await launch();
+    await launch(spec);
     boot.remove();
   } catch (err) {
     clearTimeout(waiting);
@@ -61,15 +65,17 @@ else if (!await acquireGame()) {
   }
 }
 
-async function launch() {
+async function launch(best: DeviceSpec) {
   offerLegacy();
   if (load('school') || load('season')) {
     const { loadStory } = await import('./game/saga');
     loadStory(); loadCareer(loadSeason());
   }
   await enter();
+  const told = await askSpec(best);
   const { Game } = await import('./game/game');
   const game = new Game(canvas, root);
+  if (told && game.settings.spec !== told.spec) game.updateSettings(told); // the storage is full or closed: it counts for now all the same
   await game.start();
   // test hooks: ?auto=gp&c=hanbit&w=rain&laps=3&bot=0.95&skip=20&cam=tcam
   const q = new URLSearchParams(location.search);

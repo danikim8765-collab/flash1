@@ -1,6 +1,9 @@
 /**
  * World engine: renderer, views, dynamic resolution, post. See shared.ts for fog/uniform notes for material authors.
  *
+ * It draws two things that never share a frame: the world of a race, and the garage of the menus (`ViewSpec.scene`). Each has its own
+ * quality (`tier`, `homeTier`), targets and dynamic resolution; `use` changes over, which happens behind a held picture.
+ *
  * Per frame: world.update(...) → engine.render(views, dt).
  *  medium+  on a wet road the scene is drawn once more from below the road plane at reduced size (mirror.ts). Then every view renders into its own HDR target (a corner of a fixed-size buffer when dynamic resolution
  *           scales down), then a small bloom pyramid and ONE composite pass draw it to its rectangle on the canvas.
@@ -11,7 +14,8 @@ import type { QualityTier, Settings } from '../../core/types';
 import type { Track } from '../../track/track';
 import { Mirror } from './mirror';
 import { Post, type PostOptions, type ViewTarget } from './post';
-import { autoCap, gpuName, ResolutionGovernor, resolveTier, setAutoCap, tierBelow, TIER_PARAMS, urlTier, type TierParams } from './quality';
+import type { Pace } from '../glance';
+import { autoCap, gpuName, handheld, homeTier, ResolutionGovernor, resolveTier, setAutoCap, tierBelow, TIER_PARAMS, TURNING, urlTier, type TierParams } from './quality';
 import './shared';
 import { World } from './world';
 
@@ -43,6 +47,8 @@ export interface ViewSpec {
    * exposure (1), bloom (0.05), saturation (1), contrast (1.04), vignette (0.25).
    */
   scene?: THREE.Scene;
+  /** with `scene`: at rest the picture stays for a while, so it gets every pixel, however slow the machine; while the camera turns round it, fewer will do */
+  pace?: Pace;
   /** what the finale does to the picture: how much colour and light is left, 1 = untouched */
   grade?: { sat: number; light: number; vignette: number };
 }
@@ -64,15 +70,22 @@ export class Engine {
   world: World | null = null;
   /** set by dev pages to freeze dynamic resolution */
   lockScale = 0;
+  /** the canvas does not show what it should any more (resized, other settings, context lost): draw again even if nothing has moved */
+  stale = true;
+  /** frames drawn so far */
+  drawn = 0;
 
   private settings: Settings;
-  private params: TierParams;
+  /** of the races, and of the garage; `params` are those in use */
+  private race: TierParams; private home: TierParams; private params: TierParams;
+  private showing = false; private sparing = false;
   private post: Post | null = null;
   private targets: ViewTarget[] = [];
   private readonly mirror = new Mirror();
   private readonly mp = new THREE.Vector3(); private readonly mn = new THREE.Vector3(0, 1, 0);
   private split = 1;
-  private readonly gov = new ResolutionGovernor(1, 60);
+  private readonly worldGov = new ResolutionGovernor(1, 60); private readonly homeGov = new ResolutionGovernor(1, 60);
+  private goal = 60;
   private readonly size = new THREE.Vector2(1, 1);
   private pr = 1;
   private lowScale = 1;
@@ -94,54 +107,75 @@ export class Engine {
     r.info.autoReset = false;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.setClearColor(0x000000, 1);
-    this.params = TIER_PARAMS[first];
+    this.params = this.race = this.home = TIER_PARAMS[first]; this.goal = settings.targetFps;
     canvas.addEventListener('webglcontextlost', this.onLost, false);
     canvas.addEventListener('webglcontextrestored', this.onRestored, false);
     this.applySettings(settings);
   }
 
-  get tier(): QualityTier { return this.params.tier; }
+  /** what the races are drawn with */
+  get tier(): QualityTier { return this.race.tier; }
+  /** what the garage is drawn with: does not go down with the races */
+  get homeTier(): QualityTier { return this.home.tier; }
+  private get gov(): ResolutionGovernor { return this.showing ? this.homeGov : this.worldGov; }
+  /** share of the pixel ratio the targets are made for. The garage at rest has all of it */
+  private get top(): number { return this.showing ? 1 : this.worldGov.max; }
   /** unmasked GPU string, for a settings page or bug report */
   get gpu(): string { return gpuName(this.renderer.getContext() as WebGL2RenderingContext); }
 
   private onLost = (e: Event) => { e.preventDefault(); this.contextLost = true; };
   /** called after a lost WebGL context came back: rebuild whatever dropped its CPU copy (car liveries do) */
   readonly afterRestore = new Set<() => void>();
-  private onRestored = () => { this.contextLost = false; this.last = 0; this.world?.contextRestored(); this.resize(); for (const f of this.afterRestore) f(); };
+  private onRestored = () => { this.contextLost = false; this.last = 0; this.stale = true; this.world?.contextRestored(); this.resize(); for (const f of this.afterRestore) f(); };
 
   applySettings(s: Settings): void {
+    if (s.targetFps !== this.settings.targetFps) this.goal = s.targetFps;
     this.settings = { ...s };
-    const p = TIER_PARAMS[resolveTier(s, this.renderer.getContext() as WebGL2RenderingContext)];
-    this.params = s.postfx || !p.post ? p : { ...p, bloom: false, ao: 0, air: 0 };
-    const shadows = s.shadows && p.shadowMap > 0;
-    this.renderer.shadowMap.enabled = shadows;
+    const race = resolveTier(s, this.renderer.getContext() as WebGL2RenderingContext), gpu = this.gpu;
+    const fit = (p: TierParams) => (s.postfx || !p.post ? p : { ...p, bloom: false, ao: 0, air: 0 });
+    this.race = fit(TIER_PARAMS[race]); this.home = fit(TIER_PARAMS[homeTier(race, gpu, handheld(gpu))]);
+    this.worldGov.configure(Math.min(1, Math.max(0.5, s.renderScale)), this.goal, s.dynamicRes); this.homeGov.configure(1, this.goal, s.dynamicRes);
+    // turning the garage at less than the full pixel ratio is for machines that were not said to be fast
+    this.sparing = s.dynamicRes && this.race.tier !== 'high' && this.race.tier !== 'ultra';
+    this.setUp();
+  }
+  /** pictures per second that can be had here: the player's wish, or less where the screen shows no more */
+  aim(fps: number): void { this.goal = this.worldGov.target = this.homeGov.target = fps; }
+  /** the targets, passes and switches for one of the two pictures */
+  private setUp(): void {
+    const s = this.settings, p = (this.params = this.showing ? this.home : this.race);
+    this.renderer.shadowMap.enabled = s.shadows && p.shadowMap > 0;
     // HDR path: the curve lives in the composite. Direct path: in every material.
     this.renderer.toneMapping = p.post ? THREE.NoToneMapping : THREE.CustomToneMapping;
-    const opt: PostOptions = { edgeAA: p.fxaa, ao: this.params.ao, air: this.params.air };
+    const opt: PostOptions = { edgeAA: p.fxaa, ao: p.ao, air: p.air };
     if (p.post) { if (!this.post) this.post = new Post(opt); else { this.dropTargets(); this.post.configure(opt); } this.post.prepare(this.renderer); }
     else if (this.post) { this.dropTargets(); this.post.dispose(); this.post = null; }
-    this.world?.applyShadow(this.shadowParams(), shadows);
-    this.gov.configure(Math.min(1, Math.max(0.5, s.renderScale)), s.targetFps, s.dynamicRes);
-    this.lowScale = 1;
+    this.world?.applyShadow(this.shadowParams(), s.shadows && this.race.shadowMap > 0);
+    this.lowScale = 1; this.last = 0;
     this.resize();
+  }
+  /** change over between the garage and the world */
+  private use(garage: boolean): void {
+    if (garage === this.showing) return; this.showing = garage; this.last = 0;
+    if (this.race.tier !== this.home.tier || this.worldGov.max < 1) this.setUp(); // or else everything is right as it is
   }
   setSplit(viewCount: number): void {
     const n = Math.max(1, Math.min(2, viewCount));
     if (n === this.split) return;
     this.split = n;
-    this.world?.applyShadow(this.shadowParams(), this.renderer.shadowMap.enabled);
-    this.dropTargets(); this.bindTarget();
+    this.world?.applyShadow(this.shadowParams(), this.settings.shadows && this.race.shadowMap > 0);
+    this.dropTargets(); this.bindTarget(); this.stale = true;
   }
   private shadowParams(): TierParams {
     // two views draw the shadow map twice: keep the same texel density over a smaller area
-    return this.split > 1 && this.params.shadowMap ? { ...this.params, shadowMap: 1024, shadowHalf: this.params.shadowHalf * (1024 / this.params.shadowMap) * 1.15 } : this.params;
+    const p = this.race; return this.split > 1 && p.shadowMap ? { ...p, shadowMap: 1024, shadowHalf: p.shadowHalf * (1024 / p.shadowMap) * 1.15 } : p;
   }
 
   resize(): void {
     const c = this.canvas, w = Math.max(1, c.clientWidth || window.innerWidth), h = Math.max(1, c.clientHeight || window.innerHeight), p = this.params;
     this.pr = Math.min(window.devicePixelRatio || 1, p.dpr, Math.sqrt(p.maxPixels / (w * h)));
     this.size.set(w, h);
-    if (!p.post) this.pr *= this.lowScale * this.gov.max;
+    this.stale = true; if (!p.post) this.pr *= this.lowScale * this.top;
     this.renderer.setPixelRatio(this.pr); this.renderer.setSize(w, h, false);
     this.dropTargets(); this.bindTarget();
   }
@@ -158,23 +192,23 @@ export class Engine {
   private bindTarget(): void {
     if (!this.post) { this.renderer.setRenderTarget(null); return; }
     const [w, h] = this.viewPixels(1 / this.split, 1);
-    this.renderer.setRenderTarget(this.target(0, this.split > 1 && this.settings.splitDir === 'horizontal' ? Math.round(this.size.x * this.pr * this.gov.max) : w, this.split > 1 && this.settings.splitDir === 'horizontal' ? Math.round((this.size.y * this.pr * this.gov.max) / 2) : h).hdr);
+    this.renderer.setRenderTarget(this.target(0, this.split > 1 && this.settings.splitDir === 'horizontal' ? Math.round(this.size.x * this.pr * this.top) : w, this.split > 1 && this.settings.splitDir === 'horizontal' ? Math.round((this.size.y * this.pr * this.top) / 2) : h).hdr);
   }
   private viewPixels(fw: number, fh: number): [number, number] {
-    return [Math.max(8, Math.round(this.size.x * this.pr * fw * this.gov.max)), Math.max(8, Math.round(this.size.y * this.pr * fh * this.gov.max))];
+    return [Math.max(8, Math.round(this.size.x * this.pr * fw * this.top)), Math.max(8, Math.round(this.size.y * this.pr * fh * this.top))];
   }
 
   /** Compile every shader of a scene for the current output path, without blocking where the driver supports it. */
   async compile(camera: THREE.PerspectiveCamera, scene: THREE.Scene = this.scene): Promise<void> {
-    this.bindTarget();
+    this.use(scene !== this.scene); this.bindTarget();
     await this.renderer.compileAsync(scene, camera).catch(() => undefined);
   }
 
   async loadWorld(track: Track, onProgress?: (p: number, label: string) => void): Promise<World> {
-    const token = ++this.loadToken;
+    const token = ++this.loadToken; this.use(false);
     this.world?.dispose(); this.world = null;
     this.renderer.renderLists.dispose();
-    const w = await World.create(track, this.scene, this.renderer, this.shadowParams(), this.renderer.shadowMap.enabled, async (p, label) => {
+    const w = await World.create(track, this.scene, this.renderer, this.shadowParams(), this.settings.shadows && this.race.shadowMap > 0, async (p, label) => {
       onProgress?.(p, label);
       await new Promise<void>((r) => setTimeout(r, 0)); // let the loading screen paint
     });
@@ -186,11 +220,12 @@ export class Engine {
 
   render(views: ViewSpec[], dt: number): void {
     if (this.contextLost || !views.length) return;
+    const garage = !!views[0].scene, pace = garage ? views[0].pace : undefined; this.use(garage); this.stale = false; this.drawn++;
     const r = this.renderer, now = performance.now(), st = this.stats;
     if (this.last) {
       const ms = now - this.last;
       if (ms < 250) this.emaMs += (ms - this.emaMs) * 0.08;
-      if (this.settings.dynamicRes && !this.lockScale) this.governor(ms);
+      if (this.settings.dynamicRes && !this.lockScale && pace !== 'rest') this.governor(ms);
     }
     this.last = now;
     this.time = (this.time + dt) % 3600;
@@ -198,7 +233,7 @@ export class Engine {
     const world = this.world, usesWorld = views.some((v) => !v.scene);
     if (world && usesWorld) world.beginFrame();
 
-    const scale = this.lockScale || this.gov.scale, W = this.size.x, H = this.size.y;
+    const scale = this.lockScale || (pace === 'rest' ? 1 : Math.min(this.gov.scale, pace === 'turn' && this.sparing ? TURNING / this.pr : 1)), W = this.size.x, H = this.size.y;
     for (let i = 0; i < views.length; i++) {
       const v = views[i], cam = v.camera, gap = views.length > 1 ? 2 / this.pr : 0;
       // rectangle on the canvas in CSS pixels, trimmed by a hairline where two views meet
@@ -220,7 +255,7 @@ export class Engine {
         r.render(scene, cam);
         continue;
       }
-      const [tw, th] = this.viewPixels(v.rect.w, v.rect.h), t = this.target(i, tw, th), k = scale / this.gov.max;
+      const [tw, th] = this.viewPixels(v.rect.w, v.rect.h), t = this.target(i, tw, th), k = scale / this.top;
       const uw = Math.max(8, Math.round((t.w * k) / 2) * 2), uh = Math.max(8, Math.round((t.h * k) / 2) * 2);
       const pw = Math.min(uw, t.w), ph = Math.min(uh, t.h);
       const wet = !v.scene && !!world && this.params.mirror > 0 && (views.length === 1 || this.params.rich) && world.wantsMirror;
@@ -251,13 +286,17 @@ export class Engine {
     }
     r.setScissorTest(false);
     if (this.overlay) {
-      const f = this.frame, t = this.post ? this.targets[0] : null, k = scale / this.gov.max; f.w = W; f.h = H; f.dpr = this.pr; f.hdr = t?.hdr.texture ?? null;
+      const f = this.frame, t = this.post ? this.targets[0] : null, k = scale / this.top; f.w = W; f.h = H; f.dpr = this.pr; f.hdr = t?.hdr.texture ?? null;
       f.u = t ? Math.min(1, Math.round((t.w * k) / 2) * 2 / t.w) : 1; f.v = t ? Math.min(1, Math.round((t.h * k) / 2) * 2 / t.h) : 1; f.exposure = world?.look.exposure ?? 1; this.overlay(f);
     }
     st.calls = r.info.render.calls; st.triangles = r.info.render.triangles;
-    st.frameMs = this.emaMs; st.fps = 1000 / this.emaMs; st.scale = this.post ? scale : this.lowScale * this.gov.max;
+    st.frameMs = this.emaMs; st.fps = 1000 / this.emaMs; st.scale = this.post ? scale : this.lowScale * this.top;
     if (this.post && this.targets[0]) r.setRenderTarget(this.targets[0].hdr);
   }
+
+  /** nothing was drawn this time, on purpose: the time until the next frame says nothing about the machine */
+  rest(): void { this.last = 0; }
+  get resting(): boolean { return !this.last; }
 
   /** copy what was just drawn into a flat picture. Only valid right after render(), before the browser takes the frame away */
   still(to: HTMLCanvasElement, max = 1600): boolean {
@@ -342,12 +381,12 @@ export class Engine {
   private undo: { was: QualityTier | null } | null = null;
   private settled = false;
   /** auto mode only: this machine cannot hold the current tier */
-  get struggling(): boolean { return this.gov.struggling && !this.settled && !this.trial && this.settings.quality === 'auto' && !urlTier() && this.params.tier !== 'low'; }
+  get struggling(): boolean { return !this.showing && this.gov.struggling && !this.settled && !this.trial && this.settings.quality === 'auto' && !urlTier() && this.tier !== 'low'; }
   /** struggling below 30 frames a second: worth one hitch in the middle of a race */
   get crawling(): boolean { return this.struggling && this.gov.p > 36; }
   /** One tier down, remembered for the next visit. Recompiles shaders, so call it where a hitch does not hurt. */
   lowerTier(): boolean {
-    const next = tierBelow(this.params.tier); if (!next) return false;
+    const next = tierBelow(this.tier); if (!next) return false;
     this.trial = { was: autoCap(), p: this.gov.p };
     setAutoCap(next); this.applySettings(this.settings);
     return true;
@@ -363,10 +402,10 @@ export class Engine {
 
   private governor(ms: number): void {
     this.gov.push(ms);
-    if (this.trial && this.gov.windows >= 5) { if (this.gov.p > this.trial.p * 0.95) this.undo = { was: this.trial.was }; this.trial = null; }
+    if (!this.showing && this.trial && this.gov.windows >= 5) { if (this.gov.p > this.trial.p * 0.95) this.undo = { was: this.trial.was }; this.trial = null; }
     if (this.post) return;
     // the direct path can only change the canvas itself: few, coarse steps
-    const want = this.gov.scale / this.gov.max, step = want > 0.93 ? 1 : want > 0.8 ? 0.86 : want > 0.68 ? 0.74 : 0.62;
+    const want = this.gov.scale / this.top, step = want > 0.93 ? 1 : want > 0.8 ? 0.86 : want > 0.68 ? 0.74 : 0.62;
     if (step < this.lowScale || (step > this.lowScale && want > this.lowScale + 0.1)) { this.lowScale = step; this.resize(); }
   }
 

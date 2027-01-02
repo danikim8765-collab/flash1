@@ -30,7 +30,7 @@ interface Stage { world: FxWorld; renderer: THREE.WebGLRenderer; draw(): void; c
 /** the real thing; ?split=1 adds a second view that chases another car */
 async function real(focusOf: () => number, hook: { fx: RaceFx | null }): Promise<Stage> {
   const settings: Settings = {
-    quality: tier, renderScale: 1, dynamicRes: false, targetFps: 60, shadows: true, postfx: true, motionBlur: +(qs.get('blur') ?? 0.4), cameraShake: 0, fov: 70,
+    quality: tier, spec: null, renderScale: 1, dynamicRes: false, targetFps: 60, shadows: true, postfx: true, motionBlur: +(qs.get('blur') ?? 0.4), cameraShake: 0, fov: 70,
     master: 0, engine: 0, sfx: 0, ambience: 0, music: 0, radioVoice: false, units: 'kmh', racingLine: 'off', hud: 'off', splitDir: 'horizontal',
     assists: { steer: 1, abs: true, tc: 2, stability: 1, autoGear: true, guide: 0, autoGas: false, autoBrake: false, autoDrs: true }, keySteer: 1, steerBy: 'keys', mouseSteer: 1, difficulty: 1,
   };

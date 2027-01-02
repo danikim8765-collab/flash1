@@ -47,7 +47,7 @@ async function real() {
   const path = '../src/render/engine/engine.ts';
   const { Engine } = (await import(/* @vite-ignore */ path)) as typeof import('../src/render/engine/engine');
   const { defaultSettings } = (await import(/* @vite-ignore */ '../src/core/' + 'settings.ts').catch(() => ({ defaultSettings: null }))) as { defaultSettings: null | (() => import('../src/core/types').Settings) };
-  const s = (defaultSettings?.() ?? { quality: tier, renderScale: 1, dynamicRes: false, targetFps: 60, shadows: true, postfx: true, motionBlur: 0, cameraShake: 0, fov: 75 }) as import('../src/core/types').Settings;
+  const s = (defaultSettings?.() ?? { quality: tier, spec: null, renderScale: 1, dynamicRes: false, targetFps: 60, shadows: true, postfx: true, motionBlur: 0, cameraShake: 0, fov: 75 }) as import('../src/core/types').Settings;
   s.quality = tier; s.dynamicRes = false; s.motionBlur = 0; s.renderScale = 1;
   const eng = new Engine(canvas, s); (window as unknown as Record<string, unknown>).ENG = eng; eng.resize(); const world = await eng.loadWorld(track);
   scenery = await buildScenery(track, tier, world); eng.scene.add(scenery.group);

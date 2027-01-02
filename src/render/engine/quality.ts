@@ -54,12 +54,17 @@ export function gpuName(gl: WebGL2RenderingContext): string {
   return typeof raw === 'string' ? raw : '';
 }
 
+const SOFT = /swiftshader|llvmpipe|softpipe|software|basic render/;
+/** what the browser tells about the machine beside the name of its graphics card */
+export interface Machine { /** fingers on the screen: a phone or a tablet */ touch: boolean; cores: number }
 /** Guess a tier from the GPU string, the number of pixels to fill and the memory hint. */
-export function guessTier(gpu: string, pixels: number, memoryGb: number | undefined): QualityTier {
+export function guessTier(gpu: string, pixels: number, memoryGb: number | undefined, m: Machine = { touch: false, cores: 8 }): QualityTier {
   const s = gpu.toLowerCase();
   let level: number;
-  if (/swiftshader|llvmpipe|softpipe|software|basic render/.test(s)) return 'low';
-  if (/apple m\d|apple gpu/.test(s)) level = 2;
+  if (SOFT.test(s)) return 'low';
+  if (/apple m\d/.test(s)) level = 2;
+  // Safari says no more than this, on a ten year old iPad and on the newest Mac alike. Nor does it tell the memory. Whoever has a fast tablet says so (ui/spec.ts)
+  else if (/apple gpu/.test(s)) level = m.touch || m.cores < 8 ? 1 : 2;
   else if (/rtx|radeon rx|rx \d{4}|gtx 1[06-9]|gtx 2|arc\(?(tm\))? ?a[57]|quadro|geforce/.test(s)) level = 2;
   else if (/iris|xe|intel|uhd|hd graphics|vega|radeon|adreno|mali|powervr/.test(s)) level = 1;
   else level = 1;
@@ -81,17 +86,32 @@ export function autoCap(): QualityTier | null {
 export function setAutoCap(t: QualityTier | null): void { cap = t; try { if (t) localStorage.setItem(CAP_KEY, t); else localStorage.removeItem(CAP_KEY); } catch { /* fine */ } }
 export const tierBelow = (t: QualityTier): QualityTier | null => TIERS[TIERS.indexOf(t) - 1] ?? null;
 
-export function resolveTier(s: Settings, gl: WebGL2RenderingContext): QualityTier {
+/** what the races are drawn with. "Auto" begins with what the player has said about the machine, or else with a guess, and goes down from there if it has to */
+export function resolveTier(s: Pick<Settings, 'quality' | 'spec'>, gl: WebGL2RenderingContext): QualityTier {
   const forced = urlTier();
   if (forced) return forced;
   if (s.quality !== 'auto') return s.quality;
-  const g = guess(gl), c = autoCap();
+  const g = s.spec ?? guess(gl), c = autoCap();
   return c && TIERS.indexOf(c) < TIERS.indexOf(g) ? c : g;
 }
-function guess(gl: WebGL2RenderingContext): QualityTier {
+/**
+ * What the garage behind the menus is drawn with. It is the picture one sees every day, so it does not go down with the races: a tablet
+ * keeps the sharpness it always had, a computer draws every pixel of its screen. What that costs is saved elsewhere: a garage in which
+ * nothing moves is hardly ever drawn (render/car/showroom.ts). Only a machine without a graphics card, or a link with `?q=`, gets less.
+ */
+export function homeTier(race: QualityTier, gpu: string, touch: boolean, forced = urlTier()): QualityTier {
+  if (forced || SOFT.test(gpu.toLowerCase())) return race;
+  return touch && race !== 'ultra' ? 'high' : 'ultra';
+}
+/** pixel ratio at which the garage is drawn while it turns, where the races are not drawn at the full one either. At rest it is sharp again */
+export const TURNING = 1.5;
+/** a phone or a tablet, also one with a trackpad; not a laptop that happens to have a touch screen */
+export const handheld = (gpu: string): boolean => navigator.maxTouchPoints > 1 && (matchMedia('(pointer: coarse)').matches || /apple gpu/i.test(gpu));
+/** the first guess, before anybody has been asked */
+export function guess(gl: WebGL2RenderingContext): QualityTier {
   const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
   const px = typeof screen === 'undefined' ? 1920 * 1080 : screen.width * screen.height * dpr * dpr;
-  return guessTier(gpuName(gl), px, (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
+  return guessTier(gpuName(gl), px, (navigator as Navigator & { deviceMemory?: number }).deviceMemory, { touch: navigator.maxTouchPoints > 1, cores: navigator.hardwareConcurrency || 4 });
 }
 
 /**

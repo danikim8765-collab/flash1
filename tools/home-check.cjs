@@ -66,16 +66,17 @@ async function check() {
       await p.waitForTimeout(140);
       await p.evaluate(d => window.__game.ui.nav(d), dir);
     };
-    async function guest() {
+    async function guest(first) {
       await p.goto(url);
       await p.click('.entry__guest button');
+      if (first) { await p.waitForSelector('[data-spec]'); assert.equal(await p.evaluate(() => document.activeElement.className), 'entry__pick best'); await p.waitForTimeout(400); await key('Enter'); } // the machine: asked once
       await p.waitForFunction(() => window.__game, null, { polling: 10, timeout: 90000 });
       await key('Enter');
       assert.equal(await screen(), 'first');
       assert.equal(await p.locator('.tile__lamp').count(), 0);
       await key('Enter');
     }
-    await guest();
+    await guest(true);
     assert.equal(await screen(), 'patches');
     const date = () => p.locator('.patches time').textContent();
     const latest = await date();
