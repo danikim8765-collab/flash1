@@ -83,10 +83,16 @@ export const SLOT_NAME: Record<Slot, string> = { engine: '엔진', front: '앞�
 
 /** what is bolted on, per slot */
 export type Kit = Record<Slot, string>;
-/** the kit as one number, three bits a slot, for the model of the car */
-export const kitCode = (kit: Partial<Kit> | null | undefined): number => SLOTS.reduce((s, k, i) => s | ((partById(kit?.[k]) ? +kit![k]!.slice(k.length) : 0) << (3 * i)), 0);
-/** number of the brakes in such a code */
-export const brakesOf = (code: number) => (code >> 9) & 7;
+/**
+ * The kit as one number for the model of the car: how many bits each slot has in it and where they start. There is room for 32 front
+ * wings. All of it has to stay below 2^23: it travels to the graphics card in a float together with one more bit. Nothing saves it.
+ */
+export const KIT_BITS: Record<Slot, number> = { engine: 3, front: 5, rear: 3, brake: 3, susp: 3, battery: 3 };
+export const KIT_AT = Object.fromEntries(SLOTS.map((s, i) => [s, SLOTS.slice(0, i).reduce((n, q) => n + KIT_BITS[q], 0)])) as Record<Slot, number>;
+export const kitCode = (kit: Partial<Kit> | null | undefined): number => SLOTS.reduce((s, k) => s | ((partById(kit?.[k]) ? +kit![k]!.slice(k.length) : 0) << KIT_AT[k]), 0);
+/** number of the part in a slot of such a code */
+export const fittedOf = (code: number, slot: Slot): number => (code >> KIT_AT[slot]) & ((1 << KIT_BITS[slot]) - 1);
+export const brakesOf = (code: number) => fittedOf(code, 'brake');
 export const stockKit = (): Kit => ({ engine: 'engine0', front: 'front0', rear: 'rear0', brake: 'brake0', susp: 'susp0', battery: 'battery0' });
 /** the numbers of a whole kit on a car that leaves `room` of their effect */
 export function buildOf(kit: Partial<Kit> | null | undefined, room = 1): Build {

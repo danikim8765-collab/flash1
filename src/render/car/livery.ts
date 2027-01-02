@@ -9,7 +9,7 @@ import { ATLAS, ISL, SW, SWATCHES, swatchXY, type Island, type IslandName, type 
 export const LATIN = '"Flash Latin", "Archivo Variable", Archivo, "Helvetica Neue", Arial, "Flash Korean", "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
 export const CARBON = '#0f1012';
 type P2 = [number, number];
-export interface TextOpt { color: string; align?: 'nose' | 'center' | 'tail'; weight?: number; italic?: boolean; stretch?: number; font?: string; rot?: number; maxW?: number; spacing?: number; alpha?: number; stroke?: string; skew?: number }
+export interface TextOpt { /** standing on its head in the picture, for a surface whose picture runs upwards */ flip?: boolean; color: string; align?: 'nose' | 'center' | 'tail'; weight?: number; italic?: boolean; stretch?: number; font?: string; rot?: number; maxW?: number; spacing?: number; alpha?: number; stroke?: string; skew?: number }
 
 export class Pen {
   constructor(readonly c: CanvasRenderingContext2D, readonly name: string, readonly left: boolean, private m: DOMMatrix, private rect: [number, number, number, number], readonly text2: boolean, readonly seat: 0 | 1 | -1 = -1) {}
@@ -38,6 +38,7 @@ export class Pen {
     if (o.spacing && 'letterSpacing' in c) (c as unknown as { letterSpacing: string }).letterSpacing = `${(o.spacing * px).toFixed(2)}px`;
     let k = o.stretch ?? 1; const w = c.measureText(t).width * k; if (o.maxW && w > o.maxW * this.kx) k *= (o.maxW * this.kx) / w;
     const al = o.align ?? 'center'; c.textAlign = al === 'center' ? 'center' : (al === 'nose') === this.left ? 'left' : 'right'; c.textBaseline = 'alphabetic';
+    if (o.flip) c.scale(1, -1);
     c.transform(k, 0, o.skew ? -o.skew : 0, 1, 0, 0); c.globalAlpha = o.alpha ?? 1; c.fillStyle = o.color;
     if (o.stroke) { c.strokeStyle = o.stroke; c.lineWidth = px * .09; c.lineJoin = 'round'; c.strokeText(t, 0, px * .35); }
     c.fillText(t, 0, px * .35); c.restore();
@@ -50,7 +51,7 @@ export class Pen {
 
 export class Painter {
   readonly k: number;
-  constructor(readonly c: CanvasRenderingContext2D, readonly size: number, readonly t: TeamDef, readonly drivers: DriverDef[]) { this.k = size / ATLAS; }
+  constructor(readonly c: CanvasRenderingContext2D, readonly size: number, readonly t: TeamDef, readonly drivers: DriverDef[], readonly bare = false) { this.k = size / ATLAS; }
   private pen(name: IslandName, left = true, text = true, seat: 0 | 1 | -1 = -1): Pen {
     const i = ISL[name] as Island, k = this.k, a = (i.w * k) / (i.u1 - i.u0), d = (i.h * k) / (i.v1 - i.v0);
     return new Pen(this.c, name, left, new DOMMatrix([a, 0, 0, d, i.x * k - a * i.u0, i.y * k - d * i.v0]), [i.x * k, i.y * k, i.w * k, i.h * k], text, seat);
@@ -100,9 +101,9 @@ function hardware(P: Painter, ink: string, o: { louvre?: string } = {}) {
   const lo = 'rgba(0,0,0,.42)', hi = 'rgba(255,255,255,.16)';
   const seam = (p: Pen, pts: P2[]) => { p.line(hi, .006, pts.map(([u, v]) => [u - .004, v + .003])); p.line(lo, .0045, pts); };
   P.mono((p) => {
-    seam(p, [[1.80, 0], [1.80, .62]]); // nose cone joint
+    seam(p, [[2.36, 0], [2.36, .62]]); // nose cone joint
     seam(p, [[1.18, 0], [1.14, .12], [1.10, .17]]); seam(p, [[1.62, .0], [1.62, .10], [1.44, .10], [1.44, 0]]);
-    for (const [z, g] of [[1.77, .12], [1.83, .12], [1.77, .3], [1.83, .3], [1.2, .15], [1.6, .085], [1.46, .085]]) p.circle('rgba(10,10,12,.55)', z, g, .0055);
+    for (const [z, g] of [[2.33, .09], [2.39, .09], [2.33, .2], [2.39, .2], [1.2, .15], [1.6, .085], [1.46, .085]]) p.circle('rgba(10,10,12,.55)', z, g, .0055);
     if (p.name !== 'num') { p.poly('#101113', [[1.04, -.01], [1.10, -.01], [1.0, .085], [.96, .085]]); }
   });
   P.cover((p) => {
@@ -122,7 +123,7 @@ function hardware(P: Painter, ink: string, o: { louvre?: string } = {}) {
 const FL = { primary: '#ff2a2a', secondary: '#ffffff', accent: '#ff2a2a' };
 function series(P: Painter, ink: string, red = '#ff2a2a') {
   P.rearEnd((p) => { p.logo('series', -1.98, .355, .055, { primary: red, secondary: ink, accent: ink }); p.text('FLASH ONE', -2.03, .355, .024, { color: ink, align: 'nose', weight: 800, italic: true }); });
-  P.halo((p) => { if (p.name) p.text('FLASH ONE RACING SERIES', .55, .5, .10, { color: ink, weight: 700, maxW: .5 }); });
+  P.halo((p) => { if (p.name) p.text('FLASH ONE RACING SERIES', .55, .5, .10, { color: ink, weight: 700, maxW: .5, flip: P.bare }); });
 }
 
 function rng(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), s | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -490,11 +491,12 @@ function helmet(P: Painter, s: 0 | 1, d: DriverDef, t: TeamDef) {
 }
 
 /** paints one team atlas; `drivers` are the two seats (names on the car follow the session, not the table) */
-export function paintTeam(c: CanvasRenderingContext2D, size: number, t: TeamDef, drivers: DriverDef[]) {
+/** `bare`: without the painted joints, screws and louvres, for the model that really has them (hero/) */
+export function paintTeam(c: CanvasRenderingContext2D, size: number, t: TeamDef, drivers: DriverDef[], bare = false) {
   c.save(); c.fillStyle = t.primary; c.fillRect(0, 0, size, size);
-  const P = new Painter(c, size, t, drivers);
+  const P = new Painter(c, size, t, drivers, bare);
   (DESIGNS[t.id] ?? valdren)(P, t);
-  hardware(P, t.secondary);
+  if (!bare) hardware(P, t.secondary);
   helmet(P, 0, drivers[0] ?? t.drivers[0], t); helmet(P, 1, drivers[1] ?? t.drivers[1], t);
   c.restore();
 }
