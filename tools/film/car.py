@@ -69,8 +69,8 @@ def twill():
     img = bpy.data.images.new('twill', n, n, float_buffer=True, is_data=True); px = np.ones((n, n, 4), np.float32); px[..., 0] = h; px[..., 1] = s; px[..., 2] = 0; img.pixels.foreach_set(px.ravel()); img.pack(); return img
 
 
-def materials(src, info):
-    """one per kind; chrome and its like are told apart by `info['finish']`"""
+def materials(src, info, mode=None):
+    """`mode`: None as it is, black / white: the paint without its colours, for the light alone; ink / mask: only the colours, or where they are (dye.py). One per kind; chrome and its like are told apart by `info['finish']`"""
     M, weave = {}, twill(); paint = image(f"{src}/paint-{info['team']}-{info['coat']}.png"); grain = image(f'{src}/grain.png', False); rough, metal, coat = info['surface'][:3]
     chrome = info['finish'] == 'chrome'
     if chrome: rough, metal = .035, 1.
@@ -96,9 +96,15 @@ def materials(src, info):
         if info['finish'] == 'metallic':
             fl = n.node('ShaderNodeTexVoronoi', None, dict(feature='F1')); n.put(fl, 'Vector', n.attr('place', 'Vector')); n.put(fl, 'Scale', 1400.); flake = n.node('ShaderNodeVectorMath', None, dict(operation='SUBTRACT'), i0=fl.outputs['Color'], i1=(.5, .5, .5)).outputs[0]
             nm = n.node('ShaderNodeVectorMath', None, dict(operation='NORMALIZE'), i0=n.node('ShaderNodeVectorMath', None, dict(operation='ADD'), i0=n.node('ShaderNodeNewGeometry', 'Normal'), i1=n.shade(.22, flake)).outputs[0]).outputs[0]
-        cloth, _ = weft(n, base); off = n.math('MAXIMUM', dark, head); M_ = n.mul(n.mixf(own, metal, 0.), n.inv(dark)); C = 0. if chrome else n.mul(n.inv(off), coat)
+        if mode in ('black', 'white'): col = (0., 0., 0.) if mode == 'black' else (1., 1., 1.)
+        cloth, _ = weft(n, base)
+        if mode in ('black', 'white'): bare = 0.   # where the carbon shows is the livery's affair: one light for every team
+        off = n.math('MAXIMUM', dark, head); M_ = n.mul(n.mixf(own, metal, 0.), n.inv(dark)); C = 0. if chrome else n.mul(n.inv(off), coat)
         col, R, M_, C = n.mix(bare, col, cloth), n.mixf(bare, R, .38), n.mixf(bare, M_, .35), n.mixf(bare, C, .5)
         if name == 'halo': col, R, M_, C = n.mix(inner, col, (.006, .0062, .0068)), n.mixf(inner, R, .72), n.mixf(inner, M_, 0.), n.mixf(inner, C, 0.)
+        if mode in ('ink', 'mask'):
+            paint_ = n.inv(inner) if name == 'halo' else 1.
+            M[KIND[kind]] = m = n.end(n.node('ShaderNodeEmission', Color=col if mode == 'ink' else (1., 1., 1.), Strength=paint_)); m.cycles.emission_sampling = 'NONE'; continue
         k = dict(Base_Color=col, Metallic=M_, Roughness=R, Coat_Weight=C, Coat_Roughness=.03)
         if nm is not None: k['Normal'] = nm
         M[KIND[kind]] = n.end(n.skin(**k))
@@ -135,8 +141,8 @@ def mesh(name, d, mats, scale=1.):
 
 class Car:
     """`root` carries everything, `wheels` turn about their x axis"""
-    def __init__(self, src, team, coat):
-        d = json.load(open(f'{src}/car.json')); self.info = json.load(open(f'{src}/paint-{team}-{coat}.json')); self.body, self.rim = materials(src, self.info); self.root = bpy.data.objects.new('car', None); bpy.context.collection.objects.link(self.root); self.parts = {}; self.wheels = []; n = Net('driver'); shade = n.end(n.skin(Base_Color=(.012, .012, .014), Roughness=.32, Coat_Weight=.25, Coat_Roughness=.08))
+    def __init__(self, src, team, coat, mode=None):
+        d = json.load(open(f'{src}/car.json')); self.info = json.load(open(f'{src}/paint-{team}-{coat}.json')); self.body, self.rim = materials(src, self.info, mode); self.root = bpy.data.objects.new('car', None); bpy.context.collection.objects.link(self.root); self.parts = {}; self.wheels = []; n = Net('driver'); shade = n.end(n.skin(Base_Color=(.012, .012, .014), Roughness=.32, Coat_Weight=.25, Coat_Roughness=.08))
         for k, m in d['meshes'].items():
             if k.startswith('wheel'): continue
             # helmet and wheels are bought apart from the paint: the film keeps them dark

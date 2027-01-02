@@ -69,8 +69,8 @@ def notes(st, t, k):
 
 
 def main():
-    a = argparse.ArgumentParser(); a.add_argument('src'); a.add_argument('team'); a.add_argument('coat', type=int); a.add_argument('out'); a.add_argument('--size', default='1920x1080'); a.add_argument('--spp', type=int, default=4); a.add_argument('--frames', default=None); a.add_argument('--fps', type=int, default=30); a.add_argument('--seconds', type=float, default=0); a = a.parse_args()
-    os.makedirs(a.out, exist_ok=True); st = Studio(a.src, a.team, a.coat); W, H = map(int, a.size.split('x')); st.quality(W, H, a.spp); s = st.s; r = s.render; r.use_motion_blur = True; r.motion_blur_shutter = .35; r.fps = a.fps; im = r.image_settings; im.file_format = 'OPEN_EXR'; im.color_depth = '16'; im.exr_codec = 'DWAA'; im.color_mode = 'RGB'
+    a = argparse.ArgumentParser(); a.add_argument('src'); a.add_argument('team'); a.add_argument('coat', type=int); a.add_argument('out'); a.add_argument('--size', default='1920x1080'); a.add_argument('--spp', type=int, default=4); a.add_argument('--frames', default=None); a.add_argument('--fps', type=int, default=30); a.add_argument('--mode', choices=['black', 'white', 'ink', 'mask']); a.add_argument('--seconds', type=float, default=0); a = a.parse_args()
+    os.makedirs(a.out, exist_ok=True); st = Studio(a.src, a.team, a.coat, a.mode); flat = a.mode in ('ink', 'mask'); W, H = map(int, a.size.split('x')); st.quality(W, H, a.spp); s = st.s; r = s.render; r.use_motion_blur = True; r.motion_blur_shutter = .35; r.fps = a.fps; im = r.image_settings; im.file_format = 'OPEN_EXR'; im.color_depth = '16'; im.exr_codec = 'DWAA'; im.color_mode = 'RGB'
     lo, hi, by = (list(map(int, (a.frames or f'0:{round(LONG * a.fps)}:1').split(':'))) + [1])[:3]; t0 = time.time(); did = 0
     for f in range(lo, hi, by):
         name = f'{a.out}/{f:04d}'
@@ -83,7 +83,9 @@ def main():
             q = t + d / a.fps; pose(st, q); st.camera(**view(st, q, k)); c = st.cams['c']
             for o in (st.car.root, *st.car.wheels): o.keyframe_insert('location', frame=f + 1 + d); o.keyframe_insert('rotation_euler', frame=f + 1 + d)
             c.keyframe_insert('location', frame=f + 1 + d); c.keyframe_insert('rotation_quaternion', frame=f + 1 + d)
-        pose(st, t); st.camera(**view(st, t, k)); light(st, t, k); s.cycles.seed = f; s.cycles.samples = a.spp + (1 if k in ('nose', 'flank', 'lamps') else 0); s.frame_set(f + 1); info = notes(st, t, k); r.filepath = name + '.exr'; bpy.ops.render.render(write_still=True); json.dump(info, open(name + '.json', 'w')); did += 1
+        pose(st, t); st.camera(**view(st, t, k)); light(st, t, k); s.cycles.seed = f
+        if flat: st.dim(); c = s.cycles; c.max_bounces = c.glossy_bounces = 1; c.diffuse_bounces = 0; c.use_denoising = c.use_adaptive_sampling = False
+        s.cycles.samples = a.spp + (1 if not flat and k in ('nose', 'flank', 'lamps') else 0); s.frame_set(f + 1); info = notes(st, t, k); r.filepath = name + '.exr'; bpy.ops.render.render(write_still=True); json.dump(info, open(name + '.json', 'w')); did += 1
         if did % 10 == 1: print(f, k, f'{(time.time() - t0) / did:.1f} s a frame', flush=True)
         if a.seconds and time.time() - t0 > a.seconds: break
 

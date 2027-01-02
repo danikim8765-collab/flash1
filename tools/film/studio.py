@@ -43,9 +43,9 @@ class Lamp:
 
 
 class Studio:
-    def __init__(self, src, team, coat):
+    def __init__(self, src, team, coat, mode=None):
         bpy.ops.wm.read_factory_settings(use_empty=True); self.s = s = bpy.context.scene; s.render.engine = 'CYCLES'; w = bpy.data.worlds.new('w'); s.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[1].default_value = 0
-        self.car = Car(src, team, coat); self.src = src; self.room(); self.lights(); self.cams = {}
+        self.car = Car(src, team, coat, mode); self.src = src; self.room(); self.lights(); self.cams = {}
     def room(self):
         src = self.src; g = image(f'{src}/grain.png', False)
         n = Net('floor'); a, b = (n.rgb(n.image(g, n.node('ShaderNodeMapping', i0=n.node('ShaderNodeNewGeometry', 'Position'), Scale=(k, k, k)))) for k in (.21, 1.7)); tile = n.node('ShaderNodeSeparateXYZ', None, i0=n.node('ShaderNodeNewGeometry', 'Position')).outputs
