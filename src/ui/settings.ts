@@ -1,13 +1,14 @@
 /** Settings and controls pages. The right side of the settings page stays open so changes show live on the picture. */
 import { actions, actionsFor, bindable, bindings, moveKey, resetKeys, type Layout } from '../input/bindings';
 import { codeOf } from '../input/input';
-import type { Assists, Settings } from '../core/types';
+import type { Assists, DeviceSpec, Settings } from '../core/types';
 import { DEFAULT_SETTINGS } from '../game/store';
 import type { Ctx } from './ctx';
 import { Txt, div, lamps, raw, reducedMotion, setLamps, span } from './dom';
 import { SNAP, nudge, pop } from './motion';
 import type { Focusable, Page } from './nav';
 import { H_BACK, button, choice, hands, page, slider, toggle, type Hint, type Row } from './parts';
+import { SPEC_NAME } from './spec';
 import { difficultyName } from './text';
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -55,6 +56,8 @@ export function settingsPage(c: Ctx, back: () => void, inRace: boolean): Page {
   const AS = (label: string, step: number, k: 'guide' | 'steer' | 'stability') => slider(host, { label, min: 0, max: 1, step, get: () => host.settings.assists[k], set: (v) => { asst({ [k]: v }); syncAll(); }, show: pct });
   const groups: { name: string; keys: (keyof Settings)[]; help?: (keyof Assists)[]; rows: Row[] }[] = [
     { name: '그래픽', keys: ['quality', 'renderScale', 'dynamicRes', 'targetFps', 'shadows', 'postfx', 'motionBlur', 'cameraShake', 'fov'], rows: [
+      // the reset button leaves it alone: it is a fact about the machine, not a taste
+      pick('기기 사양', ['low', 'medium', 'high'] as DeviceSpec[], () => host.settings.spec ?? 'medium', (v) => { put({ spec: v, quality: 'auto' }); syncAll(); }, (v) => SPEC_NAME[v]),
       pick('화질', ['auto', 'low', 'medium', 'high', 'ultra'] as Settings['quality'][], () => host.settings.quality, (v) => { put({ quality: v }); syncAll(); }, (v) => QUALITY[v]),
       S('해상도', 0.5, 1, 0.05, 'renderScale'), T('자동 해상도', 'dynamicRes'),
       pick('프레임', [30, 60, 120] as const, () => host.settings.targetFps, (v) => put({ targetFps: v }), String),

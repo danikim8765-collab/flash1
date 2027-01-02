@@ -60,7 +60,7 @@ npm run dev
 `npm test`는 화면 없이 물리와 AI를 돌려 봅니다. `npm run build`는 `dist/`에 정적 파일을 만듭니다.
 구조는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
 
-주소 뒤에 `?q=low|medium|high|ultra`를 붙이면 화질을 고정할 수 있습니다.
+처음 시작할 때 기기 사양을 한 번 묻고 레이스 화질을 거기에 맞춥니다. 설정 → 그래픽에서 바꿀 수 있고, 홈 화면은 어느 쪽이든 똑같이 선명합니다. 주소 뒤에 `?q=low|medium|high|ultra`를 붙이면 묻지 않고 화질을 고정합니다.
 
 ### 패치노트 추가하기
 
@@ -70,7 +70,7 @@ npm run dev
 
 홈에 처음 들어오면 최신 글이 열립니다. 읽음 표시는 브라우저 안에서 게스트와 계정별로 따로 보관합니다. 홈 오른쪽 위 문서 아이콘으로 언제든 다시 열고 좌우 방향키로 날짜를 바꿉니다. 위아래로 본문을 읽습니다. End를 누르면 요약으로, Home을 누르면 글 처음으로 이동합니다. 오른쪽 위 × 버튼이나 Esc로 닫습니다.
 
-`npm run fonts`로 한글 글꼴을 갱신합니다. Playwright가 설치된 환경에서 빌드 후 `npm run preview`를 띄우고 `node tools/home-check.cjs`로 처음 실행과 재접속, 메뉴 이동을 확인할 수 있습니다.
+`npm run fonts`로 한글 글꼴을 갱신합니다. Playwright가 설치된 환경에서 빌드 후 `npm run preview`를 띄우고 `node tools/home-check.cjs`로 처음 실행과 재접속, 메뉴 이동을, `node tools/entry-check.cjs`로 로그인과 기기 사양 화면을, `node tools/frames-check.cjs`로 화면을 1초에 몇 번 그리는지 확인할 수 있습니다.
 
 ## 배포
 

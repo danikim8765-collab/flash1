@@ -10,6 +10,7 @@ import { mapOf } from '../ui/maps';
 import * as THREE from 'three';
 import { AudioEngine, type Listener } from '../audio/index';
 import { clamp, clamp01, damp, smoothstep } from '../core/math';
+import { Pacer } from '../core/pacer';
 import { isRace, type CameraMode, type CarState, type Compound, type Controls, type GameMode, type PlayerConfig, type RaceConfig, type Settings } from '../core/types';
 import { Input, type ActionEvent } from '../input/input';
 import { CarFleet, preloadCars } from '../render/car/index';
@@ -109,6 +110,8 @@ export class Game implements UIHost {
   private views: ViewSpec[] = [];
   private listeners: Listener[] = [];
   private last = 0; private clock = 0; private smoothDt = 1 / 60;
+  /** as many pictures per second as the player has asked for, and no more */
+  readonly pacer = new Pacer();
   private lights = 0; private afterT = 0; private tvCar = 0; private tvT = 0; private resultsShown = false;
   private clips: Highlight[] = []; private clip = 0; private clipT = 0;
   private refTimes = new Map<string, number>();
@@ -121,7 +124,7 @@ export class Game implements UIHost {
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.settings = loadSettings();
     this.hudLevel = this.settings.hud; this.steering();
-    this.engine = new Engine(canvas, this.settings);
+    this.engine = new Engine(canvas, this.settings); this.pacer.target = this.settings.targetFps;
     this.audio = new AudioEngine(this.settings);
     this.ui = new UI(uiRoot, this); this.ui.root.insertBefore(this.film.el, this.ui.veil.el.nextSibling);
     for (let i = 0; i < 2; i++) {
@@ -168,7 +171,11 @@ export class Game implements UIHost {
       }
       if (this.account.conflict && !this.account.putOff && this.state === 'menu' && this.ui.page === 'main') this.ui.showAccount(); });
     this.account.start();
-    const loop = (now: number) => { requestAnimationFrame(loop); this.frame(now); };
+    const loop = (now: number) => {
+      requestAnimationFrame(loop); const e = this.engine, p = this.pacer, n = e.drawn;
+      // a canvas that has just been resized is empty: that cannot wait
+      if (!p.due(now) && !e.stale) return; e.aim(p.goal); this.frame(now); p.took(now, e.drawn !== n);
+    };
     requestAnimationFrame(loop);
   }
 
@@ -178,13 +185,13 @@ export class Game implements UIHost {
     Object.assign(this.settings, patch);
     if (patch.assists) this.settings.assists = { ...this.settings.assists, ...patch.assists };
     save('settings', this.settings); this.steering();
-    this.engine.applySettings(this.settings); this.audio.applySettings(this.settings);
+    this.pacer.target = this.settings.targetFps; this.engine.applySettings(this.settings); this.audio.applySettings(this.settings);
     this.fx?.setTier(this.engine.tier);
     if (patch.splitDir) this.ui.setSplit(patch.splitDir);
     if (patch.hud) this.hudLevel = patch.hud;
     if (this.session) for (const v of this.session.vehicles) if (v.st.player >= 0) Object.assign(v.assists, assistsFor(this.session.config.mode, this.session.config.circuitId, this.settings.assists, this.request?.lesson));
   }
-  perf() { return { fps: this.engine.stats.fps, tier: this.engine.tier, scale: this.engine.stats.scale }; }
+  perf() { return { fps: this.engine.resting ? 1000 / this.pacer.gap : this.engine.stats.fps, tier: this.engine.tier, scale: this.engine.stats.scale }; }
   uiSound(kind: Parameters<AudioEngine['ui']>[0], rate = 1) { this.audio.ui(kind, rate); }
   /** lens and sound of a burst, in step with its graphics */
   punch(slot: number, kind: 'gain' | 'loss' | 'record' | 'boost') { this.rigs[slot]?.punch({ gain: 78, loss: -46, record: 92, boost: 62 }[kind]); if (kind === 'gain' || kind === 'loss') this.audio.ui(kind); }
@@ -620,8 +627,7 @@ export class Game implements UIHost {
   private tuneT = 0;
   private tuneQuality(dt: number) {
     this.tuneT += dt; if (this.tuneT < 0.5) return; this.tuneT = 0;
-    // another tier means another car and a dark room for a moment: not while somebody is turning it
-    const e = this.engine; if (!e.struggling || (this.state === 'menu' && this.showroom?.hand.moving) || !(this.state === 'race' || this.state === 'after' ? e.crawling : this.state !== 'loading')) return;
+    const e = this.engine; if (!e.struggling || !(this.state === 'race' || this.state === 'after' ? e.crawling : this.state !== 'loading')) return;
     if (e.lowerTier()) { this.fx?.setTier(e.tier); this.ui.toast('화질 자동 조절'); }
   }
   /** while somebody is choosing, the film for what they are looking at is put together on its own thread */
@@ -634,15 +640,15 @@ export class Game implements UIHost {
     const s = this.session, st = this.state;
     if (st === 'menu' || st === 'loading' || !s || !this.world) {
       this.input.poll(dt, this.speeds);
-      if ((st === 'menu' || this.leaving) && this.showroom) { if (this.leaving) this.leaving += dt; const v = this.showroom.update(dt); if (!this.ui.covered) this.engine.render([v], dt); if (st === 'menu') this.showroom.bench.update(dt); this.unveil(); }
+      if ((st === 'menu' || this.leaving) && this.showroom) { if (this.leaving) this.leaving += dt; const v = this.showroom.update(dt), e = this.engine; if (!this.ui.covered && this.showroom.news(dt, e.stale || !!this.reveal)) e.render([v], dt); else e.rest(); if (st === 'menu') this.showroom.bench.update(dt); this.unveil(); }
       this.audio.update(dt, []); return;
     }
     const P = s.config.players.length;
-    if (this.paused) { this.input.poll(dt, this.speeds); this.engine.render(this.activeViews, 0); this.audio.update(dt, this.activeListeners); return; }
+    if (this.paused) { this.input.poll(dt, this.speeds); this.freeze(dt); this.audio.update(dt, this.activeListeners); return; }
     // a race picked up again stands still until its driver has found the wheel
     if (this.wait > 0) {
       this.wait -= dt; const n = Math.ceil(this.wait); this.ui.countdown(Math.max(0, Math.min(3, n))); this.input.poll(dt, this.speeds);
-      if (this.wait > 0) { this.engine.render(this.activeViews, 0); this.unveil(); this.ui.updateHud(0); this.audio.update(dt, this.activeListeners); return; }
+      if (this.wait > 0) { this.freeze(dt); this.unveil(); this.ui.updateHud(0); this.audio.update(dt, this.activeListeners); return; }
     }
 
     // controls
@@ -670,6 +676,9 @@ export class Game implements UIHost {
     this.audio.update(real, this.activeListeners);
     this.flow(real);
   }
+  /** the race stands still, and so does its picture: drawn again only when something else has changed it (the size, a setting), and once a second in case nobody said so */
+  private freeze(dt: number) { const e = this.engine; if ((this.still += dt) >= 1 || e.stale || this.reveal) { this.still = 0; e.render(this.activeViews, 0); } e.rest(); }
+  private still = 0;
   private unveil() { const f = this.reveal; if (f) { this.reveal = null; f(); } }
   private driven = 0;
   private activeViews: ViewSpec[] = []; private activeListeners: Listener[] = [];

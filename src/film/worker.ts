@@ -1,6 +1,7 @@
 /** Runs the loading film on a thread of its own: the page may be as busy as it likes, the picture keeps moving. */
 import latin from '../styles/fonts/archivo.woff2?url';
 import korean from '../styles/fonts/ko.woff2?url';
+import { Pacer } from '../core/pacer';
 import { FilmStage, type FilmCar, type FilmTick } from './film';
 import type { FilmCall, FilmNews } from './index';
 
@@ -74,8 +75,10 @@ function adapt(stage: FilmStage, now: number) {
   }
   late = 0; fit(true);
 }
+/** a fast screen does not get more pictures than a slow one: the race is being built at the same time */
+const pacer = new Pacer();
 function frame(now: number) {
-  if (!on || !film || !gl) return; scope.requestAnimationFrame(frame);
+  if (!on || !film || !gl) return; scope.requestAnimationFrame(frame); const due = pacer.due(now);
   // Never queue another picture behind a pending one, however long an upload takes.
   if (sync) {
     const status = gl.clientWaitSync(sync, 0, 0);
@@ -86,7 +89,7 @@ function frame(now: number) {
     if (!exited && film.out && tick.shot) { exited = true; say({ t: 'out', shot: tick.shot }); }
     if (held < 1) adapt(film, now);
   }
-  if (held < 1 && now < resume) return;
+  if (!due || (held < 1 && now < resume)) return; pacer.took(now, true);
   // Once ready, run through the remaining cues without the loading-time pauses.
   const pace = held >= 1 && !exited ? (tick.go < 0 ? 1.8 : 1.3) : 1;
   const real = last ? (now - last) * pace / 1000 : 1 / 60; last = now;

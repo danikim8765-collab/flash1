@@ -351,8 +351,11 @@ export interface RaceEvents {
 // ───────────────────────── settings ─────────────────────────
 
 export type QualityTier = 'low' | 'medium' | 'high' | 'ultra';
+export type DeviceSpec = 'low' | 'medium' | 'high';
 export interface Settings {
   quality: QualityTier | 'auto';
+  /** what the player has said about this machine (ui/spec.ts): where "auto" begins. null = not asked yet */
+  spec: DeviceSpec | null;
   /** 0.5..1 render scale upper bound; dynamic resolution may go lower when `dynamicRes` */
   renderScale: number;
   dynamicRes: boolean;

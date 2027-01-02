@@ -11,6 +11,7 @@ import { blobTexture, loadFonts } from './assets';
 import { ShowroomCar } from './showroom-car';
 import { CircuitLight, type CircuitShape } from './circuit3d';
 import { ShotRig, blankShot, mirrorCam, placeShot, type Shot } from '../shot';
+import { Watch, type Pace } from '../glance';
 import { Turntable } from '../turntable';
 import { FOOT, LAMPS, ROOM } from '../workshop/set';
 import { Training, type Visit } from '../workshop/training';
@@ -63,8 +64,18 @@ export interface ShowroomScene {
   /** the driver before a studio wall: the picture on the licence. null until somebody sits in the car */
   portrait(): { scene: THREE.Scene; camera: THREE.PerspectiveCamera } | null;
   update(dt: number): void;
+  /**
+   * Is there anything new to see since the last picture? Ask only when a picture is taken if the answer is yes. `h`: height of the
+   * picture in CSS pixels, `dt`: time since the last question, `all`: something outside has changed, draw everything.
+   */
+  news(h: number, dt: number, all?: boolean): boolean;
+  readonly pace: Pace;
   dispose(): void;
 }
+/** the sun of the garage draws its shadow on squares of this size, m */
+const SQUARE = 6.8 / 1024;
+/** places on the car that tell how far it has moved in the picture: nose, rear wing, wheels */
+const MARKS = [[0, .25, 3], [.5, .95, -2.4], [-.5, .95, -2.4], [1, .36, 1.7], [-1, .36, 1.7], [1, .36, -1.7], [-1, .36, -1.7]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
 /** a narrow picture needs a wider lens */
 export const lens = (fov: number, aspect: number) => (aspect > 1.5 ? fov : fov * Math.min(2, 1.5 / Math.max(aspect, .5)));
 /** the picture nobody asked for anything yet */
@@ -77,7 +88,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
   const env = studioEnv(renderer); scene.environment = env.texture;
   const camera = new THREE.PerspectiveCamera(26, 16 / 9, .3, 80), car = new ShowroomCar(tier), pivot = new THREE.Group(); pivot.add(car.group); scene.add(pivot);
   // hard lights only add sparkle and self-shadowing, the softboxes do the work
-  const key = new THREE.DirectionalLight('#fff6ea', 1.5); key.position.set(-3.4, 7, 4.6); key.castShadow = tier !== 'low'; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0006; key.shadow.normalBias = .02; key.shadow.radius = 4; const k = key.shadow.camera; k.left = k.bottom = -3.4; k.right = k.top = 3.4; k.near = 2; k.far = 14;
+  const key = new THREE.DirectionalLight('#fff6ea', 1.5); key.position.set(-3.4, 7, 4.6); key.castShadow = tier !== 'low'; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0006; key.shadow.normalBias = .02; key.shadow.radius = 4; key.shadow.autoUpdate = false; const k = key.shadow.camera; k.left = k.bottom = -3.4; k.right = k.top = 3.4; k.near = 2; k.far = 14;
   const rimL = new THREE.DirectionalLight('#cfe2ff', 2.2), rimR = new THREE.DirectionalLight('#ffe2c4', 1.5); rimL.position.set(-6, 3.2, -7); rimR.position.set(7, 2.6, -5); scene.add(key, rimL, rimR);
 
   // ── a ring of light tubes round the car, five to a group like the start lights: wherever the camera swings, it looks into them
@@ -96,7 +107,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
   const light = new CircuitLight(); light.group.position.set(0, 3.3, -1.2); scene.add(light.group);
 
   // ── floor: planar reflection, contact shadow, turntable ring
-  const refl = tier !== 'low', rt = new THREE.WebGLRenderTarget(refl ? 960 : 4, refl ? 540 : 4, { type: THREE.HalfFloatType, samples: refl ? 2 : 0, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const refl = tier !== 'low', rt = new THREE.WebGLRenderTarget(refl ? 960 : 4, refl ? 540 : 4, { type: THREE.HalfFloatType, samples: refl ? 2 : 0, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, resolveDepthBuffer: false });
   const vcam = new THREE.PerspectiveCamera(), tm = new THREE.Matrix4();
   const floorU = { tR: { value: rt.texture }, tB: { value: blobTexture() }, uTM: { value: tm }, uYaw: { value: new THREE.Vector2(0, 1) }, uCol: wallU.uCol, uOn: { value: 0 }, uRefl: { value: refl ? 1 : 0 }, uCam: { value: new THREE.Vector3() }, uLit: { value: new Float32Array(5) }, uShop: { value: 0 }, uFoot: { value: FOOT.map((f) => new THREE.Vector4(...f)) } };
   const floorM = new THREE.ShaderMaterial({ uniforms: floorU, vertexShader: 'uniform mat4 uTM; varying vec4 vR; varying vec3 p; void main(){ p = (modelMatrix * vec4(position, 1.0)).xyz; vR = uTM * vec4(p, 1.0); gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }', fragmentShader: `uniform sampler2D tR; uniform sampler2D tB; uniform vec2 uYaw; uniform vec3 uCol; uniform vec3 uCam; uniform float uOn; uniform float uRefl; uniform float uShop; uniform float uLit[5]; uniform vec4 uFoot[4]; varying vec4 vR; varying vec3 p; ${LAMPS}
@@ -123,16 +134,19 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
       c = mix(c, vec3(0.0045, 0.0052, 0.0065), smoothstep(7.5, 16.0, r) * (1.0 - uShop)); gl_FragColor = vec4(c, 1.0); ${outChunk} }` });
   const floorG = new THREE.CircleGeometry(30, 64); floorG.rotateX(-Math.PI / 2); const floor = new THREE.Mesh(floorG, floorM); scene.add(floor);
   let shop: Workshop | null = null, training: Training | null = null, active = false;
+  /** the picture in the floor has to be drawn again. Like the shadow, it always is unless `news` has just found that nobody could tell */
+  let polish = true;
   const clip = new THREE.Vector4(), plane = new THREE.Plane(), qv = new THREE.Vector4();
   if (refl) floor.onBeforeRender = (r, _s, cam) => {
     const pc = cam as THREE.PerspectiveCamera; floorU.uCam.value.setFromMatrixPosition(pc.matrixWorld);
+    key.shadow.needsUpdate = true; if (!polish) { polish = true; return; }
     mirrorCam(pc, vcam);
     tm.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(vcam.projectionMatrix).multiply(vcam.matrixWorldInverse);
     // oblique near plane on the floor
     plane.normal.set(0, 1, 0); plane.constant = 0; plane.applyMatrix4(vcam.matrixWorldInverse); clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant); const P = vcam.projectionMatrix.elements;
     qv.set((Math.sign(clip.x) + P[8]) / P[0], (Math.sign(clip.y) + P[9]) / P[5], -1, (1 + P[10]) / P[14]); clip.multiplyScalar(2 / clip.dot(qv)); P[2] = clip.x; P[6] = clip.y; P[10] = clip.z + 1 - .003; P[14] = clip.w; vcam.projectionMatrixInverse.copy(vcam.projectionMatrix).invert();
     const old = r.getRenderTarget(), au = r.shadowMap.autoUpdate, tone = r.toneMapping; floor.visible = false; shop?.mirror(true); car.mirror(true); r.shadowMap.autoUpdate = false; r.toneMapping = THREE.NoToneMapping; r.setRenderTarget(rt); r.state.buffers.depth.setMask(true); r.clear(); r.render(scene, vcam); r.setRenderTarget(old); r.shadowMap.autoUpdate = au; r.toneMapping = tone; floor.visible = true; shop?.mirror(false); car.mirror(false);
-  }; else floor.onBeforeRender = (_r, _s, cam) => { floorU.uCam.value.setFromMatrixPosition(cam.matrixWorld); };
+  }; else floor.onBeforeRender = (_r, _s, cam) => { key.shadow.needsUpdate = true; floorU.uCam.value.setFromMatrixPosition(cam.matrixWorld); };
 
   let t = 0, since = 0, dim = 0, pend: [string, 0 | 1, Look?] | null = null, cur = '', surge = 0, want = false, inside = false, turn = 1, part: ShopPart | null = null, lv: ShopLevels = { tyres: 0, crew: 0, stop: 2.35 }, kit: Kit = stockKit(), look: Look | undefined;
   const build = () => { if (shop) return shop; shop = new Workshop(renderer, tier, car, env.texture); pivot.add(shop.group); if (cur) shop.setTeam(dress(teamById(cur), look)); shop.show(part, lv, kit); return shop; };
@@ -177,6 +191,17 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     car.update(dt); pose();
   };
   pose();
+  const watch = new Watch(), at = new THREE.Vector3();
+  const news = (h: number, dt: number, all = false): boolean => {
+    pivot.updateMatrixWorld(); camera.updateMatrixWorld();
+    const places = MARKS.flatMap((q) => { at.copy(q).applyMatrix4(pivot.matrixWorld).project(camera); return [at.x * camera.aspect * h / 2, at.y * h / 2]; }), c = wallU.uCol.value;
+    // the tubes on the wall go the other way round, and further than the car
+    places.push(seen.az * 10 * h / (2 * Math.tan(camera.fov * Math.PI / 360) * (10 + seen.r)));
+    const yes = watch.look({ places, h, rev: car.rev, sun: seen.az * 2.8 / SQUARE, ribbon: light.level > 0,
+      lights: [scene.environmentIntensity, key.intensity, rimL.intensity, rimR.intensity, floorU.uOn.value, wallU.uTube.value, wallU.uGlow.value, c.r, c.g, c.b, ...wallU.uLit.value, Math.cos(seen.az) < .3 ? car.lamp : 0],
+      stir: all || active || inside || want !== inside || !!pend || car.stirring }, dt);
+    if (yes) { polish = watch.floor; key.shadow.needsUpdate = watch.shadow; } return yes;
+  };
   let studio: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; wall: THREE.CanvasTexture } | null = null;
   const portrait = () => {
     if (!cur || pend || !car.ready) return null;
@@ -190,7 +215,7 @@ export function createShowroomScene(renderer: THREE.WebGLRenderer, tier: Quality
     studio.wall.needsUpdate = true; studio.camera.aspect = camera.aspect; studio.camera.updateProjectionMatrix(); return studio;
   };
   return {
-    scene, camera, car, setTeam, update, setKit: (code, live) => car.setKit(code, live),
+    scene, camera, car, setTeam, update, news, get pace() { return watch.pace; }, setKit: (code, live) => car.setKit(code, live),
     setTraining(visit) {
       if (visit) {
         if (!training) {

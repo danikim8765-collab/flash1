@@ -120,7 +120,7 @@ export class Showroom {
   invalidate(): void { this.room?.dispose(); this.room = null; }
 
   update(dt: number): ViewSpec {
-    if (!this.room || this.tier !== this.engine.tier) this.build();
+    if (!this.room || this.tier !== this.engine.homeTier) this.build();
     const r = this.room!, el = this.engine.renderer.domElement;
     const a = Math.max(0.5, el.clientWidth / Math.max(1, el.clientHeight)); r.camera.aspect = a;
     // the tablet has been turned over: the whole car again, from the same side
@@ -132,14 +132,19 @@ export class Showroom {
     return this.view!;
   }
 
+  /** after `update`: does the picture have to be drawn again? Ask only if it will be. `all` = whatever has changed, something has */
+  news(dt: number, all: boolean): boolean {
+    const r = this.room!; if (!r.news(this.engine.renderer.domElement.clientHeight, dt, all)) return false; this.view!.pace = r.pace; return true;
+  }
+
   private hang(): void {
     if (!this.circuit) { this.room?.setCircuit(null); return; }
     const m = mapOf(this.circuit); this.room?.setCircuit({ id: m.id, p: m.p, h: m.h, drs: m.drs, box: m.box, color: GLOW[circuitById(m.id).theme] });
   }
   private build(): void {
     const az = this.room?.turned ?? null; this.room?.dispose(); this.hand.rest();
-    this.tier = this.engine.tier;
-    const r = (this.room = createShowroomScene(this.engine.renderer, this.engine.tier, this.hand));
+    this.tier = this.engine.homeTier;
+    const r = (this.room = createShowroomScene(this.engine.renderer, this.engine.homeTier, this.hand));
     r.setTeam(this.team, this.seat,this.look); r.setShot(az === null ? this.at : { ...this.at, az }, true); this.hang(); this.enter(); r.setTraining(this.visit);
     this.view = { scene: r.scene, camera: r.camera, rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0, whip: this.whip };
   }
