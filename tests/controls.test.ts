@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { STEER_AXIS } from '../src/render/car/body';
 import { handsFor } from '../src/render/car/steer';
 import type { Input } from '../src/input/input';
@@ -71,4 +71,37 @@ it('moves a job to another key, swaps when that one is taken, and finds its way 
   // both keys of one job, a key that may not be used, and one without a job
   expect(moveKey('solo', 'KeyW', 'ArrowUp')).toBe(true); expect(keysOf(false, 0).thr).toEqual(['↑']); expect(moveKey('solo', 'ArrowUp', 'Escape')).toBe(false); expect(moveKey('solo', 'KeyT', 'KeyY')).toBe(false);
   resetKeys('p2'); resetKeys('solo'); expect(keysOf(true, 1).thr).toEqual(['↑']); expect(keysOf(true, 0).thr).toEqual(['W']); expect(keysOf(false, 0).thr).toEqual(['W']);
+});
+
+it('hands a duel from fingers to a connected pad without an extra frame of touch input', () => {
+  input.onPads = connected => input.useTouch(!connected);
+  try {
+    input.useTouch(true);
+    Object.assign(input.fingers[0], { wheel: .2, throttle: .42, shift: 1 });
+    Object.assign(input.fingers[1], { wheel: .8, brake: .7, boost: true, look: true });
+    const read = () => input.poll(.1, [30, 30]);
+    const [a, b] = read();
+    expect(a.steer).toBeGreaterThan(0);
+    expect(a.throttle).toBe(.42);
+    expect(a.shift).toBe(1);
+    expect(b.steer).toBeLessThan(0);
+    expect(b.brake).toBe(.7);
+    expect(input.look).toEqual([false, true]);
+    expect(input.boost).toEqual([false, true]);
+    expect(read()[0].shift).toBe(0);
+    const pad = { index: 0, connected: true, axes: [-.8, 0], buttons: Array(16).fill({ pressed: false, value: 0 }) };
+    vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+    const [first, second] = read();
+    expect(first.throttle).toBe(0);
+    expect(second.brake).toBe(0);
+    expect(second.steer).toBeGreaterThan(0);
+    expect(input.look).toEqual([false, false]);
+    pad.connected = false;
+    expect(read().map(c => c.steer)).toEqual([0, 0]);
+    expect(input.boost).toEqual([false, false]);
+  } finally {
+    vi.unstubAllGlobals();
+    input.onPads = undefined;
+    input.useTouch(false);
+  }
 });

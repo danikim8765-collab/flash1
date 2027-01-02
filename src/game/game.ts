@@ -126,7 +126,7 @@ export class Game implements UIHost {
     this.hudLevel = this.settings.hud; this.steering();
     this.engine = new Engine(canvas, this.settings); this.pacer.target = this.settings.targetFps;
     this.audio = new AudioEngine(this.settings);
-    this.ui = new UI(uiRoot, this); this.ui.root.insertBefore(this.film.el, this.ui.veil.el.nextSibling);
+    this.ui = new UI(uiRoot, this, this.input); this.ui.root.insertBefore(this.film.el, this.ui.veil.el.nextSibling);
     for (let i = 0; i < 2; i++) {
       this.views.push({ camera: new THREE.PerspectiveCamera(), rect: { x: 0, y: 0, w: 1, h: 1 }, focusCar: -1, speed: 0, wetLens: 0 });
       this.listeners.push({ carId: -1, mode: 'chase', pos: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, 1), pan: 0 });
@@ -150,6 +150,9 @@ export class Game implements UIHost {
     window.addEventListener('pagehide', () => { this.keeper?.now(); });
     // the game lost the keyboard (alt-tab, another window): nobody is driving any more
     window.addEventListener('blur', () => { if (this.state === 'race' && !this.paused && !this.bot) this.pause(); });
+    window.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch' && this.state === 'after') this.afterT = 99;
+    });
     // Ctrl sits next to Shift: Ctrl+W must not throw a race away without asking
     window.addEventListener('beforeunload', (e) => { if (!load<{locked?:boolean}>('account')?.locked && !this.bot && !this.keeper?.now() && ['intro', 'race', 'after'].includes(this.state)) { e.preventDefault(); e.returnValue = ''; } });
     window.addEventListener('keydown', (e) => {

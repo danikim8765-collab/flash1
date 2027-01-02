@@ -40,7 +40,7 @@ export function lessonPrize(l: Lesson, r: { medal: LessonMedal; score: number } 
 export function schoolPage(c: Ctx, focus = at): Page {
   const { host } = c, all = host.lessons(), next = nextLesson(all), back = () => { at = ''; c.main(); };
   const lessons = LESSONS.map((l): SceneItem => ({ id: l.id, name: l.name, group: 0, circuitId: SCHOOL, medal: all[l.id]?.medal, facts: lessonFacts(l), goal: l.goal, prize: () => lessonPrize(l, all[l.id] ?? null), press: () => { host.uiSound('start'); host.startRace(lessonRequest(c, l)); } }));
-  const rewind = () => [div('prz prz--k', cap(keyName('reset'), true), '되감기')];
+  const rewind = () => [div('prz prz--k', c.touchOnly ? null : cap(keyName('reset'), true), '되감기')];
   return scenesPage(c, {
     id: 'school', title: '라이센스', ok: '선택', groups: [{ name: '시험' }, { name: '연습', count: false }], at: focus || next?.id || LESSONS[0].id, moved: (id) => { at = id; }, top: licenseTile(c, () => c.open(licensePage(c, () => c.open(schoolPage(c))))), back,
     items: [...lessons,

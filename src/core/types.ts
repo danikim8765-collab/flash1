@@ -376,6 +376,7 @@ export interface Settings {
   keySteer: number;
   /** what turns the wheel when driving alone; the steering keys work either way */
   steerBy: 'keys' | 'mouse';
+  touchSteer: 'bar' | 'wheel' | 'tilt';
   /** the same taste for the mouse, 1 = as designed */
   mouseSteer: number;
   difficulty: Difficulty;

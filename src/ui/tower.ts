@@ -48,7 +48,10 @@ export class Tower {
     this.lap.set(`${Math.min(s.config.laps, Math.max(1, lead.lap + 1))} / ${s.config.laps}`);
     // short tower: the top three and three either side of me; the whole field when a lot is changing at once
     const dt = Math.max(0, now - this.last); this.last = now; this.churn = s.time < 16 ? 0 : this.churn * Math.exp(-dt / 3);
-    const big = this.limit === 0 && (this.all || this.full() || s.phase !== 'race' || s.time < 15 || now < this.bigUntil || n <= TOP + AROUND);
+    // Browser bars can take the last few rows of a landscape tablet away from the map.
+    const compact = this.el.closest('.touch') && window.innerWidth > window.innerHeight * 1.45;
+    const big = this.limit === 0 && (this.all || n <= TOP + AROUND ||
+      (!compact && (this.full() || s.phase !== 'race' || s.time < 15 || now < this.bigUntil)));
     const top = this.limit ? 0 : TOP, win = this.limit || AROUND, p = st.findIndex((q) => q.car === this.me);
     const from = big ? 0 : Math.max(top, Math.min(n - win, p - Math.floor((win - 1) / 2))), rows = big ? n : Math.min(n, top + win), split = !big && !this.limit && from > top;
     if (rows + (split ? 0.3 : 0) !== this.n) { this.n = rows + (split ? 0.3 : 0); this.el.style.setProperty('--n', String(this.n)); }

@@ -36,13 +36,13 @@ export class Nav {
   private moved = false;
   constructor(private sound: (k: UiSound) => void) {
     window.addEventListener('keydown', (e) => this.key(e));
-    window.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) { this.moved = true; if (e.pointerType === 'mouse') this.setDevice('mouse'); this.hover(e); } });
+    window.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' && (e.movementX || e.movementY)) { this.moved = true; if (e.pointerType === 'mouse') this.setDevice('mouse'); this.hover(e); } });
     window.addEventListener('focusin', (e) => { const f = (e.target as Element).closest?.<HTMLElement>('.f'); if (f) this.cursor(f); });
     window.addEventListener('click', (e) => { const f = (e.target as Element).closest?.<HTMLElement>('.f'); if (f && this.page?.el.contains(f)) press(f); }, true);
     window.addEventListener('pointerdown', (e) => {
       if (!this.page) return;
       // a click on empty space must not drop the cursor
-      if (!(e.target as Element).closest?.('.f, input')) e.preventDefault();
+      if (!(e.target as Element).closest?.('.f, input, button, a')) e.preventDefault();
     });
   }
   /** the white slab travels: it leaves the old row on the side it is heading for and comes into the new one from the other */

@@ -40,7 +40,7 @@ export function titlePage(c: Ctx): Page {
     div('title__black'),
     div('title__lock', l, el('h1', 'title__name', 'FLASH ONE'), div('title__sub', 'Racing Series')),
     div('title__press', c.touchOnly
-      ? span('title__touch', '노트북에서 열어 주세요')
+      ? span('title__touch', '화면을 눌러 시작')
       : span('title__key', 'PRESS ANY KEY')));
   const go = () => { c.host.uiSound('start'); if (c.profile.way) c.main(); else c.open(firstPage(c)); };
   e.addEventListener('click', go);
@@ -71,9 +71,9 @@ function firstPage(c: Ctx): Page {
     p.way = true; p.done.race = 0; c.save(); host.uiSound('select'); if (school) c.open(schoolPage(c)); else c.main();
   };
   const tiles = [
-    tile(PRESET[0].name, hands(PRESET[0].a), () => start(0), '', keycaps(WHEEL_KEYS)),
-    tile(PRESET[1].name, hands(PRESET[1].a), () => start(1), '', keycaps(WHEEL_KEYS, BRAKE_KEY)),
-    tile('수동 기어', hands({ ...PRESET[1].a, autoGear: false }), () => start(2), '', keycaps(WHEEL_KEYS, BRAKE_KEY, ...GEAR_KEYS)),
+    tile(PRESET[0].name, hands(PRESET[0].a), () => start(0), '', c.touchOnly ? '조향' : keycaps(WHEEL_KEYS)),
+    tile(PRESET[1].name, hands(PRESET[1].a), () => start(1), '', c.touchOnly ? '조향 · 브레이크' : keycaps(WHEEL_KEYS, BRAKE_KEY)),
+    tile('수동 기어', hands({ ...PRESET[1].a, autoGear: false }), () => start(2), '', c.touchOnly ? '조향 · 브레이크 · 변속' : keycaps(WHEEL_KEYS, BRAKE_KEY, ...GEAR_KEYS)),
     tile('라이센스', raw(PIC.cone), () => start(3)),
   ];
   host.showCar(me.teamId, me.seat); host.stage('first');
