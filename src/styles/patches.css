@@ -1,0 +1,50 @@
+.patches { display: flex; align-items: center; justify-content: center; background: rgba(11,13,17,.72); }
+.patches .hints { left: 7vw; bottom: 1.1rem; }
+.patches__panel {
+  --gutter: 3.1rem;
+  width: 86vw; height: 84%;
+  display: flex; flex-direction: column;
+  background: var(--ink2);
+}
+.patches__header {
+  display: flex; align-items: center; gap: .3rem;
+  padding: .6rem .8rem .6rem var(--gutter);
+  background: var(--ink); border-bottom: 1px solid #363d48;
+}
+.patches__header h1 { display: flex; align-items: center; gap: 1.1rem; font-size: 1.6rem; font-weight: 900; letter-spacing: -.045em; }
+.patches__header h1::before { content: ''; width: .35rem; height: 1.1em; transform: skewX(-13deg); background: var(--signal); box-shadow: .54rem 0 var(--signal); }
+.patches__header time { margin: 0 .85rem 0 1.2rem; color: var(--mute); font: 700 1.27rem/1 var(--lat); }
+.patches__header .btn { width: 2.65rem; height: 2.65rem; padding: 0; font-size: 1.25rem; }
+.patches__header .btn__t { display: none; }
+.patches__header [aria-disabled] { color: #647080; cursor: default; pointer-events: none; }
+.patches__header .patches__close { margin-left: auto; width: 3.1rem; height: 3.1rem; font-size: 1.8rem; }
+.patches__body {
+  overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--mute) var(--ink2);
+  padding: 0 var(--gutter) 1.7rem;
+  font-size: max(14px, 1.22rem); line-height: 1.55; color: #dde1e7;
+}
+.patches__lead { padding: 1.9rem 0 1.65rem; text-align: center; text-wrap: balance; }
+.ui .patches__title { color: var(--flash); font-weight: 900; font-size: 2.6rem; line-height: 1.2; letter-spacing: -.045em; transform: skewX(-8deg); }
+.patches__lead p { margin: .85rem auto 0; max-width: 50rem; }
+.patches__image { display: block; width: 100%; height: 13rem; object-fit: cover; object-position: center 57%; }
+.patches__body section { margin-top: 1.6rem; }
+.patches__body h3 { display: flex; align-items: center; gap: .8rem; margin: 0 0 .6rem; color: var(--flash); font-size: 1.58rem; line-height: 1.3; font-weight: 850; letter-spacing: -.035em; }
+.patches__body h3::before { content: ''; width: .3rem; height: .9em; transform: skewX(-13deg); background: var(--signal); }
+.patches__summary { background: #212934; border-top: 1px solid #404c5c; padding: 1.5rem 1.75rem; }
+.patches__summary ul { margin: 0; padding-left: 1.24rem; display: grid; gap: .32rem; }
+.patches__summary li::marker { color: var(--mute); font-size: .8em; }
+@media (max-width: 760px), (max-height: 480px) {
+  .patches__panel { --gutter: 1.6rem; width: 94vw; height: calc(100% - 7rem); margin-bottom: 2rem; }
+  .patches__header { padding: .45rem .65rem .45rem var(--gutter); }
+  .patches__header time { margin: 0 .5rem; }
+  .patches__header .btn { width: 3.8rem; height: 3.8rem; font-size: 1.6rem; }
+  .patches__header .patches__close { font-size: 2.1rem; }
+  .patches__lead { padding-block: 1.5rem; }
+  .ui .patches__title { font-size: 2.2rem; }
+  .patches__body section { margin-top: 1.45rem; }
+  .patches__body h3 { font-size: 1.8rem; }
+  .patches__summary { padding: 1.25rem; }
+  .patches__summary ul { padding-left: 1.55rem; }
+  .patches__image { height: clamp(8rem, 23vw, 12rem); }
+  .patches .hints { left: 3vw; bottom: 1.4rem; }
+}

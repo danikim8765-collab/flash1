@@ -61,6 +61,16 @@ npm run dev
 
 주소 뒤에 `?q=low|medium|high|ultra`를 붙이면 화질을 고정할 수 있습니다.
 
+### 패치노트 추가하기
+
+[src/data/patches.ts](src/data/patches.ts)의 맨 위 항목을 복사해 새 날짜(한국 시간), 제목, 짧은 소개글(`intro`)을 적습니다. `image`에는 `public/stills`에 있는 게임 사진의 파일명을 확장자 없이 넣습니다.
+
+본문(`sections`)은 주제별로 소제목(`heading`)과 설명(`text`)을 씁니다. 플레이할 때 어떤 불편이 있었고 어떻게 바뀌었는지, 새 기능이라면 어디서 어떻게 쓰는지 적습니다. 끝에는 핵심 변경점만 한 줄씩 `summary`에 넣습니다. 같은 날에는 한 항목에 모으고, 다시 알릴 때만 그 항목의 `revision`을 2부터 올립니다. 오탈자만 고칠 때는 그대로 둡니다.
+
+홈에 처음 들어오면 최신 글이 열립니다. 읽음 표시는 브라우저 안에서 게스트와 계정별로 따로 보관합니다. 홈 오른쪽 위 문서 아이콘으로 언제든 다시 열고 좌우 방향키로 날짜를 바꿉니다. 위아래로 본문을 읽습니다. End를 누르면 요약으로, Home을 누르면 글 처음으로 이동합니다. 오른쪽 위 × 버튼이나 Esc로 닫습니다.
+
+`npm run fonts`로 한글 글꼴을 갱신합니다. Playwright가 설치된 환경에서 빌드 후 `npm run preview`를 띄우고 `node tools/home-check.cjs`로 처음 실행과 재접속, 메뉴 이동을 확인할 수 있습니다.
+
 ## 배포
 
 `main`에 합치면 Cloudflare가 빌드해 https://flash1.lexioative.workers.dev 에 올립니다(`wrangler.jsonc`). GitHub Actions는 같은 커밋을 테스트하고 빌드해 봅니다(`.github/workflows/test.yml`).
