@@ -1,5 +1,5 @@
 """What one hears: a hall that breathes, a heart under it, the light that passes over the paint, the clack of the lamps, then the engine of the game (engine-sound.cjs).
-   python sound.py <folder with engine.f32> <out.wav> [--stars]     --stars: the blade of light on chrome"""
+   python sound.py <folder with engine.f32> <out.wav> [--stars]     --stars draw|cut: a blade where the light flares on chrome, drawn from its sheath or one quick cut"""
 import sys, wave
 import numpy as np
 R, LONG = 48000, 10.6; N = int(R * LONG); T = np.arange(N) / R; G = np.random.default_rng(4)
@@ -9,6 +9,21 @@ def band(x, lo, hi):
 def put(out, at, x, l=1., r=1.):
     i = int(at * R); n = min(len(x), N - i)
     if n > 0: out[i:i + n, 0] += x[:n] * l; out[i:i + n, 1] += x[:n] * r
+
+
+def blade(how, size, seed):
+    """steel, not a bell: a long thin bar rings in many places at once, far apart and in no scale, and its edge adds a crowd of close, high ones that beat against each other.
+    What sets it off is the scrape of the draw, grains of it ever faster, running along the blade from hilt to tip"""
+    B = np.random.default_rng(seed); n = int(1.5 * R); t = np.arange(n) / R; draw = how == 'draw'; L = .20 * size if draw else .022
+    bar = [f for f in (118. * (2 * i + 1) ** 2 / 9 * (1 + .01 * B.standard_normal()) for i in range(1, 30)) if 2300 < f < 15500]; edge = list(np.exp(B.uniform(np.log(4200), np.log(14500), 26))); F = np.array(bar + edge)
+    def ring(x):
+        h = np.zeros(n)
+        for i, f in enumerate(F):
+            w = (abs(np.sin((i + 1.5) * np.pi * x)) + .15) * (1. if i < len(bar) else .55) * (f / 6000) ** (.35 if f < 6000 else -.5); d = (7. if draw else 10.) / size ** .5 * (f / 5000) ** .8; h += np.sin(2 * np.pi * f * t + B.uniform(0, 6.28)) * np.exp(-t * d) * w
+        return h
+    env = np.clip(t / (L * .8), 0, 1) ** 1.3 * (t < L) if draw else np.exp(-t / .006) * (t < L); grain = .35 + .65 * (np.sin(2 * np.pi * np.cumsum(260 + 900 * np.clip(t / L, 0, 1) ** 2) / R) > .2); x = B.standard_normal(n) * env * (grain if draw else 1.); go = np.clip(t / L, 0, 1)
+    f2 = lambda a, b: np.fft.irfft(np.fft.rfft(a, 2 * n) * np.fft.rfft(b, 2 * n), 2 * n)[:n]; y = f2(x * (1 - go), ring(.13)) + f2(x * go, ring(.47)); y /= np.abs(y).max(); y += band(x, 5000, 15000) / np.abs(x).max() * .8
+    y = band(y, 2600, 17000); return y / np.abs(y).max() * np.clip((1.5 - t) / .2, 0, 1)
 
 
 def main(src, dst, chrome):
@@ -33,11 +48,8 @@ def main(src, dst, chrome):
     # the catch is felt before it is heard
     t = np.arange(int(1.2 * R)) / R; boom = np.sin(2 * np.pi * (34 * t + 3.2 * (1 - np.exp(-t * 14)))) * np.exp(-t * 4.2); put(out, 5.55, boom * .62); put(out, 8.15, boom * .5)
     if chrome:
-        # a blade drawn through the air, where a star flares: a hiss that climbs, with a thin edge of steel in it. No notes: bells made it sound like breaking glass
-        t = np.arange(int(.42 * R)) / R; B = np.random.default_rng(9); env = np.clip(t / .045, 0, 1) ** 2 * np.exp(-np.maximum(t - .045, 0) * 15); up = 1 - np.exp(-t * 16)
-        for at, side, k in ((2.95, .3, .8), (3.42, -.2, 1.), (4.25, -.4, 1.1), (5.02, .4, 1.5), (6.50, .2, 1.9), (6.86, -.2, 2.6)):
-            hiss = B.standard_normal(len(t)); air = band(hiss, 4200, 9000) * (1 - up) + band(hiss, 7500, 15000) * up; edge = sum(np.sin(2 * np.pi * np.cumsum(f * (1 + .55 * up)) / R + f) * g for f, g in ((5230, .5), (5410, .4), (6890, .3), (7630, .22)))
-            put(out, at - .05, (air * .30 + edge * .055) * env * .17 * k, 1 - max(0, side), 1 + min(0, side))
+        for at, side, k, size in ((2.95, .3, .62, .7), (3.42, -.25, 1., 1.), (4.25, .35, 1., .9), (5.02, -.4, .8, .65), (6.50, .2, .8, .6), (6.86, -.25, 1.15, 1.1)):
+            x = blade(chrome, size, int(at * 100)); put(out, at - (.13 * size if chrome == 'draw' else .012), x * .24 * k, 1 - max(0, side), 1 + min(0, side))
     e = np.fromfile(src + '/engine.f32', np.float32).reshape(-1, 2)[:N]; far = 1 - .62 * ease(8.9, 9.9, T[:len(e)]); out[:len(e)] += e * 2.9 * far[:, None]   # it drives away from us
     # the hall answers
     n = int(1.1 * R); tail = np.stack([G.standard_normal(n), G.standard_normal(n)], 1) * np.exp(-np.arange(n) / R * 5.2)[:, None]; L = N + n; wet = np.stack([np.fft.irfft(np.fft.rfft(out[:, c], L) * np.fft.rfft(tail[:, c], L), L)[:N] for c in range(2)], 1); wet = np.stack([band(wet[:, c], 120, 4200) for c in range(2)], 1); out += wet * .011
@@ -45,4 +57,4 @@ def main(src, dst, chrome):
     for a in range(10): q = out[a * R:(a + 1) * R]; print(a, 'rms', round(20 * np.log10(np.sqrt((q ** 2).mean()) + 1e-9), 1), 'peak', round(float(np.abs(q).max()), 2))
 
 
-main(sys.argv[1], sys.argv[2], '--stars' in sys.argv)
+main(sys.argv[1], sys.argv[2], sys.argv[sys.argv.index('--stars') + 1] if '--stars' in sys.argv else None)
