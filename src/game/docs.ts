@@ -277,6 +277,13 @@ function rollback(disk: Shelf, base: string) {
   disk.remove(base + JOURNAL);
 }
 
+// The synchronous shelf commit is authoritative. Report a failed crash
+// backup separately: replaying the finish could pay the same reward twice.
+async function backupResult(store: Vault, copies: [string, Copy][]) {
+  try { await store.putMany(copies); }
+  catch (error) { console.warn('IndexedDB result backup failed; the local save is intact', error); }
+}
+
 export function saveResult(values: Record<string, unknown>, incoming?: Doc[]): boolean {
   if (!canExchange()) return false;
   const tx = load<{ transfer?: { side: string; complete: boolean } }>('account')?.transfer;
@@ -305,7 +312,7 @@ export function saveResult(values: Record<string, unknown>, incoming?: Doc[]): b
     return false;
   }
   for (const key of keys) held.delete(key);
-  try { vault?.putMany(copies); } catch { /* the shelf is authoritative */ }
+  if (vault) void backupResult(vault, copies);
   if (!incoming) for (const key of keys) for (const f of watchers) f(key, index[key]);
   return true;
 }
@@ -398,12 +405,15 @@ export function unpack(docs: Doc[]): string[] {
     return (!d.ownerId || d.ownerId === ownerId) && travels(d.key) &&
       (!m || d.at > m.at || (d.at === m.at && d.rev > m.rev));
   };
-  const result = docs.filter(d => resultKey(d.key));
-  if (result.length > 1 && result.every(newer) &&
-      saveResult(Object.fromEntries(result.map(d => [d.key, d.data])), result)) out.push(...result.map(d => d.key));
-  for (const d of docs) {
-    if (result.length > 1 && result.includes(d)) continue;
-    if (newer(d) && put(d.key, d.data, d)) out.push(d.key);
+  // A stale checkpoint must not veto a newer result. Publish all accepted
+  // result documents together, with no individual writes after a rollback.
+  const accepted = docs.filter(newer);
+  const result = accepted.filter(d => resultKey(d.key));
+  if (result.length > 1 && saveResult(Object.fromEntries(result.map(d => [d.key, d.data])), result))
+    out.push(...result.map(d => d.key));
+  for (const d of accepted) {
+    if (result.length > 1 && resultKey(d.key)) continue;
+    if (put(d.key, d.data, d)) out.push(d.key);
   }
   return out;
 }

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { retire, forget, load, memoryShelf, onWrite, pack, recover, save, saveOften, unpack, useShelf } from '../src/game/docs';
-import { memoryVault } from '../src/game/vault';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { retire, saveResult, forget, load, memoryShelf, onWrite, pack, recover, save, saveOften, unpack, useShelf } from '../src/game/docs';
+import { memoryVault, openVault } from '../src/game/vault';
 
 beforeEach(() => useShelf(memoryShelf()));
 
@@ -78,8 +78,6 @@ describe('documents', () => {
 });
 
 it('waits for a vault that opens after the former 1.5 second cutoff',async()=>{
-  const { vi } = await import('vitest');
-  const { openVault } = await import('../src/game/vault');
   const request = { result: {}, onsuccess: () => {} };
   vi.useFakeTimers();
   vi.stubGlobal('indexedDB',{ open:()=>request });
@@ -148,4 +146,65 @@ it('rolls back a browser shutdown during publication before recovery or sync', a
   useShelf(disk); await recover(memoryVault());
   expect(pack()).toEqual(before);
   expect(disk.get('result-rollback')).toBeNull();
+});
+
+it('accepts a newer career even when the incoming season is older than this device', () => {
+  save('career', { credits: 10 }); save('story', { round: 4 });
+  const at = Date.now() + 1000;
+  expect(unpack([{ key: 'story', rev: 1, at: 1, data: { round: 2 } },
+    { key: 'career', rev: 2, at, data: { credits: 900 } }])).toEqual(['career']);
+  expect(load('career')).toEqual({ credits: 900 });
+  expect(load('story')).toEqual({ round: 4 });
+});
+
+it('keeps newer result documents atomic even with a stale GP checkpoint in the batch', () => {
+  const disk = memoryShelf();
+  useShelf(disk);
+  save('career', { credits: 10 }); save('story', { round: 1 }); save('race/gp', { lap: 7 });
+  const before = pack(), at = Date.now() + 500;
+  const docs = [
+    { key: 'career', rev: 2, at, data: { credits: 50, resultId: 'finish' } },
+    { key: 'story', rev: 2, at, data: { round: 2, resultId: 'finish' } },
+    { key: 'race/gp', rev: 1, at: 1, data: null },
+  ];
+  useShelf({ ...disk, set(k, v) { if (k === 'story') throw Error('quota'); disk.set(k, v); } });
+  expect(unpack(docs)).toEqual([]);
+  expect(pack()).toEqual(before);
+  useShelf(disk);
+  expect(unpack(docs)).toEqual(['career', 'story']);
+  expect(load('race/gp')).toEqual({ lap: 7 });
+});
+
+it.each(['abort', 'throw'])('reports a failed IndexedDB result batch on %s', async mode => {
+  const error = new Error('quota');
+  const tx = {
+    error, onabort: () => {}, oncomplete: () => {},
+    abort() { this.onabort(); },
+    objectStore: () => ({ put() { if (mode === 'throw') throw error; } }),
+  };
+  const request = { result: { transaction: () => tx }, onsuccess: () => {} };
+  vi.stubGlobal('indexedDB', { open: () => request });
+  try {
+    const opened = openVault();
+    request.onsuccess();
+    const vault = await opened;
+    const written = vault!.putMany([['career', { text: '{}', at: 2, rev: 2 }]]);
+    if (mode === 'abort') tx.abort();
+    await expect(written).rejects.toThrow('quota');
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('reports a failed result backup without undoing the committed shelf result', async () => {
+  const disk = memoryShelf(), vault = memoryVault();
+  useShelf(disk); await recover(vault);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const error = new Error('quota');
+  vault.putMany = async () => { throw error; };
+  try {
+    expect(saveResult({ career: { credits: 90 }, story: { round: 2 } })).toBe(true);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('IndexedDB'), error));
+    useShelf(disk);
+    expect(load('career')).toEqual({ credits: 90 });
+    expect(load('story')).toEqual({ round: 2 });
+  } finally { warn.mockRestore(); }
 });
