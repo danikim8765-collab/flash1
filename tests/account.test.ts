@@ -5,10 +5,12 @@ import worker, { type D1, type Env, type Stmt } from '../server/worker';
 import { Account, FULL, bookGrants, setFull } from '../src/game/account';
 import { newSalt, stretch } from '../src/game/secret';
 import { memoryVault } from '../src/game/vault';
-import { recover, saveOften, pack, load, memoryShelf, save, useShelf, forget, type Doc, type Shelf } from '../src/game/docs';
+import { beginGuest, recover, saveOften, pack, load, memoryShelf, save, useShelf, forget, type Doc, type Shelf } from '../src/game/docs';
 
 /** D1 as far as the worker uses it, on a real SQLite */
-function d1(sql = new DatabaseSync(':memory:')) {
+function d1() {
+  // Use SQLite's parser limit, not a string check on generated SQL.
+  const sql = new DatabaseSync(':memory:', { limits: { compoundSelect: 5, variableNumber: 100 } });
   const prepare = (q: string, v: unknown[] = []): Stmt & { exec(): { results: any[]; meta: { changes: number } } } => {
     const exec = () => {
       const s = sql.prepare(q), a = v as any[];
@@ -258,6 +260,45 @@ describe('account', () => {
     expect(b.on().conflict).toMatchObject({ first: false }); expect(credits()).toBe(900); expect(load<any>('tt/spa').best).toBe(90);
     await b.on().choose('server'); expect(credits()).toBe(600); expect(load<any>('story').year).toBe(2028);
     await a.on().sync(); expect(load<any>('tt/spa').best).toBe(90); expect(a.on().conflict).toBeNull();
+  });
+
+  it('enforces the D1 five-term compound SELECT limit in the test database', () => {
+    const five = Array(5).fill('SELECT 1').join(' UNION ALL ');
+    expect(sql.prepare(five).all()).toHaveLength(5);
+    expect(() => sql.prepare(five + ' UNION ALL SELECT 1')).toThrow(/too many terms in compound SELECT/);
+  });
+
+  it.each([6, 7, 8, 22, 200])('uploads %i guest records on signup and reopens the account', async n => {
+    const d = device(), a = d.on();
+    beginGuest();
+    save('career', career(800)); save('story', { year: 2028 });
+    for (let i = 2; i < n; i++) save('tt/' + i, { best: i + 50 });
+    expect(await a.signup('가입', PW)).toBeNull();
+    expect(a.conflict?.first).toBe(true);
+    await a.choose('device');
+    expect(a.status).toBe('ok');
+    expect(count('SELECT COUNT(*) n FROM docs WHERE ver=1')).toBe(n);
+    useShelf(d.shelf);
+    await new Account({ idle: () => true, reload() {}, money() {} }, net).sync();
+    expect(load('account')).toMatchObject({ ready: true, transfer: { complete: true } });
+    expect(pack()).toHaveLength(n);
+  });
+
+  it('saves offline edits and flushes another full batch before logout', async () => {
+    const a = device().on();
+    expect(await a.signup('복귀', PW)).toBeNull();
+    const laps = (best: number) => { for (let i = 0; i < 16; i++) save('tt/' + i, { best: best + i }); };
+    online = false;
+    laps(100); await a.sync(); expect(a.status).toBe('offline');
+    online = true;
+    await a.sync(); expect(a.status).toBe('ok');
+    expect(count('SELECT COUNT(*) n FROM docs WHERE ver=1')).toBe(16);
+    laps(90);
+    expect(await a.logout()).toBeNull();
+    expect(count('SELECT COUNT(*) n FROM docs WHERE ver=2')).toBe(16);
+    expect(count('SELECT COUNT(*) n FROM history')).toBe(16);
+    expect(await a.login('복귀', PW)).toBeNull();
+    expect(load('tt/15')).toEqual({ best: 105 });
   });
 
   it('uploads many records a few at a time', async () => {
@@ -944,6 +985,7 @@ describe('durable account changes', () => {
     const before = sql.prepare('SELECT * FROM docs ORDER BY key').all();
     const history = count('SELECT COUNT(*) n FROM history');
     save('career', career(800)); save('story', { year: 2028, season: { round: 4 } }); forget('race/season');
+    for (let i = 0; i < 5; i++) save('tt/extra' + i, { best: i + 80 });
     const stale = new Account(host, (path, opts) => {
       const body = JSON.parse(String(opts?.body));
       for (const p of body.put ?? []) if (p.key === 'story') p.base++;
@@ -954,6 +996,7 @@ describe('durable account changes', () => {
     expect(sql.prepare('SELECT * FROM docs ORDER BY key').all()).toEqual(before);
     expect(count('SELECT COUNT(*) n FROM history')).toBe(history);
     await a.on().sync(); await a.on().sync();
+    expect(count("SELECT COUNT(*) n FROM docs WHERE key LIKE 'tt/extra%' AND ver=1")).toBe(5);
     expect(count("SELECT COUNT(*) n FROM docs WHERE key IN ('career','story','race/season') AND ver=2")).toBe(3);
     expect(count("SELECT COUNT(*) n FROM docs WHERE key='race/season' AND data IS NULL")).toBe(1);
   });

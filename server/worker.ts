@@ -165,11 +165,14 @@ async function sync(req: Request, db: D1) {
     const batch = history.map(p => db.prepare(`INSERT INTO history (account,key,data,at,kept)
       SELECT account,key,data,?,? FROM docs WHERE account=? AND key=? AND ${valid}`)
       .bind(now, p.lost ? 1 : 0, a.id, p.key, ...values));
-    const incoming = puts.map(() => 'SELECT ? AS key, ? AS ver, ? AS data').join(' UNION ALL ');
-    batch.push(db.prepare(`INSERT INTO docs (account,key,ver,data,at,dev)
-      SELECT ?, incoming.key, incoming.ver, incoming.data, ?, ? FROM (${incoming}) incoming WHERE ${valid}
+    // D1 limits compound SELECTs to five terms. VALUES keeps the entire
+    // request under one version guard, including the season and its reward.
+    const rows = puts.map(() => '(?,?,?)').join(',');
+    batch.push(db.prepare(`WITH incoming(key,ver,data) AS (VALUES ${rows})
+      INSERT INTO docs (account,key,ver,data,at,dev)
+      SELECT ?, key, ver, data, ?, ? FROM incoming WHERE ${valid}
       ON CONFLICT(account,key) DO UPDATE SET ver=excluded.ver,data=excluded.data,at=excluded.at,dev=excluded.dev`)
-      .bind(a.id, now, dev, ...puts.flatMap(p => [p.key, p.base + 1, text(p.data)]), ...values));
+      .bind(...puts.flatMap(p => [p.key, p.base + 1, text(p.data)]), a.id, now, dev, ...values));
     const result = await db.batch(batch);
     if (result[batch.length - 1].meta.changes === puts.length) {
       for (const p of puts) done[p.key] = p.base + 1;
