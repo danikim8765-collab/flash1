@@ -20,7 +20,7 @@ const SCENES = require('./stills.scenes.cjs');
     const q = SCENES[id], t0 = Date.now(); let said = '';
     if (q.garage) said = await p.evaluate(async (q) => {
       const g = __game, { blankShot } = await import('/src/render/shot.ts'); if (g.state !== 'menu') g.quitToMenu(); if (!g.loop0) g.loop0 = g.frame; g.frame = () => {}; const S = g.showroom, V = S.update(0), r = S.room; S.show(q.garage, 0); S.stage('title'); for (let i = 0; i < 1200 && !r.car.ready; i++) await new Promise((f) => setTimeout(f, 50));
-      for (let i = 0; i < 90; i++) S.update(1 / 30); r.setShot({ ...blankShot(), ...q.shot }, true); S.update(.001); document.querySelector('.ui').style.visibility = 'hidden'; for (let i = 0; i < 3; i++) g.engine.render([V], 1 / 60); return 'garage';
+      if (!r.car.ready) throw new Error('the car of the garage did not get ready'); for (let i = 0; i < 90; i++) S.update(1 / 30); r.setShot({ ...blankShot(), ...q.shot }, true); S.update(.001); document.querySelector('.ui').style.visibility = 'hidden'; for (let i = 0; i < 3; i++) g.engine.render([V], 1 / 60); return 'garage';
     }, q); else {
     await p.evaluate(async ([id, q]) => {
       const g = __game, { missionById } = await import('/src/sim/mission.ts'), m = missionById(q.mission ?? id), me = { name: 'YOU', code: 'YOU', teamId: 'mirae', seat: 0, compound: 'M', assists: { ...g.settings.assists } }; if (g.loop0) { delete g.loop0; delete g.frame; }

@@ -108,6 +108,10 @@ describe('what a hand on the page means', () => {
     p.send('wheel', 1000, 500, { deltaY: 100, deltaMode: 0 }); expect(+p.take()[1].split(' ')[1]).toBeLessThan(.95);
     const m = pageOf({ zoom: false }); m.send('wheel', 1000, 500, { deltaY: -100, deltaMode: 0 }); expect(m.take()).toEqual([]);
   });
+  it('the wheel in the middle of a drag goes nearer and the drag goes on', () => {
+    const p = pageOf({ zoom: true }), mouse = { pointerType: 'mouse' }; p.send('pointerdown', 1000, 500, mouse); p.send('pointermove', 1040, 500, mouse); p.take(); p.send('wheel', 1040, 500, { deltaY: -100, deltaMode: 0 }); expect(p.take().some((s) => s.startsWith('release'))).toBe(false);
+    p.send('pointermove', 1140, 500, mouse); expect(p.take()).toEqual(['drag 0.1 0']); p.send('pointerup', 1140, 500, mouse); p.send('click'); expect(p.take()).toEqual(['release 1.667 0']);
+  });
   it('lets go when the page is left or the system takes the finger', () => {
     const p = pageOf({ zoom: true }); p.send('pointerdown'); p.take(); p.t.drop(); expect(p.take()).toEqual(['release 0 0']); p.send('pointermove', 1300, 500); p.send('pointerup', 1300, 500); expect(p.take()).toEqual([]);
     p.send('pointerdown'); p.send('pointercancel'); p.send('click'); expect(p.take()).toEqual(['grab', 'release 0 0']);
